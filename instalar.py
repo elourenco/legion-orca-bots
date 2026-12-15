@@ -17,6 +17,25 @@ def seguro(chave):
     return chave
 
 
+def equipe(bots):
+    """Mantém o diagnóstico disponível mesmo sem o ZIP na máquina do bot."""
+    linhas = []
+    for bot in bots:
+        ferramentas = []
+        for nome in bot["mcp"]:
+            if nome == "GitHub":
+                acesso = "leitura" if bot.get("github_leitura", True) else "escrita sob autorização"
+                nome = f"GitHub ({acesso})"
+            ferramentas.append(nome)
+        colunas = [
+            bot["nome"], bot["agente"], bot["modelo"] or "padrão", bot["esforco"] or "padrão",
+            ", ".join(bot["skills"]), ", ".join(ferramentas) or "nenhum",
+            "sim" if bot["herdar_mcp"] else "não",
+        ]
+        linhas.append("| " + " | ".join(colunas) + " |")
+    return "\n".join(linhas)
+
+
 def arquivos(bot, config):
     pasta = BASE / "bots" / seguro(bot["chave"])
     texto = (pasta / "SOUL.md").read_text(encoding="utf-8")
@@ -84,6 +103,8 @@ def main():
     nomes = {b["nome"] for b in bots}
     if not bots or len(nomes) != len(bots) or len({b['chave'] for b in bots}) != len(bots):
         cli.error("Confira os nomes e as chaves dos bots em config.json.")
+    if any(b["chave"] == "orchestrator" for b in bots):
+        config["equipe"] = equipe(dados["bots"])
     pacotes = [(b, list(arquivos(b, config))) for b in bots]
     print(f"Grupo {config['grupo']}  |  Projetos em {config['workspace']}")
     if args.gerar:
@@ -114,6 +135,9 @@ def main():
             if caminho.exists() and not caminho.is_file():
                 raise ValueError(f"Destino incompatível em {caminho}.")
             if not caminho.is_file() or caminho.read_bytes() != conteudo:
+                if args.verificar:
+                    estado = "diferente" if caminho.is_file() else "ausente"
+                    print(f"{nome} | {estado} | {rel}")
                 mudancas.append((caminho, conteudo))
                 quantidade += 1
         print(f"{nome} | {pasta.name} | {quantidade} arquivo(s) a atualizar" if quantidade else f"{nome} | OK")

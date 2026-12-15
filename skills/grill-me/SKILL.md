@@ -8,4 +8,4 @@ metadata:
     github-tree-sha: 3df14e2d3a89459bf300614be9247e3ce74798f8
 name: grill-me
 ---
-Call the Skill tool with "grilling".
+Load `grilling` with the Skill tool when available. Otherwise read the bot's local `skills/grilling/SKILL.md`. If both are unavailable, report the missing skill and follow the Planner's decision rounds.

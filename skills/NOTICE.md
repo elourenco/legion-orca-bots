@@ -4,6 +4,8 @@
 
 Fonte original em [mattpocock/skills, v1.3.2](https://github.com/mattpocock/skills/tree/v1.3.2).
 
+As cópias do Legion permitem investigar e revisar sem subagentes e usar a especificação ou o diff fornecido pelo Orchestrator.
+
 ```text
 MIT License
 
