@@ -1,6 +1,6 @@
 [**Baixar o pacote de instalação para o Orca**](https://github.com/elourenco/legion-orca-bots/releases/download/@TAG@/legion-orca-bots-@TAG@.zip) · [Guia de instalação e recuperação](https://github.com/elourenco/legion-orca-bots/blob/@TAG@/docs/instalacao.md)
 
-O ZIP contém os sete perfis, as skills, o instalador e a referência offline. Use Python 3.9 ou superior. Os prompts usam RTK. O instalador atualiza bots já cadastrados e preserva a escolha do agente.
+O ZIP contém os sete perfis, as skills, o instalador e a referência offline. Use Python 3.9 ou superior. RTK é opcional quando o projeto permite comandos diretos. O instalador atualiza bots já cadastrados e preserva a escolha do agente.
 
 ## Instalação
 
@@ -13,15 +13,16 @@ O ZIP contém os sete perfis, as skills, o instalador e a referência offline. U
    ```
 
 2. Edite o bloco `config` em `config.json`. Ajuste o responsável, o grupo, o workspace, a organização e os repositórios. O formulário de `Referencia.html` funciona offline e não grava no JSON.
-3. No Orca, cadastre os perfis com os nomes exatos `Orchestrator`, `Researcher`, `Planner`, `Developer`, `Technical Writer`, `QA Engineer` e `Reviewer`. Reúna os bots no grupo configurado. A página `Referencia.html` inclui as instruções de cadastro.
-4. Rode `python3 instalar.py` para simular. Confira os nomes e a pasta de destino. Feche o Orca antes de aplicar.
+3. Cadastre o `Orchestrator` com um provedor conectado e teste uma conversa. Use o modelo e o esforço padrão se necessário. Feche o Orca e execute os comandos abaixo.
 
    ```sh
-   python3 instalar.py --aplicar
-   python3 instalar.py --verificar
+   python3 instalar.py --bot Orchestrator
+   python3 instalar.py --bot Orchestrator --aplicar
+   python3 instalar.py --bot Orchestrator --verificar
    ```
 
-5. Confira um `OK` por bot. Reabra o Orca, conecte os agentes e configure os MCPs conforme `docs/instalacao.md`. Abra uma conversa nova com o Orchestrator e peça uma triagem de leitura de um ticket conhecido.
+4. Após o `OK`, reabra o Orca e peça em uma conversa nova "Faça um diagnóstico da equipe em modo de leitura. Oriente a configuração de provedores, modelos, esforços, skills, MCPs e conectores. Não altere nada nem envie mensagens."
+5. Cadastre os demais bots pelos nomes de `Referencia.html`. Para instalar todos, simule com `python3 instalar.py`, feche o Orca e rode `python3 instalar.py --aplicar` e `python3 instalar.py --verificar`. Para instalar um por vez, repita os comandos do passo 3 com o nome entre aspas. Confira os acessos em `docs/instalacao.md`.
 
 Para conferir os prompts sem alterar o Orca, rode `python3 instalar.py --gerar meus-perfis` com uma pasta de saída nova. Ao aplicar mudanças, o instalador guarda os arquivos anteriores em `backup-orca-*` ao lado da raiz dos bots.
 

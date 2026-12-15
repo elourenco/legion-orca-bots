@@ -14,7 +14,7 @@
     {
       "chave": "orchestrator",
       "nome": "Orchestrator",
-      "funcao": "Coordena o grupo e confere as entregas de cada etapa.",
+      "funcao": "Orienta a configuração da equipe e coordena as entregas.",
       "agente": "copilot",
       "modelo": "claude-haiku-5.5",
       "esforco": null,

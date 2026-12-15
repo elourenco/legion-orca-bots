@@ -60,6 +60,17 @@ def validate(archive, folder):
                 cwd=project, text=True, env={**os.environ, "HOME": str(root)},
             )
 
+        # O primeiro bot precisa orientar o cadastro dos demais sem depender deles.
+        install("--bot", "Orchestrator", "--gerar", str(root / "inicio"))
+        prompt = (root / "inicio/orchestrator/SOUL.md").read_text(encoding="utf-8")
+        for bot in bots:
+            row = next((line for line in prompt.splitlines()
+                        if line.startswith(f"| {bot['nome']} | ")), "")
+            expected = [bot["agente"], bot["modelo"] or "padrão", bot["esforco"] or "padrão",
+                        *bot["skills"], *bot["mcp"]]
+            if not row or any(field not in row for field in expected):
+                raise ValueError(f"Diagnóstico incompleto para {bot['nome']}.")
+
         install("--gerar", str(root / "perfis"))
         install()
         if list(registry.glob("*/SOUL.md")):
@@ -76,6 +87,22 @@ def validate(archive, folder):
                     target = registry / str(i) / source.relative_to(generated)
                     if target.read_bytes() != source.read_bytes():
                         raise ValueError(f"Conteúdo instalado diverge de {source}")
+
+        # O diagnóstico precisa distinguir personalização de dependência ausente.
+        selected = registry / str(next(i for i, b in enumerate(bots) if b["chave"] == "orchestrator"))
+        (selected / "SOUL.md").write_text("local", encoding="utf-8")
+        missing = selected / "skills/humanizer/SKILL.md"
+        missing.unlink()
+        try:
+            install("--bot", "Orchestrator", "--verificar")
+        except subprocess.CalledProcessError as exc:
+            if (exc.returncode != 1 or "diferente | SOUL.md" not in exc.output
+                    or f"ausente | {missing.relative_to(selected)}" not in exc.output):
+                raise
+        else:
+            raise ValueError("A verificação ignorou um perfil incompleto.")
+        if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
+            raise ValueError("O diagnóstico alterou o perfil.")
 
 
 def build(version, ref, output):

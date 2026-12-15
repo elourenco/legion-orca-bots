@@ -2,6 +2,9 @@
 
 # Legion Orca Bots
 
+[![CI do pacote na main](https://github.com/elourenco/legion-orca-bots/actions/workflows/orca.yml/badge.svg?branch=main&event=push)](https://github.com/elourenco/legion-orca-bots/actions/workflows/orca.yml)
+[![Última release](https://img.shields.io/github/v/release/elourenco/legion-orca-bots?label=release&color=08685c)](https://github.com/elourenco/legion-orca-bots/releases/latest)
+
 Sete perfis para trabalhar no Orca a partir de um ticket, uma ideia ou um pull request. O **Orchestrator** coordena os bots até a etapa que você pediu. Dá para parar na triagem, pedir um plano ou acompanhar a implementação até os testes e a revisão.
 
 O pacote inclui os prompts, cinco skills e um instalador local em Python. O Orca executa os bots. O instalador copia os arquivos dos perfis para bots já cadastrados.
@@ -12,13 +15,22 @@ O pacote inclui os prompts, cinco skills e um instalador local em Python. O Orca
 
 Baixe o ZIP de instalação na [release mais recente](https://github.com/elourenco/legion-orca-bots/releases/latest) e extraia a pasta inteira. Abra [Referencia.html](Referencia.html) no navegador para conhecer os perfis. A página funciona offline e permite personalizar e baixar cada prompt. As mudanças ficam na aba aberta.
 
-Para gerar os sete perfis sem alterar o Orca, use Python 3.9 ou superior na raiz do projeto. Escolha uma pasta de saída que ainda não exista.
+### Comece com o Orchestrator
+
+1. No Orca, crie um bot chamado `Orchestrator` com um provedor conectado. Pode usar o modelo e o esforço padrão. Teste uma conversa antes de continuar.
+2. Personalize [config.json](config.json), feche o Orca e execute os comandos na pasta extraída com Python 3.9 ou superior. Se o bot já tinha instruções próprias, preserve suas personalizações antes de aplicar.
 
 ```sh
-python3 instalar.py --gerar meus-perfis
+python3 instalar.py --bot Orchestrator
+python3 instalar.py --bot Orchestrator --aplicar
+python3 instalar.py --bot Orchestrator --verificar
 ```
 
-Para instalar, personalize [config.json](config.json), cadastre os bots no Orca e siga o [guia de instalação](docs/instalacao.md). O guia cobre a simulação, o backup, a verificação e os acessos de cada bot.
+Reabra o Orca e envie esta mensagem ao Orchestrator em uma conversa nova.
+
+> Faça um diagnóstico da equipe em modo de leitura. Compare os sete perfis com os recursos disponíveis. Oriente a configuração de provedores, modelos, esforços, skills, MCPs e conectores. Não altere nada nem envie mensagens.
+
+O Orchestrator indica o que conseguiu confirmar e como corrigir cada pendência. Você pode [instalar um bot por vez ou a equipe completa](docs/instalacao.md). As escolhas de Copilot e Grok são exemplos. Para explorar os sete perfis sem instalar, rode `python3 instalar.py --gerar meus-perfis` com uma pasta de saída nova.
 
 ## Fluxo de trabalho
 
@@ -36,7 +48,7 @@ Publicar a branch ou abrir um PR em rascunho exige autorização. Merge, deploy,
 
 | Perfil | O que entrega |
 | --- | --- |
-| [Orchestrator](bots/orchestrator/SOUL.md) | Coordena os repasses e reúne a revisão final, os resultados de CI e as pendências. |
+| [Orchestrator](bots/orchestrator/SOUL.md) | Diagnostica o ambiente, orienta a configuração dos bots e coordena os repasses até a entrega. |
 | [Researcher](bots/researcher/SOUL.md) | Identifica o repositório, as dependências e as evidências do ticket em modo de leitura. |
 | [Planner](bots/planner/SOUL.md) | Propõe a especificação, os critérios de aceite e o plano de execução. |
 | [Developer](bots/developer/SOUL.md) | Implementa e testa o plano aprovado. Quando autorizado, mantém o PR e anexa as evidências. |
