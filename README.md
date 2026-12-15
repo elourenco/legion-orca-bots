@@ -1,0 +1,65 @@
+![Legion Orca Bots](docs/assets/banner.svg)
+
+# Legion Orca Bots
+
+Sete perfis para trabalhar no Orca a partir de um ticket, uma ideia ou um pull request. O **Orchestrator** coordena os bots até a etapa que você pediu. Dá para parar na triagem, pedir um plano ou acompanhar a implementação até os testes e a revisão.
+
+O pacote inclui os prompts, cinco skills e um instalador local em Python. O Orca executa os bots. O instalador copia os arquivos dos perfis para bots já cadastrados.
+
+[Instalação e acessos](docs/instalacao.md) · [Perfis dos bots](#perfis-dos-bots) · [Fluxo de trabalho](#fluxo-de-trabalho) · [Primeira triagem](#primeira-triagem)
+
+## Como começar
+
+Para conhecer os perfis, baixe o projeto e abra [Referencia.html](Referencia.html) no navegador. A página funciona offline e permite personalizar e baixar cada prompt. As mudanças ficam na aba aberta.
+
+Para gerar os sete perfis sem alterar o Orca, use Python 3.9 ou superior na raiz do projeto. Escolha uma pasta de saída que ainda não exista.
+
+```sh
+python3 instalar.py --gerar meus-perfis
+```
+
+Para instalar, personalize [config.json](config.json), cadastre os bots no Orca e siga o [guia de instalação](docs/instalacao.md). O guia cobre a simulação, o backup, a verificação e os acessos de cada bot.
+
+## Fluxo de trabalho
+
+![O Researcher investiga e o Planner propõe o plano. Após sua aprovação, o Developer implementa, o Technical Writer documenta e o Developer integra. QA Engineer e Reviewer avaliam a mesma revisão em paralelo. O Orchestrator reúne os resultados.](docs/assets/fluxo.svg)
+
+[Abrir o diagrama em tamanho original](docs/assets/fluxo.svg) · [Consultar a fonte HTML](docs/fluxo.html)
+
+- **Você aprova o plano** antes da implementação. Se o escopo mudar, o Orchestrator devolve a decisão ao Planner.
+- **Só um bot escreve por vez na worktree.** O Developer libera a escrita para o Technical Writer e depois integra a documentação à revisão.
+- **QA e revisão usam o mesmo SHA ou diff.** Se houver uma correção, o responsável repete as verificações afetadas e registra a nova revisão. O Orchestrator confere os dois pareceres antes de concluir.
+
+Publicar a branch ou abrir um PR em rascunho exige autorização. Merge, deploy, transições no Jira e reviews formais também dependem de um pedido explícito.
+
+## Perfis dos bots
+
+| Perfil | O que entrega |
+| --- | --- |
+| [Orchestrator](bots/orchestrator/SOUL.md) | Coordena os repasses e reúne a revisão final, os resultados de CI e as pendências. |
+| [Researcher](bots/researcher/SOUL.md) | Identifica o repositório, as dependências e as evidências do ticket em modo de leitura. |
+| [Planner](bots/planner/SOUL.md) | Propõe a especificação, os critérios de aceite e o plano de execução. |
+| [Developer](bots/developer/SOUL.md) | Implementa e testa o plano aprovado. Quando autorizado, mantém o PR e anexa as evidências. |
+| [Technical Writer](bots/technical-writer/SOUL.md) | Atualiza `docs/` em inglês ou explica por que a mudança dispensa documentação. |
+| [QA Engineer](bots/qa-engineer/SOUL.md) | Verifica cada critério de aceite e identifica lacunas na automação. |
+| [Reviewer](bots/reviewer/SOUL.md) | Revisa o diff contra a especificação e aponta riscos e bloqueios com arquivo e linha. |
+
+## Primeira triagem
+
+No grupo do Orca, envie o pedido ao Orchestrator. Troque `PROJ-123` por um ticket conhecido.
+
+> Investigue PROJ-123 com o Researcher. Aguarde a resposta final e me diga qual repositório está envolvido, quais fontes vocês consultaram e o que falta confirmar. Pare antes do planejamento.
+
+Se faltar uma resposta, confira se o bot recebeu a mensagem antes de reenviar. O recibo confirma a entrega da pergunta. A etapa termina quando o bot responde com o resultado ou informa o bloqueio.
+
+## Como adaptar o projeto
+
+| Arquivo | Quando alterar |
+| --- | --- |
+| [config.json](config.json) | Para definir o workspace, os repositórios, o grupo e as skills de cada perfil. |
+| [bots/](bots/) | Para ajustar as instruções de cada bot em `SOUL.md`. O instalador substitui campos como `{{workspace}}`. |
+| [skills/](skills/) | Para editar as skills distribuídas com os perfis. |
+| [instalar.py](instalar.py) | Para consultar como o instalador localiza, copia e compara os arquivos. |
+| [Referencia.html](Referencia.html) | Para atualizar a cópia offline dos perfis. Os dados da página são independentes do instalador. |
+
+Todos os perfis usam [humanizer](skills/humanizer/SKILL.md). O Orchestrator também usa [i-have-adhd](skills/i-have-adhd/SKILL.md), o Planner combina [grill-me](skills/grill-me/SKILL.md) com [grilling](skills/grilling/SKILL.md) e o Reviewer usa [code-review](skills/code-review/SKILL.md). Consulte os [créditos e as licenças das skills](skills/NOTICE.md).

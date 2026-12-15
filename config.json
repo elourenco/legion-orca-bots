@@ -1,0 +1,145 @@
+{
+  "orca": "1.4.310",
+  "config": {
+    "pessoa": "responsável",
+    "grupo": "Legion",
+    "projeto": "Exemplo",
+    "workspace": "~/Workspace/Exemplo",
+    "organizacao": "org-exemplo",
+    "prefixo": "feature/",
+    "ui": "web-app",
+    "automacao": "testes-e2e"
+  },
+  "bots": [
+    {
+      "chave": "orchestrator",
+      "nome": "Orchestrator",
+      "funcao": "Coordena o grupo e confere as entregas de cada etapa.",
+      "agente": "copilot",
+      "modelo": "claude-haiku-5.5",
+      "esforco": null,
+      "avatar": "mascot:F1",
+      "skills": [
+        "humanizer",
+        "i-have-adhd"
+      ],
+      "mcp": [],
+      "herdar_mcp": false
+    },
+    {
+      "chave": "researcher",
+      "nome": "Researcher",
+      "funcao": "Investiga tickets, PRs e código em modo de leitura.",
+      "agente": "copilot",
+      "modelo": "claude-haiku-5.5",
+      "esforco": "medium",
+      "avatar": "mascot:D1",
+      "skills": [
+        "humanizer"
+      ],
+      "mcp": [
+        "Jira",
+        "GitHub",
+        "codegraph"
+      ],
+      "herdar_mcp": false,
+      "github_leitura": true,
+      "github_toolsets": "repos,pull_requests"
+    },
+    {
+      "chave": "planner",
+      "nome": "Planner",
+      "funcao": "Prepara a especificação e o plano para aprovação.",
+      "agente": "copilot",
+      "modelo": "gpt-6.3-astra",
+      "esforco": "high",
+      "avatar": "mascot:Q1",
+      "skills": [
+        "humanizer",
+        "grill-me",
+        "grilling"
+      ],
+      "mcp": [
+        "Jira",
+        "GitHub",
+        "codegraph",
+        "context7"
+      ],
+      "herdar_mcp": true,
+      "github_leitura": true,
+      "github_toolsets": "repos,pull_requests,actions"
+    },
+    {
+      "chave": "developer",
+      "nome": "Developer",
+      "funcao": "Implementa o plano aprovado e cuida do draft PR quando autorizado.",
+      "agente": "copilot",
+      "modelo": "claude-opus-5.5",
+      "esforco": "medium",
+      "avatar": "mascot:H2",
+      "skills": [
+        "humanizer"
+      ],
+      "mcp": [
+        "GitHub",
+        "context7"
+      ],
+      "herdar_mcp": false,
+      "github_leitura": false,
+      "github_toolsets": "repos,pull_requests,actions"
+    },
+    {
+      "chave": "technical-writer",
+      "nome": "Technical Writer",
+      "funcao": "Atualiza a documentação em inglês na pasta docs/.",
+      "agente": "copilot",
+      "modelo": null,
+      "esforco": null,
+      "avatar": "mascot:G1",
+      "skills": [
+        "humanizer"
+      ],
+      "mcp": [],
+      "herdar_mcp": false
+    },
+    {
+      "chave": "qa-engineer",
+      "nome": "QA Engineer",
+      "funcao": "Testa os critérios de aceite e registra evidências por revisão.",
+      "agente": "grok",
+      "modelo": null,
+      "esforco": null,
+      "avatar": "mascot:R3",
+      "skills": [
+        "humanizer"
+      ],
+      "mcp": [
+        "GitHub",
+        "codegraph",
+        "context7"
+      ],
+      "herdar_mcp": true,
+      "github_leitura": true,
+      "github_toolsets": "repos,pull_requests,actions"
+    },
+    {
+      "chave": "reviewer",
+      "nome": "Reviewer",
+      "funcao": "Revisa o diff e identifica riscos e regressões.",
+      "agente": "copilot",
+      "modelo": "claude-opus-5.5",
+      "esforco": "high",
+      "avatar": "mascot:O1",
+      "skills": [
+        "humanizer",
+        "code-review"
+      ],
+      "mcp": [
+        "GitHub"
+      ],
+      "herdar_mcp": false,
+      "github_leitura": true,
+      "github_toolsets": "repos,pull_requests,actions"
+    }
+  ]
+}
