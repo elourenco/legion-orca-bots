@@ -1,0 +1,59 @@
+name: Pacote do Orca
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validar instalação
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/pacote.py v0.0.0
+      - run: bash scripts/testar-release.sh
+
+  release:
+    name: Publicar versão
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: orca-releases-main
+      queue: max
+    steps:
+      # Nunca use o head do PR neste job com permissão de escrita.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conferir o merge e testar o ZIP
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          [[ "$MERGE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$MERGE_SHA" HEAD
+          git checkout --detach "$MERGE_SHA"
+          version=$(bash scripts/versao.sh)
+          python3 scripts/pacote.py "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publicar tag, ZIP e checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash scripts/publicar.sh "$VERSION"

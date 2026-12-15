@@ -10,7 +10,7 @@ O pacote inclui os prompts, cinco skills e um instalador local em Python. O Orca
 
 ## Como começar
 
-Para conhecer os perfis, baixe o projeto e abra [Referencia.html](Referencia.html) no navegador. A página funciona offline e permite personalizar e baixar cada prompt. As mudanças ficam na aba aberta.
+Baixe o ZIP de instalação na [release mais recente](https://github.com/elourenco/legion-orca-bots/releases/latest) e extraia a pasta inteira. Abra [Referencia.html](Referencia.html) no navegador para conhecer os perfis. A página funciona offline e permite personalizar e baixar cada prompt. As mudanças ficam na aba aberta.
 
 Para gerar os sete perfis sem alterar o Orca, use Python 3.9 ou superior na raiz do projeto. Escolha uma pasta de saída que ainda não exista.
 
@@ -63,3 +63,16 @@ Se faltar uma resposta, confira se o bot recebeu a mensagem antes de reenviar. O
 | [Referencia.html](Referencia.html) | Para atualizar a cópia offline dos perfis. Os dados da página são independentes do instalador. |
 
 Todos os perfis usam [humanizer](skills/humanizer/SKILL.md). O Orchestrator também usa [i-have-adhd](skills/i-have-adhd/SKILL.md), o Planner combina [grill-me](skills/grill-me/SKILL.md) com [grilling](skills/grilling/SKILL.md) e o Reviewer usa [code-review](skills/code-review/SKILL.md). Consulte os [créditos e as licenças das skills](skills/NOTICE.md).
+
+## Publicação de versões
+
+O [GitHub Actions](https://github.com/elourenco/legion-orca-bots/actions/workflows/orca.yml) testa o ZIP nos PRs para a `main` e nos pushes para essa branch. Só o merge de um PR na `main` inicia a publicação. Cada merge incrementa o patch da maior tag estável `vX.Y.Z` e usa o commit integrado para montar o pacote.
+
+O job de publicação roda em fila. Ele testa a instalação em uma pasta temporária, cria a tag e envia o ZIP e o SHA-256 para um rascunho. Se o envio falhar, reexecute o job **Publicar versão** no mesmo evento. Ele reutiliza a tag e o rascunho da revisão e preserva releases já publicadas.
+
+Os scripts de publicação ficam no repositório Git. Para testá-los, execute os comandos abaixo na raiz do clone. O primeiro gera o pacote do último commit em `dist/`. O segundo simula a publicação sem acessar o GitHub.
+
+```sh
+python3 scripts/pacote.py v0.0.0
+bash scripts/testar-release.sh
+```
