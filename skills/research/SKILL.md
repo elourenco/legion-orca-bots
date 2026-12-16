@@ -1,0 +1,15 @@
+---
+name: research
+description: Investigar uma pergunta técnica com fontes primárias e devolver evidências ao solicitante em modo de leitura.
+---
+
+# Pesquisa técnica
+
+Delimite a pergunta e o tipo de prova necessário. Separe comportamento esperado, implementação e comportamento observado. Antes de perguntar, consulte as decisões do projeto, a especificação e os testes relevantes.
+
+- Para contratos, confira o produtor e pelo menos um consumidor real. Para dependências externas, obtenha a versão no lockfile ou no artefato usado. Consulte Context7 com termos públicos e a versão, depois confira a documentação oficial correspondente. Não inclua nomes internos, código do projeto ou incidentes na consulta.
+- Para uma mudança histórica, verifique o diff, a base e a revisão de destino. Busque reversões e alterações posteriores. Um PR integrado não comprova deploy. Para afirmar que uma correção chegou ao ambiente, vincule release ou build ao commit publicado.
+- Para cada conclusão relevante, registre o caminho e a linha no SHA examinado ou um link para a fonte. Registre ambiente e momento da consulta quando o dado puder mudar. Compare fontes divergentes usando a mesma revisão, versão e janela de tempo.
+- Consulte fontes independentes em paralelo quando houver benefício. Evite leituras amplas, resultados duplicados e consultas caras sem um objetivo. Em caso de limite de requisições, respeite o prazo informado e prossiga com fontes independentes.
+
+Entregue a resposta na conversa, com evidência contrária e lacunas que possam mudar a decisão. Não grave relatórios nem inicie agentes adicionais.

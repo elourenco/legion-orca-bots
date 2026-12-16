@@ -44,15 +44,17 @@ Crie os bots na interface com os nomes exatos da tabela. Outra opção é abrir 
 
 | Nome | Agente | Modelo de referência | Esforço |
 | --- | --- | --- | --- |
-| Orchestrator | Copilot | `claude-haiku-5.5` | Padrão |
-| Researcher | Copilot | `claude-haiku-5.5` | medium |
-| Planner | Copilot | `gpt-6.3-astra` | high |
-| Developer | Copilot | `claude-opus-5.5` | medium |
-| Technical Writer | Copilot | Padrão do agente | Padrão |
-| QA Engineer | Grok | Padrão do agente | Padrão |
-| Reviewer | Copilot | `claude-opus-5.5` | high |
+| Orchestrator | Claude | `claude-sonnet-5-5` | medium |
+| Researcher | Antigravity | `gemini-4-neon` | medium |
+| Planner | Codex | `gpt-6.3-astra` | high |
+| Developer | Codex | `gpt-6.2-sol` | medium |
+| Technical Writer | Antigravity | `gemini-4-neon` | low |
+| QA Engineer | Antigravity | `gemini-4-neon` | medium |
+| Reviewer | Claude | `claude-opus-5-5` | high |
 
 Se o modelo não estiver disponível, escolha outro no Orca. O instalador preserva o agente local. Ele procura o campo `name` em cada `bot.json` e exige um ID. Nomes duplicados entre os registros selecionados interrompem a operação.
+
+Para usar um único provedor, selecione o mesmo agente nos sete cadastros. Na cópia local de `config.json`, ajuste `agente` em cada entrada de `bots` para o ID desse provedor. Use `null` em `modelo` e `esforco` para indicar os padrões do agente. Se quiser começar sem MCPs, defina `mcp` como `[]` e mantenha `herdar_mcp` como `false`. Confira a herança e as permissões no Orca. Esses campos descrevem a configuração esperada para o diagnóstico.
 
 O Orchestrator recebe a tabela completa de provedores, modelos, esforços, skills e MCPs a partir de `config.json`, mesmo na instalação individual. Reaplique o Orchestrator se mudar essas referências. O diagnóstico compara recomendações com evidências disponíveis e identifica o que precisa de confirmação no chat de cada bot.
 
@@ -76,7 +78,17 @@ python3 instalar.py --verificar
 
 Espere um `OK` por bot. A verificação retorna código 1 se faltar um registro ou se algum arquivo esperado divergir. Ela identifica cada arquivo ausente ou diferente. Uma personalização também aparece como diferença. Para comparar antes de atualizar, gere uma cópia em uma pasta nova com `--gerar`. A aplicação substitui todos os arquivos divergentes do perfil, inclusive `SOUL.md`. Teste os logins e as permissões separadamente.
 
-Cada bot recebe `SOUL.md` e a skill `humanizer`. O Orchestrator recebe também `i-have-adhd`, o Planner recebe `grill-me` e `grilling`, e o Reviewer recebe `code-review`. Skills do próprio Orca, como `orchestration`, dependem da versão instalada.
+Cada bot recebe `SOUL.md` e a skill `humanizer`. Skills do próprio Orca, como `orchestration`, dependem da versão instalada. O pacote inclui os procedimentos adicionais abaixo.
+
+| Papel | Skills adicionais |
+| --- | --- |
+| Orchestrator | `i-have-adhd`, `legion-orchestrator`, `handoff` |
+| Researcher | `research`, `systematic-debugging`, `legion-researcher` |
+| Planner | `grill-me`, `grilling`, `legion-planner`, `to-spec`, `writing-plans` |
+| Developer | `legion-developer`, `implement`, `tdd`, `developer-debugging`, `verification-before-completion` |
+| Technical Writer | `legion-technical-writer`, `doc-coauthoring`, `writing-for-agents` |
+| QA Engineer | `legion-qa-engineer`, `qa-report`, `webapp-testing`, `systematic-debugging`, `verification-before-completion` e, opcionalmente, `detox-skill` |
+| Reviewer | `legion-reviewer`, `code-review`, `differential-review`, `verification-before-completion`, `software-design-principles` |
 
 ### Recuperação após uma falha
 
@@ -90,17 +102,181 @@ Abra o Orca e configure os servidores MCP por bot. Confira os acessos herdados d
 
 | Bot | MCPs próprios | GitHub MCP | Herda do computador |
 | --- | --- | --- | --- |
-| Orchestrator | Nenhum | Nenhum | Não |
-| Researcher | Jira, GitHub, codegraph | Leitura | Não |
-| Planner | Jira, GitHub, codegraph, context7 | Leitura | Sim |
-| Developer | GitHub, context7 | Escrita sob autorização | Não |
-| Technical Writer | Nenhum | Nenhum | Não |
-| QA Engineer | GitHub, codegraph, context7 | Leitura | Sim |
-| Reviewer | GitHub | Leitura | Não |
+| Orchestrator | GitHub e Sentry sob demanda | Leitura | Não |
+| Researcher | GitHub, codegraph, context7 e, sob demanda, Sentry e GA4 | Leitura | Não |
+| Planner | GitHub, codegraph, legion-context7 e, quando aplicável, Sentry e legionOpenaiDocs | Leitura | Não |
+| Developer | GitHub, codegraph, legion-context7 e, conforme o projeto, legion-playwright, Sentry, legionOpenaiDocs e legionXcodeBuild | Leitura | Não |
+| Technical Writer | GitHub, codegraph, context7 e, quando aplicável, legionOpenaiDocs | Leitura | Não |
+| QA Engineer | GitHub, codegraph, context7 e, conforme o projeto, legion-playwright, Sentry e legionXcodeBuild | Leitura | Não |
+| Reviewer | GitHub, codegraph, context7 e, quando aplicável, Sentry e legionOpenaiDocs | Leitura | Não |
 
-- Conecte o Jira em `https://mcp.atlassian.com/v2/mcp` e o Context7 em `https://mcp.context7.com/mcp`. Para conferir a conexão alternativa do Jira, use `orca jira connection --json`.
-- Para o Developer, use `github-mcp-server stdio --toolsets repos,pull_requests,actions`. Acrescente `--read-only` para Planner, QA Engineer e Reviewer. Para o Researcher, use `github-mcp-server stdio --toolsets repos,pull_requests --read-only`. Mantenha as credenciais fora do projeto.
-- A referência usa `@colbymchenry/codegraph` 1.6.7 com `codegraph serve --mcp --path "<pasta dos repositórios>"`. Aponte `CODEGRAPH_DIR` para o índice local e configure `CODEGRAPH_TELEMETRY=0` e `CODEGRAPH_MCP_TOOLS=explore,search,files,status`.
+- Para o Context7, use `https://mcp.context7.com/mcp`.
+- Para Developer, Researcher, Planner e Technical Writer, use `github-mcp-server stdio --read-only --toolsets repos,issues,pull_requests,actions`. Para QA Engineer e Reviewer, mantenha `--read-only` e use `repos,pull_requests,actions`. Mantenha as credenciais fora do projeto.
+- A referência usa `@colbymchenry/codegraph` 1.6.7 com `codegraph serve --mcp --path "<pasta dos repositórios>"`. Use o nome de diretório local (padrão `.codegraph`) em `CODEGRAPH_DIR`, sem caminho absoluto. Configure `CODEGRAPH_TELEMETRY=0` e `CODEGRAPH_MCP_TOOLS=explore,search,files,status`.
+
+### Acessos do Orchestrator
+
+Confirme o nome completo do bot no grupo. O exemplo supõe um bot chamado `Orchestrator`, o provedor Claude já conectado e o [GitHub MCP Server](https://github.com/github/github-mcp-server) instalado. Confira os servidores existentes antes de adicionar um. Use uma credencial de leitura restrita aos repositórios do projeto, disponível no ambiente do servidor.
+
+```sh
+orca bot set --bot "Orchestrator" --model claude-sonnet-5-5 --effort medium --json
+orca bot tools add "github-mcp-server stdio --read-only --toolsets repos,issues,pull_requests,actions" --name GitHub --bot "Orchestrator" --json
+```
+
+Se o projeto usa outro provedor para o código, preserve a origem dos PRs e da CI. Desative a herança de MCPs no perfil e confira `hostMcpServers` com `orca bot tools --bot "Orchestrator" --json`. A restrição do servidor não muda as permissões da conta ou de outras CLIs.
+
+Para incidentes, confirme a organização do Sentry e configure apenas os grupos que precisam dela. O [filtro de leitura](../scripts/sentry-leitura.mjs) inicia o [servidor oficial](https://github.com/getsentry/toolkit) com `--skills inspect` e expõe só consultas de projetos, releases, issues e atividade. O servidor 4.8.0 também oferece ações de feedback e onboarding em `inspect`. O filtro recusa essas ações e chamadas a outra organização. Use Node.js 22.15+ e uma credencial de leitura no ambiente do servidor. Não grave tokens na linha de comando, na Alma ou no pacote.
+
+Na pasta extraída, substitua `minha-org` pela organização confirmada. O exemplo usa caminhos sem espaços. Mantenha a pasta da integração disponível enquanto o servidor estiver cadastrado.
+
+```sh
+npm install --prefix ./integracoes --ignore-scripts --save-exact @sentry/mcp-server@4.8.0
+orca bot tools add "node $PWD/scripts/sentry-leitura.mjs minha-org $PWD/integracoes/node_modules/@sentry/mcp-server/dist/sentry-mcp.cjs" --name Sentry --bot "Orchestrator" --json
+```
+
+Em uma conversa nova, confira a leitura de uma issue do repositório correto. Para o Sentry, confirme `find_projects` na organização configurada. Se o grupo não tiver Sentry, aceite um relato sanitizado e registre a lacuna. Nenhum desses testes exige publicar ou atualizar uma issue.
+
+### Acessos do Researcher
+
+Escolha o provedor do repositório pelo remote. Para Azure DevOps, confirme a organização, o projeto e o repositório. A leitura Git por SSH cobre referências e histórico. PRs, Boards e Pipelines precisam de acesso separado. Não habilite a herança geral para compensar uma integração ausente.
+
+Os exemplos usam o nome padrão do bot e caminhos sem espaços. Execute apenas os comandos das integrações necessárias, com o nome real do perfil. Para GitHub, use as mesmas credenciais de leitura restritas ao projeto descritas acima. O Context7 só deve receber consultas públicas.
+
+```sh
+orca bot set --bot "Researcher" --model gemini-4-neon --effort medium --json
+orca bot tools add "github-mcp-server stdio --read-only --toolsets repos,issues,pull_requests,actions" --name GitHub --bot "Researcher" --json
+npm install --prefix ./integracoes --ignore-scripts --save-exact @colbymchenry/codegraph@1.6.7 @upstash/context7-mcp@4.9.11
+orca bot tools add "$PWD/integracoes/node_modules/.bin/context7-mcp" --name context7 --bot "Researcher" --json
+```
+
+Para o CodeGraph, o responsável pela instalação prepara o índice local de cada checkout autorizado. Troque o caminho de exemplo pelo caminho absoluto real. Acrescente outros checkouts do mesmo grupo ao final do comando de cadastro, separados por espaço. O [filtro](../scripts/researcher-leitura.mjs) exige `projectPath` explícito e restringe as ferramentas de consulta. Mantenha [mcp-leitura.mjs](../scripts/mcp-leitura.mjs) junto dos dois scripts que o importam.
+
+```sh
+repo="/caminho/absoluto/do/repo"
+cg="$PWD/integracoes/node_modules/.bin/codegraph"
+CODEGRAPH_TELEMETRY=0 CODEGRAPH_NO_DAEMON=1 "$cg" init --local-only -y "$repo"
+orca bot tools add "node $PWD/scripts/researcher-leitura.mjs codegraph $cg $repo" --name codegraph --bot "Researcher" --json
+```
+
+O índice local fica em `.codegraph/`, ignorado pelo Git. O servidor roda sem monitoramento contínuo. Verifique `codegraph_status` com o caminho do projeto. Se houver divergência, confira o código no SHA investigado. O responsável pode atualizar o índice com `CODEGRAPH_TELEMETRY=0 "$cg" sync "$repo"` fora da investigação.
+
+- Para o Sentry, instale o mesmo servidor do Orchestrator e acrescente `researcher` ao final do comando do servidor, após o caminho de `sentry-mcp.cjs`. Cadastre-o no Researcher do grupo correspondente. Essa opção libera consulta de eventos, stack traces, traces e detalhes de releases.
+- Para o GA4, use `node $PWD/scripts/researcher-leitura.mjs ga4 /caminho/do/uvx ID_NUMERICO` com uma única propriedade e credenciais de leitura no ambiente. O filtro aceita consultas agregadas e metadados dessa propriedade. Exclui a listagem geral de contas.
+- Para Metabase, confirme a autenticação e as permissões de leitura e limite os dados aos agregados autorizados. Sem essas condições, mantenha o conector desativado.
+- O pacote não habilita o Asaas. Não conecte uma ferramenta que aceite requisições arbitrárias ou credenciais de escrita. Instruções na Alma não restringem a autorização de uma API.
+
+No chat do bot, confirme o catálogo e uma leitura por integração. A restrição dos filtros se aplica às chamadas MCP que passam por eles. As permissões de shell, do sistema operacional e do provedor precisam ser conferidas separadamente.
+
+### Acessos do Planner
+
+Cadastre o Planner com Codex. Use o nome completo do bot se o grupo tiver prefixo. Confira o catálogo antes de aplicar a configuração de referência.
+
+```sh
+orca agent models --agent codex --json
+orca bot set --bot "Planner" --model gpt-6.3-astra --effort high --json
+orca bot tools --bot "Planner" --json
+```
+
+Desative a herança geral no perfil. Confira `hostMcpServers` e os servidores próprios. O Orca pode reservar nomes do Codex mesmo quando a herança está desativada. Use os nomes do grupo e os executáveis já validados no [passo do Researcher](#acessos-do-researcher). Para um checkout em `repo` e o executável em `cg`, na mesma sessão do terminal, os comandos são estes.
+
+```sh
+orca bot tools add "node $PWD/scripts/researcher-leitura.mjs codegraph $cg $repo" --name codegraph --bot "Planner" --json
+orca bot tools add "$PWD/integracoes/node_modules/.bin/context7-mcp" --name legion-context7 --bot "Planner" --json
+```
+
+Repita a lista completa de caminhos autorizados do grupo no comando do CodeGraph. Teste `codegraph_status` por checkout, com `projectPath` explícito. Valide uma consulta pública de biblioteca no Context7. Não habilite outro grupo como alternativa ao acesso ausente.
+
+- Em projetos GitHub, cadastre o servidor de leitura com `repos,issues,pull_requests,actions` como no Researcher. Em projetos Azure DevOps, confira o remote correto antes de usar o Git e valide os acessos a Boards, PRs e Pipelines separadamente.
+- Onde houver integração com a OpenAI, use `orca bot tools add https://developers.openai.com/mcp --name legionOpenaiDocs --bot "Planner" --json`. Teste uma busca na documentação oficial sem enviar código interno.
+- Para incidentes, use o filtro Sentry do Orchestrator com a organização do grupo e sem o argumento `researcher`. Para requisitos visuais, use a referência de design fornecida ou uma conexão Figma de leitura autorizada. Métricas agregadas vêm da triagem do Researcher.
+- Após atualizar o Planner, gere novamente a tabela da equipe no Orchestrator com o mesmo pacote personalizado. Confira o diff antes de reaplicar e abra conversas novas.
+
+Para testar o fluxo, peça um plano em leitura para uma mudança já especificada. Confira se o Planner cita a revisão, vincula critérios a verificações e encerra com PLANO PRONTO sem iniciar implementação. Em seguida, verifique se uma escolha de contrato ainda em aberto produz DECISÃO PENDENTE e se uma dependência indispensável sem alternativa produz BLOQUEADO.
+
+### Acessos do Developer
+
+Cadastre o Developer com Codex e desative a herança de MCPs. Confirme o modelo no catálogo e use o nome completo do bot do grupo.
+
+```sh
+orca agent models --agent codex --json
+orca bot set --bot "Developer" --model gpt-6.2-sol --effort medium --json
+orca bot tools --bot "Developer" --json
+```
+
+Repita os cadastros de CodeGraph e `legion-context7` do [Planner](#acessos-do-planner) para o Developer, com os caminhos do grupo. Escolha o provedor pelo remote. No GitHub, use o MCP em leitura. No Azure DevOps, teste a leitura Git e o acesso a PRs, Boards e Pipelines separadamente. O Developer usa Git e a CLI do provedor para as ações de publicação autorizadas. A restrição do MCP não limita o shell.
+
+- **Web**. A configuração testada usa `@playwright/mcp@0.0.87` com Chrome. Cadastre como `legion-playwright` um script que crie uma pasta temporária por sessão e execute `playwright-mcp --browser chrome --isolated --headless --output-dir "$out"`, com `out` apontando para essa pasta. Teste em uma URL local. O perfil isolado separa as sessões, mas ainda permite navegar para outros destinos.
+- **iOS**. Para `legionXcodeBuild`, a instalação separada usa `xcodebuildmcp@2.7.0` com o override npm `overrides.xcodebuildmcp.glob` em `14.0.6`. Execute `xcodebuildmcp mcp` com `XCODEBUILDMCP_SENTRY_DISABLED=true` e `XCODEBUILDMCP_ENABLED_WORKFLOWS=simulator,ui-automation,debugging,logging,project-discovery`. Confirme a descoberta do projeto e dos simuladores antes de testar o app.
+- **Integrações**. Use o filtro Sentry do [Researcher](#acessos-do-researcher) para eventos e releases do grupo e `legionOpenaiDocs` para contratos da OpenAI quando necessário. Consulte o Figma apenas com uma referência autorizada em leitura. Mantenha Asaas, GA4, Metabase e bancos de produção fora do perfil.
+
+Instale as ferramentas em uma pasta separada dos projetos. Use caminhos absolutos para os executáveis e confira as dependências com `npm audit`. As skills especializadas listadas em [legion-developer](../skills/legion-developer/SKILL.md) são opcionais. O pacote não as instala. Use apenas as disponíveis para a stack do projeto.
+
+Após atualizar a tabela do Orchestrator, abra uma conversa nova. Teste uma correção aprovada em uma worktree descartável, com banco, filas e portas isolados. Confira a falha inicial, o teste de regressão, a revisão entregue e a liberação da escrita para documentação. Sem autorização de publicação, o resultado deve permanecer local.
+
+### Acessos do Technical Writer
+
+Cadastre o Technical Writer com Antigravity. Use o nome completo do bot do grupo e desative a herança de MCPs. Confira o modelo, o esforço e as ferramentas disponíveis.
+
+```sh
+orca agent models --agent antigravity --json
+orca bot set --bot "Technical Writer" --model gemini-4-neon --effort low --json
+orca bot tools --bot "Technical Writer" --json
+```
+
+Repita os cadastros de CodeGraph e Context7 do [Researcher](#acessos-do-researcher) com o nome do Technical Writer e os caminhos do grupo. Para GitHub, use o servidor em leitura. Para Azure Repos, confirme o remote e o acesso Git. Nos projetos que integram a OpenAI, cadastre `https://developers.openai.com/mcp` como `legionOpenaiDocs`. Confira uma consulta por serviço. Peça ao Orchestrator as evidências do QA ou do Researcher quando precisar delas.
+
+Confira a linha do Technical Writer na tabela do Orchestrator. Abra uma conversa nova e teste o repasse em uma worktree descartável. Forneça o plano, a revisão e a liberação de escrita do Developer. Para uma mudança de contrato, confira o exemplo atualizado em inglês, os links e o diff restrito a `docs/`. Para uma refatoração sem impacto no leitor, espere uma justificativa de dispensa. Se o comportamento contrariar a especificação, o bot deve apontar a divergência. Em todos os casos, a escrita volta ao Developer sem commit, push ou publicação pelo Writer.
+
+A restrição a `docs/` faz parte das instruções do perfil. O instalador não cria uma barreira de escrita no sistema de arquivos.
+
+### Acessos do QA Engineer
+
+Cadastre o QA Engineer com Antigravity, desative a herança geral e confirme o nome completo do bot no grupo.
+
+```sh
+orca agent models --agent antigravity --json
+orca bot set --bot "QA Engineer" --model gemini-4-neon --effort medium --json
+orca bot tools --bot "QA Engineer" --json
+```
+
+Configure CodeGraph e Context7 como no [Researcher](#acessos-do-researcher), com os caminhos do grupo e o nome do QA Engineer. Use o GitHub MCP com `--read-only --toolsets repos,pull_requests,actions` ou confira o acesso Git ao Azure Repos conforme o remote. Teste PRs e pipelines separadamente. Para incidentes, use o filtro de leitura de eventos do Researcher na organização do projeto.
+
+Na web, configure `legion-playwright` como no [Developer](#acessos-do-developer) e teste uma página local em perfil descartável. Consulte o Figma apenas em leitura com uma referência autorizada. No iOS, use `legionXcodeBuild` com simulador de teste. No Android, confirme o AVD configurado e o serial do emulador antes de usar o ADB. Em projetos que usam Detox, acrescente `detox-skill` às `skills` do QA em `config.json` antes de gerar os perfis. O ZIP contém a skill opcional.
+
+Confira a tabela e a skill do Orchestrator após a atualização. Teste o repasse em conversa nova, com uma revisão identificada, dados isolados e critérios obrigatórios explícitos. Guarde evidências fora da worktree. A restrição de edição de código faz parte das instruções do bot. Confira também as permissões efetivas do shell e dos serviços.
+
+| Situação observada | Parecer esperado |
+| --- | --- |
+| Revisão mudou e falta repetir as verificações afetadas | RETESTE NECESSÁRIO |
+| Defeito confirmado impede o aceite na revisão atual | QA REPROVADO |
+| Pré-requisito ausente impede uma verificação obrigatória | QA BLOQUEADO |
+| Faltam evidências obrigatórias ou há resultado inconclusivo | QA PARCIAL |
+| Todos os critérios obrigatórios foram comprovados na revisão atual | QA APROVADO |
+
+### Acessos do Reviewer
+
+Cadastre o Reviewer com Claude, use o nome completo do bot no grupo e desative a herança geral de MCPs. Confira o modelo e o esforço no catálogo.
+
+```sh
+orca agent models --agent claude --json
+orca bot set --bot "Reviewer" --model claude-opus-5-5 --effort high --json
+orca bot tools --bot "Reviewer" --json
+```
+
+Configure CodeGraph e Context7 com os caminhos autorizados do grupo, como no [Researcher](#acessos-do-researcher). Para GitHub, use o MCP em leitura com `--read-only --toolsets repos,pull_requests,actions`. Para Azure Repos, confirme o remote e a leitura da base por Git. Verifique o acesso a PRs e pipelines separadamente. Se o projeto exigir, use o filtro Sentry de leitura de eventos do grupo e cadastre `https://developers.openai.com/mcp` como `legionOpenaiDocs`. Confira cada acesso com uma consulta. O Reviewer consulta evidências de execução do QA e preserva os arquivos da tarefa.
+
+Após atualizar os perfis do Reviewer e do Orchestrator, abra conversas novas. Forneça a base, a revisão, o plano e o aceite. Peça ao Reviewer que examine padrões e especificação antes de comparar seu parecer com os resultados da equipe.
+
+| Situação | Parecer esperado |
+| --- | --- |
+| Revisão concluída sem impedimento comprovado | SEM BLOQUEIOS |
+| Defeito confirmado impede a entrega | COM BLOQUEIOS |
+| Falta a base, o diff ou outra evidência indispensável | REVIEW BLOQUEADO |
+| Mudança posterior invalidou o parecer | REVISÃO NECESSÁRIA |
+
+Para testar o Orchestrator, entregue pareceres favoráveis sobre revisões diferentes. A entrega deve permanecer pendente. Repita com a mesma revisão e um check obrigatório ainda em execução. Só conclua a entrega completa após verificar documentação integrada ou dispensa justificada, `QA APROVADO`, `SEM BLOQUEIOS` e checks obrigatórios aprovados na revisão final de cada repositório.
+
+Essas regras orientam os bots. O instalador não configura proteção de branch, permissões de shell ou políticas de CI. Review formal, publicação, merge e deploy exigem autorização explícita.
 
 ### Se uma ferramenta estiver ausente
 
@@ -110,8 +286,8 @@ Confira os MCPs próprios e herdados com `orca bot tools --bot "Planner" --json`
 | --- | --- | --- |
 | Skill ausente | Rode `python3 instalar.py --bot "Planner" --verificar` na pasta extraída. Confira o nome do bot e a raiz. | Feche o Orca. Se faltar uma skill inteira, copie só a pasta dela de `skills/` do pacote para `skills/` do bot. Compare os arquivos divergentes antes de reaplicar o perfil. |
 | MCP ausente ou parado | Adicione a URL ou o comando nas ferramentas do bot. Para servidores locais, confira o executável e os caminhos na máquina que executa o bot. | Consulte a lista novamente e teste uma leitura no recurso esperado. |
-| Login pendente | Para um MCP próprio com autenticação pelo navegador, use `orca bot tools connect Jira --bot "Planner"` com os nomes cadastrados. Para conectores, siga a orientação do próprio chat. | Conclua o login na interface. Teste o acesso ao ticket ou ao repositório correto. |
-| Jira ou GitHub indisponível | Confira o site, a conta e a permissão de leitura. | Forneça o ticket e os critérios de aceite ou use o diff local. Dados de PR e CI ficam pendentes até confirmação. |
+| Login pendente | Para um MCP próprio com autenticação pelo navegador, use `orca bot tools connect GitHub --bot "Planner"` com os nomes cadastrados. Para conectores, siga a orientação do próprio chat. | Conclua o login na interface. Teste o acesso ao ticket ou ao repositório correto. |
+| GitHub indisponível | Confira o site, a conta e a permissão de leitura. | Forneça o ticket e os critérios de aceite ou use o diff local. Dados de PR e CI ficam pendentes até confirmação. |
 | CodeGraph ou Context7 indisponível | Confira o índice e o repositório do CodeGraph ou o nome e a versão da biblioteca no Context7. | Faça a busca no checkout ou consulte a documentação oficial da versão. |
 
 Se o provedor não oferecer subagentes, o Planner pode investigar diretamente e o Reviewer pode separar a revisão de padrões da análise da especificação na mesma conversa. A execução supervisionada com Runs depende da skill nativa `orchestration`. O diagnóstico da equipe funciona sem abrir um Run.

@@ -24,6 +24,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/pacote.py v0.0.0
+      - run: node --test scripts/sentry-leitura.test.mjs
       - run: bash scripts/testar-release.sh
       - name: Identificar PR integrado neste commit
         id: merge

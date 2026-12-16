@@ -15,110 +15,154 @@
       "chave": "orchestrator",
       "nome": "Orchestrator",
       "funcao": "Orienta a configuração da equipe e coordena as entregas.",
-      "agente": "copilot",
-      "modelo": "claude-haiku-5.5",
-      "esforco": null,
+      "agente": "claude",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
       "avatar": "mascot:F1",
       "skills": [
         "humanizer",
-        "i-have-adhd"
+        "i-have-adhd",
+        "legion-orchestrator",
+        "handoff"
       ],
-      "mcp": [],
-      "herdar_mcp": false
+      "mcp": [
+        "GitHub",
+        "Sentry (leitura sob demanda)"
+      ],
+      "herdar_mcp": false,
+      "github_leitura": true,
+      "github_toolsets": "repos,issues,pull_requests,actions"
     },
     {
       "chave": "researcher",
       "nome": "Researcher",
       "funcao": "Investiga tickets, PRs e código em modo de leitura.",
-      "agente": "copilot",
-      "modelo": "claude-haiku-5.5",
+      "agente": "antigravity",
+      "modelo": "gemini-4-neon",
       "esforco": "medium",
       "avatar": "mascot:D1",
       "skills": [
-        "humanizer"
+        "humanizer",
+        "research",
+        "systematic-debugging",
+        "legion-researcher"
       ],
       "mcp": [
-        "Jira",
         "GitHub",
-        "codegraph"
+        "codegraph",
+        "context7",
+        "Sentry (leitura sob demanda)",
+        "GA4 (leitura sob demanda)"
       ],
       "herdar_mcp": false,
       "github_leitura": true,
-      "github_toolsets": "repos,pull_requests"
+      "github_toolsets": "repos,issues,pull_requests,actions"
     },
     {
       "chave": "planner",
       "nome": "Planner",
       "funcao": "Prepara a especificação e o plano para aprovação.",
-      "agente": "copilot",
+      "agente": "codex",
       "modelo": "gpt-6.3-astra",
       "esforco": "high",
       "avatar": "mascot:Q1",
       "skills": [
         "humanizer",
         "grill-me",
-        "grilling"
+        "grilling",
+        "legion-planner",
+        "to-spec",
+        "writing-plans"
       ],
       "mcp": [
-        "Jira",
         "GitHub",
         "codegraph",
-        "context7"
+        "legion-context7",
+        "Sentry (leitura sob demanda)",
+        "legionOpenaiDocs"
       ],
-      "herdar_mcp": true,
+      "herdar_mcp": false,
       "github_leitura": true,
-      "github_toolsets": "repos,pull_requests,actions"
+      "github_toolsets": "repos,issues,pull_requests,actions"
     },
     {
       "chave": "developer",
       "nome": "Developer",
       "funcao": "Implementa o plano aprovado e cuida do draft PR quando autorizado.",
-      "agente": "copilot",
-      "modelo": "claude-opus-5.5",
+      "agente": "codex",
+      "modelo": "gpt-6.2-sol",
       "esforco": "medium",
       "avatar": "mascot:H2",
       "skills": [
-        "humanizer"
+        "humanizer",
+        "legion-developer",
+        "implement",
+        "tdd",
+        "developer-debugging",
+        "verification-before-completion"
       ],
       "mcp": [
         "GitHub",
-        "context7"
+        "codegraph",
+        "legion-context7",
+        "legion-playwright",
+        "Sentry (leitura sob demanda)",
+        "legionOpenaiDocs",
+        "legionXcodeBuild (iOS)"
       ],
       "herdar_mcp": false,
-      "github_leitura": false,
-      "github_toolsets": "repos,pull_requests,actions"
+      "github_leitura": true,
+      "github_toolsets": "repos,issues,pull_requests,actions"
     },
     {
       "chave": "technical-writer",
       "nome": "Technical Writer",
       "funcao": "Atualiza a documentação em inglês na pasta docs/.",
-      "agente": "copilot",
-      "modelo": null,
-      "esforco": null,
+      "agente": "antigravity",
+      "modelo": "gemini-4-neon",
+      "esforco": "low",
       "avatar": "mascot:G1",
       "skills": [
-        "humanizer"
+        "humanizer",
+        "legion-technical-writer",
+        "doc-coauthoring",
+        "writing-for-agents"
       ],
-      "mcp": [],
-      "herdar_mcp": false
+      "mcp": [
+        "GitHub",
+        "codegraph",
+        "context7",
+        "legionOpenaiDocs"
+      ],
+      "herdar_mcp": false,
+      "github_leitura": true,
+      "github_toolsets": "repos,issues,pull_requests,actions"
     },
     {
       "chave": "qa-engineer",
       "nome": "QA Engineer",
       "funcao": "Testa os critérios de aceite e registra evidências por revisão.",
-      "agente": "grok",
-      "modelo": null,
-      "esforco": null,
+      "agente": "antigravity",
+      "modelo": "gemini-4-neon",
+      "esforco": "medium",
       "avatar": "mascot:R3",
       "skills": [
-        "humanizer"
+        "humanizer",
+        "legion-qa-engineer",
+        "qa-report",
+        "webapp-testing",
+        "systematic-debugging",
+        "verification-before-completion"
       ],
       "mcp": [
         "GitHub",
         "codegraph",
-        "context7"
+        "context7",
+        "legion-playwright",
+        "Sentry (leitura sob demanda)",
+        "legionXcodeBuild (iOS)"
       ],
-      "herdar_mcp": true,
+      "herdar_mcp": false,
       "github_leitura": true,
       "github_toolsets": "repos,pull_requests,actions"
     },
@@ -126,16 +170,24 @@
       "chave": "reviewer",
       "nome": "Reviewer",
       "funcao": "Revisa o diff e identifica riscos e regressões.",
-      "agente": "copilot",
-      "modelo": "claude-opus-5.5",
+      "agente": "claude",
+      "modelo": "claude-opus-5-5",
       "esforco": "high",
       "avatar": "mascot:O1",
       "skills": [
         "humanizer",
-        "code-review"
+        "legion-reviewer",
+        "code-review",
+        "differential-review",
+        "verification-before-completion",
+        "software-design-principles"
       ],
       "mcp": [
-        "GitHub"
+        "GitHub",
+        "codegraph",
+        "context7",
+        "Sentry (leitura sob demanda)",
+        "legionOpenaiDocs"
       ],
       "herdar_mcp": false,
       "github_leitura": true,

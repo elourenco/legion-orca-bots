@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     "README.md", "Referencia.html", "config.json", "instalar.py",
     "docs/instalacao.md", "docs/fluxo.html", "docs/assets/fluxo.svg",
-    "docs/assets/banner.svg", "skills/NOTICE.md",
+    "docs/assets/banner.svg", "skills/NOTICE.md", "scripts/sentry-leitura.mjs",
+    "scripts/mcp-leitura.mjs", "scripts/researcher-leitura.mjs",
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
     ":(glob)skills/*/agents/openai.yaml",
 )
@@ -27,7 +28,7 @@ def git(*args):
 
 def validate(archive, folder):
     with tempfile.TemporaryDirectory() as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
         with ZipFile(archive) as package:
             for entry in package.infolist():
                 if not entry.filename.startswith(folder + "/") or ".." in Path(entry.filename).parts:
@@ -47,17 +48,20 @@ def validate(archive, folder):
         if embedded != dict(data, bots=profiles):
             raise ValueError("Atualize os dados de Referencia.html para corresponder aos perfis.")
 
-        registry = root / "bots"
-        for i, bot in enumerate(bots):
-            dest = registry / str(i)
-            dest.mkdir(parents=True)
-            meta = {"id": str(i), "name": bot["nome"], "agent": bot["agente"]}
-            (dest / "bot.json").write_text(json.dumps(meta), encoding="utf-8")
+        def create_registry(registry):
+            for i, bot in enumerate(bots):
+                dest = registry / str(i)
+                dest.mkdir(parents=True)
+                meta = {"id": str(i), "name": bot["nome"], "agent": bot["agente"]}
+                (dest / "bot.json").write_text(json.dumps(meta), encoding="utf-8")
+            return registry
+
+        registry = create_registry(root / "bots")
 
         def install(*args):
             return subprocess.check_output(
                 [sys.executable, "instalar.py", "--raiz", str(registry), *args],
-                cwd=project, text=True, env={**os.environ, "HOME": str(root)},
+                cwd=project, text=True, env={**os.environ, "HOME": str(root), "USERPROFILE": str(root)},
             )
 
         # O primeiro bot precisa orientar o cadastro dos demais sem depender deles.
@@ -70,6 +74,88 @@ def validate(archive, folder):
                         *bot["skills"], *bot["mcp"]]
             if not row or any(field not in row for field in expected):
                 raise ValueError(f"Diagnóstico incompleto para {bot['nome']}.")
+
+        for skill in ("legion-orchestrator", "handoff"):
+            path = f"skills/{skill}/SKILL.md"
+            if path not in prompt or not (root / "inicio/orchestrator" / path).is_file():
+                raise ValueError(f"Procedimento ausente do Orchestrator: {path}")
+        for service in ("mcp", "sentry", "researcher"):
+            if not (project / f"scripts/{service}-leitura.mjs").is_file():
+                raise ValueError(f"Filtro ausente do pacote: {service}")
+
+        def check_profile(key, name, skills):
+            destination = root / f"perfil-{key}"
+            install("--bot", name, "--gerar", str(destination))
+            profile = destination / key
+            soul = (profile / "SOUL.md").read_text(encoding="utf-8")
+            for skill in ("humanizer", *skills):
+                path = f"skills/{skill}/SKILL.md"
+                if path not in soul or not (profile / path).is_file():
+                    raise ValueError(f"Procedimento ausente do {name}: {path}")
+            return profile, soul
+
+        check_profile("researcher", "Researcher", ("research", "systematic-debugging", "legion-researcher"))
+        _, plan_soul = check_profile("planner", "Planner", (
+            "grill-me", "grilling", "legion-planner", "to-spec", "writing-plans",
+        ))
+        if any(state not in plan_soul for state in ("PLANO PRONTO", "DECISÃO PENDENTE", "BLOQUEADO")):
+            raise ValueError("Estados de entrega incompletos no Planner.")
+
+        developer, _ = check_profile("developer", "Developer", (
+            "legion-developer", "implement", "tdd", "developer-debugging", "verification-before-completion",
+        ))
+        writer, _ = check_profile("technical-writer", "Technical Writer", (
+            "legion-technical-writer", "doc-coauthoring", "writing-for-agents",
+        ))
+        qa, _ = check_profile("qa-engineer", "QA Engineer", (
+            "legion-qa-engineer", "qa-report", "webapp-testing", "systematic-debugging",
+            "verification-before-completion",
+        ))
+        reviewer, _ = check_profile("reviewer", "Reviewer", (
+            "legion-reviewer", "code-review", "differential-review", "verification-before-completion",
+            "software-design-principles",
+        ))
+        if not (project / "skills/detox-skill/SKILL.md").is_file():
+            raise ValueError("Procedimento opcional de Detox ausente do pacote.")
+        for bot in bots:
+            if bot["herdar_mcp"] or ("GitHub" in bot["mcp"] and not bot.get("github_leitura")):
+                raise ValueError(f"{bot['nome']} exige MCPs próprios e GitHub em leitura.")
+        if (developer / "skills/systematic-debugging").exists():
+            raise ValueError("O diagnóstico em leitura do Researcher conflita com a correção do Developer.")
+
+        def check_states(profile, states):
+            path = profile / f"skills/legion-{profile.name}/SKILL.md"
+            procedure = path.read_text(encoding="utf-8")
+            for state in states:
+                if f"**{state}**" not in procedure:
+                    raise ValueError(f"Estado ausente em {profile.name}: {state}")
+
+        check_states(developer, (
+            "IMPLEMENTADO", "VALIDADO LOCALMENTE", "AGUARDANDO DOCUMENTAÇÃO",
+            "PRONTO PARA QA", "CORREÇÃO NECESSÁRIA", "DECISÃO PENDENTE", "BLOQUEADO",
+        ))
+        check_states(writer, (
+            "DOCUMENTAÇÃO PRONTA", "DOCUMENTAÇÃO DISPENSADA", "DIVERGÊNCIA IDENTIFICADA",
+            "DECISÃO PENDENTE", "BLOQUEADO",
+        ))
+        workflow = root / "inicio/orchestrator/skills/legion-orchestrator/SKILL.md"
+        coordination = workflow.read_text(encoding="utf-8")
+        for profile, verdicts in (
+            (qa, ("QA APROVADO", "QA REPROVADO", "QA BLOQUEADO", "QA PARCIAL", "RETESTE NECESSÁRIO")),
+            (reviewer, ("SEM BLOQUEIOS", "COM BLOQUEIOS", "REVIEW BLOQUEADO", "REVISÃO NECESSÁRIA")),
+        ):
+            check_states(profile, verdicts)
+            for verdict in verdicts:
+                if verdict not in coordination:
+                    raise ValueError(f"Parecer ausente no Orchestrator: {verdict}")
+        requirements = ("documentação integrada ou dispensa justificada", "**QA APROVADO**",
+                        "**SEM BLOQUEIOS**", "checks obrigatórios aprovados", "mesma revisão final")
+        if not any(all(item in line for item in requirements) for line in coordination.splitlines()):
+            raise ValueError("Regra de conclusão da entrega incompleta no Orchestrator.")
+        report = (qa / "skills/qa-report/SKILL.md").read_text(encoding="utf-8")
+        for status in ("PASSOU", "FALHOU", "BLOQUEADO", "NÃO EXECUTADO"):
+            if f"**{status}**" not in report:
+                raise ValueError(f"Resultado de cenário ausente no QA: {status}")
 
         install("--gerar", str(root / "perfis"))
         install()
@@ -89,7 +175,8 @@ def validate(archive, folder):
                         raise ValueError(f"Conteúdo instalado diverge de {source}")
 
         # O diagnóstico precisa distinguir personalização de dependência ausente.
-        selected = registry / str(next(i for i, b in enumerate(bots) if b["chave"] == "orchestrator"))
+        orchestrator_id = str(next(i for i, b in enumerate(bots) if b["chave"] == "orchestrator"))
+        selected = registry / orchestrator_id
         (selected / "SOUL.md").write_text("local", encoding="utf-8")
         missing = selected / "skills/humanizer/SKILL.md"
         missing.unlink()
@@ -103,6 +190,22 @@ def validate(archive, folder):
             raise ValueError("A verificação ignorou um perfil incompleto.")
         if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
             raise ValueError("O diagnóstico alterou o perfil.")
+
+        # Teste uma importação independente dos provedores e MCPs de referência.
+        for bot in bots:
+            bot.update(agente="local", modelo=None, esforco=None, mcp=[], herdar_mcp=False)
+        registry = create_registry(root / "bots-locais")
+        data["config"].update(grupo="Equipe de teste", workspace="~/Pasta de teste")
+        (project / "config.json").write_text(json.dumps(data), encoding="utf-8")
+        install("--aplicar")
+        install("--verificar")
+        adapted = (registry / orchestrator_id / "SOUL.md").read_text(encoding="utf-8")
+        if str(root / "Pasta de teste") not in adapted or "Equipe de teste" not in adapted:
+            raise ValueError("O Orchestrator não usou o grupo e o workspace personalizados.")
+        for bot in bots:
+            row = f"| {bot['nome']} | local | padrão | padrão | {', '.join(bot['skills'])} | nenhum | não |"
+            if row not in adapted:
+                raise ValueError(f"Diagnóstico incorreto sem MCPs para {bot['nome']}.")
 
 
 def build(version, ref, output):
