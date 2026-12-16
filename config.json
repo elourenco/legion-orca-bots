@@ -17,7 +17,7 @@
       "nome": "Orchestrator",
       "funcao": "Orienta a configuração da equipe e coordena as entregas.",
       "agente": "claude",
-      "modelo": "claude-sonnet-5-5",
+      "modelo": "claude-opus-5-5",
       "esforco": "medium",
       "avatar": "mascot:F1",
       "skills": [
@@ -155,7 +155,7 @@
       "funcao": "Atualiza a documentação em inglês na pasta docs/.",
       "agente": "antigravity",
       "modelo": "gemini-4-neon",
-      "esforco": "low",
+      "esforco": "medium",
       "avatar": "mascot:G1",
       "skills": [
         "legion-technical-writer",
