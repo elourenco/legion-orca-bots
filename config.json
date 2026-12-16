@@ -59,6 +59,41 @@
       "github_toolsets": "repos,issues,pull_requests,actions"
     },
     {
+      "chave": "product-designer",
+      "nome": "Product Designer",
+      "funcao": "Propõe a experiência e revisa a interface sob demanda.",
+      "opcional": true,
+      "agente": "codex",
+      "modelo": "gpt-6.2-sol",
+      "esforco": "medium",
+      "avatar": "mascot:P1",
+      "skills": [
+        "humanizer",
+        "legion-product-designer",
+        "handoff",
+        "user-research",
+        "design-critique",
+        "design-system-management",
+        "ux-writing",
+        "accessibility-review",
+        "design-handoff",
+        "frontend-design",
+        "impeccable",
+        "design-taste-frontend",
+        "figma-design-context"
+      ],
+      "mcp": [
+        "GitHub",
+        "codegraph",
+        "Figma (leitura sob demanda)",
+        "legion-playwright",
+        "legionXcodeBuild (iOS)"
+      ],
+      "herdar_mcp": false,
+      "github_leitura": true,
+      "github_toolsets": "repos,issues,pull_requests,actions"
+    },
+    {
       "chave": "planner",
       "nome": "Planner",
       "funcao": "Prepara a especificação e o plano para aprovação.",
@@ -72,7 +107,9 @@
         "grilling",
         "legion-planner",
         "to-spec",
-        "writing-plans"
+        "writing-plans",
+        "diagram-design",
+        "design-handoff"
       ],
       "mcp": [
         "GitHub",
@@ -99,7 +136,10 @@
         "implement",
         "tdd",
         "developer-debugging",
-        "verification-before-completion"
+        "verification-before-completion",
+        "frontend-design",
+        "impeccable",
+        "figma-design-context"
       ],
       "mcp": [
         "GitHub",
@@ -126,7 +166,8 @@
         "humanizer",
         "legion-technical-writer",
         "doc-coauthoring",
-        "writing-for-agents"
+        "writing-for-agents",
+        "diagram-design"
       ],
       "mcp": [
         "GitHub",
@@ -152,7 +193,9 @@
         "qa-report",
         "webapp-testing",
         "systematic-debugging",
-        "verification-before-completion"
+        "verification-before-completion",
+        "accessibility-review",
+        "impeccable"
       ],
       "mcp": [
         "GitHub",
