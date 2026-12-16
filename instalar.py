@@ -36,10 +36,12 @@ def equipe(bots):
     return "\n".join(linhas)
 
 
-def arquivos_skill(skill):
+def arquivos_skill(skill, config):
     origem = Path("skills") / seguro(skill)
     pasta = BASE / origem
     nomes = [Path("SKILL.md")]
+    if skill == "legion-orchestrator":
+        nomes.extend([Path("rota.py"), Path("diagnostico.md")])
     if (pasta / "agents/openai.yaml").is_file():
         nomes.append(Path("agents/openai.yaml"))
     if skill == "diagram-design":
@@ -53,12 +55,15 @@ def arquivos_skill(skill):
         f = pasta / nome
         if f.resolve() != f:
             raise ValueError(f"Link simbólico na origem. Confira {f}.")
-        yield origem / nome, f.read_bytes()
+        conteudo = f.read_bytes()
+        if skill == "legion-orchestrator" and nome.name == "diagnostico.md":
+            conteudo = conteudo.replace(b"{{equipe}}", config["equipe"].encode())
+        yield origem / nome, conteudo
 
 
 def arquivos(bot, config, skill_selecionada=None):
     if skill_selecionada:
-        yield from arquivos_skill(skill_selecionada)
+        yield from arquivos_skill(skill_selecionada, config)
         return
     pasta = BASE / "bots" / seguro(bot["chave"])
     texto = (pasta / "SOUL.md").read_text(encoding="utf-8")
@@ -67,7 +72,7 @@ def arquivos(bot, config, skill_selecionada=None):
         raise ValueError(f"Confira os campos do SOUL.md de {bot['nome']}.")
     yield Path("SOUL.md"), texto.encode()
     for skill in bot["skills"]:
-        yield from arquivos_skill(skill)
+        yield from arquivos_skill(skill, config)
 
 
 def localizar(raiz, nomes):

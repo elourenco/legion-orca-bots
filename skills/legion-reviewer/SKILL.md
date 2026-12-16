@@ -5,6 +5,10 @@ description: Revisar uma mudança em leitura, separar defeitos de impedimentos d
 
 # Revisão independente no Legion
 
+## Revisão de arquitetura antes da aprovação
+
+Somente para esta etapa, use a proposta versionada e as bases confirmadas, sem exigir implementação. Teste as premissas contra contratos, consumidores e modos de falha. Confira concorrência, duplicação, reversão e recuperação quando aplicáveis. Registre **ARQUITETURA REVISADA** se não houver pendências ou **ARQUITETURA PENDENTE** com bloqueio e evidência necessária. Devolva ao Orchestrator e pare. Mudança material invalida este parecer. Na entrega, forme nova avaliação independente do diff.
+
 ## Identifique o alvo
 
 Confira demanda, escopo, critérios obrigatórios, documentação, repositório, remote, base e revisão final informados pelo Orchestrator. Use a mesma revisão do QA. Não substitua uma referência recebida pelo HEAD local. Em uma entrega com vários repositórios, registre as versões de todos os participantes e a ordem de implantação prevista.
@@ -17,7 +21,7 @@ Consulte o provedor do remote em leitura. Git por SSH não comprova acesso a PRs
 
 Parta do contrato e do diff. Leia a implementação anterior, os chamadores, os testes e as regras aplicáveis. Preserve as duas seções de code-review, Standards e Spec. Dentro delas, cubra os aspectos relevantes para a mudança.
 
-- **Especificação.** Vincule cada critério ao comportamento entregue. Identifique omissões, desvios e mudanças de escopo, inclusive divergências com a documentação.
+- **Especificação.** Vincule cada critério ao comportamento entregue. Identifique omissões, desvios e mudanças de escopo, inclusive divergências com a documentação. Verifique a justificativa de dispensa contra o diff e os exemplos existentes. Se faltar evidência, bloqueie a conclusão até esclarecer o impacto. Se a documentação ficou incorreta, solicite correção.
 - **Arquitetura.** Confira responsabilidade, propriedade dos dados, dependências e complexidade introduzida. Justifique alterações estruturais pelo efeito concreto.
 - **Correção.** Siga o fluxo pelos consumidores. Confira contratos, invariantes, compatibilidade entre versões, permissões e tratamento de dados.
 - **Desempenho.** Examine viagens de rede, consultas, alocações, memória e trabalho no caminho crítico. Compare latência e vazão apenas com medições compatíveis. Separe custo demonstrado de hipótese a medir.
