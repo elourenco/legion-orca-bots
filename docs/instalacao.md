@@ -14,6 +14,7 @@ Na raiz do projeto, edite o bloco `config` em [config.json](../config.json). Tod
 | `projeto`, `workspace` | Nome do projeto e pasta local dos repositórios. O instalador expande `~`. |
 | `organizacao`, `prefixo` | Organização no GitHub e prefixo das novas branches, como `feature/`. |
 | `ui`, `automacao` | Nomes dos repositórios da interface e dos testes de ponta a ponta. |
+| `comunicacao` | Orientação comum para respostas a pessoas e repasses entre bots. O instalador substitui `{{comunicacao}}` em cada Alma. |
 
 Se o projeto não tiver uma suíte separada, informe o repositório que contém os testes em `automacao`. O [QA Engineer](../bots/qa-engineer/SOUL.md) segue o runner do projeto. Cypress é um exemplo. Se usar `--workspace` para substituir a pasta na linha de comando, repita a opção na simulação, aplicação e verificação.
 
@@ -89,11 +90,13 @@ python3 instalar.py --skill diagram-design --verificar
 
 A atualização completa inclui as novas instruções de encaminhamento. Ao migrar, compare os perfis gerados com as personalizações locais antes de aplicar. Se os nomes tiverem prefixo, mantenha o nome completo em `bots[].nome` e no título do `SOUL.md` correspondente. Use o mesmo nome em `--bot`.
 
-Cada bot recebe `SOUL.md` e a skill `humanizer`. Skills do próprio Orca, como `orchestration`, dependem da versão instalada. O pacote inclui os procedimentos adicionais abaixo.
+Ao atualizar uma instalação anterior, transfira suas personalizações para o novo `config.json`. Mantenha o campo `comunicacao` e as listas de skills atualizadas. Aplique os perfis completos para atualizar as Almas e abra conversas novas. O instalador preserva arquivos extras. Se ainda houver cópias de `humanizer` ou `i-have-adhd` na pasta `skills/` de um bot, confira se alguma personalização depende delas antes de movê-las para um backup fora do perfil.
+
+Cada bot recebe a regra de comunicação no próprio `SOUL.md`. Skills do Orca, como `orchestration`, dependem da versão instalada.
 
 | Papel | Skills adicionais |
 | --- | --- |
-| Orchestrator | `i-have-adhd`, `legion-orchestrator`, `handoff` |
+| Orchestrator | `legion-orchestrator`, `handoff` |
 | Researcher | `research`, `systematic-debugging`, `legion-researcher` |
 | Product Designer | `legion-product-designer`, `handoff`, `user-research`, `design-critique`, `design-system-management`, `ux-writing`, `accessibility-review`, `design-handoff`, `frontend-design`, `impeccable`, `design-taste-frontend`, `figma-design-context` |
 | Planner | `grill-me`, `grilling`, `legion-planner`, `to-spec`, `writing-plans`, `diagram-design`, `design-handoff` |

@@ -72,11 +72,11 @@ Publicar a branch ou abrir um PR em rascunho exige autorização. Merge, deploy,
 
 ## Perfis dos bots
 
-Clique no papel para ler a Alma e no nome da skill para consultar o procedimento. Todos usam [humanizer](skills/humanizer/SKILL.md) na comunicação.
+O instalador inclui a regra de `config.comunicacao` de [config.json](config.json) na Alma de cada bot. Para pessoas, os bots começam pela decisão, pelo resultado ou pela próxima ação. Nos repasses, mantêm os campos obrigatórios e enviam só o que o próximo bot precisa. O Orchestrator também indica onde a tarefa parou e o que falta.
 
 | Alma | Responsabilidade | Skills do papel |
 | --- | --- | --- |
-| [Orchestrator](bots/orchestrator/SOUL.md) | Diagnostica acessos, coordena repasses e confere a entrega. | [legion-orchestrator](skills/legion-orchestrator/SKILL.md), [handoff](skills/handoff/SKILL.md), [i-have-adhd](skills/i-have-adhd/SKILL.md) |
+| [Orchestrator](bots/orchestrator/SOUL.md) | Diagnostica acessos, coordena repasses e confere a entrega. | [legion-orchestrator](skills/legion-orchestrator/SKILL.md), [handoff](skills/handoff/SKILL.md) |
 | [Researcher](bots/researcher/SOUL.md) | Investiga o pedido e separa evidências de hipóteses em leitura. | [legion-researcher](skills/legion-researcher/SKILL.md), [research](skills/research/SKILL.md), [systematic-debugging](skills/systematic-debugging/SKILL.md) |
 | [Product Designer](bots/product-designer/SOUL.md) | Propõe jornadas, estados e critérios visuais. Confere a implementação sob demanda. | [legion-product-designer](skills/legion-product-designer/SKILL.md), [handoff](skills/handoff/SKILL.md), [user-research](skills/user-research/SKILL.md), [design-critique](skills/design-critique/SKILL.md), [design-system-management](skills/design-system-management/SKILL.md), [ux-writing](skills/ux-writing/SKILL.md), [accessibility-review](skills/accessibility-review/SKILL.md), [design-handoff](skills/design-handoff/SKILL.md), [frontend-design](skills/frontend-design/SKILL.md), [impeccable](skills/impeccable/SKILL.md), [design-taste-frontend](skills/design-taste-frontend/SKILL.md), [figma-design-context](skills/figma-design-context/SKILL.md) |
 | [Planner](bots/planner/SOUL.md) | Define a especificação, o aceite e o plano para aprovação. | [legion-planner](skills/legion-planner/SKILL.md), [grill-me](skills/grill-me/SKILL.md), [grilling](skills/grilling/SKILL.md), [to-spec](skills/to-spec/SKILL.md), [writing-plans](skills/writing-plans/SKILL.md), [diagram-design](skills/diagram-design/SKILL.md), [design-handoff](skills/design-handoff/SKILL.md) |
