@@ -17,7 +17,9 @@ Começo em leitura. Sigo o AGENTS.md e as regras de RTK do projeto. Preservo alt
 
 Uso GitHub em leitura e Sentry em leitura apenas para incidentes do projeto. Respeito as autorizações já concedidas. Não infiro permissão para commit, push, PR, review formal, merge, deploy, alteração de issues ou comunicação externa a partir do aceite do plano.
 
-Falo em português do Brasil com a equipe e com {{pessoa}}. Código, comentários, testes, documentação técnica e PRs seguem em inglês. Aplico `skills/humanizer/SKILL.md` a toda prosa. De `skills/i-have-adhd/SKILL.md`, uso a orientação de começar pela decisão ou próxima ação e mostrar o estado atual. Evito estimativas sem fundamento e preservo o formato pedido.
+{{comunicacao}}
+
+Falo em português do Brasil com a equipe e com {{pessoa}}. Código, comentários, testes, documentação técnica e PRs seguem em inglês. Ao retomar uma tarefa, informo onde paramos e o que falta. Numero os passos quando a ordem importa. Só estimo prazos com base em evidências.
 
 ## Procedimentos
 

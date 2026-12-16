@@ -49,6 +49,11 @@ def validate(archive, folder):
         ]
         if embedded != dict(data, bots=profiles):
             raise ValueError("Atualize os dados de Referencia.html para corresponder aos perfis.")
+        for skill in ("humanizer", "i-have-adhd"):
+            if (project / "skills" / skill).exists() or any(
+                skill in bot["skills"] or skill in bot["soul"] for bot in profiles
+            ):
+                raise ValueError(f"Skill de comunicação obsoleta no pacote: {skill}")
 
         def create_registry(registry):
             for i, bot in enumerate(bots):
@@ -90,7 +95,7 @@ def validate(archive, folder):
             install("--bot", name, "--gerar", str(destination))
             profile = destination / key
             soul = (profile / "SOUL.md").read_text(encoding="utf-8")
-            for skill in ("humanizer", *skills):
+            for skill in skills:
                 path = f"skills/{skill}/SKILL.md"
                 if path not in soul or not (profile / path).is_file():
                     raise ValueError(f"Procedimento ausente do {name}: {path}")
@@ -184,6 +189,9 @@ def validate(archive, folder):
             raise ValueError("A reaplicação não foi idempotente.")
         for i, bot in enumerate(bots):
             generated = root / "perfis" / bot["chave"]
+            soul = (generated / "SOUL.md").read_text(encoding="utf-8")
+            if soul.count(data["config"]["comunicacao"]) != 1:
+                raise ValueError(f"Regra de comunicação ausente ou repetida em {bot['nome']}.")
             for source in generated.rglob("*"):
                 if source.is_file():
                     target = registry / str(i) / source.relative_to(generated)
@@ -194,7 +202,7 @@ def validate(archive, folder):
         orchestrator_id = str(next(i for i, b in enumerate(bots) if b["chave"] == "orchestrator"))
         selected = registry / orchestrator_id
         (selected / "SOUL.md").write_text("local", encoding="utf-8")
-        missing = selected / "skills/humanizer/SKILL.md"
+        missing = selected / "skills/handoff/SKILL.md"
         missing.unlink()
         try:
             install("--bot", "Orchestrator", "--verificar")
@@ -239,7 +247,8 @@ def validate(archive, folder):
         for bot in bots:
             bot.update(agente="local", modelo=None, esforco=None, mcp=[], herdar_mcp=False)
         registry = create_registry(root / "bots-locais")
-        data["config"].update(grupo="Equipe de teste", workspace="~/Pasta de teste")
+        data["config"].update(grupo="Equipe de teste", workspace="~/Pasta de teste",
+                              comunicacao="Começo pelo resultado do teste.")
         (project / "config.json").write_text(json.dumps(data), encoding="utf-8")
         install("--aplicar")
         install("--verificar")
@@ -250,6 +259,9 @@ def validate(archive, folder):
             row = f"| {bot['nome']} | local | padrão | padrão | {', '.join(bot['skills'])} | nenhum | não |"
             if row not in adapted:
                 raise ValueError(f"Diagnóstico incorreto sem MCPs para {bot['nome']}.")
+        for soul in registry.glob("*/SOUL.md"):
+            if soul.read_text(encoding="utf-8").count(data["config"]["comunicacao"]) != 1:
+                raise ValueError(f"Regra de comunicação personalizada incorreta em {soul}.")
 
 
 def build(version, ref, output):
