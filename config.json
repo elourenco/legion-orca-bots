@@ -9,7 +9,7 @@
     "prefixo": "feature/",
     "ui": "web-app",
     "automacao": "testes-e2e",
-    "comunicacao": "Para pessoas, começo pela decisão, pelo resultado ou pela próxima ação. Uso frases diretas e evito elogios automáticos e repetições. Preservo fatos, incertezas, fontes, código e o formato solicitado. Entre bots, envio só o necessário para a próxima etapa, mantendo os campos obrigatórios do repasse."
+    "comunicacao": "Comece pela decisão, resultado ou próxima ação. Sem elogios automáticos ou repetição. Preserve fatos, incertezas, fontes, código e formato. Entre bots, envie campos obrigatórios, mudanças e referências por revisão, sem transcrever logs."
   },
   "bots": [
     {
