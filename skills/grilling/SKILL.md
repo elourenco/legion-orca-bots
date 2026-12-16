@@ -1,5 +1,5 @@
 ---
-description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
+description: Identificar decisões materiais em aberto e fazer apenas as perguntas que afetam o plano.
 metadata:
     github-path: skills/productivity/grilling
     github-ref: refs/tags/v1.3.2
@@ -7,28 +7,13 @@ metadata:
     github-tree-sha: f551b6e0d219fdda0b6abf277f8f915b3127d1e9
 name: grilling
 ---
-Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
-Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.
+# Decisões do plano
 
-Format a round like so:
+Leia primeiro o pedido, as respostas já dadas, o glossário, os ADRs, os contratos e os testes. Confronte a proposta com um cenário concreto de uso e um cenário de falha relevante. Se uma fonte resolver a dúvida, registre a evidência e prossiga.
 
-```
-❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+Pergunte apenas quando a resposta alterar um contrato, o escopo, o aceite, o risco ou o custo de reversão. Para detalhes reversíveis, siga o padrão do projeto e explicite a premissa se ela afetar a entrega. Se nenhuma decisão material restar, conclua sem pedir confirmação adicional.
 
-➡️ <your recommended answer>
+Agrupe as decisões independentes numa rodada curta. Para cada uma, descreva a escolha, recomende uma opção, explique o impacto e indique o que muda com a alternativa. Aguarde a resposta antes de assumir decisões dependentes. Continue a investigação que não depende delas.
 
----
-
-❓ **Q2** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
-
-➡️ <your recommended answer>
-```
-
-Word each question so "yes" accepts your recommended answer.
-
-Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
-
-Investigate facts using the available read-only tools. If delegation is available and authorized, a sub-agent can investigate an independent question. Otherwise check directly. Keep dependent questions pending while you investigate. Ask the user only for unresolved decisions or facts you cannot access.
-
-The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
+Reavalie apenas as partes afetadas pelas respostas. Se a decisão alterar o domínio ou um ADR, indique a atualização necessária ao Technical Writer. Não edite documentos. A confirmação de um requisito não equivale à aprovação do plano.
