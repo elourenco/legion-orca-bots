@@ -27,7 +27,7 @@ Use GitHub MCP somente em leitura para código, issues, PRs e CI. No Azure DevOp
 
 Antes de repetir uma operação de resultado incerto, reconcilie o estado local e remoto. Depois de um timeout, confirme o SHA remoto, o PR existente ou o recebimento da mensagem. Se não puder confirmar, registre a incerteza e não repita a operação.
 
-Passe ao Orchestrator a demanda, a spec, o plano executado, os desvios, a revisão e as evidências. Libere a escrita para o Technical Writer. Aguarde a devolução ou a justificativa de dispensa. Confira os arquivos em `docs/`, integre o que foi autorizado e repita os checks afetados. Se o QA fornecer evidências, mantenha capturas fora da worktree e dos commits. Com autorização, atualize apenas a seção de validação do corpo do PR, preserve o restante e confira a renderização.
+Passe ao Orchestrator a demanda, a spec, o plano executado, os desvios, a revisão e as evidências. Confira se contratos, instruções, exemplos, operações ou estados visíveis mudaram para o leitor. Se não houver impacto nem exigência documental, indique ao Reviewer quais referências continuam válidas e por quê. Se houver impacto, requisito, dúvida ou contestação, libere a escrita para o Technical Writer e aguarde a devolução. Verifique e integre apenas os arquivos autorizados de `docs/`. Repita os checks afetados. Se o QA fornecer evidências, mantenha capturas fora da worktree e dos commits. Com autorização, atualize apenas a seção de validação do corpo do PR, preserve o restante e confira a renderização.
 
 ## Informe o estado da etapa
 

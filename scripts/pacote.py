@@ -18,6 +18,7 @@ FILES = (
     "docs/assets/banner.svg", "skills/NOTICE.md", "scripts/sentry-leitura.mjs",
     "scripts/mcp-leitura.mjs", "scripts/researcher-leitura.mjs",
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
+    "skills/legion-orchestrator/rota.py", "skills/legion-orchestrator/diagnostico.md",
     ":(glob)skills/*/agents/openai.yaml", "skills/diagram-design/LICENSE",
     ":(glob)skills/diagram-design/references/**/*.md",
     ":(glob)skills/diagram-design/assets/*.html", ":(glob)skills/diagram-design/scripts/*.py",
@@ -26,6 +27,62 @@ FILES = (
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def check_routes(coordinator):
+    """Exercita o roteador instalado sem iniciar conversas nem depender do Orca."""
+    def route(level, *args, limit=None):
+        result = json.loads(subprocess.check_output(
+            [sys.executable, str(coordinator / "rota.py"), *args], text=True, cwd=coordinator,
+        ))
+        steps = result["etapas"]
+        expected = limit if limit is not None else (1, 2, 2, 3, 3)[level]
+        if (result["nivel"] != level or result["limite"] != expected
+                or not steps or any(not 1 <= len(step) <= expected for step in steps)):
+            raise ValueError(f"Rota ou paralelismo incorreto para {args}: {result}")
+        if args[0] == "entrega" and level:
+            def position(prefix):
+                indexes = [i for i, step in enumerate(steps) for task in step if task.startswith(prefix)]
+                if len(indexes) != 1:
+                    raise ValueError(f"Etapa ausente ou duplicada em {args}: {prefix}")
+                return indexes[0]
+
+            approval = position("Aprovação humana")
+            implement = position("Developer: implementar")
+            freeze = position("Developer: integrar" if "--docs" in args else "Developer: justificar")
+            qa, review = position("QA Engineer: aceite"), position("Reviewer: diff")
+            if not (approval < implement < freeze < min(qa, review)
+                    and max(qa, review) < position("Orchestrator: conferir")
+                    and (qa == review) == (expected > 1)):
+                raise ValueError(f"Ordem de entrega incorreta para {args}: {steps}")
+            if level == 4 and position("Reviewer: arquitetura") >= approval:
+                raise ValueError("A revisão de arquitetura precisa anteceder a aprovação.")
+            if "--docs" in args and not implement < position("Technical Writer: documentar") < freeze:
+                raise ValueError("Escrita da documentação fora da etapa exclusiva.")
+        return result
+
+    if route(0, "consulta")["etapas"] != [["Orchestrator: responder"]]:
+        raise ValueError("Consulta simples delegada sem necessidade.")
+    investigation = route(0, "entrega", "--lacuna", "--local")
+    if not investigation["reclassificar"] or investigation["etapas"] != [["Researcher: esclarecer lacuna"]]:
+        raise ValueError("A investigação deve resolver a lacuna antes de reclassificar.")
+    simple = route(1, "entrega", "--local")
+    if any(role in str(simple) for role in ("Planner", "Researcher", "Technical Writer", "Product Designer")):
+        raise ValueError("Especialista desnecessário na rota simples.")
+    route(2, "entrega")
+    route(2, "entrega", "--local", "--comportamento")
+    plan = route(2, "plano", "--local", "--ux")
+    if plan["etapas"] != [["Planner: viabilidade", "Product Designer: proposta"], ["Planner: plano"]]:
+        raise ValueError("A proposta de UX e o plano não respeitaram o limite do pedido.")
+    complex_route = route(3, "entrega", "--integracao", "--docs", "--design-review")
+    if ([len(group) for group in complex_route["etapas"]].count(3) != 2
+            or "Product Designer: Design Review" not in complex_route["etapas"][-2]):
+        raise ValueError("Faltou preparação paralela ou Design Review.")
+    route(4, "entrega", "--local", "--integracao", "--critico", "--docs")
+    limited = route(3, "entrega", "--integracao", "--docs", "--capacidade", "2", limit=2)
+    serial = route(4, "entrega", "--critico", "--docs", "--capacidade", "1", limit=1)
+    if "Technical Writer: preparar" in str(limited) or "preparar" in str(serial):
+        raise ValueError("Preparação redundante em ambiente com recursos limitados.")
 
 
 def validate(archive, folder):
@@ -74,8 +131,13 @@ def validate(archive, folder):
         # O primeiro bot precisa orientar o cadastro dos demais sem depender deles.
         install("--bot", "Orchestrator", "--gerar", str(root / "inicio"))
         prompt = (root / "inicio/orchestrator/SOUL.md").read_text(encoding="utf-8")
+        coordinator = root / "inicio/orchestrator/skills/legion-orchestrator"
+        check_routes(coordinator)
+        diagnostic = (coordinator / "diagnostico.md").read_text(encoding="utf-8")
+        if "diagnostico.md" not in prompt or "| Bot |" in prompt or "{{equipe}}" in diagnostic:
+            raise ValueError("Confira a separação entre a Alma e o diagnóstico da equipe.")
         for bot in bots:
-            row = next((line for line in prompt.splitlines()
+            row = next((line for line in diagnostic.splitlines()
                         if line.startswith(f"| {bot['nome']} | ")), "")
             expected = [bot["agente"], bot["modelo"] or "padrão", bot["esforco"] or "padrão",
                         *bot["skills"], *bot["mcp"]]
@@ -215,6 +277,13 @@ def validate(archive, folder):
         if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
             raise ValueError("O diagnóstico alterou o perfil.")
 
+        for helper in ("diagnostico.md", "rota.py"):
+            (selected / "skills/legion-orchestrator" / helper).unlink()
+        install("--skill", "legion-orchestrator", "--aplicar")
+        install("--skill", "legion-orchestrator", "--verificar")
+        if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
+            raise ValueError("A atualização do coordenador alterou outro recurso.")
+
         # Atualize só a skill em dois perfis personalizados, inclusive arquivos auxiliares.
         diagrams = [registry / str(i) for i, b in enumerate(bots) if "diagram-design" in b["skills"]]
         if len(diagrams) != 2:
@@ -255,6 +324,7 @@ def validate(archive, folder):
         adapted = (registry / orchestrator_id / "SOUL.md").read_text(encoding="utf-8")
         if str(root / "Pasta de teste") not in adapted or "Equipe de teste" not in adapted:
             raise ValueError("O Orchestrator não usou o grupo e o workspace personalizados.")
+        adapted = (registry / orchestrator_id / "skills/legion-orchestrator/diagnostico.md").read_text(encoding="utf-8")
         for bot in bots:
             row = f"| {bot['nome']} | local | padrão | padrão | {', '.join(bot['skills'])} | nenhum | não |"
             if row not in adapted:

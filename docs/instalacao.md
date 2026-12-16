@@ -58,7 +58,7 @@ Se o modelo não estiver disponível, escolha outro no Orca. O instalador preser
 
 Para usar um único provedor, selecione o mesmo agente nos cadastros. Na cópia local de `config.json`, ajuste `agente` em cada entrada de `bots` para o ID desse provedor. Use `null` em `modelo` e `esforco` para indicar os padrões do agente. Se quiser começar sem MCPs, defina `mcp` como `[]` e mantenha `herdar_mcp` como `false`. Confira a herança e as permissões no Orca. Esses campos descrevem a configuração esperada para o diagnóstico.
 
-O Orchestrator recebe a tabela completa de provedores, modelos, esforços, skills e MCPs a partir de `config.json`, mesmo na instalação individual. Reaplique o Orchestrator se mudar essas referências. O diagnóstico compara recomendações com evidências disponíveis e identifica o que precisa de confirmação no chat de cada bot.
+O instalador gera a tabela de provedores, modelos, esforços, skills e MCPs em `skills/legion-orchestrator/diagnostico.md` no perfil do Orchestrator, mesmo na instalação individual. A tabela fica fora da Alma. Reaplique o Orchestrator se mudar essas referências. O diagnóstico compara recomendações com evidências disponíveis e identifica o que precisa de confirmação no chat de cada bot.
 
 ## 3. Simule, aplique e confira
 
@@ -88,7 +88,7 @@ python3 instalar.py --skill diagram-design --aplicar
 python3 instalar.py --skill diagram-design --verificar
 ```
 
-A atualização completa inclui as novas instruções de encaminhamento. Ao migrar, compare os perfis gerados com as personalizações locais antes de aplicar. Se os nomes tiverem prefixo, mantenha o nome completo em `bots[].nome` e no título do `SOUL.md` correspondente. Use o mesmo nome em `--bot`.
+Para ativar as rotas, atualize os perfis completos do mesmo pacote, incluindo as Almas e os arquivos auxiliares do Orchestrator. Atualizar apenas a skill pode deixar instruções antigas de aprovação, diagnóstico e documentação. Ao migrar, compare os perfis gerados com as personalizações locais antes de aplicar. Se os nomes tiverem prefixo, mantenha o nome completo em `bots[].nome` e no título do `SOUL.md` correspondente. Use o mesmo nome em `--bot`.
 
 Ao atualizar uma instalação anterior, transfira suas personalizações para o novo `config.json`. Mantenha o campo `comunicacao` e as listas de skills atualizadas. Aplique os perfis completos para atualizar as Almas e abra conversas novas. O instalador preserva arquivos extras. Se ainda houver cópias de `humanizer` ou `i-have-adhd` na pasta `skills/` de um bot, confira se alguma personalização depende delas antes de movê-las para um backup fora do perfil.
 
@@ -104,6 +104,24 @@ Cada bot recebe a regra de comunicação no próprio `SOUL.md`. Skills do Orca, 
 | Technical Writer | `legion-technical-writer`, `doc-coauthoring`, `writing-for-agents`, `diagram-design` |
 | QA Engineer | `legion-qa-engineer`, `qa-report`, `webapp-testing`, `systematic-debugging`, `verification-before-completion`, `accessibility-review`, `impeccable` e, opcionalmente, `detox-skill` |
 | Reviewer | `legion-reviewer`, `code-review`, `differential-review`, `verification-before-completion`, `software-design-principles` |
+
+### Simular o fluxo adaptativo
+
+O Orchestrator lê a demanda e confirma os fatos. O [roteador](../skills/legion-orchestrator/rota.py) recebe apenas indicadores, calcula uma sequência de etapas e imprime JSON. Você pode conferir os exemplos na raiz do pacote ou na pasta do Orchestrator. Os comandos funcionam offline com Python 3.9+ e não enviam mensagens, abrem Runs nem autorizam escrita.
+
+```sh
+python3 skills/legion-orchestrator/rota.py consulta
+python3 skills/legion-orchestrator/rota.py entrega --local
+python3 skills/legion-orchestrator/rota.py plano --comportamento --ux
+python3 skills/legion-orchestrator/rota.py entrega --integracao --docs --design-review
+python3 skills/legion-orchestrator/rota.py entrega --critico --capacidade 1
+```
+
+Cada lista em `etapas` indica trabalho que pode ocorrer em paralelo se os recursos estiverem isolados. `limite` conta especialistas simultâneos. Com capacidade 1, a execução é serial e dispensa as preparações antecipadas. O Orchestrator confere aprovações e resultados antes de liberar a etapa dependente. Um recibo ou uma tarefa concluída com falhas não libera a entrega.
+
+Use `--lacuna` quando faltar evidência indispensável. Com `reclassificar` ativo, recalcule após a pesquisa. Sem prova de baixo risco, o plano começa pelo menos no nível 2. Use `--docs` se houver impacto, dúvida ou exigência documental. Confirme a decisão com o diff. `--ux` pede uma proposta, enquanto `--design-review` exige um parecer sobre o resultado. O nível mais alto prevalece mesmo com `--local`. Se faltar Python no host do bot, siga a [política de coordenação](../skills/legion-orchestrator/SKILL.md) manualmente.
+
+Para comparar entregas do mesmo nível, registre tempo de execução, espera por aprovação e retrabalho separadamente. Quando o provedor informar uso, registre tokens de entrada, saída e cache por etapa, incluindo correções. Não trate dados ausentes como zero. Mantenha o modelo e o esforço dos bots compartilhados. A classificação limita delegações e leituras sem alterar a janela de contexto do provedor.
 
 ### Recuperação após uma falha
 

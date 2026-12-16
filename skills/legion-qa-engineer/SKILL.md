@@ -5,6 +5,10 @@ description: Validar a revisão entregue pelo Developer, analisar impacto na aut
 
 # Validação da entrega
 
+## Preparação antecipada
+
+Quando a etapa for só preparação, mapeie critérios, testes, fixtures e riscos com a base identificada. Use o plano aprovado sem acessar a worktree em escrita. Devolva a matriz preliminar e pare. A execução e o parecer abaixo exigem a revisão final.
+
 ## Confirme a revisão
 
 1. Identifique demanda, plano aprovado, critérios obrigatórios, documentação e desvios. Confira repositório, remote, worktree, base e SHA. Para mudanças sem commit, confira o hash do patch acordado, inclusive staging e arquivos novos. Não substitua a revisão pelo HEAD local.

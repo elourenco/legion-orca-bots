@@ -58,15 +58,25 @@ Cadastre os outros bots no mesmo grupo com os nomes da tabela. Se ainda não pre
 
 ## Fluxo de trabalho
 
-![O Researcher investiga e o Planner consolida o plano com o Product Designer quando necessário. Após sua aprovação, o Developer implementa, o Technical Writer documenta e o Developer integra. QA Engineer, Reviewer e, quando solicitado, Product Designer avaliam a mesma revisão em paralelo. O Orchestrator reúne os resultados.](docs/assets/fluxo.svg)
+![As cinco rotas do Orchestrator, da consulta direta à mudança crítica com revisão de arquitetura. Toda implementação exige aprovação e a entrega completa exige QA e revisão independente.](docs/assets/fluxo.svg)
 
-[Abrir o diagrama em tamanho original](docs/assets/fluxo.svg) · [Consultar a fonte HTML](docs/fluxo.html)
+[Abrir o diagrama](docs/assets/fluxo.svg) · [Consultar a versão HTML](docs/fluxo.html)
 
-- O Orchestrator chama o **Product Designer** quando há uma decisão de experiência, como desenhar a recuperação de um envio interrompido. O Designer propõe os estados visíveis e o Planner verifica se a API permite retomar a operação. Eles podem trabalhar em paralelo nas questões independentes.
-- Para uma correção visual já especificada ou uma API sem impacto na experiência, o fluxo segue direto para o Planner. Um pedido só de análise ou design termina com a proposta.
-- **Você aprova o plano** antes da implementação. Se o escopo mudar, o Orchestrator devolve a decisão ao Planner.
-- **Só um bot escreve por vez na worktree.** O Developer libera a escrita para o Technical Writer e depois integra a documentação à revisão.
-- **QA e revisão usam o mesmo SHA ou patch imutável.** Para concluir a entrega completa, o Orchestrator exige documentação integrada ou dispensa justificada, `QA APROVADO`, `SEM BLOQUEIOS` e os checks obrigatórios aprovados na revisão final. Quando solicitado ou previsto no aceite, o Design Review também exige `DESIGN CONFORME` na mesma revisão e na versão aprovada do design. Se algo mudar, a equipe reavalia o impacto e atualiza os pareceres.
+O **Orchestrator** escolhe a rota pelo impacto confirmado no código. Você pode pedir uma análise, um plano ou uma entrega sem escolher o nível. Uma alteração de uma linha que comprometa a autorização continua sendo crítica.
+
+| Nível | Quando usar | Quem começa |
+| --- | --- | --- |
+| 0 · Consulta | Status ou investigação pontual | Orchestrator responde ou pede ao Researcher a evidência que falta e para. |
+| 1 · Simples | Ajuste local reversível, contrato estável e aceite claro | Orchestrator propõe escopo, aceite e teste. |
+| 2 · Média | Mudança de comportamento ou de contrato bem delimitada | Planner prepara o plano. Se houver decisão de UX, Product Designer pode propor a experiência em paralelo. |
+| 3 · Complexa | Migração, sincronização, compatibilidade ou vários repositórios | Planner fixa contratos, dependências e recuperação. |
+| 4 · Crítica | Risco material de perda, falha de autorização ou efeito irreversível | Reviewer examina a arquitetura proposta pelo Planner antes da aprovação humana. |
+
+**Você aprova o plano antes da implementação.** Nos níveis 3 e 4, enquanto o Developer implementa, QA pode preparar cenários e o Technical Writer pode mapear documentos em leitura. O limite é de dois especialistas simultâneos nos níveis 1 e 2 e três nos níveis 3 e 4, reduzido conforme a disponibilidade de recursos. Há um escritor por worktree.
+
+Se o diff não afetar o leitor, o Developer justifica a dispensa de documentação e o Reviewer confere. Havendo impacto, dúvida ou exigência, o Developer libera a escrita para o Writer e depois integra a documentação. QA e Reviewer avaliam o mesmo SHA ou patch imutável em paralelo quando possível. O Orchestrator exige documentação integrada ou dispensa justificada, `QA APROVADO`, `SEM BLOQUEIOS`, checks obrigatórios aprovados e `DESIGN CONFORME` quando solicitado ou previsto no aceite.
+
+Uma correção pontual exige novos pareceres sobre a revisão final e reteste do impacto. Mudanças de escopo voltam ao Planner e exigem nova aprovação. [Como simular as rotas e medir consumo](docs/instalacao.md#simular-o-fluxo-adaptativo).
 
 Publicar a branch ou abrir um PR em rascunho exige autorização. Merge, deploy, alterações em issues e reviews formais também dependem de um pedido explícito.
 
@@ -108,7 +118,7 @@ Se você usa outro provedor Git, confirme o remote e valide separadamente o aces
 
 ## Auditoria da configuração de referência
 
-A validação local desta configuração cobriu três grupos com oito bots cada. Os 24 perfis passaram em `--verificar` e a reaplicação não gerou mudanças. Nas seis instalações do Diagram Design, os verificadores de estrutura e geometria passaram com [o diagrama do fluxo](docs/fluxo.html).
+O teste de instalação executa o roteador extraído do ZIP para conferir os cinco níveis, a ordem de aprovação, a revisão de arquitetura, os limites de paralelismo e a separação entre preparação e aceite.
 
 O teste do ZIP gera os oito perfis, compara a referência offline com os prompts do pacote e simula a instalação em registros temporários. Também testa a atualização de uma equipe sem Product Designer, a reaplicação sem mudanças e a restauração de recursos do Diagram Design sem substituir as Almas.
 

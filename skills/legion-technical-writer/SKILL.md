@@ -5,6 +5,8 @@ description: Conferir a entrega do Developer por revisão, atualizar docs/ em in
 
 # Documentação da entrega
 
+Em preparação antecipada, consulte apenas a base fixa e o plano. Indique o impacto provável e pare em leitura. Não reserve a escrita nem declare documentação pronta ou dispensada.
+
 ## Fixe a revisão
 
 Para cada repositório, confirme a demanda, a base, a branch, a worktree e o SHA entregue. Se houver mudanças sem commit, confira a identidade do patch, inclusive arquivos novos e staging. Registre o estado inicial para distinguir suas edições do trabalho recebido. Sem liberação de escrita ou com revisão incerta, permaneça em leitura e peça ao Orchestrator o que falta.

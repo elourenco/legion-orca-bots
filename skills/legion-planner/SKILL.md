@@ -7,7 +7,7 @@ description: Dimensionar e revisar uma decisão de arquitetura no Orca, da triag
 
 ## 1. Confirme a base
 
-Reúna a demanda, o aceite, as decisões anteriores e o repasse do Researcher. Confira o ID e o nome do projeto Orca, o repositório, a base, o SHA ou o patch de cada componente. Preserve a origem da demanda. Consulte GitHub Issues e PRs ou Azure Boards, Repos e Pipelines conforme o remote. Para uma revisão local, diferencie os arquivos modificados do conteúdo do commit. Não atribua a produção um comportamento observado só no checkout.
+Reúna a demanda, o aceite, as decisões anteriores e as evidências disponíveis. Confira o ID e o nome do projeto Orca, o repositório, a base, o SHA ou o patch de cada componente. Preserve a origem da demanda. Consulte GitHub Issues e PRs ou Azure Boards, Repos e Pipelines conforme o remote. Para uma revisão local, diferencie os arquivos modificados do conteúdo do commit. Não atribua a produção um comportamento observado só no checkout.
 
 Use o CodeGraph do grupo quando disponível. Informe o caminho absoluto autorizado em `projectPath`, consulte `codegraph_status` e localize entradas, chamadas e testes com `codegraph_search` ou `codegraph_explore`. Confirme os resultados no SHA alvo, inclusive nas worktrees. Se o índice divergir ou faltar, use busca local na revisão correta e registre a limitação. Não atualize índices.
 
@@ -17,12 +17,12 @@ Para incidentes, confirme no Sentry do grupo apenas as evidências necessárias 
 
 ## 2. Calibre a profundidade
 
-Classifique pelo efeito real da mudança. Evite preencher seções sem impacto.
+Confirme o nível pelo efeito real. O Orchestrator pode preparar o plano simples. Evite preencher seções sem impacto.
 
-- **Baixa.** Alteração local e reversível com contrato estável. Informe escopo, arquivos e validação.
-- **Média.** Mudança de comportamento ou integração delimitada. Inclua especificação, contratos afetados, etapas e testes.
-- **Alta.** Múltiplos serviços, dados persistentes ou compatibilidade entre versões. Explicite decisões, dependências, ordem de implantação, sinais de falha e recuperação.
-- **Crítica.** Risco material de perda de dados, quebra de autorização, inconsistência ou efeitos irreversíveis. Registre invariantes, modos de falha, condições de parada e o ponto de revisão independente a coordenar com o Orchestrator antes da ação de risco.
+- **1. Simples.** Alteração local e reversível com contrato estável. Informe escopo, arquivos e validação.
+- **2. Média.** Mudança de comportamento ou integração delimitada. Inclua especificação, contratos afetados, etapas e testes.
+- **3. Complexa.** Múltiplos serviços, dados persistentes ou compatibilidade entre versões. Explicite decisões, dependências, ordem de implantação, sinais de falha e recuperação.
+- **4. Crítica.** Risco material de perda de dados, quebra de autorização, inconsistência ou efeitos irreversíveis. Registre invariantes, modos de falha, condições de parada e a recuperação. Envie a proposta para revisão de arquitetura independente pelo Reviewer via Orchestrator. Resolva impedimentos e revalide alterações materiais antes de PLANO PRONTO.
 
 ## 3. Decida com evidência
 
