@@ -36,7 +36,30 @@ def equipe(bots):
     return "\n".join(linhas)
 
 
-def arquivos(bot, config):
+def arquivos_skill(skill):
+    origem = Path("skills") / seguro(skill)
+    pasta = BASE / origem
+    nomes = [Path("SKILL.md")]
+    if (pasta / "agents/openai.yaml").is_file():
+        nomes.append(Path("agents/openai.yaml"))
+    if skill == "diagram-design":
+        nomes.append(Path("LICENSE"))
+        for padrao in ("references/**/*.md", "assets/*.html", "scripts/*.py"):
+            nomes.extend(sorted(f.relative_to(pasta) for f in pasta.glob(padrao)))
+        for item in ("references/style-guide.md", "assets/template.html", "scripts/self_check.py"):
+            if Path(item) not in nomes:
+                raise ValueError(f"Diagram Design incompleto. Falta {item}.")
+    for nome in nomes:
+        f = pasta / nome
+        if f.resolve() != f:
+            raise ValueError(f"Link simbólico na origem. Confira {f}.")
+        yield origem / nome, f.read_bytes()
+
+
+def arquivos(bot, config, skill_selecionada=None):
+    if skill_selecionada:
+        yield from arquivos_skill(skill_selecionada)
+        return
     pasta = BASE / "bots" / seguro(bot["chave"])
     texto = (pasta / "SOUL.md").read_text(encoding="utf-8")
     texto = re.sub(r"\{\{(\w+)\}\}", lambda m: config[m[1]], texto)
@@ -44,11 +67,7 @@ def arquivos(bot, config):
         raise ValueError(f"Confira os campos do SOUL.md de {bot['nome']}.")
     yield Path("SOUL.md"), texto.encode()
     for skill in bot["skills"]:
-        origem = Path("skills") / seguro(skill)
-        for nome in ("SKILL.md", "agents/openai.yaml"):
-            f = BASE / origem / nome
-            if nome == "SKILL.md" or f.is_file():
-                yield origem / nome, f.read_bytes()
+        yield from arquivos_skill(skill)
 
 
 def localizar(raiz, nomes):
@@ -88,6 +107,7 @@ def main():
     op.add_argument("--aplicar", action="store_true", help="atualiza prompts e skills dos bots já cadastrados")
     op.add_argument("--verificar", action="store_true", help="compara o template com os arquivos instalados")
     cli.add_argument("--bot", help="seleciona um único bot pelo nome")
+    cli.add_argument("--skill", help="seleciona apenas esta skill nos perfis que a utilizam, sem alterar a Alma")
     cli.add_argument("--raiz", type=Path, default=Path.home() / ".orca" / "bots", help="pasta que contém os diretórios dos bots")
     cli.add_argument("--workspace", help="pasta dos repositórios no destino")
     args = cli.parse_args()
@@ -103,9 +123,14 @@ def main():
     nomes = {b["nome"] for b in bots}
     if not bots or len(nomes) != len(bots) or len({b['chave'] for b in bots}) != len(bots):
         cli.error("Confira os nomes e as chaves dos bots em config.json.")
+    if args.skill is not None:
+        bots = [b for b in bots if args.skill in b["skills"]]
+        if not bots or not args.skill:
+            cli.error("Skill ausente dos perfis selecionados.")
+        nomes = {b["nome"] for b in bots}
     if any(b["chave"] == "orchestrator" for b in bots):
         config["equipe"] = equipe(dados["bots"])
-    pacotes = [(b, list(arquivos(b, config))) for b in bots]
+    pacotes = [(b, list(arquivos(b, config, args.skill))) for b in bots]
     print(f"Grupo {config['grupo']}  |  Projetos em {config['workspace']}")
     if args.gerar:
         destino = args.gerar.expanduser()
@@ -113,7 +138,7 @@ def main():
         for b, itens in pacotes:
             for rel, conteudo in itens:
                 gravar(destino / b["chave"] / rel, conteudo)
-        print(f"{len(bots)} perfis gerados em {destino}. O Orca permanece como estava.")
+        print(f"Arquivos de {len(bots)} perfil(is) gerados em {destino}. O Orca permanece como estava.")
         return 0
     raiz = args.raiz.expanduser().resolve()
     achados = localizar(raiz, nomes)
@@ -122,6 +147,10 @@ def main():
     for bot, itens in pacotes:
         nome = bot["nome"]
         if nome in faltam:
+            if bot.get("opcional") and not args.bot and (not args.skill or len(bots) > 1):
+                print(f"{nome} | opcional, sem cadastro. Mantive os demais perfis selecionados.")
+                faltam.remove(nome)
+                continue
             print(f"{nome} | cadastre no Orca com o agente {bot['agente']}")
             continue
         pasta, agente = achados[nome]

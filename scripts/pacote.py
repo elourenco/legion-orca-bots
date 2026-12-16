@@ -18,7 +18,9 @@ FILES = (
     "docs/assets/banner.svg", "skills/NOTICE.md", "scripts/sentry-leitura.mjs",
     "scripts/mcp-leitura.mjs", "scripts/researcher-leitura.mjs",
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
-    ":(glob)skills/*/agents/openai.yaml",
+    ":(glob)skills/*/agents/openai.yaml", "skills/diagram-design/LICENSE",
+    ":(glob)skills/diagram-design/references/**/*.md",
+    ":(glob)skills/diagram-design/assets/*.html", ":(glob)skills/diagram-design/scripts/*.py",
 )
 
 
@@ -95,8 +97,13 @@ def validate(archive, folder):
             return profile, soul
 
         check_profile("researcher", "Researcher", ("research", "systematic-debugging", "legion-researcher"))
-        _, plan_soul = check_profile("planner", "Planner", (
-            "grill-me", "grilling", "legion-planner", "to-spec", "writing-plans",
+        designer, _ = check_profile("product-designer", "Product Designer", (
+            "legion-product-designer", "handoff", "user-research", "design-critique",
+            "design-system-management", "ux-writing", "accessibility-review", "design-handoff",
+            "frontend-design", "impeccable", "design-taste-frontend", "figma-design-context",
+        ))
+        planner, plan_soul = check_profile("planner", "Planner", (
+            "grill-me", "grilling", "legion-planner", "to-spec", "writing-plans", "diagram-design", "design-handoff",
         ))
         if any(state not in plan_soul for state in ("PLANO PRONTO", "DECISÃO PENDENTE", "BLOQUEADO")):
             raise ValueError("Estados de entrega incompletos no Planner.")
@@ -105,7 +112,7 @@ def validate(archive, folder):
             "legion-developer", "implement", "tdd", "developer-debugging", "verification-before-completion",
         ))
         writer, _ = check_profile("technical-writer", "Technical Writer", (
-            "legion-technical-writer", "doc-coauthoring", "writing-for-agents",
+            "legion-technical-writer", "doc-coauthoring", "writing-for-agents", "diagram-design",
         ))
         qa, _ = check_profile("qa-engineer", "QA Engineer", (
             "legion-qa-engineer", "qa-report", "webapp-testing", "systematic-debugging",
@@ -141,6 +148,8 @@ def validate(archive, folder):
         workflow = root / "inicio/orchestrator/skills/legion-orchestrator/SKILL.md"
         coordination = workflow.read_text(encoding="utf-8")
         for profile, verdicts in (
+            (designer, ("PROPOSTA PRONTA", "DECISÃO PENDENTE", "DESIGN CONFORME",
+                        "AJUSTE DE DESIGN NECESSÁRIO", "DESIGN BLOQUEADO")),
             (qa, ("QA APROVADO", "QA REPROVADO", "QA BLOQUEADO", "QA PARCIAL", "RETESTE NECESSÁRIO")),
             (reviewer, ("SEM BLOQUEIOS", "COM BLOQUEIOS", "REVIEW BLOQUEADO", "REVISÃO NECESSÁRIA")),
         ):
@@ -149,13 +158,20 @@ def validate(archive, folder):
                 if verdict not in coordination:
                     raise ValueError(f"Parecer ausente no Orchestrator: {verdict}")
         requirements = ("documentação integrada ou dispensa justificada", "**QA APROVADO**",
-                        "**SEM BLOQUEIOS**", "checks obrigatórios aprovados", "mesma revisão final")
+                        "**SEM BLOQUEIOS**", "**DESIGN CONFORME** quando", "checks obrigatórios aprovados", "mesma revisão final")
         if not any(all(item in line for item in requirements) for line in coordination.splitlines()):
             raise ValueError("Regra de conclusão da entrega incompleta no Orchestrator.")
         report = (qa / "skills/qa-report/SKILL.md").read_text(encoding="utf-8")
         for status in ("PASSOU", "FALHOU", "BLOQUEADO", "NÃO EXECUTADO"):
             if f"**{status}**" not in report:
                 raise ValueError(f"Resultado de cenário ausente no QA: {status}")
+
+        for profile in (planner, writer):
+            diagram = profile / "skills/diagram-design"
+            for name in ("LICENSE", "assets/template.html", "scripts/verify_geometry.py",
+                         "references/type-flowchart.md", "references/presets/blueprint.md"):
+                if not (diagram / name).is_file():
+                    raise ValueError(f"Recurso de diagrama ausente em {profile.name}: {name}")
 
         install("--gerar", str(root / "perfis"))
         install()
@@ -190,6 +206,34 @@ def validate(archive, folder):
             raise ValueError("A verificação ignorou um perfil incompleto.")
         if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
             raise ValueError("O diagnóstico alterou o perfil.")
+
+        # Atualize só a skill em dois perfis personalizados, inclusive arquivos auxiliares.
+        diagrams = [registry / str(i) for i, b in enumerate(bots) if "diagram-design" in b["skills"]]
+        if len(diagrams) != 2:
+            raise ValueError("Diagram Design deve estar no Planner e no Technical Writer.")
+        for profile in diagrams:
+            (profile / "SOUL.md").write_text("personalizado", encoding="utf-8")
+            (profile / "skills/diagram-design/assets/template.html").unlink()
+        install("--skill", "diagram-design", "--aplicar")
+        install("--skill", "diagram-design", "--verificar")
+        for profile in diagrams:
+            if (profile / "SOUL.md").read_text(encoding="utf-8") != "personalizado":
+                raise ValueError("A atualização isolada da skill alterou a Alma.")
+
+        # Uma equipe anterior continua instalável, mas uma seleção explícita exige o cadastro.
+        registry = create_registry(root / "equipe-anterior")
+        designer_id = next(str(i) for i, b in enumerate(bots) if b["chave"] == "product-designer")
+        (registry / designer_id / "bot.json").unlink()
+        install("--aplicar")
+        install("--verificar")
+        install("--skill", "design-handoff", "--verificar")
+        try:
+            install("--bot", "Product Designer", "--verificar")
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 1 or "cadastre" not in exc.output:
+                raise
+        else:
+            raise ValueError("O diagnóstico ignorou a seleção explícita do Product Designer.")
 
         # Teste uma importação independente dos provedores e MCPs de referência.
         for bot in bots:

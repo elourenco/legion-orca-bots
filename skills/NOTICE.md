@@ -1,5 +1,13 @@
 # Créditos das skills
 
+## Experiência e interface
+
+`legion-product-designer` coordena procedimentos originais do Legion. As seis referências de pesquisa, crítica, sistema de design, redação, acessibilidade e repasse vêm do [Design Plugin da Anthropic](https://github.com/anthropics/knowledge-work-plugins/tree/main/design). Os procedimentos de composição, refinamento, direção visual e contexto do Figma usam como referências [Frontend Design](https://github.com/anthropics/skills/tree/main/skills/frontend-design), [Impeccable](https://github.com/pbakaus/impeccable), [Taste Skill](https://github.com/Leonxlnx/taste-skill) e [Figma MCP](https://developers.figma.com/docs/figma-mcp-server/). São versões locais escritas para os papéis do Legion. Plugins, comandos e serviços externos não acompanham esses procedimentos.
+
+## Diagramas
+
+[Diagram Design 2.6, de Cathryn Lavery](https://github.com/cathrynlavery/diagram-design/tree/649625125295c9befca4151a6c06838d2f735fd4/skills/diagram-design) acompanha Planner e Technical Writer sob [licença MIT](diagram-design/LICENSE). A cópia inclui referências, modelos e utilitários locais. O procedimento respeita os limites de escrita dos dois papéis e omite o envio de issues ao projeto de origem.
+
 ## Revisão independente
 
 As skills `legion-reviewer` e `software-design-principles` foram escritas para o fluxo de revisão do Legion. O procedimento local `differential-review` usa como referência o método de [revisão de mudanças da Trail of Bits](https://www.skills.sh/trailofbits/skills/differential-review). O Reviewer reutiliza `verification-before-completion` e a adaptação de `code-review` creditada abaixo.

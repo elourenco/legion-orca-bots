@@ -1,6 +1,6 @@
 [**Baixar o pacote de instalação para o Orca**](https://github.com/elourenco/legion-orca-bots/releases/download/@TAG@/legion-orca-bots-@TAG@.zip) · [Guia de instalação e recuperação](https://github.com/elourenco/legion-orca-bots/blob/@TAG@/docs/instalacao.md)
 
-O ZIP contém os sete perfis, as skills, o instalador e a referência offline. Use Python 3.9 ou superior. RTK é opcional quando o projeto permite comandos diretos. O instalador atualiza bots já cadastrados e preserva a escolha do agente.
+O ZIP contém oito perfis, incluindo o Product Designer sob demanda, as skills, o instalador e a referência offline. Use Python 3.9 ou superior. RTK é opcional quando o projeto permite comandos diretos. O instalador atualiza bots já cadastrados e preserva a escolha do agente.
 
 ## Instalação
 
@@ -22,7 +22,7 @@ O ZIP contém os sete perfis, as skills, o instalador e a referência offline. U
    ```
 
 4. Após o `OK`, reabra o Orca e peça em uma conversa nova "Faça um diagnóstico da equipe em modo de leitura. Oriente a configuração de provedores, modelos, esforços, skills, MCPs e conectores. Não altere nada nem envie mensagens."
-5. Cadastre os demais bots pelos nomes de `Referencia.html`. Para instalar todos, simule com `python3 instalar.py`, feche o Orca e rode `python3 instalar.py --aplicar` e `python3 instalar.py --verificar`. Para instalar um por vez, repita os comandos do passo 3 com o nome entre aspas. Confira os acessos em `docs/instalacao.md`.
+5. O Product Designer é opcional. Cadastre os demais bots pelos nomes de `Referencia.html`. Para instalar todos, simule com `python3 instalar.py`, feche o Orca e rode `python3 instalar.py --aplicar` e `python3 instalar.py --verificar`. Para instalar um por vez, repita os comandos do passo 3 com o nome entre aspas. Confira os acessos em `docs/instalacao.md`.
 
 Para conferir os prompts sem alterar o Orca, rode `python3 instalar.py --gerar meus-perfis` com uma pasta de saída nova. Ao aplicar mudanças, o instalador guarda os arquivos anteriores em `backup-orca-*` ao lado da raiz dos bots.
 

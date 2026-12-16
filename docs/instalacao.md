@@ -40,12 +40,13 @@ A primeira consulta lista as CLIs instaladas. A segunda pode abrir uma sessão t
 
 ### Configuração de referência
 
-Crie os bots na interface com os nomes exatos da tabela. Outra opção é abrir **Como cadastrar no Orca** na página offline e pedir a um bot existente que execute a proposta `bot create --offer`. Confira e aceite cada cartão. Para trabalhar em grupo, reúna os sete bots no grupo definido em `grupo`.
+Crie os bots na interface com os nomes exatos da tabela. Outra opção é abrir **Como cadastrar no Orca** na página offline e pedir a um bot existente que execute a proposta `bot create --offer`. Confira e aceite cada cartão. Para trabalhar em grupo, reúna os bots no grupo definido em `grupo`. O Product Designer é opcional. Em equipes já instaladas, preserve as personalizações e cadastre o oitavo perfil para delegar decisões de UX/UI.
 
 | Nome | Agente | Modelo de referência | Esforço |
 | --- | --- | --- | --- |
 | Orchestrator | Claude | `claude-sonnet-5-5` | medium |
 | Researcher | Antigravity | `gemini-4-neon` | medium |
+| Product Designer | Codex | `gpt-6.2-sol` | medium |
 | Planner | Codex | `gpt-6.3-astra` | high |
 | Developer | Codex | `gpt-6.2-sol` | medium |
 | Technical Writer | Antigravity | `gemini-4-neon` | low |
@@ -54,7 +55,7 @@ Crie os bots na interface com os nomes exatos da tabela. Outra opção é abrir 
 
 Se o modelo não estiver disponível, escolha outro no Orca. O instalador preserva o agente local. Ele procura o campo `name` em cada `bot.json` e exige um ID. Nomes duplicados entre os registros selecionados interrompem a operação.
 
-Para usar um único provedor, selecione o mesmo agente nos sete cadastros. Na cópia local de `config.json`, ajuste `agente` em cada entrada de `bots` para o ID desse provedor. Use `null` em `modelo` e `esforco` para indicar os padrões do agente. Se quiser começar sem MCPs, defina `mcp` como `[]` e mantenha `herdar_mcp` como `false`. Confira a herança e as permissões no Orca. Esses campos descrevem a configuração esperada para o diagnóstico.
+Para usar um único provedor, selecione o mesmo agente nos cadastros. Na cópia local de `config.json`, ajuste `agente` em cada entrada de `bots` para o ID desse provedor. Use `null` em `modelo` e `esforco` para indicar os padrões do agente. Se quiser começar sem MCPs, defina `mcp` como `[]` e mantenha `herdar_mcp` como `false`. Confira a herança e as permissões no Orca. Esses campos descrevem a configuração esperada para o diagnóstico.
 
 O Orchestrator recebe a tabela completa de provedores, modelos, esforços, skills e MCPs a partir de `config.json`, mesmo na instalação individual. Reaplique o Orchestrator se mudar essas referências. O diagnóstico compara recomendações com evidências disponíveis e identifica o que precisa de confirmação no chat de cada bot.
 
@@ -69,7 +70,7 @@ python3 instalar.py
 
 A raiz padrão é `~/.orca/bots`. Para usar outro diretório, passe `--raiz "/caminho/dos/bots"` em todas as chamadas de instalação. Para limitar a operação, acrescente `--bot "QA Engineer"` em cada etapa.
 
-Feche o Orca antes de aplicar. Se faltar algum dos registros selecionados, a aplicação para antes de gravar.
+Feche o Orca antes de aplicar. Se faltar um cadastro obrigatório, a aplicação para antes de gravar. Na instalação geral, a ausência do Product Designer gera um aviso e os demais perfis seguem normalmente. A seleção explícita com `--bot "Product Designer"` exige o cadastro para aplicar ou verificar. A geração em pasta nova sempre inclui todos os perfis selecionados.
 
 ```sh
 python3 instalar.py --aplicar
@@ -78,16 +79,27 @@ python3 instalar.py --verificar
 
 Espere um `OK` por bot. A verificação retorna código 1 se faltar um registro ou se algum arquivo esperado divergir. Ela identifica cada arquivo ausente ou diferente. Uma personalização também aparece como diferença. Para comparar antes de atualizar, gere uma cópia em uma pasta nova com `--gerar`. A aplicação substitui todos os arquivos divergentes do perfil, inclusive `SOUL.md`. Teste os logins e as permissões separadamente.
 
+Para atualizar **somente o Diagram Design** no Planner e no Technical Writer cadastrados, use os comandos abaixo. O filtro preserva as Almas e outras skills. Combine com `--bot "Planner"` para selecionar um único destinatário. Uma skill que não pertence ao perfil é rejeitada.
+
+```sh
+python3 instalar.py --skill diagram-design
+python3 instalar.py --skill diagram-design --aplicar
+python3 instalar.py --skill diagram-design --verificar
+```
+
+A atualização completa inclui as novas instruções de encaminhamento. Ao migrar, compare os perfis gerados com as personalizações locais antes de aplicar. Se os nomes tiverem prefixo, mantenha o nome completo em `bots[].nome` e no título do `SOUL.md` correspondente. Use o mesmo nome em `--bot`.
+
 Cada bot recebe `SOUL.md` e a skill `humanizer`. Skills do próprio Orca, como `orchestration`, dependem da versão instalada. O pacote inclui os procedimentos adicionais abaixo.
 
 | Papel | Skills adicionais |
 | --- | --- |
 | Orchestrator | `i-have-adhd`, `legion-orchestrator`, `handoff` |
 | Researcher | `research`, `systematic-debugging`, `legion-researcher` |
-| Planner | `grill-me`, `grilling`, `legion-planner`, `to-spec`, `writing-plans` |
-| Developer | `legion-developer`, `implement`, `tdd`, `developer-debugging`, `verification-before-completion` |
-| Technical Writer | `legion-technical-writer`, `doc-coauthoring`, `writing-for-agents` |
-| QA Engineer | `legion-qa-engineer`, `qa-report`, `webapp-testing`, `systematic-debugging`, `verification-before-completion` e, opcionalmente, `detox-skill` |
+| Product Designer | `legion-product-designer`, `handoff`, `user-research`, `design-critique`, `design-system-management`, `ux-writing`, `accessibility-review`, `design-handoff`, `frontend-design`, `impeccable`, `design-taste-frontend`, `figma-design-context` |
+| Planner | `grill-me`, `grilling`, `legion-planner`, `to-spec`, `writing-plans`, `diagram-design`, `design-handoff` |
+| Developer | `legion-developer`, `implement`, `tdd`, `developer-debugging`, `verification-before-completion`, `frontend-design`, `impeccable`, `figma-design-context` |
+| Technical Writer | `legion-technical-writer`, `doc-coauthoring`, `writing-for-agents`, `diagram-design` |
+| QA Engineer | `legion-qa-engineer`, `qa-report`, `webapp-testing`, `systematic-debugging`, `verification-before-completion`, `accessibility-review`, `impeccable` e, opcionalmente, `detox-skill` |
 | Reviewer | `legion-reviewer`, `code-review`, `differential-review`, `verification-before-completion`, `software-design-principles` |
 
 ### Recuperação após uma falha
@@ -104,6 +116,7 @@ Abra o Orca e configure os servidores MCP por bot. Confira os acessos herdados d
 | --- | --- | --- | --- |
 | Orchestrator | GitHub e Sentry sob demanda | Leitura | Não |
 | Researcher | GitHub, codegraph, context7 e, sob demanda, Sentry e GA4 | Leitura | Não |
+| Product Designer | GitHub, codegraph e, conforme o projeto, Figma em leitura, legion-playwright e legionXcodeBuild | Leitura | Não |
 | Planner | GitHub, codegraph, legion-context7 e, quando aplicável, Sentry e legionOpenaiDocs | Leitura | Não |
 | Developer | GitHub, codegraph, legion-context7 e, conforme o projeto, legion-playwright, Sentry, legionOpenaiDocs e legionXcodeBuild | Leitura | Não |
 | Technical Writer | GitHub, codegraph, context7 e, quando aplicável, legionOpenaiDocs | Leitura | Não |
@@ -111,7 +124,7 @@ Abra o Orca e configure os servidores MCP por bot. Confira os acessos herdados d
 | Reviewer | GitHub, codegraph, context7 e, quando aplicável, Sentry e legionOpenaiDocs | Leitura | Não |
 
 - Para o Context7, use `https://mcp.context7.com/mcp`.
-- Para Developer, Researcher, Planner e Technical Writer, use `github-mcp-server stdio --read-only --toolsets repos,issues,pull_requests,actions`. Para QA Engineer e Reviewer, mantenha `--read-only` e use `repos,pull_requests,actions`. Mantenha as credenciais fora do projeto.
+- Para Developer, Researcher, Product Designer, Planner e Technical Writer, use `github-mcp-server stdio --read-only --toolsets repos,issues,pull_requests,actions`. Para QA Engineer e Reviewer, mantenha `--read-only` e use `repos,pull_requests,actions`. Mantenha as credenciais fora do projeto.
 - A referência usa `@colbymchenry/codegraph` 1.6.7 com `codegraph serve --mcp --path "<pasta dos repositórios>"`. Use o nome de diretório local (padrão `.codegraph`) em `CODEGRAPH_DIR`, sem caminho absoluto. Configure `CODEGRAPH_TELEMETRY=0` e `CODEGRAPH_MCP_TOOLS=explore,search,files,status`.
 
 ### Acessos do Orchestrator
@@ -166,6 +179,12 @@ O índice local fica em `.codegraph/`, ignorado pelo Git. O servidor roda sem mo
 - O pacote não habilita o Asaas. Não conecte uma ferramenta que aceite requisições arbitrárias ou credenciais de escrita. Instruções na Alma não restringem a autorização de uma API.
 
 No chat do bot, confirme o catálogo e uma leitura por integração. A restrição dos filtros se aplica às chamadas MCP que passam por eles. As permissões de shell, do sistema operacional e do provedor precisam ser conferidas separadamente.
+
+### Acessos do Product Designer
+
+O perfil usa os procedimentos locais de UX/UI do Legion. O instalador não instala plugins de fornecedores nem exige login externo. Confirme os recursos disponíveis com `orca bot tools --bot "Product Designer" --json`. No chat do próprio bot, confira `orca bot connectors --json`. Verifique separadamente `hostMcpServers` e a lista `inherited`. O catálogo pode listar servidores do provedor mesmo com a opção geral desativada. A presença na lista não comprova acesso nem autoriza o uso em outro grupo. Para o [Figma MCP](https://developers.figma.com/docs/figma-mcp-server/), valide uma leitura autorizada do nó e da versão. Sem acesso, use especificações, capturas ou exportações autorizadas e declare os limites da comparação. A geração de protótipos externos via Stitch fica fora da instalação padrão.
+
+Em uma jornada nova, o Orchestrator encaminha a proposta ao Planner. Registre no plano se haverá Design Review. Quando exigido, o Designer verifica o mesmo SHA ou patch de QA e Reviewer com a referência visual aprovada. Reutilize evidências sanitizadas ou isole navegador, simulador e dados. Um desvio obrigatório exige `AJUSTE DE DESIGN NECESSÁRIO`. Se faltar evidência indispensável, use `DESIGN BLOQUEADO`. Só `DESIGN CONFORME` satisfaz o critério. Mudanças de código ou design exigem nova avaliação. Sem o Designer, o Planner pode usar uma especificação completa, mas não emitir o parecer do especialista.
 
 ### Acessos do Planner
 
@@ -274,7 +293,7 @@ Após atualizar os perfis do Reviewer e do Orchestrator, abra conversas novas. F
 | Falta a base, o diff ou outra evidência indispensável | REVIEW BLOQUEADO |
 | Mudança posterior invalidou o parecer | REVISÃO NECESSÁRIA |
 
-Para testar o Orchestrator, entregue pareceres favoráveis sobre revisões diferentes. A entrega deve permanecer pendente. Repita com a mesma revisão e um check obrigatório ainda em execução. Só conclua a entrega completa após verificar documentação integrada ou dispensa justificada, `QA APROVADO`, `SEM BLOQUEIOS` e checks obrigatórios aprovados na revisão final de cada repositório.
+Para testar o Orchestrator, entregue pareceres favoráveis sobre revisões diferentes. A entrega deve permanecer pendente. Repita com a mesma revisão e um check obrigatório ainda em execução. Só conclua a entrega completa após verificar documentação integrada ou dispensa justificada, `QA APROVADO`, `SEM BLOQUEIOS` e checks obrigatórios aprovados na revisão final de cada repositório. Quando o Design Review for solicitado ou fizer parte do aceite, confira também `DESIGN CONFORME` nessa revisão.
 
 Essas regras orientam os bots. O instalador não configura proteção de branch, permissões de shell ou políticas de CI. Review formal, publicação, merge e deploy exigem autorização explícita.
 
