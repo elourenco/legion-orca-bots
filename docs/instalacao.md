@@ -45,20 +45,22 @@ Crie os bots na interface com os nomes exatos da tabela. Outra opção é abrir 
 
 | Nome | Agente | Modelo de referência | Esforço |
 | --- | --- | --- | --- |
-| Orchestrator | Claude | `claude-sonnet-5-5` | medium |
+| Orchestrator | Claude | `claude-opus-5-5` | medium |
 | Researcher | Antigravity | `gemini-4-neon` | medium |
 | Product Designer | Codex | `gpt-6.2-sol` | medium |
 | Planner | Codex | `gpt-6.3-astra` | high |
 | Developer | Codex | `gpt-6.2-sol` | medium |
-| Technical Writer | Antigravity | `gemini-4-neon` | low |
+| Technical Writer | Antigravity | `gemini-4-neon` | medium |
 | QA Engineer | Antigravity | `gemini-4-neon` | medium |
 | Reviewer | Claude | `claude-opus-5-5` | high |
+
+Em entregas com vários repositórios, o Orchestrator coordena as dependências e o Technical Writer confere os contratos e as versões de cada componente. O esforço médio é o ponto de partida para os dois. Em uma execução isolada e autorizada, considere esforço alto para coordenar uma mudança crítica ou validar cenários de concorrência e recuperação. O roteador calcula as etapas e o paralelismo. Ele não troca o modelo nem o esforço dos bots.
 
 Se o modelo não estiver disponível, escolha outro no Orca. O instalador preserva o agente local. Ele procura o campo `name` em cada `bot.json` e exige um ID. Nomes duplicados entre os registros selecionados interrompem a operação.
 
 Para usar um único provedor, selecione o mesmo agente nos cadastros. Na cópia local de `config.json`, ajuste `agente` em cada entrada de `bots` para o ID desse provedor. Use `null` em `modelo` e `esforco` para indicar os padrões do agente. Se quiser começar sem MCPs, defina `mcp` como `[]` e mantenha `herdar_mcp` como `false`. Confira a herança e as permissões no Orca. Esses campos descrevem a configuração esperada para o diagnóstico.
 
-O instalador gera a tabela de provedores, modelos, esforços, skills e MCPs em `skills/legion-orchestrator/diagnostico.md` no perfil do Orchestrator, mesmo na instalação individual. A tabela fica fora da Alma. Reaplique o Orchestrator se mudar essas referências. O diagnóstico compara recomendações com evidências disponíveis e identifica o que precisa de confirmação no chat de cada bot.
+O instalador gera a tabela de provedores, modelos, esforços, skills e MCPs em `skills/legion-orchestrator/diagnostico.md` no perfil do Orchestrator, mesmo na instalação individual. Para atualizar a referência sem substituir as Almas, simule a instalação com `python3 instalar.py --skill legion-orchestrator` na cópia personalizada do grupo e confira as diferenças antes de aplicar. Para mudar os padrões de execução, use `orca bot set` com o nome exato do bot, como nos exemplos da seção 4.
 
 ## 3. Simule, aplique e confira
 
@@ -153,7 +155,7 @@ Abra o Orca e configure os servidores MCP por bot. Confira os acessos herdados d
 Confirme o nome completo do bot no grupo. O exemplo supõe um bot chamado `Orchestrator`, o provedor Claude já conectado e o [GitHub MCP Server](https://github.com/github/github-mcp-server) instalado. Confira os servidores existentes antes de adicionar um. Use uma credencial de leitura restrita aos repositórios do projeto, disponível no ambiente do servidor.
 
 ```sh
-orca bot set --bot "Orchestrator" --model claude-sonnet-5-5 --effort medium --json
+orca bot set --bot "Orchestrator" --model claude-opus-5-5 --effort medium --json
 orca bot tools add "github-mcp-server stdio --read-only --toolsets repos,issues,pull_requests,actions" --name GitHub --bot "Orchestrator" --json
 ```
 
@@ -259,7 +261,7 @@ Cadastre o Technical Writer com Antigravity. Use o nome completo do bot do grupo
 
 ```sh
 orca agent models --agent antigravity --json
-orca bot set --bot "Technical Writer" --model gemini-4-neon --effort low --json
+orca bot set --bot "Technical Writer" --model gemini-4-neon --effort medium --json
 orca bot tools --bot "Technical Writer" --json
 ```
 

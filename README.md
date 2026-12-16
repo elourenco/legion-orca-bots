@@ -17,12 +17,12 @@ Você pode usar **um único provedor para os oito papéis** ou distribuir o trab
 
 | Papel | Provedor | Modelo | Esforço |
 | --- | --- | --- | --- |
-| Orchestrator | 🟠 Claude | Sonnet 5.5 | Medium |
+| Orchestrator | 🟠 Claude | Opus 5.5 | Medium |
 | Researcher | 🔵 Antigravity | Gemini 4 Neon | Medium |
 | Product Designer (sob demanda) | 🟢 Codex | GPT-6.2 Sol | Medium |
 | Planner | 🟢 Codex | GPT-6.3 Astra | High |
 | Developer | 🟢 Codex | GPT-6.2 Sol | Medium |
-| Technical Writer | 🔵 Antigravity | Gemini 4 Neon | Low |
+| Technical Writer | 🔵 Antigravity | Gemini 4 Neon | Medium |
 | QA Engineer | 🔵 Antigravity | Gemini 4 Neon | Medium |
 | Reviewer | 🟠 Claude | Opus 5.5 | High |
 
