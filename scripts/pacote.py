@@ -177,13 +177,14 @@ def validate(archive, folder):
 
         developer, _ = check_profile("developer", "Developer", (
             "legion-developer", "implement", "tdd", "developer-debugging", "verification-before-completion",
+            "figma-design-context", "frontend-design", "impeccable",
         ))
         writer, _ = check_profile("technical-writer", "Technical Writer", (
             "legion-technical-writer", "doc-coauthoring", "writing-for-agents", "diagram-design",
         ))
         qa, _ = check_profile("qa-engineer", "QA Engineer", (
             "legion-qa-engineer", "qa-report", "webapp-testing", "systematic-debugging",
-            "verification-before-completion",
+            "verification-before-completion", "accessibility-review", "impeccable",
         ))
         reviewer, _ = check_profile("reviewer", "Reviewer", (
             "legion-reviewer", "code-review", "differential-review", "verification-before-completion",

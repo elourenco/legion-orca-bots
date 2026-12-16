@@ -9,7 +9,7 @@ O Legion reúne oito bots no Orca para investigar uma demanda, desenhar a experi
 
 Cada bot tem uma **Alma** (`SOUL.md`) que define o papel e os limites de atuação. As **skills** descrevem como executar cada tarefa. Você escolhe quais **servidores MCP e conectores** disponibilizar a cada bot no Orca.
 
-[Como começar](#como-começar) · [Três provedores](#exemplo-com-três-provedores) · [Almas e skills](#perfis-dos-bots) · [MCPs e conectores](#mcps-e-conectores) · [Auditoria](#auditoria-da-configuração-de-referência)
+[Como começar](#como-começar) · [Três provedores](#exemplo-com-três-provedores) · [Engenharia de prompts](#engenharia-de-prompts) · [Almas e skills](#perfis-dos-bots) · [MCPs e conectores](#mcps-e-conectores) · [Auditoria](#auditoria-da-configuração-de-referência)
 
 ## Exemplo com três provedores
 
@@ -80,9 +80,24 @@ Uma correção pontual exige novos pareceres sobre a revisão final e reteste do
 
 Publicar a branch ou abrir um PR em rascunho exige autorização. Merge, deploy, alterações em issues e reviews formais também dependem de um pedido explícito.
 
+## Engenharia de prompts
+
+As Almas orientam o que cada bot precisa ler, quando agir e quais evidências repassar. O objetivo é reduzir o consumo de tokens sem perder as regras de aprovação e validação.
+
+| Técnica | Melhoria |
+| --- | --- |
+| **Prompt compression** | A Alma resume as decisões e os limites do papel. Os procedimentos detalhados ficam nas skills, evitando repetir instruções em toda conversa. |
+| **Progressive disclosure** | Cada bot carrega apenas as skills necessárias à etapa, uma vez por contexto. O QA, por exemplo, só consulta a matriz de resultados na validação final. |
+| **Conditional prompting** | O risco define o fluxo. O Orchestrator pode propor um plano curto para um ajuste isolado e reversível. Uma mudança crítica exige revisão de arquitetura antes da aprovação. |
+| **Role prompting** | Cada especialista sabe o que pode alterar e quando deve devolver a tarefa. O Technical Writer só edita `docs/` após o Developer liberar a escrita. |
+| **Context engineering** | O Planner reaproveita evidências válidas da mesma revisão e investiga apenas as lacunas que podem mudar a decisão. |
+| **Output constraints** | Cada entrega destaca o que o próximo responsável precisa decidir. O Reviewer informa o parecer, a revisão analisada, os achados com arquivo e linha e as lacunas. |
+| **Stop conditions** | O bot encerra o trabalho na etapa solicitada. Se o pedido for apenas de triagem, o Planner devolve as evidências e para antes de elaborar o plano. |
+| **Delta handoff** | Após uma correção, o repasse preserva os campos obrigatórios e destaca o que mudou, a nova revisão e as evidências relevantes, sem copiar todo o histórico. |
+
 ## Perfis dos bots
 
-O instalador inclui a regra de `config.comunicacao` de [config.json](config.json) na Alma de cada bot. Para pessoas, os bots começam pela decisão, pelo resultado ou pela próxima ação. Nos repasses, mantêm os campos obrigatórios e enviam só o que o próximo bot precisa. O Orchestrator também indica onde a tarefa parou e o que falta.
+O instalador inclui a regra `config.comunicacao` de [config.json](config.json) em cada Alma. Por padrão, os bots começam pela decisão, pelo resultado ou pela próxima ação. Ao retomar uma tarefa, o Orchestrator indica onde parou e o que falta.
 
 | Alma | Responsabilidade | Skills do papel |
 | --- | --- | --- |
