@@ -33,7 +33,7 @@ Para evitar dois painéis, remova a cópia local antes de adotar a do catálogo.
 
 ## O que o painel mede
 
-**Fluxo** consulta a CLI local e os cadastros em disco ao reexibir o painel, ao clicar em **Atualizar** e a cada 30 segundos com a lista visível e nenhum bot selecionado. Se aparecer um erro ou aviso de dados desatualizados, confira a CLI e os cadastros e clique em **Atualizar**.
+**Fluxo** consulta a CLI local e os cadastros em disco ao reexibir o painel, ao clicar em **Atualizar** e a cada 30 segundos na lista de bots ou com **Auto** ativo. A lista de itens e o histórico compartilham a mesma consulta de inventário durante a atualização. Se aparecer um erro ou aviso de dados desatualizados, confira a CLI e os cadastros e clique em **Atualizar**.
 
 Selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equipe fictícia da imagem](../plugin/capa.png), o item de sincronização aguarda uma decisão sobre o piloto. Confira em **Marcos** quais revisões da API e do app receberam pareceres, consulte **Atividade** e abra **Conversa** para responder no chat de origem.
 
@@ -47,8 +47,8 @@ Selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equ
 
 ## Configurar ou atualizar os perfis
 
-1. Em **Equipe**, escolha **Projeto único** ou **Grupo de projetos**. Informe equipe, pasta dos repositórios (absoluta ou iniciada por `~/`), organização e repositório principal. Para um grupo, liste manualmente os demais repositórios separados por vírgula. Eles entram na `SOUL.md` como contexto, sem conceder acesso ou criar vínculos no Orca.
-2. Selecione um bot existente por papel ou marque **Criar ou vincular** para deixá-lo pendente. Para começar, basta o Orchestrator. **Preencher vários papéis** sugere vínculos por nome ou prefixo e skill. Use **Salvar rascunho** para retomar a configuração local por equipe e pasta.
+1. Em **Equipe**, escolha **Projeto único** ou **Grupo de projetos**. Informe equipe, pasta dos repositórios (absoluta ou iniciada por `~/`), organização e repositório principal. Para um grupo, liste manualmente os demais repositórios separados por vírgula. Cada perfil recebe na `SOUL.md` a lista completa da prévia, incluindo os repositórios principal e de testes. Esse contexto preserva os acessos e vínculos do Orca.
+2. Selecione um bot existente por papel ou marque **Criar ou vincular** para deixá-lo pendente. Para começar, basta o Orchestrator. **Preencher vários papéis** sugere vínculos por nome ou prefixo e skill. Use **Salvar rascunho** para retomar a configuração local por equipe e pasta. O limite é de 64 equipes e 256 KiB no total. Se outra janela salvar primeiro, confira a versão mais recente em **Recarregar versão salva**. Um vínculo indisponível mantém o ID para reconciliação. Se o bot for recriado, selecione o novo cadastro antes de gerar o pacote.
 3. Confira na prévia os repositórios, bots, pendências e **Lead sugerido**. Crie os bots ausentes no [Orca](#instalação), atualize a lista e resolva as pendências antes de gerar o pacote. No Orca, organize o grupo, confira manualmente membros, projetos e acessos e defina o Lead como respondente padrão.
 4. Clique em **Preparar instalador** e **Salvar legion.pyz**. O arquivo inclui os perfis selecionados, seus identificadores e dados do projeto. Guarde-o em local privado. A geração não altera os bots.
 5. Feche o Orca e, na pasta em que salvou o arquivo, execute `python3 legion.pyz`. Para apenas inspecionar a proposta, use `python3 legion.pyz --extrair revisao-legion` com uma pasta nova.

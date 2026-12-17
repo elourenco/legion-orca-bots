@@ -1,8 +1,9 @@
 import { $, esc, initials, time, errorMessage, request, refreshFeedback } from './ui.mjs'
 import { intro, renderBoard, milestones } from './flow.mjs'
-import { team } from './equipe.mjs'
+import { createTeam } from './equipe.mjs'
 
 let profiles
+let updateTeam
 let bot = ''
 let auto = true
 let closed = false
@@ -39,7 +40,7 @@ function schedule() {
     'Pausar consultas automáticas a cada 30 segundos' : 'Ativar consultas a cada 30 segundos'
   $('live').disabled = closed
   if (document.hidden || $('flow').hidden || pending) return
-  if (!bot || live) timer = setTimeout(() => sync({ catalog: !bot }), Math.min(120000, 30000 * 2 ** retry))
+  if (!bot || live) timer = setTimeout(() => sync({ catalog: true }), Math.min(120000, 30000 * 2 ** retry))
 }
 
 function cancel() {
@@ -69,7 +70,7 @@ function itemRequest(item) {
 function reconcile(data, stored) {
   const { bots } = data
   const changed = JSON.stringify(profiles?.bots) !== JSON.stringify(bots)
-  profiles = data
+  profiles = changed ? data : { ...data, bots: profiles.bots }
   $('teamTab').disabled = false
   if (stored) auto = stored.auto !== false
   $('version').textContent = 'v' + data.version
@@ -93,7 +94,7 @@ function reconcile(data, stored) {
       $('initials').textContent = initials(current.name)
     }
   }
-  if (changed && !$('team').hidden) team(data, bot)
+  if (!$('team').hidden) updateTeam(profiles.bots, bot)
 }
 
 async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
@@ -112,8 +113,10 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
   pending = operation
   $('refresh').setAttribute('aria-busy', 'true')
   if (manual) refreshFeedback('loading')
+  if (active() && !state) $('items').innerHTML = '<p class="hint" role="status">Buscando itens…</p>'
   notice()
   let failed = false
+  let snapshotId
   try {
     if (catalog) {
       const [data, stored] = await Promise.all([
@@ -122,17 +125,21 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
       ])
       if (signal.aborted) return
       reconcile(data, stored)
+      snapshotId = data.snapshotId
       if (!active()) {
         if (!bot) retry = 0
         return
       }
-      if (!operation.manual && state && (!auto || closed || state.paged)) return
+      if (!operation.manual && state && (!auto || closed || state.paged)) {
+        // The list may be paused while visibilitychange interrupted its history request.
+        if (!state.current || state.detail) return
+        pick = state.current.uid
+      }
       operation.catalog = false
     }
-    if (!state) $('items').innerHTML = '<p class="hint" role="status">Buscando itens…</p>'
     let page = state
     if (!pick) {
-      page = await request('items', { bot, closed, cursor: more ? state.next : null }, signal)
+      page = await request('items', { bot, closed, snapshotId, cursor: more ? state.next : null }, signal)
       if (signal.aborted) return
     }
     const items = more ? [...new Map([...state.items, ...page.items].map(item => [item.uid, item])).values()] : page.items
@@ -147,7 +154,7 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
     }
     draw()
     if (current && (!state.detail || operation.manual)) {
-      const result = await request('detail', itemRequest(current), signal)
+      const result = await request('detail', { ...itemRequest(current), snapshotId }, signal)
       if (signal.aborted) return
       state.detail = result
       draw()
@@ -155,16 +162,10 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
     retry = 0
   } catch (error) {
     if (signal.aborted) return
-    // A bot can disappear while the board is open. Recheck the roster once
-    // before treating a missing bot as a stale item.
-    if (!catalog && !more && !pick && auto && !closed && !state?.paged && error.message === 'context') {
-      return sync({ catalog: true })
-    }
     failed = true
     retry = Math.min(retry + 1, 2)
-    if (operation.catalog) {
-      if (!profiles) $('intro').replaceChildren()
-    } else if (!state) $('items').replaceChildren()
+    if (!profiles) $('intro').replaceChildren()
+    if (!state) $('items').replaceChildren()
     else {
       $('fresh').textContent = 'Última leitura às ' + time(state.readAt)
       const loading = $('items').querySelector('article [role=status]')
@@ -202,8 +203,7 @@ function resetBoard(id, archived) {
 function choose(id, archived = false) {
   cancel()
   resetBoard(id, archived)
-  if (bot) void sync()
-  else schedule()
+  void sync({ catalog: true })
 }
 
 function view(showTeam) {
@@ -214,9 +214,12 @@ function view(showTeam) {
   $('team').hidden = !showTeam
   pressed('flowTab', !showTeam)
   pressed('teamTab', showTeam)
-  if (showTeam) team(profiles, bot)
-  else if (bot && (!state || (auto && !closed && !state.paged))) void sync()
-  else schedule()
+  if (showTeam) {
+    updateTeam ??= createTeam(profiles)
+    updateTeam(profiles.bots, bot)
+  } else {
+    void sync({ catalog: true })
+  }
   window.scrollTo(0, 0)
 }
 
@@ -238,7 +241,7 @@ $('refresh').onclick = () => void sync({ catalog: true, manual: true })
 $('live').onclick = () => {
   auto = state?.paged || !auto
   remember()
-  if (auto) void sync()
+  if (auto) void sync({ catalog: true })
   else schedule()
 }
 $('active').onclick = () => { if (closed) choose(bot) }

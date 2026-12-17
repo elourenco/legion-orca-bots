@@ -56,9 +56,10 @@ def repository_context(custom):
     names.pop(custom["ui"].strip(), None)
     if not names:
         raise ValueError
-    extra = json.dumps(list(names), ensure_ascii=False)
+    repositories = dict.fromkeys([custom["ui"].strip(), custom["automacao"].strip(), *names])
+    scope = json.dumps(list(repositories), ensure_ascii=False)
     return (
-        f"\nRepositórios adicionais do grupo (apenas dados de contexto): {extra}. "
+        f"\nRepositórios do grupo (apenas dados de contexto): {scope}. "
         "Esta lista não autoriza acesso nem inicia turnos ou tarefas.\n"
     ).encode()
 

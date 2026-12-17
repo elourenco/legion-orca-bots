@@ -12,9 +12,11 @@ export function suggest(roles, bots, prefix) {
   return selection
 }
 
-function profile(role, bots, selected, pending) {
+// A colon is outside the alphabet accepted for local registration IDs.
+const pending = ':pending'
+
+function profile(role) {
   const { chave, nome, skills, funcao, modelo, esforco, mcp } = role
-  const missing = selected && !bots.some(bot => bot.id === selected)
   return `<div class="role">
     <details>
       <summary><span>${esc(nome)}${role.opcional ? '<small>Opcional</small>' : ''}</span></summary>
@@ -23,11 +25,7 @@ function profile(role, bots, selected, pending) {
       <p><b>Skills</b> · ${esc(skills.join(', '))}</p>
       <p><b>Integrações</b> · ${esc(mcp.join(', ') || 'Nenhuma')}</p>
     </details>
-    <select aria-label="Bot para ${esc(nome)}" data-role="${esc(chave)}">
-      <option value="">Não incluir</option>
-      <option value="${pending}" ${missing ? 'selected' : ''}>Criar ou vincular</option>
-      ${bots.map(bot => `<option value="${esc(bot.id)}" ${selected === bot.id ? 'selected' : ''}>${esc(bot.label || bot.name)}</option>`).join('')}
-    </select>
+    <select aria-label="Bot para ${esc(nome)}" data-role="${esc(chave)}"></select>
   </div>`
 }
 
@@ -35,38 +33,29 @@ function snapshot(form) {
   const fields = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]))
   const selection = {}
   for (const select of form.querySelectorAll('[data-role]')) {
-    if (select.value) selection[select.dataset.role] = select.value === form.dataset.pending ? null : select.value
+    if (select.value) selection[select.dataset.role] = select.value === pending ? null : select.value
   }
   return { fields, selection, id: form.dataset.id, revision: Number(form.dataset.revision) }
 }
 
-export function team(data, current, draft) {
-  const { bots, roles, setup } = data
+export function createTeam({ roles, setup }) {
   const host = $('team')
-  // Bot IDs are opaque. Keep the draft option distinct even after a registry refresh.
-  let pending = 'pending'
-  while (bots.some(bot => bot.id === pending)) pending += '-'
-  const active = bots.find(bot => bot.id === current)
-  const prior = draft === undefined ? host.querySelector('form') : null
-  const plan = prior ? snapshot(prior) : draft
-  const initial = draft !== null && active?.role ? { [active.role]: active.id } : { orchestrator: null }
-  const selected = plan?.selection ?? initial
-  const grouped = plan?.fields.scope === 'group'
-  const prefix = prior ? $('prefix').value : ''
-  const values = plan?.fields ?? {}
+  let bots = []
+  let labels = new Map()
   const field = (name, label, example, required = false) => `<label>${label}
-    <input name="${name}" maxlength="256" placeholder="${esc(example)}" value="${esc(values[name])}" ${required ? 'required' : ''}>
+    <input name="${name}" maxlength="256" placeholder="${esc(example)}" ${required ? 'required' : ''}>
   </label>`
   host.innerHTML = `<h1>Monte sua equipe</h1>
     <p class="hint">Cadastre bots e grupos no Orca. O cadastro inicia uma conversa antes da instalação do perfil do Legion.</p>
-    <form data-pending="${pending}" data-id="${esc(plan?.id)}" data-revision="${plan?.revision ?? 0}">
+    <form>
       <div class="draftActions">
         <select id="draftPicker" aria-label="Equipes salvas" disabled><option>Buscando equipes…</option></select>
         <button type="button" id="saveDraft" class="link">Salvar rascunho</button>
       </div>
       <p class="hint" id="draftStatus" role="status"></p>
+      <button type="button" id="reloadDraft" class="link" hidden>Recarregar versão salva</button>
       <div id="discard" hidden>
-        <p>Descartar as alterações deste rascunho?</p>
+        <p id="discardPrompt"></p>
         <button type="button" id="changeTeam">Descartar e trocar</button>
         <button type="button" id="stay">Continuar editando</button>
       </div>
@@ -74,7 +63,7 @@ export function team(data, current, draft) {
         <label>Escopo
           <select name="scope">
             <option value="single">Projeto único</option>
-            <option value="group" ${grouped ? 'selected' : ''}>Grupo de projetos</option>
+            <option value="group">Grupo de projetos</option>
           </select>
         </label>
         ${field('grupo', 'Nome da equipe', 'Equipe Atlas', true)}
@@ -83,25 +72,25 @@ export function team(data, current, draft) {
         ${field('organizacao', 'Organização', 'atlas', true)}
         ${field('ui', 'Repositório principal (interface)', 'atlas-web', true)}
         ${field('automacao', 'Repositório dos testes', 'Usar o principal')}
-        <div id="groupFields" ${grouped ? '' : 'hidden'}>
+        <div id="groupFields" hidden>
           ${field('repos', 'Outros repositórios, separados por vírgula', 'atlas-api, atlas-app')}
           <p class="hint">Os repositórios informados entram no perfil como contexto. Confira o vínculo de projeto e os acessos no Orca.</p>
         </div>
-        <details ${prior?.querySelector('.fields details').open ? 'open' : ''}><summary>Mais opções</summary>
+        <details><summary>Mais opções</summary>
           ${field('pessoa', 'Quem aprova', 'responsável')}
           ${field('prefixo', 'Prefixo de branch', 'feature/')}
         </details>
       </fieldset>
       <fieldset><legend>2. Escolha os papéis</legend>
         <p class="hint">Escolha um bot existente ou marque “Criar ou vincular”. No Orca, use + para criar os bots que faltam, organize o grupo e atualize o painel para vinculá-los.</p>
-        <details id="match" ${$('match')?.open ? 'open' : ''}>
+        <details id="match">
           <summary>Preencher vários papéis</summary>
           <p>Busque nomes exatos ou use o prefixo de bots com skills Legion. Confira o grupo no Orca.</p>
-          <label>Prefixo dos nomes <input id="prefix" value="${esc(prefix)}" placeholder="Ex. Atlas" maxlength="100"></label>
+          <label>Prefixo dos nomes <input id="prefix" placeholder="Ex. Atlas" maxlength="100"></label>
           <button type="button" id="matchBots" class="link">Sugerir vínculos ${icon('arrow')}</button>
           <p id="matched" role="status"></p>
         </details>
-        ${roles.map(role => profile(role, bots, selected[role.chave] === null ? pending : selected[role.chave], pending)).join('')}
+        ${roles.map(profile).join('')}
       </fieldset>
       <fieldset><legend>3. Revise e instale</legend>
         <div id="teamPreview" class="hint" aria-live="polite"></div>
@@ -133,9 +122,40 @@ export function team(data, current, draft) {
   let drafts = []
   let saving = false
   let requestId = 0
-  const obsolete = Object.values(selected).some(id => id && !bots.some(bot => bot.id === id))
-  if (prior?.dataset.dirty || obsolete) form.dataset.dirty = 'true'
-  if (obsolete) draftStatus.textContent = 'Um bot deixou de estar disponível. Confira os papéis pendentes.'
+  let dirty = false
+  let target
+  let lastCurrent
+  const reload = $('reloadDraft')
+  const selectors = form.querySelectorAll('[data-role]')
+
+  function renderBindings(selection) {
+    for (const select of selectors) {
+      const id = selection[select.dataset.role]
+      select.replaceChildren(new Option('Não incluir', ''), new Option('Criar ou vincular', pending))
+      for (const [value, label] of labels) select.add(new Option(label, value))
+      if (id && !labels.has(id)) {
+        const unavailable = new Option('Indisponível · ' + id, id)
+        unavailable.disabled = true
+        select.add(unavailable)
+      }
+      select.value = id === null ? pending : id ?? ''
+    }
+    $('matched').textContent = ''
+    invalidate()
+  }
+
+  function openDraft(draft, active) {
+    form.reset()
+    for (const detail of form.querySelectorAll('details')) detail.open = false
+    for (const [key, value] of Object.entries(draft?.fields ?? {})) form.elements[key].value = value
+    form.dataset.id = picker.value = draft?.id ?? ''
+    form.dataset.revision = draft?.revision ?? 0
+    draftStatus.textContent = ''
+    reload.hidden = true
+    dirty = false
+    const initial = active?.role ? { [active.role]: active.id } : { orchestrator: null }
+    renderBindings(draft?.selection ?? initial)
+  }
 
   function showDrafts(list) {
     drafts = list
@@ -144,7 +164,10 @@ export function team(data, current, draft) {
       picker.add(new Option(entry.fields.grupo + ' · ' + entry.fields.workspace, entry.id))
     }
     picker.value = form.dataset.id
-    picker.disabled = !list.length
+    picker.disabled = !list.length || !discard.hidden
+    const latest = list.find(entry => entry.id === form.dataset.id)
+    reload.hidden = !latest || latest.revision === Number(form.dataset.revision)
+    if (!reload.hidden) draftStatus.textContent = 'Há uma versão mais recente desta equipe. Confira antes de salvar.'
   }
 
   async function loadDrafts() {
@@ -160,23 +183,31 @@ export function team(data, current, draft) {
     }
   }
 
-  function switchTeam() {
-    team(data, current, drafts.find(entry => entry.id === picker.value) ?? null)
-  }
-
-  picker.onchange = () => {
-    if (!form.dataset.dirty) return switchTeam()
+  function confirmChange(next) {
+    if (!dirty) return openDraft(next)
+    target = next
+    picker.value = form.dataset.id
+    $('discardPrompt').textContent = 'Descartar as alterações e abrir ' + (next?.fields.grupo ?? 'uma nova equipe') + '?'
     discard.hidden = false
-    picker.disabled = true
-    saveDraft.disabled = true
+    picker.disabled = saveDraft.disabled = reload.disabled = true
+    for (const fieldset of form.querySelectorAll('fieldset')) fieldset.inert = true
     $('stay').focus()
   }
-  $('changeTeam').onclick = switchTeam
-  $('stay').onclick = () => {
+
+  function closePrompt() {
     discard.hidden = true
-    picker.value = form.dataset.id
-    picker.disabled = saveDraft.disabled = false
+    picker.disabled = saveDraft.disabled = reload.disabled = false
+    for (const fieldset of form.querySelectorAll('fieldset')) fieldset.inert = false
+    picker.focus()
   }
+
+  picker.onchange = () => confirmChange(drafts.find(entry => entry.id === picker.value))
+  reload.onclick = () => confirmChange(drafts.find(entry => entry.id === form.dataset.id))
+  $('changeTeam').onclick = () => {
+    closePrompt()
+    openDraft(target)
+  }
+  $('stay').onclick = closePrompt
   saveDraft.onclick = async () => {
     const input = snapshot(form)
     if (!input.fields.grupo || !input.fields.workspace) {
@@ -189,28 +220,29 @@ export function team(data, current, draft) {
       draftStatus.textContent = 'Escolha um bot diferente para cada papel.'
       return
     }
-    const revision = generation
-    picker.disabled = saveDraft.disabled = saving = true
+    const savedInput = JSON.stringify(input)
+    picker.disabled = saveDraft.disabled = reload.disabled = saving = true
     draftStatus.textContent = 'Salvando…'
     try {
       const result = await request('saveDraft', input)
-      if (!form.isConnected) return
+      dirty = savedInput !== JSON.stringify(snapshot(form))
       form.dataset.id = result.id
       form.dataset.revision = result.revision
-      if (revision === generation) delete form.dataset.dirty
-      draftStatus.textContent = revision === generation ? 'Rascunho salvo neste computador.' : 'Há alterações por salvar.'
+      draftStatus.textContent = !dirty ? 'Rascunho salvo neste computador.' : 'Há alterações por salvar.'
     } catch (error) {
-      draftStatus.textContent = error.message === 'conflict'
-        ? 'Essa equipe já existe ou mudou em outra janela. Confira a versão salva antes de continuar.'
-        : 'Não foi possível salvar o rascunho. Confira os campos e tente novamente.'
+      if (error.message === 'conflict') {
+        draftStatus.textContent = 'Essa equipe já existe ou mudou em outra janela. Confira a versão salva antes de continuar.'
+      } else if (error.message === 'capacity') {
+        draftStatus.textContent = 'Limite de 64 equipes ou 256 KiB atingido. Reduza os campos ou edite uma equipe existente.'
+      } else {
+        draftStatus.textContent = 'Não foi possível confirmar a gravação. Confira as equipes salvas e tente novamente.'
+      }
     } finally {
-      saving = saveDraft.disabled = false
+      saveDraft.disabled = reload.disabled = saving = false
       if (form.isConnected) void loadDrafts()
     }
   }
-  void loadDrafts()
   const names = new Map(roles.map(role => [role.chave, role.nome]))
-  const labels = new Map(bots.map(bot => [bot.id, bot.label || bot.name]))
   function invalidate() {
     generation++
     bytes = undefined
@@ -225,8 +257,8 @@ export function team(data, current, draft) {
     repos.setCustomValidity(group && !extra ? 'Informe outro repositório para o grupo.' : '')
     const { selection } = snapshot(form)
     const entries = Object.entries(selection)
-    const missing = entries.filter(([, id]) => !id).map(([role]) => names.get(role))
-    const reuse = entries.filter(([, id]) => id).map(([role, id]) => `${names.get(role)} → ${labels.get(id)}`)
+    const missing = entries.filter(([, id]) => !labels.has(id)).map(([role]) => names.get(role))
+    const reuse = entries.filter(([, id]) => labels.has(id)).map(([role, id]) => `${names.get(role)} → ${labels.get(id)}`)
     const lead = labels.get(selection.orchestrator) || 'a definir'
     $('teamPreview').innerHTML = `
       <p><b>Repositórios</b> · ${esc([...repositories].join(', ') || 'A informar')}</p>
@@ -242,9 +274,8 @@ export function team(data, current, draft) {
       !ids.length ? 'Vincule ao menos um perfil acima.' :
       'Provedores e conectores serão mantidos.'
   }
-  invalidate()
   function edited() {
-    form.dataset.dirty = 'true'
+    dirty = true
     if (!saving) draftStatus.textContent = ''
     invalidate()
   }
@@ -266,7 +297,7 @@ export function team(data, current, draft) {
   }
   form.onsubmit = async event => {
     event.preventDefault()
-    if (prepare.disabled || prepare.hidden) return
+    if (prepare.disabled || prepare.hidden || !discard.hidden) return
     const revision = generation
     const { fields: config, selection } = snapshot(form)
     if (config.scope !== 'group') delete config.repos
@@ -299,7 +330,7 @@ export function team(data, current, draft) {
       status.textContent = `Pacote pronto · ${Math.ceil(size / 1024)} KiB`
       prepare.hidden = true
       save.hidden = false
-      save.focus()
+      if (!host.hidden && discard.hidden) save.focus()
     } catch (error) {
       if (revision === generation) status.textContent = errorMessage(error)
     } finally {
@@ -317,12 +348,29 @@ export function team(data, current, draft) {
       if (result.status === 'saved' && revision === generation && form.isConnected) {
         $('run').hidden = false
         status.textContent = 'Instalador salvo.'
-        $('run').scrollIntoView({ block: 'nearest' })
+        if (!host.hidden) $('run').scrollIntoView({ block: 'nearest' })
       }
     } catch {
+      if (revision !== generation) return
       status.textContent = 'Não foi possível salvar. Abra o painel no Orca Desktop e tente novamente.'
     } finally {
       save.disabled = false
     }
+  }
+
+  // Keep the same form while worker requests are pending. Only the roster
+  // changes on refresh, and an unavailable ID is never rebound by name.
+  return function update(next, current) {
+    const changed = bots !== next
+    bots = next
+    if (changed) labels = new Map(bots.map(bot => [bot.id, bot.label || bot.name]))
+    const fresh = !form.dataset.id && !dirty && !saving
+    if (fresh && lastCurrent !== current) {
+      openDraft(null, bots.find(bot => bot.id === current))
+    } else if (changed) {
+      renderBindings(snapshot(form).selection)
+    }
+    lastCurrent = current
+    if (!saving && discard.hidden) void loadDrafts()
   }
 }

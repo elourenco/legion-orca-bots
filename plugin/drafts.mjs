@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 
 const key = 'team-drafts-v1'
 const names = new Set(['scope', 'grupo', 'workspace', 'projeto', 'organizacao', 'ui',
@@ -30,9 +31,11 @@ function validate(draft) {
 }
 
 function checkList(list) {
-  // Leave room for the panel response envelope and bound each read-modify-write.
-  if (!Array.isArray(list) || list.length > 64 ||
-      Buffer.byteLength(JSON.stringify(list)) > 512 * 1024) throw new Error('setup')
+  if (!Array.isArray(list)) throw new Error('setup')
+  // Orca limits each storage value to 256 KiB of serialized UTF-8.
+  if (list.length > 64 || Buffer.byteLength(JSON.stringify(list)) > 256 * 1024) {
+    throw new Error('capacity')
+  }
   const ids = new Set()
   const teams = new Set()
   for (const draft of list) {
@@ -59,16 +62,25 @@ export function registerDrafts(orca, handle) {
     await writes
     return read()
   })
-  handle('saveDraft', async draft => {
+  handle('saveDraft', async (draft, signal) => {
     validate(draft)
     const save = writes.then(async () => {
+      signal?.throwIfAborted()
       const list = await read()
+      // A previous write may have succeeded even if the panel lost its reply.
+      const prior = list.find(row => (!draft.id || row.id === draft.id) &&
+        row.revision === draft.revision + 1 && isDeepStrictEqual(row.fields, draft.fields) &&
+        isDeepStrictEqual(row.selection, draft.selection))
+      if (prior) return prior
+
       const index = list.findIndex(row => row.id === draft.id)
       if (draft.id && list[index]?.revision !== draft.revision) throw new Error('conflict')
       const saved = { ...draft, id: draft.id || randomUUID(), revision: draft.revision + 1 }
       const value = list.slice()
       value[index < 0 ? list.length : index] = saved
-      const result = await orca.host.call('storage.set', { key, value: checkList(value) })
+      checkList(value)
+      signal?.throwIfAborted()
+      const result = await orca.host.call('storage.set', { key, value })
       if (result?.ok !== true) throw new Error('unavailable')
       return saved
     })

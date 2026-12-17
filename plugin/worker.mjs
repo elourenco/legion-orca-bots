@@ -5,7 +5,7 @@ import { root, registry, listItems, detail, pack } from './orca.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
-const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup', 'conflict'])
+const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup', 'conflict', 'capacity'])
 
 export function bindingsFor(roles, bots, selection) {
   const bindings = {}
@@ -27,6 +27,7 @@ export default function activate(orca) {
 export function registerHandlers(orca, { base, read } = {}) {
   const reference = json('config.json')
   const manifest = json('orca-plugin.json')
+  let snapshot
   let preparing = false
   let download
   let cleanup
@@ -45,21 +46,29 @@ export function registerHandlers(orca, { base, read } = {}) {
   registerDrafts(orca, handle)
 
   handle('profiles', async (_, signal) => {
+    snapshot = undefined
     const { bots: roles } = await reference
     const bots = await registry(roles, { base, read, signal })
-    return { bots, roles, version: (await manifest).version, setup: process.platform !== 'win32' }
+    // bot list also waits for paired hosts. Reuse this roster only for the
+    // read-only item list and history in the same panel refresh.
+    const snapshotId = randomUUID()
+    snapshot = { snapshotId, bots, readAt: Date.now() }
+    return { bots, roles, snapshotId, version: (await manifest).version, setup: process.platform !== 'win32' }
   })
 
-  async function localBot(id, signal) {
+  async function localBot(id, signal, snapshotId) {
     if (typeof id !== 'string' || !id) throw new Error('context')
-    const bots = await registry((await reference).bots, { base, read, wanted: id, signal })
+    const canReuse = snapshotId && snapshotId === snapshot?.snapshotId && Date.now() - snapshot.readAt < 12000
+    const bots = canReuse
+      ? snapshot.bots
+      : await registry((await reference).bots, { base, read, wanted: id, signal })
     const bot = bots.find(row => row.id === id)
     if (!bot) throw new Error('context')
     return bot
   }
 
-  handle('items', async (input, signal) => listItems(await localBot(input.bot, signal), input, signal, read))
-  handle('detail', async (input, signal) => detail(await localBot(input.bot, signal), { ...input, open: false }, signal, read))
+  handle('items', async (input, signal) => listItems(await localBot(input.bot, signal, input.snapshotId), input, signal, read))
+  handle('detail', async (input, signal) => detail(await localBot(input.bot, signal, input.snapshotId), { ...input, open: false }, signal, read))
   handle('openChat', async (input, signal) => detail(await localBot(input.bot, signal), { ...input, open: true }, signal, read))
 
   // No disk staging. A second generation supersedes the first token, never interleaves its bytes.

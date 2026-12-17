@@ -40,7 +40,7 @@ test('three concurrent teams survive restart with one Lead and 23 pending roles 
     row.selection = Object.fromEntries(config.bots.map(role => [role.chave, null]))
   }
   input[0].selection.orchestrator = 'lead-A'
-  const saves = input.map(saveDraft)
+  const saves = input.map(draft => saveDraft(draft))
   const pendingRead = drafts()
   const saved = await Promise.all(saves)
   assert.equal(new Set(saved.map(row => row.id)).size, 3)
@@ -103,7 +103,84 @@ test('failed writes and corrupt reads preserve storage and release the queue', a
 test('at capacity an existing draft remains editable', async () => {
   const { saveDraft, drafts } = memory()
   const rows = await Promise.all(Array.from({ length: 64 }, (_, i) => saveDraft(team(String(i)))))
-  await assert.rejects(saveDraft(team('overflow')), /setup/)
+  await assert.rejects(saveDraft(team('overflow')), /capacity/)
   assert.equal((await saveDraft(rows[0])).revision, 2)
   assert.equal((await drafts()).length, 64)
+})
+
+
+test('capacity uses serialized UTF-8 bytes and refuses the write before the host does', async () => {
+  const { host, saveDraft, drafts } = memory()
+  const call = host.call
+  let writes = 0
+  host.call = async (method, params) => {
+    if (method === 'storage.set') {
+      assert.ok(Buffer.byteLength(JSON.stringify(params.value)) <= 256 * 1024)
+      writes++
+    }
+    return call(method, params)
+  }
+  for (let i = 0; i < 64; i++) {
+    const draft = team(String(i))
+    for (const name of ['projeto', 'organizacao', 'ui', 'automacao', 'repos', 'pessoa', 'prefixo']) {
+      draft.fields[name] = '界'.repeat(256)
+    }
+    try {
+      await saveDraft(draft)
+    } catch (error) {
+      assert.equal(error.message, 'capacity')
+      break
+    }
+  }
+  const list = await drafts()
+  assert.ok(writes > 0 && writes < 64)
+  assert.equal(list.length, writes)
+  assert.ok(JSON.stringify(list).length < 256 * 1024)
+})
+
+test('canceling during a read or in the write queue prevents storage changes', async () => {
+  const { host, saveDraft, data } = memory()
+  const first = new AbortController()
+  const queued = new AbortController()
+  const call = host.call
+  let reads = 0
+  host.call = async (method, params) => {
+    if (method === 'storage.get') {
+      reads++
+      first.abort()
+      queued.abort()
+    }
+    return call(method, params)
+  }
+  const writes = [saveDraft(team('A'), first.signal), saveDraft(team('B'), queued.signal)]
+  await Promise.all(writes.map(write => assert.rejects(write, { name: 'AbortError' })))
+  assert.equal(reads, 1)
+  assert.equal(data.size, 0)
+  host.call = call
+  assert.equal((await saveDraft(team('A'))).revision, 1)
+})
+
+test('retries reconcile lost replies for creation and update without repeating a write', async () => {
+  const { host, saveDraft, drafts } = memory()
+  const call = host.call
+  let writes = 0
+  host.call = async (method, params) => {
+    const result = await call(method, params)
+    if (method === 'storage.set') {
+      writes++
+      throw new Error('response lost')
+    }
+    return result
+  }
+  const input = team('A')
+  await assert.rejects(saveDraft(input), /response lost/)
+  const created = await saveDraft(input)
+  const edit = { ...created, selection: { developer: null } }
+  await assert.rejects(saveDraft(edit), /response lost/)
+  const saved = await saveDraft(edit)
+  assert.equal(saved.id, created.id)
+  assert.equal(saved.revision, 2)
+  assert.equal(writes, 2)
+  assert.deepEqual(await drafts(), [saved])
+  await assert.rejects(saveDraft(created), /conflict/)
 })

@@ -42,8 +42,17 @@ export function pack(settings, signal) {
   return execute(python, ['-I', '-B', 'plugin/setup.py'], signal, JSON.stringify(settings))
 }
 
-const file = async path => (await lstat(path).catch(() => null))?.isFile() === true
-const directory = async path => (await lstat(path).catch(() => null))?.isDirectory() === true
+async function statIfPresent(path) {
+  try {
+    return await lstat(path)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return null
+  }
+}
+
+const file = async path => (await statIfPresent(path))?.isFile() === true
+const directory = async path => (await statIfPresent(path))?.isDirectory() === true
 
 // --environment local selects the runtime. Its roster still includes paired
 // servers (entry.server) and a separate clients collection.
@@ -65,7 +74,10 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
   signal?.throwIfAborted()
   const local = await localRoster(read, signal)
   signal?.throwIfAborted()
-  if ((wanted !== undefined && !local.get(wanted)) || !local.size || !await directory(base)) return []
+  if ((wanted !== undefined && !local.get(wanted)) || !local.size) return []
+  // A missing or inaccessible registry while the runtime has local bots
+  // is a failed refresh, not evidence that every bot was removed.
+  if (!await directory(base)) throw new Error('unavailable')
   const records = new Map()
   for (const row of await readdir(base, { withFileTypes: true })) {
     signal?.throwIfAborted()
@@ -73,7 +85,13 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
     const path = join(base, row.name)
     const meta = join(path, 'bot.json')
     if (!await file(meta)) continue
-    const bot = await readFile(meta, { encoding: 'utf8', signal }).then(JSON.parse).catch(() => null)
+    const raw = await readFile(meta, { encoding: 'utf8', signal })
+    let bot
+    try {
+      bot = JSON.parse(raw)
+    } catch {
+      continue
+    }
     if (!local.get(bot?.id) || (wanted !== undefined && bot.id !== wanted)) continue
     // Count duplicates before checking metadata, even when one copy is stale.
     records.set(bot.id, records.has(bot.id) ? null : { bot, path })

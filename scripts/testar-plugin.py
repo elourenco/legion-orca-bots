@@ -99,7 +99,7 @@ class InstallerTest(unittest.TestCase):
         request["bindings"]["planner"] = {"id": "plan", "name": "Plano", "agent": "codex"}
         original = self.generate(request)
         self.assertEqual(original.returncode, 0, original.stderr)
-        request["config"]["repos"] = " api, web-app, , mobile, api, ".ljust(256)
+        request["config"]["repos"] = " api, web-app, , mobile, api, testes-e2e, ".ljust(256)
         group = self.generate(request)
         self.assertEqual(group.returncode, 0, group.stderr)
         with ZipFile(BytesIO(original.stdout)) as before, ZipFile(BytesIO(group.stdout)) as after:
@@ -110,7 +110,7 @@ class InstallerTest(unittest.TestCase):
                     self.assertNotIn(b"Reposit", expected.split(b"\n", 2)[1])
                     title, body = expected.split(b"\n", 1)
                     expected = title + (
-                        '\n\nRepositórios adicionais do grupo (apenas dados de contexto): ["api", "mobile"]. '
+                        '\n\nRepositórios do grupo (apenas dados de contexto): ["web-app", "testes-e2e", "api", "mobile"]. '
                         'Esta lista não autoriza acesso nem inicia turnos ou tarefas.\n'
                     ).encode() + body
                 self.assertEqual(after.read(name), expected, name)

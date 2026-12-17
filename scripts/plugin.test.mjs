@@ -193,6 +193,43 @@ test('worker rechecks local membership before every operation and fails closed o
   assert.equal(await readFile(meta, 'utf8'), JSON.stringify(bot))
 })
 
+test('a refresh shares one roster across item reads but never authorizes actions', async t => {
+  const base = await sandbox(t)
+  await mkdir(join(base, 'folder'))
+  await writeFile(join(base, 'folder/bot.json'), JSON.stringify(bot))
+  let listed = 0
+  let bots = [bot]
+  const invoke = worker(base, async args => {
+    if (args[0] === 'list') {
+      listed++
+      return { bots }
+    }
+    if (args[1] === 'list') return { botId: bot.id, items: [item] }
+    assert.equal(args[1], 'show')
+    return show()()
+  })
+  const { data: { snapshotId } } = await invoke('profiles')
+  const input = { bot: bot.id, snapshotId, closed: false, ...item }
+  assert.equal((await invoke('items', input)).ok, true)
+  assert.equal((await invoke('detail', input)).ok, true)
+  assert.equal(listed, 1)
+  bots = []
+  assert.equal((await invoke('openChat', input)).error, 'context')
+  assert.equal((await invoke('prepare', { ...input, selection: { planner: bot.id } })).error, 'context')
+  await invoke('profiles')
+  assert.equal((await invoke('items', input)).error, 'context')
+  assert.equal(listed, 5)
+})
+
+test('missing local registration storage is not an empty roster', async t => {
+  const base = await sandbox(t)
+  const fake = join(base, 'missing')
+  const invoke = worker(fake, async () => ({ bots: [bot] }))
+  assert.deepEqual(await invoke('profiles'), { ok: false, error: 'unavailable' })
+  const empty = worker(fake, async () => ({ bots: [] }))
+  assert.deepEqual((await empty('profiles')).data.bots, [])
+})
+
 test('canceling a roster read stops the request before any item command', async t => {
   const controller = new AbortController()
   const calls = []
