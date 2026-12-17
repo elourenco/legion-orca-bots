@@ -99,7 +99,9 @@ As Almas orientam o que cada bot precisa ler, quando agir e quais evidências re
 
 O instalador inclui a regra `config.comunicacao` de [config.json](config.json) em cada Alma. Por padrão, os bots começam pela decisão, pelo resultado ou pela próxima ação. Ao retomar uma tarefa, o Orchestrator indica onde parou e o que falta.
 
-Os oito perfis compartilham [legion-communication](skills/legion-communication/SKILL.md). A skill organiza planos e pareceres em seções curtas, separa código e resultados e orienta o bot a usar as perguntas nativas disponíveis na sessão. Sem esse recurso, a pessoa pode responder por número ou texto. Uma escolha de escopo não aprova a execução. Veja [como validar no chat](docs/instalacao.md#comunicação-no-chat).
+Nos oito perfis, a Alma orienta respostas breves e pede que o bot carregue [legion-communication](skills/legion-communication/SKILL.md) uma vez por contexto, antes de perguntas, respostas técnicas, planos, specs ou pareceres. Não é preciso citar a skill no pedido.
+
+O Orchestrator pode deixar o plano no painel de um item do Orca e enviar uma frase com o link no chat. Perguntas pontuais usam o controle do provedor quando disponível. Escolher o escopo não aprova a execução. Veja [como validar a ativação e as escolhas](docs/instalacao.md#comunicação-no-chat).
 
 | Alma | Responsabilidade | Skills do papel |
 | --- | --- | --- |

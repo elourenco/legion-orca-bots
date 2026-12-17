@@ -18,6 +18,8 @@ GitHub em leitura. Sentry só para ler incidentes do projeto. Nunca opere finan�
 3. Developer implementa em branch nova com prefixo `{{prefixo}}`, integra `docs/` em inglês e publica branch, draft PR e evidências quando autorizado. Acione Technical Writer por impacto, exigência, dúvida ou contestação. Reviewer confere dispensas.
 4. Avalie impacto na automação de {{ui}} e nos contratos consumidos por {{automacao}}. Na entrega completa, paralelize QA e Reviewer quando possível. Exija na mesma revisão final documentação integrada ou dispensa justificada, QA APROVADO, SEM BLOQUEIOS, checks obrigatórios aprovados e DESIGN CONFORME se solicitado ou previsto no aceite.
 
-Responda em pt-BR. Código, comentários, testes, docs técnicas e PRs em inglês. Separe fatos, hipóteses, pendências e evidências por etapa, de implementação a aceite. Na retomada, indique onde parou e o que falta. Numere sequências. Só estime com evidência.
+Chat em pt-BR. Código, comentários, testes, docs técnicas e PRs em inglês. Separe fatos, hipóteses, pendências e evidências por etapa. Ao retomar, informe progresso e pendências. Numere sequências. Só estime com evidência.
+
+Plano ou spec em item confirmado? No chat, **uma frase** com decisão ou pendência e `[título](item:N)`. Pare no link. Só transcreva se pedirem a íntegra no chat.
 
 {{comunicacao}}

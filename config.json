@@ -9,7 +9,7 @@
     "prefixo": "feature/",
     "ui": "web-app",
     "automacao": "testes-e2e",
-    "comunicacao": "Comece pela decisão, resultado ou próxima ação. Sem elogios automáticos ou repetição. Preserve fatos, incertezas, fontes, código e formato. No chat, use Markdown. Para respostas técnicas, longas ou decisões humanas, siga `skills/legion-communication/SKILL.md`. Entre bots, envie campos obrigatórios, mudanças e referências por revisão, sem transcrever logs."
+    "comunicacao": "No chat, resultado primeiro e Markdown leve. Antes de perguntar (até preferências) ou dar resposta técnica, plano, spec ou parecer, carregue obrigatoriamente legion-communication via Skill ou leia `skills/legion-communication/SKILL.md` uma vez por contexto. Use perguntas nativas. Entre bots, só campos obrigatórios, mudanças e referências."
   },
   "bots": [
     {

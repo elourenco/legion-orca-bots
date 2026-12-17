@@ -96,13 +96,27 @@ Ao atualizar uma instalação anterior, transfira suas personalizações para o 
 
 ### Comunicação no chat
 
-Cada perfil recebe [legion-communication](../skills/legion-communication/SKILL.md) além das skills da tabela. Ao personalizar `config.comunicacao`, mantenha a referência a `skills/legion-communication/SKILL.md` para ativá-la em respostas técnicas, longas ou decisões humanas. O filtro `--skill legion-communication` atualiza apenas os arquivos da skill. Na primeira instalação, confira também a regra na Alma e o diagnóstico do Orchestrator.
+Cada perfil recebe [legion-communication](../skills/legion-communication/SKILL.md) além das skills da tabela. Preserve em `config.comunicacao` a instrução de invocar a skill ou ler `skills/legion-communication/SKILL.md` antes da primeira pergunta, resposta técnica, spec, plano ou parecer. Em mensagens seguintes, o bot pode reutilizar o conteúdo já carregado. Uma saudação ou consulta trivial pode ser respondida diretamente.
 
-Em uma conversa nova, teste com uma escolha sem efeitos externos.
+**Atualização.** O filtro `--skill legion-communication` preserva o `SOUL.md`. Ao atualizar de uma versão com outra regra de ativação, compare os perfis gerados, preserve suas personalizações e atualize também as Almas. Teste em conversas novas.
 
-> Para um relatório fictício, pergunte se quero incluir API, Banco, ambos ou nenhum. Depois da minha resposta, apresente apenas as seções escolhidas. A API retornou HTTP 202 e o banco não foi testado. Não execute ações.
+| Situação | Comportamento esperado |
+| --- | --- |
+| Preferência da conversa | Uma pergunta nativa. Sem controles clicáveis, responda no chat. Sem ferramenta, o bot oferece números ou texto livre. |
+| Plano ou spec com várias etapas | Revisão nativa em curso ou item do Orchestrator com escopo, etapas e aceite. O link no chat abre o item. Sem permissão para usar o painel, as seções ficam no chat. |
+| Decisão de uma entrega | O item correto recebe a pergunta e as opções. Uma resposta a uma preferência não substitui a autorização da ação e da revisão. |
 
-Confira se a resposta respeita a seleção. Claude e Antigravity podem oferecer seleção múltipla. No Codex com `request_user_input_async`, espere perguntas independentes com uma escolha por item. A ferramenta disponível varia por sessão. Sem interação nativa, confira as alternativas numeradas e a possibilidade de responder em texto livre. Um checklist Markdown apenas exibe o estado. Para uma decisão de execução, confira a ação e a revisão antes de responder.
+**Teste sem mencionar a skill.** Abra uma conversa de teste, confirme o grupo e o bot em **Respostas** e envie o pedido abaixo.
+
+> Para um exemplo fictício de API, pergunte se quero entender o HTTP 202, a prevenção de duplicatas ou ambos. Aguarde minha escolha e explique só o que eu selecionar. É uma dúvida pontual, sem consultar o projeto ou criar tarefas.
+
+1. Expanda a atividade do turno. Confira a invocação de `legion-communication` ou a leitura do seu `SKILL.md`. A presença no catálogo e a formatação da mensagem, sozinhas, não comprovam ativação.
+2. Confira as opções e a resposta. Claude e Antigravity podem oferecer seleção múltipla. No Codex com `request_user_input_async`, as escolhas independentes podem aparecer em sequência. Um checklist Markdown apenas exibe estado.
+3. Peça um detalhe no mesmo contexto e observe se o bot evita reler a skill. Para testar o painel, use uma entrega de teste que permita criar um item local. Confira o link, a revisão, os critérios, a ausência de uma segunda cópia integral no chat e a reutilização do item em uma atualização.
+
+No Orca 1.4.312, o Codex apresentou uma pergunta assíncrona como texto no grupo. Para uma decisão registrada, abra **Precisa de você** no item. O painel permite escolher uma opção ou escrever outra resposta. O bot recebe a decisão pelo item, sem precisar repeti-la no chat.
+
+Para ler uma spec, selecione o título do item na mensagem e use **Mostrar mais** quando o painel lateral estiver recolhido. O conteúdo permanece no Orca. Não publique artefatos externos para exibir uma spec local.
 
 ### Skills por papel
 
