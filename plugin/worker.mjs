@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises'
+import { registerDrafts } from './drafts.mjs'
 import { randomUUID } from 'node:crypto'
 import { root, registry, listItems, detail, pack } from './orca.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
-const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup'])
+const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup', 'conflict'])
 
 export function bindingsFor(roles, bots, selection) {
   const bindings = {}
@@ -20,6 +21,10 @@ export function bindingsFor(roles, bots, selection) {
 }
 
 export default function activate(orca) {
+  registerHandlers(orca)
+}
+
+export function registerHandlers(orca, { base, read } = {}) {
   const reference = json('config.json')
   const manifest = json('orca-plugin.json')
   let preparing = false
@@ -37,22 +42,25 @@ export default function activate(orca) {
     })
   }
 
-  handle('profiles', async () => {
+  registerDrafts(orca, handle)
+
+  handle('profiles', async (_, signal) => {
     const { bots: roles } = await reference
-    const bots = await registry(roles)
+    const bots = await registry(roles, { base, read, signal })
     return { bots, roles, version: (await manifest).version, setup: process.platform !== 'win32' }
   })
 
-  async function localBot(id) {
-    const bots = await registry((await reference).bots, undefined, id)
+  async function localBot(id, signal) {
+    if (typeof id !== 'string' || !id) throw new Error('context')
+    const bots = await registry((await reference).bots, { base, read, wanted: id, signal })
     const bot = bots.find(row => row.id === id)
     if (!bot) throw new Error('context')
     return bot
   }
 
-  handle('items', async (input, signal) => listItems(await localBot(input.bot), input, signal))
-  handle('detail', async (input, signal) => detail(await localBot(input.bot), { ...input, open: false }, signal))
-  handle('openChat', async (input, signal) => detail(await localBot(input.bot), { ...input, open: true }, signal))
+  handle('items', async (input, signal) => listItems(await localBot(input.bot, signal), input, signal, read))
+  handle('detail', async (input, signal) => detail(await localBot(input.bot, signal), { ...input, open: false }, signal, read))
+  handle('openChat', async (input, signal) => detail(await localBot(input.bot, signal), { ...input, open: true }, signal, read))
 
   // No disk staging. A second generation supersedes the first token, never interleaves its bytes.
   handle('prepare', async ({ config, selection }, signal) => {
@@ -61,7 +69,7 @@ export default function activate(orca) {
     preparing = true
     try {
       const { bots: roles } = await reference
-      const bindings = bindingsFor(roles, await registry(roles), selection)
+      const bindings = bindingsFor(roles, await registry(roles, { base, read, signal }), selection)
       const bytes = await pack({ config, bindings }, signal).catch(error => {
         if (error.message === 'unavailable') throw new Error('setup')
         throw error
