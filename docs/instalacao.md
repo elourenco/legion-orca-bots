@@ -94,7 +94,17 @@ Para ativar as rotas, atualize os perfis completos do mesmo pacote, incluindo as
 
 Ao atualizar uma instalação anterior, transfira suas personalizações para o novo `config.json`. Mantenha o campo `comunicacao` e as listas de skills atualizadas. Aplique os perfis completos para atualizar as Almas e abra conversas novas. O instalador preserva arquivos extras. Se ainda houver cópias de `humanizer` ou `i-have-adhd` na pasta `skills/` de um bot, confira se alguma personalização depende delas antes de movê-las para um backup fora do perfil.
 
-Cada bot recebe a regra de comunicação no próprio `SOUL.md`. Skills do Orca, como `orchestration`, dependem da versão instalada.
+### Comunicação no chat
+
+Cada perfil recebe [legion-communication](../skills/legion-communication/SKILL.md) além das skills da tabela. Ao personalizar `config.comunicacao`, mantenha a referência a `skills/legion-communication/SKILL.md` para ativá-la em respostas técnicas, longas ou decisões humanas. O filtro `--skill legion-communication` atualiza apenas os arquivos da skill. Na primeira instalação, confira também a regra na Alma e o diagnóstico do Orchestrator.
+
+Em uma conversa nova, teste com uma escolha sem efeitos externos.
+
+> Para um relatório fictício, pergunte se quero incluir API, Banco, ambos ou nenhum. Depois da minha resposta, apresente apenas as seções escolhidas. A API retornou HTTP 202 e o banco não foi testado. Não execute ações.
+
+Confira se a resposta respeita a seleção. Claude e Antigravity podem oferecer seleção múltipla. No Codex com `request_user_input_async`, espere perguntas independentes com uma escolha por item. A ferramenta disponível varia por sessão. Sem interação nativa, confira as alternativas numeradas e a possibilidade de responder em texto livre. Um checklist Markdown apenas exibe o estado. Para uma decisão de execução, confira a ação e a revisão antes de responder.
+
+### Skills por papel
 
 | Papel | Skills adicionais |
 | --- | --- |

@@ -250,11 +250,16 @@ def validate(archive, folder):
         install("--aplicar")
         if len(list(root.glob("backup-orca-*"))) != 1:
             raise ValueError("A reaplicação não foi idempotente.")
+        communication = Path("skills/legion-communication/SKILL.md")
         for i, bot in enumerate(bots):
             generated = root / "perfis" / bot["chave"]
             soul = (generated / "SOUL.md").read_text(encoding="utf-8")
             if soul.count(data["config"]["comunicacao"]) != 1:
                 raise ValueError(f"Regra de comunicação ausente ou repetida em {bot['nome']}.")
+            if (bot["skills"].count("legion-communication") != 1
+                    or soul.count(communication.as_posix()) != 1
+                    or (generated / communication).read_bytes() != (project / communication).read_bytes()):
+                raise ValueError(f"Comunicação incompleta em {bot['nome']}.")
             for source in generated.rglob("*"):
                 if source.is_file():
                     target = registry / str(i) / source.relative_to(generated)
@@ -277,6 +282,13 @@ def validate(archive, folder):
             raise ValueError("A verificação ignorou um perfil incompleto.")
         if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
             raise ValueError("O diagnóstico alterou o perfil.")
+
+        for i in range(len(bots)):
+            (registry / str(i) / communication).unlink()
+        install("--skill", "legion-communication", "--aplicar")
+        install("--skill", "legion-communication", "--verificar")
+        if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
+            raise ValueError("A atualização da comunicação alterou outro recurso.")
 
         for helper in ("diagnostico.md", "rota.py"):
             (selected / "skills/legion-orchestrator" / helper).unlink()
@@ -335,7 +347,34 @@ def validate(archive, folder):
                 raise ValueError(f"Regra de comunicação personalizada incorreta em {soul}.")
 
 
-def build(version, ref, output):
+def release_notes(sha, base, version, digest):
+    """Usa a mesma revisão do ZIP. A base explícita delimita a mudança do PR."""
+    if base:
+        parent = git("rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
+    else:
+        # Uma cópia rasa sem pai ainda pode gerar o ZIP local com o rodapé.
+        history = git("rev-list", "-1", "--parents", sha).split()
+        parent = history[1] if len(history) > 1 else sha
+    added = git("diff", "--no-renames", "--diff-filter=A", "--name-only", "-z",
+                parent, sha, "--", ":(glob)releases/*.md")
+    files = added.rstrip("\0").split("\0") if added else []
+    if len(files) > 1 or (base and not files):
+        raise ValueError("Adicione uma única nota nova em releases/<assunto>.md para este PR.")
+    body = ""
+    if files:
+        note = git("show", f"{sha}:{files[0]}")
+        sections = note.split("\n### Como atualizar\n")
+        if (len(sections) != 2 or not re.match(r"^## \S[^\n]*\n\n\S", sections[0])
+                or not sections[1].strip()):
+            raise ValueError(f"Confira título, resumo e seção '### Como atualizar' em {files[0]}.")
+        body = note + "\n\n"
+    repo = os.environ.get("GITHUB_REPOSITORY", "elourenco/legion-orca-bots")
+    footer = git("show", f"{sha}:scripts/notas.md")
+    footer = footer.replace("@REPO@", f"https://github.com/{repo}")
+    return body + footer.replace("@TAG@", version).replace("@SHA256@", digest) + "\n"
+
+
+def build(version, ref, output, base=None):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Use uma versão no formato vX.Y.Z.")
     sha = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
@@ -350,10 +389,8 @@ def build(version, ref, output):
     validate(archive, folder)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
-    notes = (ROOT / "scripts/notas.md").read_text(encoding="utf-8")
-    (output / "notas.md").write_text(
-        notes.replace("@TAG@", version).replace("@SHA256@", digest), encoding="utf-8",
-    )
+    notes = release_notes(sha, base, version, digest)
+    (output / "notas.md").write_text(notes, encoding="utf-8")
     print(f"{archive} ({sha})\nSHA-256 {digest}")
 
 
@@ -361,6 +398,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("version")
     cli.add_argument("--ref", default="HEAD")
+    cli.add_argument("--base", help="revisão anterior ao PR, exige uma nova nota de versão")
     cli.add_argument("--output", type=Path, default=ROOT / "dist")
     args = cli.parse_args()
-    build(args.version, args.ref, args.output)
+    build(args.version, args.ref, args.output, args.base)
