@@ -2,7 +2,7 @@
 
 [Legion](../README.md) · **Plugin** · [Equipe](equipe.md) · [Orquestração](orquestracao.md) · [Pacote portátil](instalacao.md) · [Publicação](publicacao.md)
 
-Abra o **Legion na lateral direita de um workspace de projeto**. Na conversa de grupo, o Orca exibe a própria aba Início. O botão **Conversa** leva ao chat associado ao item, sem responder pelo usuário.
+O **Legion** fica na lateral direita de um workspace de projeto. Na conversa de grupo, o Orca exibe a própria aba Início.
 
 ![Exemplo com dados fictícios dos marcos, da atividade e da seleção de perfis](../plugin/paineis.png)
 
@@ -10,21 +10,32 @@ Abra o **Legion na lateral direita de um workspace de projeto**. Na conversa de 
 
 Use o Orca Desktop 1.4.312 ou posterior com a CLI local disponível. Para consultar os itens de bots já existentes, basta instalar o plugin e escolher um bot. Os marcos estruturados e o gerador usam Python 3.9 ou posterior. A aplicação pelo instalador personalizado atende macOS e Linux.
 
-1. Em **Configurações → Plugins**, habilite os plugins, se necessário.
-2. Escolha a origem pela tabela. Confira o publicador, a versão e o acesso do worker antes de ativar.
-3. Abra um projeto, selecione **Legion** na lateral direita e escolha **Fluxo**. Se já usa o Legion, os coordenadores são reconhecidos pela skill instalada.
+### Instalar pelo catálogo e cadastrar o primeiro bot no Orca 1.4.313
+
+1. Em **Plugins → Buscar plugins**, escolha **Legion**, de **elourenco** (`elourenco.legion`).
+2. Revise o **Acesso total** do worker Node e a permissão `storage:own`. Instale e confira se aparece **Ativado**.
+3. Se precisar de um bot, abra **Espaços de Trabalho → Bots → + → Novo bot → Mac local**. Informe nome, identidade e agente. O vínculo individual a um projeto é opcional. Clique em **Criar**.
+
+O Orca gerencia a criação de bots e grupos e inicia a primeira conversa antes da instalação dos perfis.
+
+A homologação nesse ambiente cobriu até o cadastro do primeiro bot. Abra um workspace de projeto e selecione **Legion → Fluxo** na lateral direita.
+
+### Alternativas e atualizações
+
+Para atualizar pelo catálogo, use **Atualizações** ou as atualizações automáticas do Orca. Revise novos acessos. Para instalar por outra origem, use **Adicionar plugin**.
 
 | Origem | Instalação | Atualização |
 | --- | --- | --- |
 | Pasta de teste ou ZIP extraído | **Adicionar plugin → De uma pasta**. Selecione a pasta que contém `orca-plugin.json`, um nível acima de `plugin/`. | Instale a nova pasta. O ID local é `local.legion`. |
 | URL Git | **Adicionar plugin → De uma URL Git** com `https://github.com/elourenco/legion-orca-bots.git` | Use `orca plugin update elourenco.legion --json` para buscar a nova tag de versão. Um SHA fixo permanece fixo. |
-| Catálogo comunitário, após indexação | Pesquise **Legion**, confira `elourenco.legion` e clique em **Revisar e instalar**. | Use **Atualizações** ou as atualizações automáticas do catálogo no Orca. Novos acessos exigem revisão. |
 
 Para evitar dois painéis, remova a cópia local antes de adotar a do catálogo. Para mudar a origem de uma instalação com o mesmo ID, remova a anterior antes de instalar pela nova origem. Consulte o [gerenciamento de plugins do Orca](https://orca.dev/docs/plugins/overview).
 
 ## O que o painel mede
 
-Em **Fluxo**, selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equipe fictícia da imagem](../plugin/capa.png), o item de sincronização aguarda uma decisão sobre o piloto. Confira em **Marcos** quais revisões da API e do app receberam pareceres, consulte **Atividade** e abra **Conversa** para responder no chat de origem.
+**Fluxo** consulta a CLI local e os cadastros em disco ao reexibir o painel, ao clicar em **Atualizar** e a cada 30 segundos com a lista visível e nenhum bot selecionado. Se aparecer um erro ou aviso de dados desatualizados, confira a CLI e os cadastros e clique em **Atualizar**.
+
+Selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equipe fictícia da imagem](../plugin/capa.png), o item de sincronização aguarda uma decisão sobre o piloto. Confira em **Marcos** quais revisões da API e do app receberam pareceres, consulte **Atividade** e abra **Conversa** para responder no chat de origem.
 
 [Diagrama do painel em HTML](painel.html) · [Versão em SVG](assets/painel.svg)
 
@@ -36,9 +47,9 @@ Em **Fluxo**, selecione um bot para ver os itens em aberto ou encerrados. Por ex
 
 ## Configurar ou atualizar os perfis
 
-1. Crie um bot pelo **+** do Orca e vincule o provedor que você usa. Para começar, basta o Orchestrator. O Orca controla a criação dos bots e do grupo.
-2. Em **Equipe**, selecione os bots cadastrados. Expanda um papel para ver função, modelo de referência, skills e integrações. **Preencher vários papéis** sugere nomes exatos da referência ou, com um prefixo como `Atlas`, procura bots como `Atlas Lead` pela skill de cada papel. Confira os vínculos. O prefixo sozinho não identifica o grupo.
-3. Preencha grupo, pasta absoluta ou iniciada por `~/`, organização e repositório da interface. Em **Mais opções**, personalize projeto, testes, responsável e prefixo de branch. Os padrões usam o grupo como projeto, a interface como repositório de testes, `responsável` e `feature/`.
+1. Em **Equipe**, escolha **Projeto único** ou **Grupo de projetos**. Informe equipe, pasta dos repositórios (absoluta ou iniciada por `~/`), organização e repositório principal. Para um grupo, liste manualmente os demais repositórios separados por vírgula. Eles entram na `SOUL.md` como contexto, sem conceder acesso ou criar vínculos no Orca.
+2. Selecione um bot existente por papel ou marque **Criar ou vincular** para deixá-lo pendente. Para começar, basta o Orchestrator. **Preencher vários papéis** sugere vínculos por nome ou prefixo e skill. Use **Salvar rascunho** para retomar a configuração local por equipe e pasta.
+3. Confira na prévia os repositórios, bots, pendências e **Lead sugerido**. Crie os bots ausentes no [Orca](#instalação), atualize a lista e resolva as pendências antes de gerar o pacote. No Orca, organize o grupo, confira manualmente membros, projetos e acessos e defina o Lead como respondente padrão.
 4. Clique em **Preparar instalador** e **Salvar legion.pyz**. O arquivo inclui os perfis selecionados, seus identificadores e dados do projeto. Guarde-o em local privado. A geração não altera os bots.
 5. Feche o Orca e, na pasta em que salvou o arquivo, execute `python3 legion.pyz`. Para apenas inspecionar a proposta, use `python3 legion.pyz --extrair revisao-legion` com uma pasta nova.
 6. Confira o cadastro e a prévia. Enter preserva divergências. Para substituir arquivos específicos, selecione os números e confirme com `SUBSTITUIR`. Digite `APLICAR` para gravar e verificar. Se o Orca já criou uma Alma para um bot novo, compare-a antes de escolher a substituição.
@@ -48,7 +59,7 @@ Em **Fluxo**, selecione um bot para ver os itens em aberto ou encerrados. Por ex
 
 ## Acessos e recuperação
 
-O Orca identifica o plugin como **Acesso total** porque o worker Node roda com os privilégios da conta local. A única capacidade adicional solicitada ao host é `storage:own` para lembrar o ID do bot e o modo de atualização. O worker lê os cadastros em `~/.orca/bots`, verifica as skills, chama a CLI com `--environment local` e usa o Python para marcos e geração. Não há telemetria externa. O painel não envia mensagens nem altera itens. A abertura de conversa depende de clique.
+O Orca identifica o plugin como **Acesso total** porque o worker Node roda com os privilégios da conta local. A única capacidade adicional solicitada ao host é `storage:own` para guardar o ID do bot, o modo de atualização e os rascunhos locais por equipe e pasta. O worker lê os cadastros em `~/.orca/bots`, verifica as skills, chama a CLI com `--environment local` e usa o Python para marcos e geração. Não há telemetria externa. O painel não envia mensagens nem altera itens. A abertura de conversa depende de clique.
 
 Para reverter só a interface, use a versão anterior em **Instalados**, quando disponível, ou reinstale uma tag compatível. A desinstalação não desfaz perfis já aplicados.
 
