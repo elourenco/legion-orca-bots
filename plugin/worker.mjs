@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises'
+import { registerDrafts } from './drafts.mjs'
 import { randomUUID } from 'node:crypto'
 import { root, registry, listItems, detail, pack } from './orca.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
-const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup'])
+const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup', 'conflict'])
 
 export function bindingsFor(roles, bots, selection) {
   const bindings = {}
@@ -40,6 +41,8 @@ export function registerHandlers(orca, { base, read } = {}) {
       }
     })
   }
+
+  registerDrafts(orca, handle)
 
   handle('profiles', async (_, signal) => {
     const { bots: roles } = await reference

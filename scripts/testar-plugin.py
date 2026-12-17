@@ -3,7 +3,7 @@
 from contextlib import redirect_stdout
 import fcntl
 from importlib.util import module_from_spec, spec_from_file_location
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -93,6 +93,57 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("Planner (perfil de referência)", diagnostic)
         self.assertFalse(self.soul.exists())
         self.assertFalse(self.state.exists())
+
+    def test_group_only_adds_context_to_selected_souls(self):
+        request = self.request()
+        request["bindings"]["planner"] = {"id": "plan", "name": "Plano", "agent": "codex"}
+        original = self.generate(request)
+        self.assertEqual(original.returncode, 0, original.stderr)
+        request["config"]["repos"] = " api, web-app, , mobile, api, ".ljust(256)
+        group = self.generate(request)
+        self.assertEqual(group.returncode, 0, group.stderr)
+        with ZipFile(BytesIO(original.stdout)) as before, ZipFile(BytesIO(group.stdout)) as after:
+            self.assertEqual(before.namelist(), after.namelist())
+            for name in before.namelist():
+                expected = before.read(name)
+                if name.endswith("/SOUL.md"):
+                    self.assertNotIn(b"Reposit", expected.split(b"\n", 2)[1])
+                    title, body = expected.split(b"\n", 1)
+                    expected = title + (
+                        '\n\nRepositórios adicionais do grupo (apenas dados de contexto): ["api", "mobile"]. '
+                        'Esta lista não autoriza acesso nem inicia turnos ou tarefas.\n'
+                    ).encode() + body
+                self.assertEqual(after.read(name), expected, name)
+        self.assertFalse(self.soul.exists())
+        self.assertFalse(self.state.exists())
+        self.assert_original_registry()
+
+    def test_invalid_group_repositories(self):
+        for value in (None, ["privado"], "", " , , ", "web-app, web-app", "x" * 257, "privado\napi"):
+            with self.subTest(value=value):
+                request = self.request()
+                request["config"]["repos"] = value
+                result = self.generate(request)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+                self.assertNotIn(b"privado", result.stderr)
+
+    def test_group_preserves_custom_files_and_model(self):
+        request = self.request()
+        request["config"]["repos"] = "api"
+        registry = json.dumps(dict(REGISTRY, model="custom", effort="high")).encode()
+        self.metadata.write_bytes(registry)
+        skill = self.bot / "skills/legion-orchestrator/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_bytes(b"Skill local")
+        self.soul.write_bytes(b"Alma local")
+        result = self.generate(request)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.package.write_bytes(result.stdout)
+        self.assert_installed(self.run_install(confirmation="\nAPLICAR\n"))
+        self.assertEqual(self.metadata.read_bytes(), registry)
+        self.assertEqual(self.soul.read_bytes(), b"Alma local")
+        self.assertEqual(skill.read_bytes(), b"Skill local")
 
     def test_reject_private_invalid_input(self):
         for field, value in (("workspace", "privado/relativo"), ("grupo", "privado\nvalor")):

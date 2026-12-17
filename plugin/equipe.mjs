@@ -1,4 +1,4 @@
-import { $, esc, mark, icon, request, errorMessage } from './ui.mjs'
+import { $, esc, icon, request, errorMessage } from './ui.mjs'
 
 // Suggestions populate a draft only. A prefix never proves group membership.
 export function suggest(roles, bots, prefix) {
@@ -12,8 +12,9 @@ export function suggest(roles, bots, prefix) {
   return selection
 }
 
-function profile(role, bots, selected) {
+function profile(role, bots, selected, pending) {
   const { chave, nome, skills, funcao, modelo, esforco, mcp } = role
+  const missing = selected && !bots.some(bot => bot.id === selected)
   return `<div class="role">
     <details>
       <summary><span>${esc(nome)}${role.opcional ? '<small>Opcional</small>' : ''}</span></summary>
@@ -24,53 +25,87 @@ function profile(role, bots, selected) {
     </details>
     <select aria-label="Bot para ${esc(nome)}" data-role="${esc(chave)}">
       <option value="">Não incluir</option>
+      <option value="${pending}" ${missing ? 'selected' : ''}>Criar ou vincular</option>
       ${bots.map(bot => `<option value="${esc(bot.id)}" ${selected === bot.id ? 'selected' : ''}>${esc(bot.label || bot.name)}</option>`).join('')}
     </select>
   </div>`
 }
 
-export function team({ bots, roles, setup, version }, current) {
-  const host = $('team')
-  const active = bots.find(bot => bot.id === current)
-  const selected = active?.role ? { [active.role]: active.id } : {}
-  const prior = host.dataset.context === current && host.querySelector('form')
-  host.dataset.context = current
-  if (prior) {
-    for (const select of prior.querySelectorAll('[data-role]')) selected[select.dataset.role] = select.value
+function snapshot(form) {
+  const fields = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]))
+  const selection = {}
+  for (const select of form.querySelectorAll('[data-role]')) {
+    if (select.value) selection[select.dataset.role] = select.value === form.dataset.pending ? null : select.value
   }
-  const values = prior ? new FormData(prior) : new FormData()
+  return { fields, selection, id: form.dataset.id, revision: Number(form.dataset.revision) }
+}
+
+export function team(data, current, draft) {
+  const { bots, roles, setup } = data
+  const host = $('team')
+  // Bot IDs are opaque. Keep the draft option distinct even after a registry refresh.
+  let pending = 'pending'
+  while (bots.some(bot => bot.id === pending)) pending += '-'
+  const active = bots.find(bot => bot.id === current)
+  const prior = draft === undefined ? host.querySelector('form') : null
+  const plan = prior ? snapshot(prior) : draft
+  const initial = draft !== null && active?.role ? { [active.role]: active.id } : { orchestrator: null }
+  const selected = plan?.selection ?? initial
+  const grouped = plan?.fields.scope === 'group'
+  const prefix = prior ? $('prefix').value : ''
+  const values = plan?.fields ?? {}
   const field = (name, label, example, required = false) => `<label>${label}
-    <input name="${name}" maxlength="256" placeholder="${esc(example)}" value="${esc(values.get(name))}" ${required ? 'required' : ''}>
+    <input name="${name}" maxlength="256" placeholder="${esc(example)}" value="${esc(values[name])}" ${required ? 'required' : ''}>
   </label>`
-  host.innerHTML = `<div class="hero">
-      <div><small>LEGION · ${esc(version)}</small><h1>Monte sua equipe</h1>
-      <p>Comece pelo Orchestrator. Inclua outros papéis quando precisar.</p></div>${mark}
-    </div>
-    <p class="hint">Cadastre os bots pelo <b>+</b> do Orca e reúna-os em um grupo. Vincule cada papel a um bot deste computador. Os provedores e conectores atuais serão mantidos.</p>
-    <details id="match">
-      <summary>Preencher vários papéis</summary>
-      <p>Use os nomes da referência ou informe o prefixo de uma equipe que já tem as skills do Legion. Confira o grupo no Orca antes de instalar.</p>
-      <label>Prefixo dos nomes <input id="prefix" placeholder="Ex. Atlas" maxlength="100"></label>
-      <button id="matchBots" class="link">Sugerir vínculos ${icon('arrow')}</button>
-      <p id="matched" role="status"></p>
-    </details>
-    <form>
-      <fieldset><legend>1. Escolha os perfis</legend>
-        ${roles.map(role => profile(role, bots, selected[role.chave])).join('')}
-      </fieldset>
-      <fieldset class="fields"><legend>2. Personalize o projeto</legend>
-        ${field('grupo', 'Nome do grupo', 'Equipe Atlas', true)}
+  host.innerHTML = `<h1>Monte sua equipe</h1>
+    <p class="hint">Cadastre bots e grupos no Orca. O cadastro inicia uma conversa antes da instalação do perfil do Legion.</p>
+    <form data-pending="${pending}" data-id="${esc(plan?.id)}" data-revision="${plan?.revision ?? 0}">
+      <div class="draftActions">
+        <select id="draftPicker" aria-label="Equipes salvas" disabled><option>Buscando equipes…</option></select>
+        <button type="button" id="saveDraft" class="link">Salvar rascunho</button>
+      </div>
+      <p class="hint" id="draftStatus" role="status"></p>
+      <div id="discard" hidden>
+        <p>Descartar as alterações deste rascunho?</p>
+        <button type="button" id="changeTeam">Descartar e trocar</button>
+        <button type="button" id="stay">Continuar editando</button>
+      </div>
+      <fieldset class="fields"><legend>1. Defina o escopo</legend>
+        <label>Escopo
+          <select name="scope">
+            <option value="single">Projeto único</option>
+            <option value="group" ${grouped ? 'selected' : ''}>Grupo de projetos</option>
+          </select>
+        </label>
+        ${field('grupo', 'Nome da equipe', 'Equipe Atlas', true)}
+        ${field('projeto', 'Nome do projeto ou conjunto', 'Usar nome da equipe')}
         ${field('workspace', 'Pasta dos repositórios', '~/Workspace/Atlas', true)}
         ${field('organizacao', 'Organização', 'atlas', true)}
-        ${field('ui', 'Repositório da interface', 'atlas-web', true)}
-        <details><summary>Mais opções</summary>
-          ${field('projeto', 'Projeto', 'Usar nome do grupo')}
-          ${field('automacao', 'Repositório dos testes', 'Usar o da interface')}
+        ${field('ui', 'Repositório principal (interface)', 'atlas-web', true)}
+        ${field('automacao', 'Repositório dos testes', 'Usar o principal')}
+        <div id="groupFields" ${grouped ? '' : 'hidden'}>
+          ${field('repos', 'Outros repositórios, separados por vírgula', 'atlas-api, atlas-app')}
+          <p class="hint">Os repositórios informados entram no perfil como contexto. Confira o vínculo de projeto e os acessos no Orca.</p>
+        </div>
+        <details ${prior?.querySelector('.fields details').open ? 'open' : ''}><summary>Mais opções</summary>
           ${field('pessoa', 'Quem aprova', 'responsável')}
           ${field('prefixo', 'Prefixo de branch', 'feature/')}
         </details>
       </fieldset>
+      <fieldset><legend>2. Escolha os papéis</legend>
+        <p class="hint">Escolha um bot existente ou marque “Criar ou vincular”. No Orca, use + para criar os bots que faltam, organize o grupo e atualize o painel para vinculá-los.</p>
+        <details id="match" ${$('match')?.open ? 'open' : ''}>
+          <summary>Preencher vários papéis</summary>
+          <p>Busque nomes exatos ou use o prefixo de bots com skills Legion. Confira o grupo no Orca.</p>
+          <label>Prefixo dos nomes <input id="prefix" value="${esc(prefix)}" placeholder="Ex. Atlas" maxlength="100"></label>
+          <button type="button" id="matchBots" class="link">Sugerir vínculos ${icon('arrow')}</button>
+          <p id="matched" role="status"></p>
+        </details>
+        ${roles.map(role => profile(role, bots, selected[role.chave] === null ? pending : selected[role.chave], pending)).join('')}
+      </fieldset>
       <fieldset><legend>3. Revise e instale</legend>
+        <div id="teamPreview" class="hint" aria-live="polite"></div>
+        <p class="hint">Confira os membros do grupo no Orca e defina o Lead como respondente padrão.</p>
         <p class="hint">O pacote é pessoal e fica no seu computador. Requer Python 3.9+ no macOS ou Linux. Nenhum perfil muda ao baixar.</p>
         <div id="setupStatus" role="status"></div>
         <button class="primary" id="prepare" type="submit">${icon('box')}Preparar instalador</button>
@@ -89,42 +124,153 @@ export function team({ bots, roles, setup, version }, current) {
   const status = $('setupStatus')
   const save = $('save')
   const prepare = $('prepare')
+  const picker = $('draftPicker')
+  const saveDraft = $('saveDraft')
+  const draftStatus = $('draftStatus')
+  const discard = $('discard')
   let bytes
   let generation = 0
-  function readSelection() {
-    const ids = [...form.querySelectorAll('[data-role]')].filter(select => select.value)
-    return Object.fromEntries(ids.map(select => [select.dataset.role, select.value]))
+  let drafts = []
+  let saving = false
+  let requestId = 0
+  const obsolete = Object.values(selected).some(id => id && !bots.some(bot => bot.id === id))
+  if (prior?.dataset.dirty || obsolete) form.dataset.dirty = 'true'
+  if (obsolete) draftStatus.textContent = 'Um bot deixou de estar disponível. Confira os papéis pendentes.'
+
+  function showDrafts(list) {
+    drafts = list
+    picker.replaceChildren(new Option('Nova equipe', ''))
+    for (const entry of list) {
+      picker.add(new Option(entry.fields.grupo + ' · ' + entry.fields.workspace, entry.id))
+    }
+    picker.value = form.dataset.id
+    picker.disabled = !list.length
   }
+
+  async function loadDrafts() {
+    const id = ++requestId
+    try {
+      const list = await request('drafts')
+      if (id === requestId && form.isConnected && !saving) showDrafts(list)
+    } catch {
+      if (id !== requestId || !form.isConnected || saving) return
+      picker.disabled = true
+      picker.replaceChildren(new Option('Equipes indisponíveis', ''))
+      draftStatus.textContent = 'Não foi possível carregar os rascunhos. Reabra a aba para tentar novamente.'
+    }
+  }
+
+  function switchTeam() {
+    team(data, current, drafts.find(entry => entry.id === picker.value) ?? null)
+  }
+
+  picker.onchange = () => {
+    if (!form.dataset.dirty) return switchTeam()
+    discard.hidden = false
+    picker.disabled = true
+    saveDraft.disabled = true
+    $('stay').focus()
+  }
+  $('changeTeam').onclick = switchTeam
+  $('stay').onclick = () => {
+    discard.hidden = true
+    picker.value = form.dataset.id
+    picker.disabled = saveDraft.disabled = false
+  }
+  saveDraft.onclick = async () => {
+    const input = snapshot(form)
+    if (!input.fields.grupo || !input.fields.workspace) {
+      draftStatus.textContent = 'Informe o nome da equipe e a pasta dos repositórios para salvar.'
+      form.elements[input.fields.grupo ? 'workspace' : 'grupo'].focus()
+      return
+    }
+    const ids = Object.values(input.selection).filter(Boolean)
+    if (new Set(ids).size !== ids.length) {
+      draftStatus.textContent = 'Escolha um bot diferente para cada papel.'
+      return
+    }
+    const revision = generation
+    picker.disabled = saveDraft.disabled = saving = true
+    draftStatus.textContent = 'Salvando…'
+    try {
+      const result = await request('saveDraft', input)
+      if (!form.isConnected) return
+      form.dataset.id = result.id
+      form.dataset.revision = result.revision
+      if (revision === generation) delete form.dataset.dirty
+      draftStatus.textContent = revision === generation ? 'Rascunho salvo neste computador.' : 'Há alterações por salvar.'
+    } catch (error) {
+      draftStatus.textContent = error.message === 'conflict'
+        ? 'Essa equipe já existe ou mudou em outra janela. Confira a versão salva antes de continuar.'
+        : 'Não foi possível salvar o rascunho. Confira os campos e tente novamente.'
+    } finally {
+      saving = saveDraft.disabled = false
+      if (form.isConnected) void loadDrafts()
+    }
+  }
+  void loadDrafts()
+  const names = new Map(roles.map(role => [role.chave, role.nome]))
+  const labels = new Map(bots.map(bot => [bot.id, bot.label || bot.name]))
   function invalidate() {
     generation++
     bytes = undefined
     save.hidden = $('run').hidden = true
     prepare.hidden = false
-    const ids = Object.values(readSelection())
+    const { scope, ui, automacao, repos } = form.elements
+    const group = scope.value === 'group'
+    $('groupFields').hidden = !group
+    const repositories = new Set([ui.value, automacao.value, ...(group ? repos.value.split(',') : [])]
+      .map(name => name.trim()).filter(Boolean))
+    const extra = repos.value.split(',').some(name => name.trim() && name.trim() !== ui.value.trim())
+    repos.setCustomValidity(group && !extra ? 'Informe outro repositório para o grupo.' : '')
+    const { selection } = snapshot(form)
+    const entries = Object.entries(selection)
+    const missing = entries.filter(([, id]) => !id).map(([role]) => names.get(role))
+    const reuse = entries.filter(([, id]) => id).map(([role, id]) => `${names.get(role)} → ${labels.get(id)}`)
+    const lead = labels.get(selection.orchestrator) || 'a definir'
+    $('teamPreview').innerHTML = `
+      <p><b>Repositórios</b> · ${esc([...repositories].join(', ') || 'A informar')}</p>
+      <p><b>Falta criar ou vincular</b> · ${esc(missing.join(', ') || 'Nenhum')}</p>
+      <p><b>Reaproveitar</b> · ${esc(reuse.join(' · ') || 'Nenhum bot')}</p>
+      <p><b>Lead sugerido</b> · ${esc(lead)}</p>`
+    const ids = Object.values(selection).filter(Boolean)
     const duplicate = new Set(ids).size !== ids.length
-    prepare.disabled = !setup || !ids.length || duplicate
+    prepare.disabled = !setup || !ids.length || duplicate || missing.length > 0
     status.textContent = !setup ? 'Use o pacote portátil neste sistema.' :
       duplicate ? 'Escolha um bot diferente para cada papel.' :
+      missing.length ? 'Vincule os papéis pendentes antes de preparar o pacote.' :
       !ids.length ? 'Vincule ao menos um perfil acima.' :
-      ids.map(id => bots.find(bot => bot.id === id).name).join(' · ')
+      'Provedores e conectores serão mantidos.'
   }
   invalidate()
-  form.addEventListener('input', invalidate)
+  function edited() {
+    form.dataset.dirty = 'true'
+    if (!saving) draftStatus.textContent = ''
+    invalidate()
+  }
+  form.addEventListener('input', event => {
+    if (event.target !== picker && event.target.id !== 'prefix') edited()
+  })
   $('matchBots').onclick = () => {
     const matches = suggest(roles, bots, $('prefix').value.trim())
-    const count = Object.keys(matches).length
-    if (count) {
-      for (const select of form.querySelectorAll('[data-role]')) select.value = matches[select.dataset.role] || ''
-      invalidate()
+    let count = 0
+    for (const select of form.querySelectorAll('[data-role]')) {
+      const id = matches[select.dataset.role]
+      if (!id || (select.value && select.value !== pending)) continue
+      select.value = id
+      count++
     }
-    $('matched').textContent = count ? `${count} sugestões. Revise a seleção abaixo.` :
-      'Nenhuma correspondência única. Selecione os bots manualmente.'
+    if (count) edited()
+    $('matched').textContent = count ? `Novos vínculos sugeridos · ${count}. Revise a seleção abaixo.` :
+      'Nenhum novo vínculo sugerido. Selecione os bots manualmente.'
   }
   form.onsubmit = async event => {
     event.preventDefault()
     if (prepare.disabled || prepare.hidden) return
     const revision = generation
-    const config = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]))
+    const { fields: config, selection } = snapshot(form)
+    if (config.scope !== 'group') delete config.repos
+    delete config.scope
     config.pessoa ||= 'responsável'
     config.prefixo ||= 'feature/'
     config.projeto ||= config.grupo
@@ -137,7 +283,7 @@ export function team({ bots, roles, setup, version }, current) {
     status.textContent = 'Preparando os arquivos…'
     prepare.disabled = true
     try {
-      const { token, size, count } = await request('prepare', { config, selection: readSelection() })
+      const { token, size, count } = await request('prepare', { config, selection })
       const buffer = new Uint8Array(size)
       let offset = 0
       for (let index = 0; index < count; index++) {
