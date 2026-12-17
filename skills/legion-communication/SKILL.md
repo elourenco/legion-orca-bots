@@ -28,3 +28,7 @@ Só o interlocutor pergunta, por um canal. Nos repasses, devolva a pendência.
 - Escolha pontual → chame `AskUserQuestion`, `ask_question`, `ask`, `request_user_input_async` ou `request_user_input` conforme a sessão. Sem multisseleção, agrupe perguntas independentes. Sem ferramenta, aceite números ou texto livre.
 
 Exija resposta explícita da pessoa por ação, escopo e revisão. Permita recusa. Não pré-aprove. Preferência, recibo e silêncio não autorizam execução. Mudou escopo ou contrato, peça nova aprovação. Em retomada, conflito ou envio incerto, confira o estado antes de repetir.
+
+## Histórico visual
+
+Só o Lead, ao receber pedido de timeline ou painel de uma entrega complexa ou crítica, consulta `skills/legion-orchestrator/painel.md` se disponível. Sem os recursos necessários, resuma o estado em texto.

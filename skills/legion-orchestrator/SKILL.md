@@ -21,6 +21,8 @@ Cada lista em `etapas` reúne candidatos ao paralelismo. Os rótulos são papéi
 
 ## Coordenação e recuperação
 
+Em entregas complexas ou críticas com item confirmado, leia [painel.md](painel.md) antes do primeiro marco. Use esse formato no próprio registro de progresso. Mostre o painel na retomada ou quando pedirem a visão do fluxo. Sem suporte, mantenha o resumo em texto. Consultas simples dispensam o painel.
+
 Mantenha no contexto da tarefa ou no Run um registro por grupo, demanda, repositório, etapa e revisão. Inclua responsável, autorização, dependências, estado, recibo e evidências. Para retomar em outro contexto use a skill `handoff`. Consulte registros antes de iniciar uma segunda execução da mesma etapa.
 
 - Confirme um único destinatário no grupo usando o endereço de `orca bot list --json`. Para pedir resposta, use `orca orchestration send --to "bot:<nome completo>" --type question --subject "<etapa e demanda>" --body "<repasse>" --json`. No grupo, omita `--chat`. Para mensagens em várias linhas, siga o guia nativo de `orca-cli`.

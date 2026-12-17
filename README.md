@@ -80,6 +80,12 @@ Uma correção pontual exige novos pareceres sobre a revisão final e reteste do
 
 Publicar a branch ou abrir um PR em rascunho exige autorização. Merge, deploy, alterações em issues e reviews formais também dependem de um pedido explícito.
 
+### Painel de progresso
+
+Em uma entrega complexa ou crítica, peça “mostre o progresso por frente e revisão”. O Orchestrator usa os marcos do item para apresentar a situação mais recente, o que depende de você e o histórico navegável. Selecione um marco para comparar os pareceres daquela revisão. Cada painel indica a data do último marco. Uma nova consulta reflete as mudanças seguintes.
+
+O painel funciona no chat com visualizações habilitadas e Python 3.9+. Sem esse suporte ou para itens antigos sem marcos, o Lead responde em texto. Veja [formato, exemplo e validação](skills/legion-orchestrator/painel.md).
+
 ## Engenharia de prompts
 
 As Almas orientam o que cada bot precisa ler, quando agir e quais evidências repassar. O objetivo é reduzir o consumo de tokens sem perder as regras de aprovação e validação.

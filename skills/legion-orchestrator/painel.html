@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Progresso · Item $item</title>
+<style>
+* {box-sizing:border-box}
+body {
+  margin:0; background:var(--background, #fff); color:var(--foreground, #172729);
+  font:14px/1.5 var(--font-sans, system-ui, sans-serif); overflow-wrap:anywhere;
+  --signal:light-dark(#096559,#70d9c0); --action:light-dark(#894908,#f9be78);
+}
+header {display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin-bottom:14px}
+header strong {font-size:16px}
+small,time {font-size:12px; font-variant-numeric:tabular-nums; color:var(--muted-foreground,#526365)}
+main {display:grid; grid-template-columns:minmax(0, 2fr) minmax(175px, 1fr); gap:22px}
+h2 {font-size:19px; line-height:1.3; margin:5px 0 12px; text-wrap:pretty}
+p {margin:6px 0}
+.campo strong {display:block; font-size:13px}
+.campo {margin:12px 0}
+.acao {padding:10px 12px; border-left:3px solid var(--action); background:color-mix(in srgb,var(--action) 9%,transparent)}
+.acao strong {color:var(--action)}
+h3,summary,label {font-size:13px; font-weight:600; margin:16px 0 6px}
+summary {cursor:pointer}
+dl {margin:0}
+dl div {display:grid; grid-template-columns:30% 1fr; gap:10px; padding:6px 0; border-top:1px solid var(--border,#dbe4e3)}
+dt {font-weight:500}
+dd {margin:0}
+nav {border-left:1px solid var(--border,#dbe4e3); padding-left:16px}
+nav h3 {margin-top:0}
+button,select {font:inherit; color:inherit; cursor:pointer}
+button {
+  display:block; width:100%; text-align:left; padding:9px 12px; font-size:13px;
+  border:0; border-left:2px solid var(--border,#dbe4e3); background:transparent;
+}
+time {display:block; margin-bottom:2px}
+button:hover {background:var(--accent,#e7f2f0); color:var(--accent-foreground,#113c34)}
+button[aria-pressed=true] {
+  border-color:var(--signal); background:color-mix(in srgb,var(--signal) 10%,transparent);
+  color:var(--signal); font-weight:600;
+}
+select {width:100%; min-height:44px; padding:8px; background:var(--background,#fff); border:1px solid var(--border,#bcc8c8); border-radius:var(--radius,8px)}
+#mobile {display:none}
+[hidden],p:empty {display:none}
+@media(max-width:560px) {
+  main {display:block}
+  nav {display:none}
+  #mobile:not([hidden]) {display:block; margin-bottom:14px}
+}
+</style>
+</head>
+<body>
+<header><strong>Item $item · Progresso</strong><small>Último marco · $hora</small></header>
+<p role="status">$aviso</p>
+<label id="mobile" hidden>Histórico · $contagem
+  <select aria-label="Selecionar marco"></select>
+</label>
+<main>
+<section aria-live="polite" aria-label="Situação no marco selecionado">
+$atual
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const buttons = Array.from(document.querySelectorAll('nav button'));
+  const select = document.querySelector('select');
+  function show(index) {
+    buttons.forEach((button, i) => {
+      button.setAttribute('aria-pressed', String(index === i));
+      document.getElementById(button.getAttribute('aria-controls')).hidden = i !== index;
+    });
+    select.selectedIndex = index;
+  }
+  buttons.forEach((button, i) => {
+    const label = button.querySelector('time').textContent + ' · ' + button.lastChild.textContent;
+    select.add(new Option(label, i));
+    button.addEventListener('click', () => show(i));
+  });
+  if (buttons.length > 5) {
+    const earlier = document.createElement('details');
+    const label = document.createElement('summary');
+    label.textContent = 'Marcos anteriores (' + (buttons.length - 5) + ')';
+    earlier.append(label, ...buttons.slice(5));
+    document.querySelector('nav').append(earlier);
+  }
+  select.addEventListener('change', () => show(select.selectedIndex));
+  document.querySelector('nav').hidden = false;
+  document.getElementById('mobile').hidden = false;
+});
+</script>
+$anteriores
+</section>
+<nav aria-label="Histórico de marcos" hidden>
+<h3>Histórico · $contagem</h3>
+$botoes
+</nav>
+</main>
+</body>
+</html>
