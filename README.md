@@ -101,7 +101,7 @@ O instalador inclui a regra `config.comunicacao` de [config.json](config.json) e
 
 Nos oito perfis, a Alma orienta respostas breves e pede que o bot carregue [legion-communication](skills/legion-communication/SKILL.md) uma vez por contexto, antes de perguntas, respostas técnicas, planos, specs ou pareceres. Não é preciso citar a skill no pedido.
 
-O Orchestrator pode deixar o plano no painel de um item do Orca e enviar uma frase com o link no chat. Perguntas pontuais usam o controle do provedor quando disponível. Escolher o escopo não aprova a execução. Veja [como validar a ativação e as escolhas](docs/instalacao.md#comunicação-no-chat).
+Em trabalho coordenado, o Orchestrator atualiza o histórico no item da demanda e resume no chat os marcos que mudam o estado, a decisão ou o próximo passo. Especialistas devolvem pareceres e repasses breves, com revisão e evidências acessíveis. O plano ou a spec pode ficar no painel, com link no chat. Perguntas pontuais usam o controle do provedor quando disponível. A aprovação da execução identifica a ação, o escopo e a revisão. Veja [como atualizar e validar a comunicação](docs/instalacao.md#comunicação-no-chat).
 
 | Alma | Responsabilidade | Skills do papel |
 | --- | --- | --- |
