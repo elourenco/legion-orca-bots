@@ -1,33 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 328" width="1280" height="328" role="img" aria-labelledby="banner-title banner-desc">
-  <title id="banner-title">Legion Orca Bots</title>
-  <desc id="banner-desc">O elmo do Legion com uma estrela central e oito pontos ao redor, um para cada papel da equipe.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="banner-title banner-desc">
+  <title id="banner-title">Legion · Plugin para Orca</title>
+  <desc id="banner-desc">Entregas, decisões e perfis de bots. O símbolo do Legion aparece sobre três painéis sobrepostos.</desc>
   <defs>
-    <linearGradient id="sky" x2="1" y2=".25">
-      <stop stop-color="#0b2531"/><stop offset=".58" stop-color="#102e38"/><stop offset="1" stop-color="#11504f"/>
+    <linearGradient id="sea" x2="1" y2=".35">
+      <stop stop-color="#081d2a"/><stop offset=".5" stop-color="#0b303b"/><stop offset="1" stop-color="#0b5254"/>
     </linearGradient>
-    <circle id="node" r="4" cy="-136" fill="#82e9d3"/>
+    <radialGradient id="light" cx=".77" cy=".5" r=".38" gradientTransform="translate(0 -1) scale(1 3)">
+      <stop stop-color="#208578" stop-opacity=".64"/><stop offset="1" stop-color="#0f5b5c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#d0fff2"/><stop offset=".42" stop-color="#63e5cc"/><stop offset="1" stop-color="#279992"/>
+    </linearGradient>
+    <linearGradient id="tile" x1=".08" y1="0" x2=".86" y2="1">
+      <stop stop-color="#19575c"/><stop offset=".54" stop-color="#0e3543"/><stop offset="1" stop-color="#081f30"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#75ffde" stop-opacity=".49"/><stop offset=".52" stop-color="#279c96" stop-opacity=".68"/><stop offset="1" stop-color="#082f3a" stop-opacity=".84"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop offset=".4" stop-color="#000"/><stop offset=".54" stop-color="#fff"/>
+    </linearGradient>
+    <mask id="texture"><rect width="1280" height="360" fill="url(#fade)"/></mask>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1.1" fill="#a2f4d9" opacity=".24"/>
+    </pattern>
+    <path id="orbit" d="M-508 120C-288 120-276-116-60-116S216 86 504 24"/>
+    <rect id="panel" x="-128" y="-128" width="256" height="256" rx="46"/>
   </defs>
-  <path fill="url(#sky)" d="M0 0H1280V328H0Z"/>
-  <g transform="translate(1018 164)">
-    <g fill="none" stroke="#72ddc4">
-      <circle r="136" opacity=".35"/>
-      <circle r="158" opacity=".25" stroke-dasharray="2 8"/>
-      <circle r="192" opacity=".18"/>
-      <circle r="246" opacity=".12"/>
-      <circle r="315" opacity=".07"/>
+  <rect width="1280" height="360" fill="url(#sea)"/>
+  <rect width="1280" height="360" fill="url(#light)"/>
+  <g mask="url(#texture)">
+    <rect width="1280" height="360" fill="url(#dots)"/>
+    <g transform="translate(991 178) rotate(-13)" stroke="#8cead5" fill="none">
+      <g stroke-opacity=".16">
+        <use href="#orbit" y="-100"/><use href="#orbit" y="-80"/><use href="#orbit" y="-60"/>
+        <use href="#orbit" y="-40"/><use href="#orbit" y="-20"/><use href="#orbit"/>
+        <use href="#orbit" y="20"/><use href="#orbit" y="40"/><use href="#orbit" y="60"/>
+        <use href="#orbit" y="80"/><use href="#orbit" y="100"/><use href="#orbit" y="120"/>
+        <use href="#orbit" y="140"/><use href="#orbit" y="160"/><use href="#orbit" y="180"/>
+      </g>
+      <use href="#orbit" y="40" stroke-opacity=".55" stroke-width="1.5"/>
     </g>
-    <use href="#node"/><use href="#node" transform="rotate(45)"/>
-    <use href="#node" transform="rotate(90)"/><use href="#node" transform="rotate(135)"/>
-    <use href="#node" transform="rotate(180)"/><use href="#node" transform="rotate(225)"/>
-    <use href="#node" transform="rotate(270)"/><use href="#node" transform="rotate(315)"/>
-    <g transform="translate(-100 -100) scale(3.125)">
+  </g>
+  <g fill="#0b4247" stroke="#87ebd2" stroke-width="1.5">
+    <circle cx="749" cy="245" r="5"/><circle cx="1210" cy="99" r="5"/>
+    <path d="M778 58h12m-6-6v12m415 175h12m-6-6v12M683 253h8m-4-4v8"/>
+  </g>
+  <g transform="translate(948 183) skewY(-12) scale(.89 1)">
+    <g fill="url(#glass)" stroke="url(#edge)" stroke-width="1.6">
+      <use href="#panel" x="136" y="10" opacity=".46"/>
+      <use href="#panel" x="72" y="5" opacity=".82"/>
+    </g>
+    <use href="#panel" x="7" y="4" fill="#052333" stroke="#217f7a" stroke-width="2"/>
+    <use href="#panel" fill="url(#tile)" stroke="url(#edge)" stroke-width="2.5"/>
+    <use href="#panel" transform="scale(.94)" fill="none" stroke="#a5ffdf" stroke-opacity=".14"/>
+    <!-- Símbolo do plugin, conforme plugin/index.html. -->
+    <g transform="translate(-95 -97) scale(3)">
       <path fill="#33c4b9" d="M6 31L17 36L19 44L27 50V62L9 49Z M58 31L47 36L45 44L37 50V62L55 49Z"/>
       <path fill="#83f2cf" d="M5 26Q6 13 17 7L32 24L47 7Q58 13 59 26L37 34V42L32 47L27 42V34Z"/>
       <path fill="#e3fff6" d="M32 1C34 6 36 8 42 10C36 12 34 14 32 19C30 14 28 12 22 10C28 8 30 6 32 1Z"/>
     </g>
   </g>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif">
-    <text x="64" y="164" font-size="80" font-weight="700" letter-spacing="-3" fill="#f4f6f5">Legion <tspan fill="#78dfc3">Orca Bots</tspan></text>
-    <text x="68" y="218" font-size="25" fill="#cbe6e2">Engenharia de software guiada por especificações</text>
+    <path d="M76 78h44" stroke="#83f2cf" stroke-width="3"/>
+    <text x="137" y="85" font-size="23" letter-spacing="4" font-weight="600" fill="#83f2cf">PLUGIN PARA ORCA</text>
+    <text x="66" y="221" font-size="148" font-weight="700" letter-spacing="-3" fill="#f0fff9">Legion</text>
+    <text x="76" y="294" font-size="34" letter-spacing="-.65" fill="#c3e6e3">Entregas, decisões e perfis de bots</text>
   </g>
 </svg>

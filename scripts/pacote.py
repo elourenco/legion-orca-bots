@@ -33,10 +33,15 @@ FILES = (
 
 def plugin_files(sha):
     files = [MANIFEST, "LICENSE", "docs/plugin.md"]
-    tracked = git("ls-tree", "-r", "--name-only", "-z", sha, "--", "plugin")
+    # As versões anteriores ao README modular não têm esses guias.
+    guides = ("docs/equipe.md", "docs/orquestracao.md", "docs/publicacao.md",
+              "docs/painel.html", "docs/assets/painel.svg")
+    tracked = git("ls-tree", "-r", "--name-only", "-z", sha, "--", "plugin", *guides)
     for entry in tracked.rstrip("\0").split("\0"):
         path = PurePosixPath(entry)
-        if (path.parent == PurePosixPath("plugin")
+        if entry in guides:
+            files.append(entry)
+        elif (path.parent == PurePosixPath("plugin")
                 and path.suffix in {".mjs", ".html", ".css", ".png", ".py"}
                 and not path.name.startswith(("test_", "fixture", "."))
                 and not path.name.endswith((".test.mjs", ".spec.mjs"))):

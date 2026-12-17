@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "license": "MIT",
   "description": "Acompanhe entregas e decisões dos bots no Orca. Veja frentes e pareceres por revisão e prepare sua equipe Legion.",
   "repository": "https://github.com/elourenco/legion-orca-bots",

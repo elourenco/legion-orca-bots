@@ -1,5 +1,7 @@
 # Legion no Orca
 
+[Legion](../README.md) · **Plugin** · [Equipe](equipe.md) · [Orquestração](orquestracao.md) · [Pacote portátil](instalacao.md) · [Publicação](publicacao.md)
+
 Abra o **Legion na lateral direita de um workspace de projeto**. Na conversa de grupo, o Orca exibe a própria aba Início. O botão **Conversa** leva ao chat associado ao item, sem responder pelo usuário.
 
 ![Exemplo com dados fictícios dos marcos, da atividade e da seleção de perfis](../plugin/paineis.png)
@@ -15,12 +17,16 @@ Use o Orca Desktop 1.4.312 ou posterior com a CLI local disponível. Para consul
 | Origem | Instalação | Atualização |
 | --- | --- | --- |
 | Pasta de teste ou ZIP extraído | **Adicionar plugin → De uma pasta**. Selecione a pasta que contém `orca-plugin.json`, um nível acima de `plugin/`. | Instale a nova pasta. O ID local é `local.legion`. |
-| Git, após a primeira tag com o manifesto | **Adicionar plugin → De uma URL Git** com `https://github.com/elourenco/legion-orca-bots.git` | Use `orca plugin update elourenco.legion --json` para buscar a nova tag de versão. Um SHA fixo permanece fixo. |
+| URL Git | **Adicionar plugin → De uma URL Git** com `https://github.com/elourenco/legion-orca-bots.git` | Use `orca plugin update elourenco.legion --json` para buscar a nova tag de versão. Um SHA fixo permanece fixo. |
 | Catálogo comunitário, após indexação | Pesquise **Legion**, confira `elourenco.legion` e clique em **Revisar e instalar**. | Use **Atualizações** ou as atualizações automáticas do catálogo no Orca. Novos acessos exigem revisão. |
 
 Para evitar dois painéis, remova a cópia local antes de adotar a do catálogo. Para mudar a origem de uma instalação com o mesmo ID, remova a anterior antes de instalar pela nova origem. Consulte o [gerenciamento de plugins do Orca](https://orca.dev/docs/plugins/overview).
 
 ## O que o painel mede
+
+Em **Fluxo**, selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equipe fictícia da imagem](../plugin/capa.png), o item de sincronização aguarda uma decisão sobre o piloto. Confira em **Marcos** quais revisões da API e do app receberam pareceres, consulte **Atividade** e abra **Conversa** para responder no chat de origem.
+
+[Diagrama do painel em HTML](painel.html) · [Versão em SVG](assets/painel.svg)
 
 - **Em aberto** dá prioridade inicial a um item que precisa de você. A seleção é por bot local e inclui os itens desse bot em seus chats. Confirme a conversa antes de tomar uma decisão. A CLI não oferece ao plugin uma lista consolidada de membros por grupo.
 - **Atividade** mostra até 20 registros de criação e mudança de estado. A barra segue a ordem cronológica e soma intervalos por estado. A lista começa pelo registro mais recente. O cálculo exclui tempo após encerramento e omite a barra se houver horários invertidos ou um único estado. São tempos de calendário, não consumo de modelo nem tempo de CPU.
@@ -36,7 +42,7 @@ Para evitar dois painéis, remova a cópia local antes de adotar a do catálogo.
 4. Clique em **Preparar instalador** e **Salvar legion.pyz**. O arquivo inclui os perfis selecionados, seus identificadores e dados do projeto. Guarde-o em local privado. A geração não altera os bots.
 5. Feche o Orca e, na pasta em que salvou o arquivo, execute `python3 legion.pyz`. Para apenas inspecionar a proposta, use `python3 legion.pyz --extrair revisao-legion` com uma pasta nova.
 6. Confira o cadastro e a prévia. Enter preserva divergências. Para substituir arquivos específicos, selecione os números e confirme com `SUBSTITUIR`. Digite `APLICAR` para gravar e verificar. Se o Orca já criou uma Alma para um bot novo, compare-a antes de escolher a substituição.
-7. Reabra o Orca em uma conversa nova e peça o [diagnóstico do Orchestrator](../README.md#comece-com-o-orchestrator). Confira modelos, esforços, permissões e conectores separadamente.
+7. Reabra o Orca em uma conversa nova e peça o [diagnóstico do Orchestrator](equipe.md#comece-com-o-orchestrator). Confira modelos, esforços, permissões e conectores separadamente.
 
 **Atualizar o plugin não aplica perfis.** Para levar novos prompts e skills aos bots, gere outra proposta. Arquivos iguais são ignorados. Só arquivos cujo conteúdo ainda coincide com o último hash gerenciado são candidatos à atualização direta após `APLICAR`. Diferenças de instalações anteriores ou edições locais são preservadas por padrão. Arquivos extras, `bot.json`, modelos, MCPs, conversas e credenciais ficam fora da aplicação. Para configurações adicionais e atualização de skills individuais, continua disponível o [instalador original](instalacao.md).
 
@@ -57,7 +63,7 @@ O instalador personalizado usa trava entre instalações e verifica arquivos e c
 O [catálogo comunitário](https://github.com/stablyai/orca-community-plugins) é gerado pelo Orca. O nome do proprietário do repositório define o publicador. A inclusão dá visibilidade na busca da comunidade. O selo oficial e a posição em **Popular** são independentes.
 
 1. Mantenha o repositório público, com `orca-plugin.json` na raiz, `id` estável `legion`, [licença MIT](../LICENSE), créditos das [skills](../skills/NOTICE.md), ícone, capa e imagens sem dados privados. Mantenha ZIPs, arquivos `.pyz`, binários executáveis e links simbólicos fora da árvore publicada.
-2. Siga o [fluxo de versão](../README.md#publicação-de-versões). Confira `orca plugin validate . --json`, `orca plugin inspect . --json` e, no commit definitivo, `orca plugin release-entry . --json`. A CI publica a tag `vX.Y.Z` do merge com a mesma versão do manifesto. A primeira versão planejada é `v0.1.12`.
+2. Siga o [fluxo de versão](publicacao.md). Confira `orca plugin validate . --json`, `orca plugin inspect . --json` e, no commit definitivo, `orca plugin release-entry . --json`. A CI publica a tag `vX.Y.Z` do merge com a mesma versão do manifesto. A primeira tag com o manifesto é `v0.1.12`.
 3. Quando decidir tornar o plugin descobrível, adicione uma vez o tópico `orca-plugin` em **GitHub → About → Topics**. Pela CLI, use `gh repo edit elourenco/legion-orca-bots --add-topic orca-plugin`. Esse comando altera os metadados públicos do repositório.
 4. Acompanhe o [status da listagem do Legion](https://orca.dev/plugins/elourenco/legion-orca-bots) e consulte as [regras de inclusão](https://orca.dev/plugins/add). Após a indexação, atualize a lista em **Configurações → Plugins** e pesquise **Legion**. Se a fonte comunitária estiver ausente, adicione `https://github.com/stablyai/orca-community-plugins.git` com ref `main` em [Fontes de catálogo](https://orca.dev/docs/plugins/catalogs).
 5. Para cada atualização, publique uma nova tag com versão correspondente. O catálogo fixa o commit e o hash da primeira versão listada. Nunca mova uma tag para corrigir um pacote publicado. Para corrigir uma regressão, publique o próximo patch.

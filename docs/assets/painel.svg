@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="624" height="320" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 624 320" role="img" aria-labelledby="painel-title painel-desc" id="painel-root">
+        <title id="painel-title">Fluxo e Equipe no Orca</title>
+        <desc id="painel-desc">Fluxo mostra os itens de um bot para você responder na conversa de origem, enquanto Equipe prepara um instalador de perfis que você revisa e aplica localmente.</desc>
+        <defs>
+      <style>#painel-root { color: #172e38; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+      #painel-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#painel-root .diagram-container { overflow-x: visible; }
+}
+      #painel-root .heading { font: 600 9px ui-monospace, monospace; letter-spacing: 1.3px; fill: #445f66; }
+      #painel-root .item { font-size: 12px; font-weight: 600; fill: #172e38; }
+      #painel-root .tab { font-size: 14px; font-weight: 600; fill: #d5fff1; }
+      #painel-root .note { font-size: 10.5px; fill: #445f66; }
+      #painel-root .caption { font-size: 10.5px; fill: #cbe6e2; }
+      #painel-root .command { font: 9px ui-monospace, monospace; fill: #445f66; }
+      #painel-root .glyph { fill: none; stroke: #445f66; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+      #painel-root .connector { fill: none; stroke: #50716e; stroke-width: 1.25; marker-end: url(#painel-arrow); }
+      @media screen and (prefers-color-scheme: dark) {
+#painel-root { color: #e8f7f5; }
+      #painel-root .paper { fill: #101e28; }
+      #painel-root .source { fill: #172934; stroke: #405765; }
+      #painel-root .legion { fill: #12443f; stroke: #449d8f; }
+      #painel-root .action { fill: #233743; }
+      #painel-root .heading, #painel-root .command, #painel-root .note { fill: #bbd1d5; }
+      #painel-root .item { fill: #f1f8fc; }
+      #painel-root .glyph, #painel-root .connector { stroke: #9db9bb; }
+      #painel-root .tip { fill: #9db9bb; }
+      #painel-root .divider { stroke: #405765; }
+}</style>
+          <marker id="painel-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" class="tip" fill="#50716e"/>
+          </marker>
+          <marker id="painel-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#08685c"/>
+          </marker>
+          <marker id="painel-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#11504f"/>
+          </marker>
+        </defs>
+        <rect width="624" height="320" rx="8" class="paper" fill="#f4f6f5"/>
+        <g class="heading">
+          <text x="40" y="40">ORCA DESKTOP</text>
+          <text x="224" y="40">PAINEL LEGION</text>
+          <text x="424" y="40">SUA AÇÃO</text>
+        </g>
+        <g class="connector">
+          <path d="M184 104H222"/>
+          <path d="M184 208H222"/>
+          <path d="M384 104H422" stroke-dasharray="5 4"/>
+          <path d="M384 208H422" stroke-dasharray="5 4"/>
+        </g>
+        <g>
+          <rect x="40" y="64" width="144" height="80" rx="6" class="source" fill="#fff" stroke="#bdcfcd"/>
+          <rect x="40" y="168" width="144" height="80" rx="6" class="source" fill="#fff" stroke="#bdcfcd"/>
+          <g class="glyph">
+            <path d="M56 83l2 2 4-5m-6 11 2 2 4-5m4-5h9m-9 8h9"/>
+            <circle cx="62" cy="188" r="3.5"/>
+            <path d="M56 199v-1a6 4 0 0 1 12 0v1m1-14a3.5 3.5 0 0 1 0 6.5m1.5 3q4.5 0 4.5 4.5"/>
+          </g>
+          <text class="item" x="56" y="114">Itens de um bot</text>
+          <text class="note" x="56" y="131">Estado e histórico</text>
+          <text class="item" x="56" y="218">Bots locais</text>
+          <text class="note" x="56" y="235">Cadastros e perfis</text>
+        </g>
+        <g>
+          <rect x="224" y="64" width="160" height="80" rx="6" class="legion" fill="#102e38"/>
+          <rect x="224" y="168" width="160" height="80" rx="6" class="legion" fill="#102e38"/>
+          <g fill="none" stroke="#83f2cf" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M240 87h4l3-8 4 14 3-6h6"/>
+            <path d="M240 187h5m6 0h9m-20 8h11m6 0h3"/>
+            <circle cx="248" cy="187" r="3"/><circle cx="254" cy="195" r="3"/>
+          </g>
+          <text class="tab" x="240" y="114">Fluxo</text>
+          <text class="caption" x="240" y="131">Pendências e pareceres</text>
+          <text class="tab" x="240" y="218">Equipe</text>
+          <text class="caption" x="240" y="235">Papéis e instalador</text>
+        </g>
+        <g>
+          <rect x="424" y="64" width="160" height="80" rx="6" class="action" fill="#e5eeec"/>
+          <rect x="424" y="168" width="160" height="80" rx="6" class="action" fill="#e5eeec"/>
+          <g class="glyph">
+            <path d="M443 79h12q3 0 3 3v7q0 3-3 3h-8l-5 4v-4q-2 0-2-3v-7q0-3 3-3Z"/>
+            <path d="M445 85.5h8M441 185l5 5-5 5m9 0h8"/>
+          </g>
+          <text class="item" x="440" y="114">Responder no chat</text>
+          <text class="note" x="440" y="131">Abra a conversa do item</text>
+          <text class="item" x="440" y="218">Revisar e aplicar</text>
+          <text class="command" x="440" y="235">python3 legion.pyz</text>
+        </g>
+        <path d="M40 268H584" class="divider" stroke="#c9d6d7"/>
+        <g class="note">
+          <path class="connector" d="M40 292H68"/>
+          <text x="80" y="296">Leitura local</text>
+          <rect x="224" y="286" width="16" height="12" rx="2" class="legion" fill="#102e38"/>
+          <text x="252" y="296">Aba do plugin</text>
+          <path class="connector" d="M424 292H452" stroke-dasharray="5 4"/>
+          <text x="464" y="296">Ação manual</text>
+        </g>
+      </svg>
