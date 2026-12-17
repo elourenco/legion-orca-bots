@@ -29,11 +29,22 @@ fi
 remote_sha=$(gh api "$repo/commits/$version" --jq .sha)
 [[ "$remote_sha" == "$sha" ]] || { echo "A tag aponta para outro commit." >&2; exit 1; }
 
+previous=$(bash scripts/versao.sh --anterior)
+url="https://github.com/$GITHUB_REPOSITORY"
+notes=dist/notas-publicacao.md
+{
+  cat dist/notas.md
+  printf '\n'
+  if [[ -n "$previous" ]]; then
+    printf '[Comparar com %s](%s/compare/%s...%s) · ' "$previous" "$url" "$previous" "$version"
+  fi
+  printf '[PR #%s](%s/pull/%s)\n' "$PR_NUMBER" "$url" "$PR_NUMBER"
+} > "$notes"
+
 if [[ -z "$state" ]]; then
   gh release create "$version" --verify-tag --draft --target "$sha" \
-    --title "Legion Orca Bots $version" --notes-file dist/notas.md
+    --title "Legion Orca Bots $version" --notes-file "$notes"
 fi
 # Só substituímos anexos em rascunhos. A publicação é a última operação.
 gh release upload "$version" "dist/$archive" "dist/$archive.sha256" --clobber
-printf '\nMudanças do PR #%s.\n' "$PR_NUMBER" >> dist/notas.md
-gh release edit "$version" --draft=false --notes-file dist/notas.md
+gh release edit "$version" --draft=false --notes-file "$notes"

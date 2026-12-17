@@ -7,6 +7,11 @@ stable_tag() {
     awk '/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !seen++'
 }
 
+if [[ "${1:-}" == --anterior ]]; then
+  stable_tag --merged HEAD^1
+  exit 0
+fi
+
 current=$(stable_tag --points-at HEAD)
 if [[ -n "$current" ]]; then
   echo "$current"

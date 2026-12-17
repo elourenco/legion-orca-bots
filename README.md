@@ -99,6 +99,8 @@ As Almas orientam o que cada bot precisa ler, quando agir e quais evidências re
 
 O instalador inclui a regra `config.comunicacao` de [config.json](config.json) em cada Alma. Por padrão, os bots começam pela decisão, pelo resultado ou pela próxima ação. Ao retomar uma tarefa, o Orchestrator indica onde parou e o que falta.
 
+Os oito perfis compartilham [legion-communication](skills/legion-communication/SKILL.md). A skill organiza planos e pareceres em seções curtas, separa código e resultados e orienta o bot a usar as perguntas nativas disponíveis na sessão. Sem esse recurso, a pessoa pode responder por número ou texto. Uma escolha de escopo não aprova a execução. Veja [como validar no chat](docs/instalacao.md#comunicação-no-chat).
+
 | Alma | Responsabilidade | Skills do papel |
 | --- | --- | --- |
 | [Orchestrator](bots/orchestrator/SOUL.md) | Diagnostica acessos, coordena repasses e confere a entrega. | [legion-orchestrator](skills/legion-orchestrator/SKILL.md), [handoff](skills/handoff/SKILL.md) |
@@ -160,6 +162,24 @@ Se faltar uma resposta, confira se o bot recebeu a mensagem antes de reenviar. O
 Se mudar os papéis ou as integrações, gere os perfis novamente e confira a tabela do Orchestrator antes de reaplicar. Os [exemplos de configuração](docs/instalacao.md#4-configure-as-integrações-no-orca) mostram como testar cada acesso.
 
 ## Publicação de versões
+
+### Notas de versão
+
+Adicione ao PR um arquivo novo em `releases/<assunto>.md`, com nome único e sem número de versão. Use `releases/legion-communication.md` no repositório como exemplo. Escreva em português para quem instala o pacote.
+
+```md
+## Título que descreve a mudança
+
+Explique o que mudou, quem é afetado e o efeito no uso. Inclua limitações relevantes.
+
+### Como atualizar
+
+Indique o que aplicar, o que preservar e como verificar. Se nenhuma ação for necessária, diga isso.
+```
+
+A CI confere o arquivo novo, o título, o resumo e a orientação de atualização. Para revisar `dist/notas.md` após o commit, execute `python3 scripts/pacote.py v0.0.0 --base "$(git merge-base origin/main HEAD)"`. O pacote usa a nota e o rodapé da revisão testada. A publicação acrescenta os links da versão anterior, quando houver, e do PR. Não edite notas de versões anteriores para anunciar uma mudança nova.
+
+### Publicação automática
 
 O [GitHub Actions](https://github.com/elourenco/legion-orca-bots/actions/workflows/orca.yml) testa o ZIP nos PRs para a `main` e nos pushes para essa branch. Só o merge de um PR na `main` inicia a publicação. Cada merge incrementa o patch da maior tag estável `vX.Y.Z` e usa o commit integrado para montar o pacote.
 

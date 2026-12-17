@@ -22,8 +22,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
-      - run: python3 scripts/pacote.py v0.0.0
+      - name: Validar pacote e nota do PR
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            args+=(--base HEAD^1)
+          fi
+          python3 scripts/pacote.py v0.0.0 "${args[@]}"
       - run: node --test scripts/sentry-leitura.test.mjs
       - run: bash scripts/testar-release.sh
       - name: Identificar PR integrado neste commit
@@ -54,10 +61,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Testar o ZIP da versão
+        env:
+          BASE_SHA: ${{ github.event.before }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           version=$(bash scripts/versao.sh)
-          python3 scripts/pacote.py "$version"
+          python3 scripts/pacote.py "$version" --base "$BASE_SHA"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Publicar tag, ZIP e checksum
         env:

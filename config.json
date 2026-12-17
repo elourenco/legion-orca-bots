@@ -9,7 +9,7 @@
     "prefixo": "feature/",
     "ui": "web-app",
     "automacao": "testes-e2e",
-    "comunicacao": "Comece pela decisão, resultado ou próxima ação. Sem elogios automáticos ou repetição. Preserve fatos, incertezas, fontes, código e formato. Entre bots, envie campos obrigatórios, mudanças e referências por revisão, sem transcrever logs."
+    "comunicacao": "Comece pela decisão, resultado ou próxima ação. Sem elogios automáticos ou repetição. Preserve fatos, incertezas, fontes, código e formato. No chat, use Markdown. Para respostas técnicas, longas ou decisões humanas, siga `skills/legion-communication/SKILL.md`. Entre bots, envie campos obrigatórios, mudanças e referências por revisão, sem transcrever logs."
   },
   "bots": [
     {
@@ -22,7 +22,8 @@
       "avatar": "mascot:F1",
       "skills": [
         "legion-orchestrator",
-        "handoff"
+        "handoff",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
@@ -43,7 +44,8 @@
       "skills": [
         "research",
         "systematic-debugging",
-        "legion-researcher"
+        "legion-researcher",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
@@ -77,7 +79,8 @@
         "frontend-design",
         "impeccable",
         "design-taste-frontend",
-        "figma-design-context"
+        "figma-design-context",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
@@ -105,7 +108,8 @@
         "to-spec",
         "writing-plans",
         "diagram-design",
-        "design-handoff"
+        "design-handoff",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
@@ -134,7 +138,8 @@
         "verification-before-completion",
         "frontend-design",
         "impeccable",
-        "figma-design-context"
+        "figma-design-context",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
@@ -161,7 +166,8 @@
         "legion-technical-writer",
         "doc-coauthoring",
         "writing-for-agents",
-        "diagram-design"
+        "diagram-design",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
@@ -188,7 +194,8 @@
         "systematic-debugging",
         "verification-before-completion",
         "accessibility-review",
-        "impeccable"
+        "impeccable",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
@@ -215,7 +222,8 @@
         "code-review",
         "differential-review",
         "verification-before-completion",
-        "software-design-principles"
+        "software-design-principles",
+        "legion-communication"
       ],
       "mcp": [
         "GitHub",
