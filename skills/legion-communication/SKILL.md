@@ -8,6 +8,20 @@ description: Use antes de perguntas, respostas técnicas, planos, specs e parece
 - Resultado e impacto primeiro. Preserve formato, fontes e estados. Títulos curtos, uma ideia por item, sem adornos ou repetição. Separe fato, proposta e pendência.
 - Tabelas estreitas, símbolos entre crases. Para código, arquivo e bloco com linguagem, `diff` para mudanças, `text` para saídas.
 
+## Marcos no grupo
+
+Use **Demanda · resultado ou etapa atual** como primeira linha. Em seguida, só as linhas úteis, com rótulos em negrito:
+
+- **Agora** — avanço confirmado e o que continua em paralelo.
+- **Próximo** — responsável e dependência que libera a etapa.
+- **Sua ação** — pedido concreto e o que ele destrava. Separe decisões opcionais. Sem nova ação, evite repetir a pergunta aberta.
+
+Ao retomar ou responder sobre andamento, consolide as frentes com estados diferentes numa lista curta. Mostre o último avanço e o que falta para o aceite. Evite percentuais e contagens de etapas em fluxos variáveis.
+
+Em trabalho coordenado, o Lead publica um resumo curto quando há início confirmado, desvio material, decisão, conclusão de uma frente ou retomada. Identifique demanda e frente, o que mudou, o efeito ou a ação humana pendente e o próximo responsável. Inclua o link confirmado do item quando houver. Agrupe mudanças da mesma demanda quando isso preservar a clareza. Recibo, atividade de ferramenta e repetição de status ficam fora do resumo. Consultas simples continuam com resposta direta.
+
+Se o Orca exibir a resposta nativa (`orchestration reply`) no grupo, ela também deve ser breve. O especialista envia um único repasse com os campos aplicáveis de `handoff`, incluindo a referência da revisão, o resultado e seu impacto, verificações e evidências, limites, bloqueios e próxima ação com responsável. Aponte para detalhes acessíveis em local autorizado. Sem esse local, mantenha no próprio repasse as evidências mínimas que podem ser compartilhadas. Se o Lead já tem o repasse, publique apenas a síntese nova para a pessoa quando mudar o estado, a decisão ou o próximo passo.
+
 ## Planos e specs
 
 Use a revisão nativa aberta ou o painel do Orca. O Orchestrator (Lead) reutiliza o item da demanda no mesmo grupo e chat ou cria com `orca bot item add`. No chat, decisão e link confirmado `[Título](item:N)`. Depois, só mudanças e próximo passo.

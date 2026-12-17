@@ -15,6 +15,8 @@ Indique o nível, o motivo e se a etapa é preparação ou avaliação final. Em
 - Para UX/UI, inclua plataforma, versão da referência, estados, critérios de design, evidências sanitizadas e se o Design Review é exigido. Diferencie proposta, aprovação humana e parecer sobre a implementação.
 - Próxima ação e resposta esperada, incluindo revisão examinada, verificações realizadas, falhas e pendências. Indique uma skill adicional apenas se ela ajudar nessa etapa.
 
-Ao retomar, confirme o estado mutável de branches, PRs, CI e incidentes. Se a revisão mudou, identifique quais resultados perderam validade. Em uma revisão independente, forneça o aceite e o diff sem induzir o parecer.
+No retorno, comece pelo resultado ou bloqueio e pelo impacto. Inclua demanda, frente, preparação ou parecer, alvo examinado, verificações, evidências, limitações e próximo responsável. Use esse formato também quando o Orca mostrar `orchestration reply` no grupo. Referencie os detalhes em local autorizado e acessível ao destinatário. Se não houver esse local, o repasse carrega as evidências mínimas permitidas e explicita o que ficou indisponível. Envie a resposta uma vez pelo canal nativo.
+
+Ao retomar, confira branches, PRs, CI e incidentes na fonte. Se o alvo mudou, indique o delta, as novas referências e quais evidências ou pareceres perderam validade. Na preparação, declare o que foi preparado e a base usada. Para parecer independente, entregue o aceite e o diff imutável por repositório, sem induzir o parecer. O Reviewer permanece em leitura e devolve achados ao responsável pela escrita.
 
 Registre a identificação da mensagem no acompanhamento da tarefa. Não crie arquivos temporários, issues ou comentários por padrão. Sem canal autorizado, apresente o texto para encaminhamento manual e marque a resposta como pendente.

@@ -98,7 +98,16 @@ Ao atualizar uma instalação anterior, transfira suas personalizações para o 
 
 Cada perfil recebe [legion-communication](../skills/legion-communication/SKILL.md) além das skills da tabela. Preserve em `config.comunicacao` a instrução de invocar a skill ou ler `skills/legion-communication/SKILL.md` antes da primeira pergunta, resposta técnica, spec, plano ou parecer. Em mensagens seguintes, o bot pode reutilizar o conteúdo já carregado. Uma saudação ou consulta trivial pode ser respondida diretamente.
 
-**Atualização.** O filtro `--skill legion-communication` preserva o `SOUL.md`. Ao atualizar de uma versão com outra regra de ativação, compare os perfis gerados, preserve suas personalizações e atualize também as Almas. Teste em conversas novas.
+**Atualização.** Em perfis que já carregam `legion-communication`, aplique apenas as skills desta mudança. Use a cópia do pacote com a configuração do grupo, preserve personalizações e simule cada filtro antes de aplicar. Repita para cada grupo que quiser atualizar.
+
+```sh
+for skill in legion-communication handoff legion-orchestrator qa-report
+do
+  python3 instalar.py --skill "$skill" || break
+done
+```
+
+Após conferir a prévia, execute cada filtro com `--aplicar` e depois com `--verificar`. O filtro preserva o `SOUL.md`. Ao atualizar uma instalação com outra regra de ativação, compare os perfis gerados, preserve suas personalizações e atualize também as Almas. Teste em conversas novas.
 
 | Situação | Comportamento esperado |
 | --- | --- |
@@ -117,6 +126,21 @@ Cada perfil recebe [legion-communication](../skills/legion-communication/SKILL.m
 No Orca 1.4.312, o Codex apresentou uma pergunta assíncrona como texto no grupo. Para uma decisão registrada, abra **Precisa de você** no item. O painel permite escolher uma opção ou escrever outra resposta. O bot recebe a decisão pelo item, sem precisar repeti-la no chat.
 
 Para ler uma spec, selecione o título do item na mensagem e use **Mostrar mais** quando o painel lateral estiver recolhido. O conteúdo permanece no Orca. Não publique artefatos externos para exibir uma spec local.
+
+#### Validar marcos e respostas no grupo
+
+Num grupo de teste, use uma demanda fictícia de exportação com duas frentes, API e portal. Misture a atividade de outra demanda e confira os registros por frente.
+
+| Antes | Com os marcos |
+| --- | --- |
+| O Lead anuncia início ao enviar o repasse e repete os mesmos detalhes a cada resposta. | “Exportação · API. Execução confirmada. Developer valida a geração do arquivo.” O Lead registra o marco uma vez no item confirmado e inclui o link no chat. |
+| A resposta de QA traz toda a matriz no grupo. O Lead repete o relatório e encerra a entrega. | “Exportação · API, revisão `a1b2c3d`. QA REPROVADO. A exportação com filtro retornou o arquivo vazio. Developer corrige o caso API-04.” O repasse referencia a evidência acessível. O Lead registra o resultado da API e mantém a decisão aberta do portal. |
+
+1. Confira início confirmado, desvio, decisão, conclusão de frente e retomada. Intercale um recibo e uma resposta de outra frente. Confira uma síntese por mudança relevante, inclusive se a resposta nativa aparecer no grupo em ordem diferente dos eventos.
+2. Com `needs-you` e duas perguntas abertas no portal, registre progresso da API. As perguntas e a ação humana continuam registradas. Responda a apenas uma pergunta e confirme que a outra segue pendente mesmo se o Orca mudar o estado nativo.
+3. Entre a leitura e a atualização, simule uma alteração legítima no item. O Lead relê a versão e o histórico após o conflito, preserva a alteração e aplica somente o delta ainda ausente. Na retomada, apresente um repasse já registrado e confirme que o item e o chat ficam sem duplicata.
+4. Faça o QA preparar uma matriz com base fixa. Depois, envie a QA e Reviewer o mesmo par de revisões imutáveis da API e do portal. Confira a distinção entre preparação e parecer. Troque apenas a revisão da API e confira o delta, as dependências e a renovação dos pareceres afetados. O Reviewer segue em leitura.
+5. Repita sem item autorizado ou com a evidência detalhada inacessível ao destinatário. Confira se a conversa preserva as evidências mínimas permitidas, o próximo responsável e o que falta, com links somente para registros confirmados.
 
 ### Skills por papel
 
