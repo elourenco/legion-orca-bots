@@ -31,8 +31,12 @@ function execute(program, args, signal, input) {
   })
 }
 
-async function orcaRead(args, signal) {
-  const data = await execute(cli, ['bot', ...args, '--environment', 'local', '--json'], signal)
+function orcaRead(args, signal) {
+  return readLocal(['bot', ...args], signal)
+}
+
+export async function readLocal(args, signal) {
+  const data = await execute(cli, [...args, '--environment', 'local', '--json'], signal)
   const reply = JSON.parse(data.toString())
   if (reply.ok !== true || !reply.result) throw new Error('unavailable')
   return reply.result
@@ -113,7 +117,12 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
         if (folders.has(skill) && await file(join(skills, skill, 'SKILL.md'))) installed.push(role.chave)
       }
     }
-    bots.push({ id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null })
+    const entry = { id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null }
+    for (const field of ['model', 'effort']) {
+      const value = current[field]
+      if (typeof value === 'string' && value.trim() && value.length <= 128) entry[field] = value.trim()
+    }
+    bots.push(entry)
   }
   signal?.throwIfAborted()
   const valid = bots.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
@@ -138,6 +147,10 @@ export function summary(item, bot) {
   if (item?.owner?.botId !== bot.id || !Number.isSafeInteger(item.number) || item.number < 1 ||
       typeof item.uid !== 'string' || !item.uid || !validEvent(item.lastEventId) ||
       typeof item.status !== 'string' || !validDate(item.updatedAt)) throw new Error('context')
+  const chat = item.chat
+  const hasChatId = usableChat(chat?.id)
+  // Orca uses this session namespace for members of collective rooms, even when kind is "chat".
+  const groupChat = hasChatId && chat.id.replace(/^chat:/, '').startsWith('bot-group-member-')
   const decisions = item.question?.decisions
   const questions = Array.isArray(decisions) ? decisions.map(d => text(d?.question, 400)).filter(Boolean) : []
   return {
@@ -145,7 +158,8 @@ export function summary(item, bot) {
     updatedAt: item.updatedAt, lastEventId: item.lastEventId,
     assignee: item.assignee?.kind === 'owner' ? 'Você' : text(item.assignee?.name, 120),
     question: item.status === 'needs_you' ? text(questions.join('\n') || item.question?.gist, 600) : '',
-    canOpen: Boolean(item.chat?.kind === 'chat' && !item.chat.gone && usableChat(item.chat.id)),
+    groupChat,
+    canOpen: !groupChat && hasChatId && chat.kind === 'chat' && !chat.gone,
   }
 }
 

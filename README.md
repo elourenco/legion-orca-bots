@@ -12,7 +12,7 @@ O **Legion** é um plugin para o **Orca Desktop**. Veja quais entregas dos bots 
 
 ## Instalação
 
-O plugin requer Orca Desktop 1.4.312+ e CLI local. No **Orca 1.4.313**, siga o caminho verificado até o cadastro do primeiro bot.
+O plugin requer Orca Desktop 1.4.312+ e CLI local. No **Orca 1.4.313**, comece pelo catálogo comunitário.
 
 1. Em **Plugins → Buscar plugins**, escolha **Legion**, de **elourenco** (`elourenco.legion`).
 2. Revise o **Acesso total** do worker Node e a permissão `storage:own`. Instale e confira se aparece **Ativado**.
@@ -20,15 +20,15 @@ O plugin requer Orca Desktop 1.4.312+ e CLI local. No **Orca 1.4.313**, siga o c
 
 O Orca gerencia a criação de bots e grupos e inicia a primeira conversa antes da instalação dos perfis.
 
-Os passos seguintes ainda não foram homologados nessa configuração. Abra um workspace de projeto e selecione **Legion → Fluxo** na lateral direita. Veja também as [alternativas por pasta ou URL Git](docs/plugin.md#instalação).
+Para abrir o painel a partir de uma sala de grupo, volte a um workspace de projeto e selecione **Legion → Fluxo** na lateral direita. Veja também as [alternativas por pasta ou URL Git](docs/plugin.md#instalação).
 
 ## Fluxo e Equipe
 
 <a href="docs/assets/painel.svg"><img src="docs/assets/painel.svg" width="100%" alt="Fluxo lê os itens de um bot e permite abrir a conversa. Equipe usa os cadastros locais para preparar um instalador que você revisa e aplica separadamente."></a>
 
-**Fluxo** atualiza a lista de bots locais ao reexibir o painel, ao clicar em **Atualizar** e a cada 30 segundos enquanto a lista está visível sem bot selecionado. Escolha um bot. O painel prioriza itens marcados como **Precisa de você**. Consulte o tempo por estado em **Atividade** e os pareceres por revisão em **Marcos**, quando registrados. Clique em **Conversa** para abrir o chat do item.
+**Fluxo** atualiza a lista de bots locais ao reexibir o painel, ao clicar em **Atualizar** e a cada 30 segundos enquanto a lista está visível sem bot selecionado. Escolha um bot. O painel prioriza itens marcados como **Precisa de você**. Consulte o tempo por estado em **Atividade** e os pareceres por revisão em **Marcos**, quando registrados. Use **Conversa** para chats individuais. Para itens de grupo, abra a sala coletiva em **Bots**.
 
-**Equipe** orienta a configuração de um **Projeto único** ou **Grupo de projetos** definido manualmente. Salve um rascunho local por equipe e pasta, vincule os bots pendentes e confira o Lead sugerido no Orca. Clique em **Preparar instalador → Salvar legion.pyz**. Feche o Orca e [revise as mudanças](docs/plugin.md#configurar-ou-atualizar-os-perfis) antes de aplicá-las. Atualizar o plugin preserva os perfis.
+**Equipe** orienta a configuração de um **Projeto único** ou **Grupo de projetos** definido manualmente. Retome um rascunho ou prepare os cadastros a partir do escopo comum. Confira por papel o agente, o modelo, o esforço e os acessos de cada bot. Clique em **Preparar instalador → Salvar legion.pyz**. Feche o Orca e [revise as mudanças](docs/plugin.md#configurar-ou-atualizar-os-perfis) antes de aplicá-las. Atualizar o plugin preserva os perfis.
 
 Use Python 3.9+ para ler os marcos e gerar o instalador. Aplique os perfis no macOS ou Linux.
 

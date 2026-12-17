@@ -43,6 +43,15 @@ function schedule() {
   if (!bot || live) timer = setTimeout(() => sync({ catalog: true }), Math.min(120000, 30000 * 2 ** retry))
 }
 
+function readiness(state) {
+  const panel = $('flow')
+  panel.dataset.state = state
+  panel.setAttribute('aria-busy', String(state === 'loading'))
+  panel.setAttribute('aria-label', {
+    loading: 'Carregando o fluxo', ready: 'Fluxo do Legion carregado', error: 'Falha ao carregar o fluxo',
+  }[state])
+}
+
 function cancel() {
   clearTimeout(timer)
   pending?.controller.abort()
@@ -108,6 +117,7 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
     return
   }
   cancel()
+  readiness('loading')
   const operation = { controller: new AbortController(), catalog, manual }
   const { signal } = operation.controller
   pending = operation
@@ -175,6 +185,7 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
     notice('Os dados podem estar desatualizados. ' + errorMessage(error) + ' Tente novamente pelo botão Atualizar.')
   } finally {
     if (!signal.aborted) {
+      if (!$('flow').hidden) readiness(failed ? 'error' : 'ready')
       if (failed) refreshFeedback('clear')
       else if (operation.manual) refreshFeedback('success')
       pending = null
@@ -217,6 +228,7 @@ function view(showTeam) {
   if (showTeam) {
     updateTeam ??= createTeam(profiles)
     updateTeam(profiles.bots, bot)
+    readiness('loading')
   } else {
     void sync({ catalog: true })
   }

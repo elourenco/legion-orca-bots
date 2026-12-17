@@ -58,10 +58,11 @@ export function registerDrafts(orca, handle) {
     return checkList(result.value ?? [])
   }
 
-  handle('drafts', async () => {
+  async function currentDrafts() {
     await writes
     return read()
-  })
+  }
+  handle('drafts', currentDrafts)
   handle('saveDraft', async (draft, signal) => {
     validate(draft)
     const save = writes.then(async () => {
@@ -87,4 +88,5 @@ export function registerDrafts(orca, handle) {
     writes = save.catch(() => {})
     return save
   })
+  return currentDrafts
 }

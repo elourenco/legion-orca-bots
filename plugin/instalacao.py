@@ -1,6 +1,7 @@
 """Prévia e instalação offline dos perfis Legion selecionados."""
 
 import argparse
+from collections import Counter
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
@@ -15,6 +16,7 @@ from zipfile import ZipFile
 
 
 STATE = "legion-managed.json"
+SOUL = Path("SOUL.md")
 MAX_FILE = 16 * 1024 * 1024
 
 
@@ -312,9 +314,21 @@ def select(changes):
         else:
             safe.append(change)
         print(f"{change.role}/{change.path} | {change.status}{suffix}")
+    counts = Counter(change.status for change in changes)
+    print(f"Prévia · Criar {counts['criar']} · Atualizar {counts['atualizar']} · "
+          f"Divergências {counts['preservar']} · Sem mudanças {counts['igual']}")
     if conflicts:
-        print("Execute python3 legion.pyz --extrair PASTA para comparar PASTA/<papel> com a pasta do bot.")
-        raw = input("Enter preserva todas as divergências. Para substituir, digite os números separados por espaço. ").strip()
+        by_role = Counter(change.role for change in conflicts.values())
+        print("Divergências por papel · " + ", ".join(f"{role} ({count})" for role, count in by_role.items()) + ".")
+        souls = [change.role for change in conflicts.values() if change.path == SOUL]
+        if souls:
+            print("Identidade (SOUL.md) divergente em " + ", ".join(souls) + ".")
+            print("Preservar a identidade local deixa a SOUL.md proposta pelo Legion fora da instalação.")
+        print("Para comparar sem instalar, execute python3 legion.pyz --extrair PASTA (use um destino novo). "
+              "Compare PASTA/<papel> com a pasta do bot indicada acima.")
+        print("Enter nesta etapa mantém todos os arquivos divergentes, inclusive SOUL.md. "
+              "Os arquivos novos e as atualizações gerenciadas ainda precisarão de APLICAR.")
+        raw = input("Para substituir, digite os números separados por espaço. Para preservar, pressione Enter. ").strip()
         if raw:
             try:
                 numbers = list(dict.fromkeys(map(int, raw.split())))
@@ -324,9 +338,22 @@ def select(changes):
             for change in replacements:
                 print(f"Substituir com backup {change.role}/{change.path}")
             if input("Digite SUBSTITUIR para confirmar esses arquivos. ").strip() != "SUBSTITUIR":
-                return []
+                return None
             safe.extend(replacements)
-    return safe
+            for number in numbers:
+                del conflicts[number]
+    return safe, tuple(conflicts.values())
+
+
+def report_preserved(preserved):
+    if not preserved:
+        return
+    print("Perfis com arquivos locais preservados")
+    by_role = Counter(change.role for change in preserved)
+    souls = {change.role for change in preserved if change.path == SOUL}
+    for role, count in by_role.items():
+        details = ", incluindo a identidade (SOUL.md)" if role in souls else ""
+        print(f"{role} · Arquivos locais mantidos {count}{details}.")
 
 
 def apply(home, orca, bots, targets, folders, profiles, content):
@@ -334,12 +361,20 @@ def apply(home, orca, bots, targets, folders, profiles, content):
     changes = plan(folders, profiles, state, content)
     for role, profile in profiles.items():
         folder = json.dumps(targets[role].directory, ensure_ascii=False)
-        print(f"{role} → {profile['name']} ({profile['agent']}) | pasta {folder} em ~/.orca/bots")
-    selected = select(changes)
-    if not selected:
+        managed = bool(state.get(role, {}).get(profile["id"]))
+        phase = "atualização de cadastro com arquivos gerenciados" if managed else "primeira aplicação gerenciada"
+        print(f"{role} → {profile['name']} ({profile['agent']}) | pasta {folder} em ~/.orca/bots | {phase}")
+    selection = select(changes)
+    if selection is None:
         print("Nenhuma alteração aplicada.")
         return
-    if input("Com o Orca fechado, digite APLICAR para gravar e conferir as alterações. ").strip() != "APLICAR":
+    selected, preserved = selection
+    if not selected:
+        print("Nenhuma alteração aplicada.")
+        report_preserved(preserved)
+        return
+    print(f"Gravar {len(selected)} · Preservar {len(preserved)}")
+    if input("Com o Orca fechado, digite APLICAR para gravar e conferir. Enter cancela. ").strip() != "APLICAR":
         print("Instalação cancelada.")
         return
 
@@ -381,7 +416,9 @@ def apply(home, orca, bots, targets, folders, profiles, content):
             pending = rollback(applied, archive)
             status = "Confira o backup e recupere " + ", ".join(pending) if pending else "Alterações revertidas."
             raise InstallError(f"{exc or 'Instalação interrompida.'} {status}") from None
-    print(f"{len(selected)} arquivo(s) gravados e conferidos. Abra novas conversas no Orca.")
+    print(f"{len(selected)} arquivo(s) gravados e conferidos.")
+    report_preserved(preserved)
+    print("Abra novas conversas no Orca para conferir os perfis.")
 
 
 def extract(path, content):

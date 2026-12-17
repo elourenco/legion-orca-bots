@@ -91,16 +91,17 @@ export function milestones(history, selected) {
 
 export function selectedItem(item, detail, options) {
   const { closed, readAt, expanded, selected } = options
-  const { number, status, assignee, question, canOpen, title, updatedAt } = item
+  const { number, status, assignee, question, groupChat, canOpen, title, updatedAt } = item
   const since = detail?.since
   const when = !closed && since && since <= readAt ? 'há ' + duration(readAt - since) : stamp(updatedAt)
   return `<article>
     <div class="itemTop">${label(status)}<span class="number">#${number}</span>
-      ${canOpen ? `<button id="chat" class="link">Conversa ${icon('chat')}</button>` : ''}</div>
+      ${!groupChat && canOpen ? `<button id="chat" class="link">Conversa ${icon('chat')}</button>` : ''}</div>
     <h1>${esc(title || 'Item ' + number)}</h1>
     <div class="byline">${assignee ? `<span>${icon('user')}${esc(assignee)}</span>` : ''}
       <span title="${since && !closed ? 'Neste estado desde ' + stamp(since) : 'Última alteração'}">${icon('clock')}${esc(when)}</span>
     </div>
+    ${groupChat ? '<p class="hint">No Orca, abra Bots → sala coletiva da equipe e confira Membros e Respostas.</p>' : ''}
     ${question ? `<div class="question">${icon('alert')}<div>${esc(question)}</div></div>` : ''}
     ${detail ? `<div id="history">${milestones(detail.history, selected)}</div>
       ${timeline(detail, expanded ?? !detail.history?.marcos, readAt)}` :

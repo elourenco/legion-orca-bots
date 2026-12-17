@@ -63,7 +63,7 @@ nav button[aria-pressed=true]::after {
   position: absolute; bottom: -1px; left: 8px; right: 8px; content: ''; height: 2px; background: var(--sea);
 }
 .icon { color: var(--muted); padding: 7px; }
-[aria-busy=true] svg { animation: rotate 1.1s linear infinite; }
+#refresh[aria-busy=true] svg { animation: rotate 1.1s linear infinite; }
 #refreshFeedback {
   position: fixed; right: var(--space); bottom: var(--space); z-index: 3; pointer-events: none;
   max-width: calc(100% - 2 * var(--space)); font-size: 12px; font-weight: 550;
@@ -197,8 +197,22 @@ summary:hover { color: var(--sea); }
   #team .fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
   #groupFields, #team .fields details { grid-column: 1/-1; }
 }
-#match { font-size: 12px; background: var(--soft); border-radius: var(--r); padding: 8px 11px; }
-#match p { color: var(--muted); margin: 8px 0; }
+#resumeDraft { margin: 6px 0; text-align: left; }
+#registration, #match { font-size: 12px; background: var(--soft); border-radius: var(--r); padding: 8px 11px; }
+#registration { margin: 7px 0; }
+#registration p, #match p { color: var(--muted); margin: 8px 0; }
+#registration label, .checkFields label { display: block; margin-top: 8px; color: var(--muted); }
+#identity { margin-top: 4px; width: 100%; resize: vertical; font: inherit; color: var(--fg); padding: 8px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
+#review { margin: 16px 0; }
+#review h3 { margin-bottom: 4px; }
+.checkRole { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.checkRole summary { flex-wrap: wrap; }
+.checkRole small { margin-left: auto; }
+.checkRole p, #coverage p { margin: 7px 0; }
+.checkFields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); }
+.checkFields select { margin-top: 4px; }
+.access { display: grid; grid-template-columns: 1fr min(145px, 52%); gap: 8px; align-items: center; padding: 3px 0; }
 #match .link { margin-top: 6px; }
 fieldset { border: 0; border-bottom: 1px solid var(--border); padding: 0 0 19px; margin: 17px 0; }
 legend { font-weight: 630; font-size: 15px; padding: 0; margin-bottom: 10px; }

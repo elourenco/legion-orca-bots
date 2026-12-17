@@ -18,6 +18,7 @@ const item = {
   description: 'private', question: { text: 'private', gist: 'Resumo', decisions: [{ question: 'Liberar?' }] },
   chat: { id: 'chat:abc', kind: 'chat' }, lastEventId: 'e70',
 }
+const groupSession = 'bot-group-member-80a880f5-6991-492e-adfb-a0cf2208801f'
 const event = (n, text, actor = {}) => ({
   id: 'e' + n, at: epoch + n * 1000, kind: 'commented', data: { text },
   actor: { kind: 'bot', botId: bot.id, chatId: item.chat.id, ...actor },
@@ -49,6 +50,9 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
   await mkdir(skill, { recursive: true })
   await writeFile(join(skill, 'SKILL.md'), '')
   assert.deepEqual(await lookup(), [bot])
+  const observed = { ...bot, model: 'model-local', effort: 'medium' }
+  bots = [{ ...observed, specialty: 'private' }]
+  assert.deepEqual(await lookup(), [observed])
   assert.deepEqual(await lookup('nonexistent'), [])
   for (bots of [[], [bot, bot], [{ ...bot, server: { name: 'paired', on: 'paired' } }],
     [{ ...bot, host: 'remote' }], [{ ...bot, id: 'other' }], [{ ...bot, name: 'renamed' }],
@@ -92,6 +96,43 @@ test('show and chat navigation reconcile the owner, version and item before the 
   assert.equal(calls.length, 2)
   assert.deepEqual(await open({ chat: { id: 'untrusted' } }), { opened: true })
   assert.deepEqual(calls.slice(-2), [['item', 'show', '42'], ['chats', 'open', 'chat:abc', '--bot', bot.id, '--focus']])
+})
+
+test('native group items show the manual room route and never open a member session', async () => {
+  for (const id of [groupSession, 'chat:' + groupSession]) {
+    const groupItem = { ...item, chat: { kind: 'chat', id, title: 'private room title' } }
+    const { items: [current] } = await listItems(bot, { closed: false }, undefined, async () => ({
+      botId: bot.id, items: [groupItem],
+    }))
+    assert.equal(current.groupChat, true)
+    assert.equal(current.canOpen, false)
+    assert.doesNotMatch(JSON.stringify(current), /bot-group-member-|private room title/)
+    const calls = []
+    await assert.rejects(detail(bot, { ...current, open: true, groupChat: false, chat: item.chat },
+      undefined, async args => {
+        calls.push(args)
+        return { item: groupItem }
+      }), /context/)
+    assert.deepEqual(calls, [['item', 'show', '42']])
+    const html = renderBoard({ items: [current], current, readAt: epoch + 9000 })
+    assert.match(html, /Bots → sala coletiva.*Membros e Respostas/)
+    assert.doesNotMatch(html, /id="chat"|bot-group-member-|private room title/)
+  }
+})
+
+test('individual chat navigation depends on the native ID and availability', () => {
+  const current = summary({ ...item, chat: { ...item.chat, title: 'Sala coletiva da equipe' } }, bot)
+  assert.equal(current.groupChat, false)
+  assert.equal(current.canOpen, true)
+  const html = renderBoard({ items: [current], current, readAt: epoch + 9000 })
+  assert.match(html, /id="chat"/)
+  assert.doesNotMatch(html, /Membros e Respostas/)
+  for (const chat of [null, { ...item.chat, id: '--help' }, { ...item.chat, gone: true },
+    { ...item.chat, kind: 'home' }, { ...item.chat, kind: 'thread' }]) {
+    const unavailable = summary({ ...item, chat }, bot)
+    assert.equal(unavailable.groupChat, false)
+    assert.equal(unavailable.canOpen, false)
+  }
 })
 
 test('native activity works without markers, ignores free text and rejects inconsistent history', async () => {

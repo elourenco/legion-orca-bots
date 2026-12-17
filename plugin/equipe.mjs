@@ -1,3 +1,4 @@
+import { registration, repositoriesFor, reference, reviewBindings } from './review.mjs'
 import { $, esc, icon, request, errorMessage } from './ui.mjs'
 
 // Suggestions populate a draft only. A prefix never proves group membership.
@@ -16,12 +17,12 @@ export function suggest(roles, bots, prefix) {
 const pending = ':pending'
 
 function profile(role) {
-  const { chave, nome, skills, funcao, modelo, esforco, mcp } = role
+  const { chave, nome, skills, funcao, mcp } = role
   return `<div class="role">
     <details>
       <summary><span>${esc(nome)}${role.opcional ? '<small>Opcional</small>' : ''}</span></summary>
       <p>${esc(funcao)}</p>
-      <p><b>Referência</b> · ${esc(modelo || 'Padrão')} · ${esc(esforco || 'Padrão')}</p>
+      <p><b>Referência</b> · ${esc(reference(role))}</p>
       <p><b>Skills</b> · ${esc(skills.join(', '))}</p>
       <p><b>Integrações</b> · ${esc(mcp.join(', ') || 'Nenhuma')}</p>
     </details>
@@ -46,12 +47,13 @@ export function createTeam({ roles, setup }) {
     <input name="${name}" maxlength="256" placeholder="${esc(example)}" ${required ? 'required' : ''}>
   </label>`
   host.innerHTML = `<h1>Monte sua equipe</h1>
-    <p class="hint">Cadastre bots e grupos no Orca. O cadastro inicia uma conversa antes da instalação do perfil do Legion.</p>
+    <p class="hint">O Orca abre uma conversa quando você cria um bot. Para voltar a este painel, abra um workspace de projeto e escolha Legion na lateral direita.</p>
     <form>
       <div class="draftActions">
         <select id="draftPicker" aria-label="Equipes salvas" disabled><option>Buscando equipes…</option></select>
         <button type="button" id="saveDraft" class="link">Salvar rascunho</button>
       </div>
+      <button id="resumeDraft" type="button" class="link" hidden></button>
       <p class="hint" id="draftStatus" role="status"></p>
       <button type="button" id="reloadDraft" class="link" hidden>Recarregar versão salva</button>
       <div id="discard" hidden>
@@ -74,7 +76,7 @@ export function createTeam({ roles, setup }) {
         ${field('automacao', 'Repositório dos testes', 'Usar o principal')}
         <div id="groupFields" hidden>
           ${field('repos', 'Outros repositórios, separados por vírgula', 'atlas-api, atlas-app')}
-          <p class="hint">Os repositórios informados entram no perfil como contexto. Confira o vínculo de projeto e os acessos no Orca.</p>
+          <p class="hint">A lista define o contexto da SOUL.md. O Orca mantém os vínculos de projeto e as permissões de cada bot.</p>
         </div>
         <details><summary>Mais opções</summary>
           ${field('pessoa', 'Quem aprova', 'responsável')}
@@ -83,6 +85,16 @@ export function createTeam({ roles, setup }) {
       </fieldset>
       <fieldset><legend>2. Escolha os papéis</legend>
         <p class="hint">Escolha um bot existente ou marque “Criar ou vincular”. No Orca, use + para criar os bots que faltam, organize o grupo e atualize o painel para vinculá-los.</p>
+        <button type="button" id="includeAll" class="link">Incluir todos os papéis</button>
+        <details id="registration">
+          <summary>Preparar cadastros no Orca</summary>
+          <p class="hint">Salve o rascunho. Em Bots → + → Novo bot, use a identidade abaixo e confira o agente antes de criar. Volte ao Legion, atualize a lista e selecione o bot pelo papel.</p>
+          <label>Papel pendente<select id="pendingRole"></select></label>
+          <p id="suggestedSettings"></p>
+          <label>Identidade sugerida<textarea id="identity" rows="4" readonly></textarea></label>
+          <button type="button" id="selectIdentity" class="link">Selecionar identidade</button>
+          <span class="hint" id="identityHint"></span>
+        </details>
         <details id="match">
           <summary>Preencher vários papéis</summary>
           <p>Busque nomes exatos ou use o prefixo de bots com skills Legion. Confira o grupo no Orca.</p>
@@ -94,14 +106,19 @@ export function createTeam({ roles, setup }) {
       </fieldset>
       <fieldset><legend>3. Revise e instale</legend>
         <div id="teamPreview" class="hint" aria-live="polite"></div>
-        <p class="hint">Confira os membros do grupo no Orca e defina o Lead como respondente padrão.</p>
+        <p class="hint">No Orca, abra Bots → grupo e confira Membros e Respostas. Defina o Lead como respondente padrão.</p>
+        <button type="button" id="checkProjects" class="link">Conferir projetos no Orca</button>
+        <div id="coverage" class="hint" role="status"></div>
+        <div id="review"></div>
         <p class="hint">O pacote é pessoal e fica no seu computador. Requer Python 3.9+ no macOS ou Linux. Nenhum perfil muda ao baixar.</p>
         <div id="setupStatus" role="status"></div>
         <button class="primary" id="prepare" type="submit">${icon('box')}Preparar instalador</button>
         <button class="primary" id="save" type="button" hidden>${icon('download')}Salvar legion.pyz</button>
         <div id="run" hidden><p>Feche o Orca e execute na pasta do arquivo salvo.</p>
           <code>python3 legion.pyz</code>
-          <p>Confira a prévia. Enter preserva as diferenças locais. Confirme a aplicação para criar o backup, instalar e verificar os arquivos.</p></div>
+          <p>O Orca cria uma SOUL.md no cadastro. Enter preserva essa identidade e pode deixar o perfil incompleto. Para comparar antes da instalação, extraia a proposta em uma pasta nova.</p>
+          <code>python3 legion.pyz --extrair revisao-legion</code>
+          <p>Para substituir, escolha os números dos arquivos revisados e confirme com SUBSTITUIR. APLICAR cria o backup e grava as alterações.</p></div>
       </fieldset>
     </form>
     <details class="updates"><summary>Como atualizar o Legion</summary>
@@ -126,6 +143,13 @@ export function createTeam({ roles, setup }) {
   let target
   let lastCurrent
   const reload = $('reloadDraft')
+  const resume = $('resumeDraft')
+  const pendingRole = $('pendingRole')
+  const check = $('checkProjects')
+  let scopeKey
+  let checking
+  let reviewKey
+  let resumeRequest
   const selectors = form.querySelectorAll('[data-role]')
 
   function renderBindings(selection) {
@@ -146,6 +170,10 @@ export function createTeam({ roles, setup }) {
 
   function openDraft(draft, active) {
     form.reset()
+    resume.hidden = true
+    resumeRequest?.abort()
+    reviewKey = undefined
+    scopeKey = undefined
     for (const detail of form.querySelectorAll('details')) detail.open = false
     for (const [key, value] of Object.entries(draft?.fields ?? {})) form.elements[key].value = value
     form.dataset.id = picker.value = draft?.id ?? ''
@@ -170,16 +198,37 @@ export function createTeam({ roles, setup }) {
     if (!reload.hidden) draftStatus.textContent = 'Há uma versão mais recente desta equipe. Confira antes de salvar.'
   }
 
+  async function offerResume(list) {
+    if (!list.length || form.dataset.id || dirty || !discard.hidden) return
+    resumeRequest = new AbortController()
+    const { signal } = resumeRequest
+    const match = await request('resume', {}, signal).catch(() => null)
+    if (signal.aborted || dirty || saving || !discard.hidden || host.hidden || form.dataset.id) return
+    const entry = match ? list.find(draft => draft.id === match) : list[0]
+    if (!match && list.length !== 1) return
+    if (!entry) return
+    resume.textContent = (match ? 'Retomar neste workspace · ' : 'Retomar rascunho · ') + entry.fields.grupo
+    resume.onclick = () => confirmChange(entry)
+    resume.hidden = false
+  }
+
   async function loadDrafts() {
     const id = ++requestId
+    resumeRequest?.abort()
+    resume.hidden = true
+    host.setAttribute('aria-busy', 'true')
     try {
       const list = await request('drafts')
-      if (id === requestId && form.isConnected && !saving) showDrafts(list)
+      if (id !== requestId || !form.isConnected || saving) return
+      showDrafts(list)
+      await offerResume(list)
     } catch {
       if (id !== requestId || !form.isConnected || saving) return
       picker.disabled = true
       picker.replaceChildren(new Option('Equipes indisponíveis', ''))
       draftStatus.textContent = 'Não foi possível carregar os rascunhos. Reabra a aba para tentar novamente.'
+    } finally {
+      if (id === requestId) host.setAttribute('aria-busy', 'false')
     }
   }
 
@@ -243,25 +292,84 @@ export function createTeam({ roles, setup }) {
     }
   }
   const names = new Map(roles.map(role => [role.chave, role.nome]))
+
+  function identity() {
+    const role = roles.find(entry => entry.chave === pendingRole.value)
+    if (!role) return
+    $('suggestedSettings').textContent = reference(role)
+    $('identity').value = registration(role, snapshot(form).fields)
+    $('identityHint').textContent = ''
+  }
+  pendingRole.onchange = identity
+  $('selectIdentity').onclick = () => {
+    $('identity').focus()
+    $('identity').select()
+    $('identityHint').textContent = 'Copie com ⌘C ou Ctrl+C.'
+  }
+  $('includeAll').onclick = () => {
+    for (const select of selectors) {
+      if (!select.value) select.value = pending
+    }
+    edited()
+  }
+
+  check.onclick = async () => {
+    const { fields } = snapshot(form)
+    const names = repositoriesFor(fields)
+    checking = new AbortController()
+    const { signal } = checking
+    check.disabled = true
+    $('coverage').textContent = 'Consultando os projetos…'
+    try {
+      const results = await request('projectCoverage', { workspace: fields.workspace, names }, signal)
+      if (signal.aborted) return
+      $('coverage').innerHTML = names.map((name, index) =>
+        `<p><b>${esc(name)}</b> · ${esc(results[index])}</p>`).join('') +
+        '<p>O cadastro do projeto não comprova acesso. Confira cada bot abaixo.</p>'
+    } catch {
+      if (!signal.aborted) $('coverage').textContent = 'Consulta indisponível. Confira a pasta e os projetos no Orca.'
+    } finally {
+      if (!signal.aborted) check.disabled = false
+    }
+  }
+
   function invalidate() {
     generation++
     bytes = undefined
     save.hidden = $('run').hidden = true
     prepare.hidden = false
-    const { scope, ui, automacao, repos } = form.elements
-    const group = scope.value === 'group'
+    const { selection, fields } = snapshot(form)
+    const group = fields.scope === 'group'
     $('groupFields').hidden = !group
-    const repositories = new Set([ui.value, automacao.value, ...(group ? repos.value.split(',') : [])]
-      .map(name => name.trim()).filter(Boolean))
-    const extra = repos.value.split(',').some(name => name.trim() && name.trim() !== ui.value.trim())
-    repos.setCustomValidity(group && !extra ? 'Informe outro repositório para o grupo.' : '')
-    const { selection } = snapshot(form)
+    const repositories = repositoriesFor(fields)
+    const scope = JSON.stringify([fields.workspace, fields.grupo, fields.projeto, fields.scope, repositories])
+    if (scopeKey !== scope) {
+      scopeKey = scope
+      checking?.abort()
+      $('coverage').replaceChildren()
+      check.disabled = !fields.workspace || !fields.ui
+    }
+    const extra = fields.repos.split(',').some(name => name.trim() && name.trim() !== fields.ui)
+    form.elements.repos.setCustomValidity(group && !extra ? 'Informe outro repositório para o grupo.' : '')
     const entries = Object.entries(selection)
+    const previousRole = pendingRole.value
+    const unbound = roles.filter(role => selection[role.chave] === null)
+    $('includeAll').hidden = entries.length === roles.length
+    $('registration').hidden = !unbound.length
+    pendingRole.replaceChildren(...unbound.map(role => new Option(role.nome, role.chave)))
+    if (unbound.some(role => role.chave === previousRole)) pendingRole.value = previousRole
+    identity()
+    const nextReview = JSON.stringify([scope, selection])
+    if (reviewKey !== nextReview) {
+      reviewKey = nextReview
+      const rows = roles.map(role => ({ role, bot: bots.find(bot => bot.id === selection[role.chave]) }))
+      reviewBindings($('review'), rows.filter(row => row.bot), repositories)
+    }
     const missing = entries.filter(([, id]) => !labels.has(id)).map(([role]) => names.get(role))
     const reuse = entries.filter(([, id]) => labels.has(id)).map(([role, id]) => `${names.get(role)} → ${labels.get(id)}`)
     const lead = labels.get(selection.orchestrator) || 'a definir'
     $('teamPreview').innerHTML = `
-      <p><b>Repositórios</b> · ${esc([...repositories].join(', ') || 'A informar')}</p>
+      <p><b>Repositórios</b> · ${esc(repositories.join(', ') || 'A informar')}</p>
       <p><b>Falta criar ou vincular</b> · ${esc(missing.join(', ') || 'Nenhum')}</p>
       <p><b>Reaproveitar</b> · ${esc(reuse.join(' · ') || 'Nenhum bot')}</p>
       <p><b>Lead sugerido</b> · ${esc(lead)}</p>`
@@ -276,11 +384,12 @@ export function createTeam({ roles, setup }) {
   }
   function edited() {
     dirty = true
+    resume.hidden = true
     if (!saving) draftStatus.textContent = ''
     invalidate()
   }
   form.addEventListener('input', event => {
-    if (event.target !== picker && event.target.id !== 'prefix') edited()
+    if (event.target.name || event.target.hasAttribute('data-role')) edited()
   })
   $('matchBots').onclick = () => {
     const matches = suggest(roles, bots, $('prefix').value.trim())
@@ -362,6 +471,10 @@ export function createTeam({ roles, setup }) {
   // changes on refresh, and an unavailable ID is never rebound by name.
   return function update(next, current) {
     const changed = bots !== next
+    if (changed) {
+      reviewKey = undefined
+      scopeKey = undefined
+    }
     bots = next
     if (changed) labels = new Map(bots.map(bot => [bot.id, bot.label || bot.name]))
     const fresh = !form.dataset.id && !dirty && !saving
