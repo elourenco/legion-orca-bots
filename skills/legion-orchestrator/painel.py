@@ -79,7 +79,8 @@ def resumo(estado, frentes, pareceres):
     return "".join(partes)
 
 
-def renderizar(resposta, item_id):
+def historico(resposta, item_id):
+    """Projeção comum ao painel inline e ao plugin, sem comentários livres."""
     if resposta.get("ok") is not True:
         raise ValueError("Consulta do item incompleta.")
     item = resposta["result"]["item"]
@@ -112,13 +113,31 @@ def renderizar(resposta, item_id):
         if not titulo:
             raise ValueError("Marco sem título.")
         aplicar(linhas[1:], estado, frentes, pareceres)
-        hora = datetime.fromtimestamp(evento["at"] / 1000).astimezone()
-        marcos.append((evento["id"], hora, escape(titulo), resumo(estado, frentes, pareceres)))
+        marcos.append({
+            "id": evento["id"], "at": evento["at"], "titulo": titulo,
+            "estado": estado.copy(), "frentes": list(frentes.items()), "pareceres": pareceres.copy(),
+        })
         total += 1
+    if not marcos:
+        return {"marcos": [], "total": 0, "posteriores": False}
+    posteriores = [e for e in eventos if numero(e) > int(marcos[-1]["id"][1:])]
+    if any(e.get("actor", {}).get("kind") == "owner" for e in posteriores):
+        raise ValueError("Confira a resposta humana antes de exibir o painel.")
+    return {"marcos": list(reversed(marcos)), "total": total, "posteriores": bool(posteriores)}
+
+
+def renderizar(resposta, item_id):
+    dados = historico(resposta, item_id)
+    marcos, total = dados["marcos"], dados["total"]
     if not marcos:
         raise ValueError("Sem marcos compatíveis do Lead neste chat.")
     botoes, quadros = [], []
-    for indice, (chave, hora, titulo, corpo) in enumerate(reversed(marcos)):
+    for indice, marco in enumerate(marcos):
+        chave, titulo = marco["id"], escape(marco["titulo"])
+        hora = datetime.fromtimestamp(marco["at"] / 1000).astimezone()
+        if indice == 0:
+            ultima_hora = hora
+        corpo = resumo(marco["estado"], dict(marco["frentes"]), marco["pareceres"])
         rotulo = hora.strftime("%d/%m · %H:%M")
         botoes.append(
             f'<button type="button" aria-controls="{chave}" aria-pressed="{str(not indice).lower()}">'
@@ -128,12 +147,9 @@ def renderizar(resposta, item_id):
             f'<article id="{chave}"{" hidden" if indice else ""}>'
             f'<small>{rotulo} · {chave}</small><h2>{titulo}</h2>{corpo}</article>'
         )
-    posteriores = [e for e in reversed(eventos) if numero(e) > int(marcos[-1][0][1:])]
-    if any(e.get("actor", {}).get("kind") == "owner" for e in posteriores):
-        raise ValueError("Confira a resposta humana antes de exibir o painel.")
-    aviso = "Há atividade posterior ao último marco. Consulte o item." if posteriores else ""
+    aviso = "Há atividade posterior ao último marco. Consulte o item." if dados["posteriores"] else ""
     return Template(Path(__file__).with_name("painel.html").read_text(encoding="utf-8")).substitute(
-        item=item_id, hora=marcos[-1][1].strftime("%d/%m/%Y · %H:%M %z"), aviso=aviso,
+        item=item_id, hora=ultima_hora.strftime("%d/%m/%Y · %H:%M %z"), aviso=aviso,
         atual=quadros[0], anteriores="".join(quadros[1:]), botoes="".join(botoes),
         contagem=f"{len(marcos)} de {total}" if total > len(marcos) else str(total),
     )
@@ -142,7 +158,14 @@ def renderizar(resposta, item_id):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("item", type=int)
+    cli.add_argument("--json", action="store_true", help="retorna os marcos em stdout sem criar um visual")
     args = cli.parse_args()
+    if args.json and args.item > 0:
+        dados = json.dumps(historico(json.load(sys.stdin.buffer), args.item), ensure_ascii=False).encode()
+        if len(dados) >= MAX_BYTES:
+            raise ValueError("Histórico acima do limite do painel.")
+        sys.stdout.buffer.write(dados)
+        return
     pasta = Path(os.environ.get("ORCA_CHAT_SCRATCH_DIR", ""))
     if args.item < 1 or not pasta.is_absolute() or not pasta.is_dir():
         raise ValueError("Item ou diretório de visualizações indisponível.")

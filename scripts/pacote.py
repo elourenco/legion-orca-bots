@@ -3,7 +3,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
@@ -11,7 +11,11 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parents[1]
+if __package__:
+    from .versao import MANIFEST, ROOT, TAG, git, manifest_tag, read_manifest
+else:
+    from versao import MANIFEST, ROOT, TAG, git, manifest_tag, read_manifest
+
 FILES = (
     "README.md", "Referencia.html", "config.json", "instalar.py",
     "docs/instalacao.md", "docs/fluxo.html", "docs/assets/fluxo.svg",
@@ -27,8 +31,17 @@ FILES = (
 )
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+def plugin_files(sha):
+    files = [MANIFEST, "LICENSE", "docs/plugin.md"]
+    tracked = git("ls-tree", "-r", "--name-only", "-z", sha, "--", "plugin")
+    for entry in tracked.rstrip("\0").split("\0"):
+        path = PurePosixPath(entry)
+        if (path.parent == PurePosixPath("plugin")
+                and path.suffix in {".mjs", ".html", ".css", ".png", ".py"}
+                and not path.name.startswith(("test_", "fixture", "."))
+                and not path.name.endswith((".test.mjs", ".spec.mjs"))):
+            files.append(f":(literal){entry}")
+    return files
 
 
 def check_routes(coordinator):
@@ -87,7 +100,7 @@ def check_routes(coordinator):
         raise ValueError("Preparação redundante em ambiente com recursos limitados.")
 
 
-def validate(archive, folder):
+def validate(archive, folder, plugin_tag=None):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp).resolve()
         with ZipFile(archive) as package:
@@ -96,6 +109,16 @@ def validate(archive, folder):
                     raise ValueError(f"Caminho inválido no pacote: {entry.filename}")
                 if stat.S_ISLNK(entry.external_attr >> 16):
                     raise ValueError(f"Link simbólico no pacote: {entry.filename}")
+            if plugin_tag:
+                manifest = read_manifest(package.read(f"{folder}/{MANIFEST}"))
+                if "v" + manifest["version"] != plugin_tag:
+                    raise ValueError("O manifesto do ZIP diverge da revisão empacotada.")
+                runtime = [manifest["main"], "docs/plugin.md", "LICENSE", manifest["icon"], manifest["cover"]["path"]]
+                runtime.extend(image["path"] for image in manifest["screenshots"])
+                runtime.extend(panel["entry"] for panel in manifest["contributes"]["panels"])
+                missing = [path for path in runtime if f"{folder}/{path}" not in package.namelist()]
+                if missing:
+                    raise ValueError(f"Arquivos do plugin ausentes do ZIP: {', '.join(missing)}")
             package.extractall(root)
         project = root / folder
         data = json.loads((project / "config.json").read_text(encoding="utf-8"))
@@ -378,18 +401,23 @@ def release_notes(sha, base, version, digest):
 
 
 def build(version, ref, output, base=None):
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version):
-        raise ValueError("Use uma versão no formato vX.Y.Z.")
     sha = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+    plugin_tag = manifest_tag(sha)
+    version = version or plugin_tag
+    if not version or not TAG.fullmatch(version):
+        raise ValueError("Use uma versão no formato vX.Y.Z.")
+    if plugin_tag and version not in (plugin_tag, "v0.0.0"):
+        raise ValueError(f"A versão {version} diverge de {MANIFEST} em {sha} ({plugin_tag}).")
+    files = (*FILES, *plugin_files(sha)) if plugin_tag else FILES
     folder = f"legion-orca-bots-{version}"
     output.mkdir(parents=True, exist_ok=True)
     archive = output / f"{folder}.zip"
     subprocess.run(
         ["git", "archive", "--format=zip", "-9", f"--prefix={folder}/",
-         f"--output={archive.resolve()}", sha, "--", *FILES],
+         f"--output={archive.resolve()}", sha, "--", *files],
         cwd=ROOT, check=True, env={**os.environ, "TZ": "UTC"},
     )
-    validate(archive, folder)
+    validate(archive, folder, plugin_tag)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
     notes = release_notes(sha, base, version, digest)
@@ -399,7 +427,7 @@ def build(version, ref, output, base=None):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("version")
+    cli.add_argument("version", nargs="?", help="versão do ZIP (padrão: versão do manifesto)")
     cli.add_argument("--ref", default="HEAD")
     cli.add_argument("--base", help="revisão anterior ao PR, exige uma nova nota de versão")
     cli.add_argument("--output", type=Path, default=ROOT / "dist")

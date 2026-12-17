@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Legion</title>
+  <link rel="stylesheet" href="./legion.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="legion-mark" viewBox="0 0 64 64">
+        <path fill="var(--guard, #33c4b9)" d="M6 31L17 36L19 44L27 50V62L9 49Z M58 31L47 36L45 44L37 50V62L55 49Z"/>
+        <path fill="var(--helm, #83f2cf)" d="M5 26Q6 13 17 7L32 24L47 7Q58 13 59 26L37 34V42L32 47L27 42V34Z"/>
+        <path fill="var(--core, #e3fff6)" d="M32 1C34 6 36 8 42 10C36 12 34 14 32 19C30 14 28 12 22 10C28 8 30 6 32 1Z"/>
+      </symbol>
+    </defs>
+  </svg>
+  <header class="bar">
+    <strong class="brand"><svg width="29" height="29" aria-hidden="true"><use href="#legion-mark"/></svg>Legion</strong>
+    <nav aria-label="Seções">
+      <button id="flowTab" aria-pressed="true">Fluxo</button>
+      <button id="teamTab" aria-pressed="false">Equipe</button>
+    </nav>
+    <button class="icon" id="refresh" title="Atualizar" aria-label="Atualizar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg>
+    </button>
+  </header>
+  <main>
+    <div id="notice" role="alert" hidden></div>
+    <section id="flow" aria-label="Acompanhamento">
+      <div id="intro"><p class="hint" role="status">Lendo os perfis locais…</p></div>
+      <div id="board" hidden>
+        <div class="scope">
+          <label class="picker"><span class="avatar" aria-hidden="true" id="initials"></span>
+            <select id="bot" aria-label="Bot acompanhado"></select>
+          </label>
+          <button id="live" aria-pressed="true"><i></i><span>Ao vivo</span></button>
+        </div>
+        <div class="switcher">
+          <button id="active" aria-pressed="true">Em aberto <span id="count"></span></button>
+          <button id="closed" aria-pressed="false">Encerrados</button>
+        </div>
+        <div id="items"></div>
+        <footer><span id="fresh" role="status"></span><span id="version"></span></footer>
+      </div>
+    </section>
+    <section id="team" aria-label="Configuração da equipe" hidden></section>
+  </main>
+  <script type="module" src="./panel.mjs"></script>
+</body>
+</html>

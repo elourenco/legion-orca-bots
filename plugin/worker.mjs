@@ -1,0 +1,90 @@
+import { readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { root, registry, listItems, detail, pack } from './orca.mjs'
+
+const json = file => readFile(root + file, 'utf8').then(JSON.parse)
+const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
+const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup'])
+
+export function bindingsFor(roles, bots, selection) {
+  const bindings = {}
+  const used = new Set()
+  for (const [key, id] of Object.entries(selection)) {
+    const bot = bots.find(row => row.id === id)
+    if (!bot || used.has(id) || !roles.some(role => role.chave === key)) throw new Error('context')
+    used.add(id)
+    bindings[key] = { id, name: bot.name, agent: bot.agent }
+  }
+  if (!used.size) throw new Error('setup')
+  return bindings
+}
+
+export default function activate(orca) {
+  const reference = json('config.json')
+  const manifest = json('orca-plugin.json')
+  let preparing = false
+  let download
+  let cleanup
+
+  function handle(name, fn) {
+    orca.panels.handle(name, async (input, { signal }) => {
+      try {
+        return { ok: true, data: await fn(input, signal) }
+      } catch (error) {
+        // No paths, item bodies, CLI stderr or inherited environment in plugin logs.
+        return { ok: false, error: exposed.has(error.message) ? error.message : 'unavailable' }
+      }
+    })
+  }
+
+  handle('profiles', async () => {
+    const { bots: roles } = await reference
+    const bots = await registry(roles)
+    return { bots, roles, version: (await manifest).version, setup: process.platform !== 'win32' }
+  })
+
+  async function localBot(id) {
+    const bots = await registry((await reference).bots, undefined, id)
+    const bot = bots.find(row => row.id === id)
+    if (!bot) throw new Error('context')
+    return bot
+  }
+
+  handle('items', async (input, signal) => listItems(await localBot(input.bot), input, signal))
+  handle('detail', async (input, signal) => detail(await localBot(input.bot), { ...input, open: false }, signal))
+  handle('openChat', async (input, signal) => detail(await localBot(input.bot), { ...input, open: true }, signal))
+
+  // No disk staging. A second generation supersedes the first token, never interleaves its bytes.
+  handle('prepare', async ({ config, selection }, signal) => {
+    if (preparing) throw new Error('busy')
+    if (process.platform === 'win32') throw new Error('setup')
+    preparing = true
+    try {
+      const { bots: roles } = await reference
+      const bindings = bindingsFor(roles, await registry(roles), selection)
+      const bytes = await pack({ config, bindings }, signal).catch(error => {
+        if (error.message === 'unavailable') throw new Error('setup')
+        throw error
+      })
+      const token = randomUUID()
+      download = { bytes, token }
+      clearTimeout(cleanup)
+      cleanup = setTimeout(() => { download = null }, 60000)
+      cleanup.unref()
+      return { token, size: bytes.length, count: Math.ceil(bytes.length / partSize) }
+    } finally {
+      preparing = false
+    }
+  })
+  handle('part', async ({ token, index }) => {
+    if (!download || token !== download.token || !Number.isInteger(index) || index < 0 ||
+        index * partSize >= download.bytes.length) throw new Error('expired')
+    const start = index * partSize
+    const slice = download.bytes.subarray(start, start + partSize)
+    if (start + slice.length === download.bytes.length) {
+      clearTimeout(cleanup)
+      download = null
+    }
+    return slice.toString('base64')
+  })
+}

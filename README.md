@@ -11,6 +11,17 @@ Cada bot tem uma **Alma** (`SOUL.md`) que define o papel e os limites de atuaç�
 
 [Como começar](#como-começar) · [Três provedores](#exemplo-com-três-provedores) · [Engenharia de prompts](#engenharia-de-prompts) · [Almas e skills](#perfis-dos-bots) · [MCPs e conectores](#mcps-e-conectores) · [Auditoria](#auditoria-da-configuração-de-referência)
 
+## Plugin do Orca
+
+No Orca Desktop 1.4.312 ou posterior, abra **Configurações → Plugins → Adicionar plugin**. Use a pasta extraída do ZIP ou, após a primeira versão com o manifesto, a URL Git `https://github.com/elourenco/legion-orca-bots.git`. Confira o acesso do worker e abra **Legion** na lateral direita de um workspace de projeto.
+
+- **Fluxo** mostra o que precisa de você, o responsável, o tempo por estado e os pareceres de cada revisão. Selecione um bot local para começar.
+- **Equipe** prepara um instalador personalizado para um ou mais papéis. Atualizar o plugin mantém as suas Almas e skills intactas até você revisar e aplicar a proposta.
+
+[Instalação, acesso e recuperação](docs/plugin.md) · [Publicar no catálogo comunitário](docs/plugin.md#publicar-no-catálogo-comunitário) · [Usar o pacote portátil](#como-começar)
+
+![Legion em temas claro e escuro com dados fictícios](plugin/capa.png)
+
 ## Exemplo com três provedores
 
 Você pode usar **um único provedor para os oito papéis** ou distribuir o trabalho entre os provedores disponíveis. Neste exemplo, Claude coordena e revisa, Codex projeta interfaces, planeja e implementa, e Antigravity cuida da pesquisa, da documentação e dos testes.
@@ -171,6 +182,15 @@ Se mudar os papéis ou as integrações, gere os perfis novamente e confira a ta
 
 ## Publicação de versões
 
+Antes de finalizar cada PR, atualize a referência da base e prepare o próximo patch no [manifesto](orca-plugin.json). Inclua o arquivo no PR. Se outro PR entrar antes, atualize a base e repita a preparação.
+
+```sh
+git fetch origin main --tags
+bash scripts/versao.sh --preparar origin/main
+orca plugin validate . --json
+orca plugin inspect . --json
+```
+
 ### Notas de versão
 
 Adicione ao PR um arquivo novo em `releases/<assunto>.md`, com nome único e sem número de versão. Use `releases/legion-communication.md` no repositório como exemplo. Escreva em português para quem instala o pacote.
@@ -189,16 +209,23 @@ A CI confere o arquivo novo, o título, o resumo e a orientação de atualizaç�
 
 ### Publicação automática
 
-O [GitHub Actions](https://github.com/elourenco/legion-orca-bots/actions/workflows/orca.yml) testa o ZIP nos PRs para a `main` e nos pushes para essa branch. Só o merge de um PR na `main` inicia a publicação. Cada merge incrementa o patch da maior tag estável `vX.Y.Z` e usa o commit integrado para montar o pacote.
+O [GitHub Actions](https://github.com/elourenco/legion-orca-bots/actions/workflows/orca.yml) testa o ZIP nos PRs para a `main` e nos pushes para essa branch. Só o merge de um PR na `main` inicia a publicação. A CI exige o patch seguinte ao manifesto da base ou, na primeira versão do plugin, à última tag estável alcançável pela base. O manifesto, a tag e o ZIP usam a versão do mesmo commit integrado.
 
 Após validar o pacote na `main`, o workflow confirma na API do GitHub que o SHA do push corresponde ao merge de um PR para essa branch. Um push direto encerra o fluxo após a validação.
 
 O job de publicação roda em fila. Ele testa a instalação em uma pasta temporária, cria a tag e envia o ZIP e o SHA-256 para um rascunho. Se o envio falhar, reexecute o job **Publicar versão** no mesmo evento. Ele reutiliza a tag e o rascunho da revisão e preserva releases já publicadas.
 
-Os scripts de publicação ficam no repositório Git. Para testá-los, execute os comandos abaixo na raiz do clone. O primeiro gera o pacote do último commit em `dist/`. O segundo simula a publicação sem acessar o GitHub. O último verifica os filtros de leitura do Sentry, CodeGraph e GA4 com servidores simulados.
+Os scripts de publicação ficam no repositório Git. Na raiz do clone, gere o pacote do último commit em `dist/`, simule a publicação e valide os contratos do plugin, a instalação em diretórios temporários e os filtros de leitura das integrações.
 
 ```sh
 python3 scripts/pacote.py v0.0.0
 bash scripts/testar-release.sh
-node --test scripts/sentry-leitura.test.mjs
+node --test scripts/*.test.mjs
+python3 scripts/testar-plugin.py
+python3 scripts/testar-painel.py
+orca plugin check . --json
 ```
+
+## Licença
+
+O código próprio do Legion usa a [licença MIT](LICENSE). As [atribuições e licenças de terceiros](skills/NOTICE.md) continuam aplicáveis aos respectivos componentes.

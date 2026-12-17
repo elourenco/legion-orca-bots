@@ -8,3 +8,5 @@ __pycache__/
 /backup-orca-*/
 /dist/
 /integracoes/
+/.orca/
+/node_modules/
