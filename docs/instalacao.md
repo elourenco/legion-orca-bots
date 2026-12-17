@@ -1,8 +1,12 @@
-# Instalação e acessos
+# Pacote portátil e acessos
 
-[Voltar ao README](../README.md)
+[Legion](../README.md) · [Plugin](plugin.md) · [Equipe](equipe.md) · [Orquestração](orquestracao.md) · **Pacote portátil** · [Publicação](publicacao.md)
 
-A configuração de referência usa Orca 1.4.310 no macOS. Para executar o [instalador](../instalar.py), basta Python 3.9 ou superior, sem dependências extras. Use um provedor que consiga responder no seu Orca. Os exemplos usam a CLI `orca` do macOS. Se o executável tiver outro nome, use o indicado pela instalação. Com RTK, use `rtk proxy` antes do comando. Sem ele, execute o comando diretamente se o projeto permitir.
+Use este guia para instalar os perfis diretamente pelo terminal. Para instalar o painel na lateral do Orca, consulte o [guia do plugin](plugin.md#instalação).
+
+Baixe e extraia o ZIP da [última versão](https://github.com/elourenco/legion-orca-bots/releases/latest). Abra [Referencia.html](../Referencia.html) para consultar os perfis offline. Os comandos abaixo partem da raiz do pacote extraído.
+
+A configuração de referência do pacote portátil usa Orca 1.4.310 no macOS. Para executar o [instalador](../instalar.py), basta Python 3.9 ou superior, sem dependências extras. Use um provedor que consiga responder no seu Orca. Os exemplos usam a CLI `orca` do macOS. Se o executável tiver outro nome, use o indicado pela instalação. Com RTK, use `rtk proxy` antes do comando. Sem ele, execute o comando diretamente se o projeto permitir.
 
 ## 1. Personalize os perfis
 
@@ -28,7 +32,7 @@ O [formulário offline](../Referencia.html) contém uma cópia dos dados e promp
 
 ## 2. Escolha o provedor e cadastre os bots
 
-Comece pelo [Orchestrator](../README.md#comece-com-o-orchestrator). Se ele ainda não responder, confira o login do provedor no Orca. Selecione um modelo disponível e abra uma conversa nova. Sem a CLI, faça essa conferência na interface.
+Comece pelo [Orchestrator](#comece-com-o-orchestrator). Se ele ainda não responder, confira o login do provedor no Orca. Selecione um modelo disponível e abra uma conversa nova. Sem a CLI, faça essa conferência na interface.
 
 No computador que executa os bots, consulte o catálogo. Substitua `codex` por um ID retornado pelo primeiro comando.
 
@@ -61,6 +65,18 @@ Se o modelo não estiver disponível, escolha outro no Orca. O instalador preser
 Para usar um único provedor, selecione o mesmo agente nos cadastros. Na cópia local de `config.json`, ajuste `agente` em cada entrada de `bots` para o ID desse provedor. Use `null` em `modelo` e `esforco` para indicar os padrões do agente. Se quiser começar sem MCPs, defina `mcp` como `[]` e mantenha `herdar_mcp` como `false`. Confira a herança e as permissões no Orca. Esses campos descrevem a configuração esperada para o diagnóstico.
 
 O instalador gera a tabela de provedores, modelos, esforços, skills e MCPs em `skills/legion-orchestrator/diagnostico.md` no perfil do Orchestrator, mesmo na instalação individual. Para atualizar a referência sem substituir as Almas, simule a instalação com `python3 instalar.py --skill legion-orchestrator` na cópia personalizada do grupo e confira as diferenças antes de aplicar. Para mudar os padrões de execução, use `orca bot set` com o nome exato do bot, como nos exemplos da seção 4.
+
+### Comece com o Orchestrator
+
+Para instalar apenas o coordenador, crie um bot chamado `Orchestrator` no Orca, confirme o provedor e personalize o `config.json`. Feche o Orca. Execute primeiro a simulação e confira o que será substituído. Incorpore as personalizações ao pacote antes de aplicar.
+
+```sh
+python3 instalar.py --bot Orchestrator
+python3 instalar.py --bot Orchestrator --aplicar
+python3 instalar.py --bot Orchestrator --verificar
+```
+
+Reabra o Orca e peça o [diagnóstico da equipe](equipe.md#comece-com-o-orchestrator). Quando decidir instalar o restante do grupo, siga a próxima seção.
 
 ## 3. Simule, aplique e confira
 
@@ -388,4 +404,4 @@ Abra uma conversa nova por bot. Teste os perfis que instalou com os provedores q
 
 > Informe seu nome, sua função e quais skills locais você consegue ler. Não edite arquivos, não envie mensagens a outros bots e não publique nada.
 
-Peça ao Researcher que consulte um ticket conhecido em modo de leitura. Depois, teste a [triagem em grupo](../README.md#primeira-triagem).
+Peça ao Researcher que consulte um ticket conhecido em modo de leitura. Depois, teste a [triagem em grupo](orquestracao.md#primeira-triagem).
