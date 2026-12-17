@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import activate, { bindingsFor } from '../plugin/worker.mjs'
+import { registerHandlers, bindingsFor } from '../plugin/worker.mjs'
 import { registry, listItems, detail, summary, root } from '../plugin/orca.mjs'
 import { elapsed, intro, renderBoard, milestones } from '../plugin/flow.mjs'
 import { suggest } from '../plugin/equipe.mjs'
@@ -39,6 +39,8 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
     await mkdir(join(base, name))
     await writeFile(join(base, name, 'bot.json'), JSON.stringify(data))
   }
+  let bots = [bot]
+  const lookup = wanted => registry(roles, { base, wanted, read: async () => ({ bots }) })
   await register('different-folder', bot)
   await register('malformed', { ...bot, id: '--help' })
   await register('invalid', null)
@@ -46,10 +48,15 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
   const skill = join(base, 'different-folder/skills/legion-orchestrator')
   await mkdir(skill, { recursive: true })
   await writeFile(join(skill, 'SKILL.md'), '')
-  assert.deepEqual(await registry(roles, base), [bot])
-  assert.deepEqual(await registry(roles, base, 'nonexistent'), [])
-  await register('duplicate', bot)
-  assert.deepEqual(await registry(roles, base), [])
+  assert.deepEqual(await lookup(), [bot])
+  assert.deepEqual(await lookup('nonexistent'), [])
+  for (bots of [[], [bot, bot], [{ ...bot, server: { name: 'paired', on: 'paired' } }],
+    [{ ...bot, host: 'remote' }], [{ ...bot, id: 'other' }], [{ ...bot, name: 'renamed' }],
+    [{ ...bot, agent: 'other' }]]) assert.deepEqual(await lookup(), [])
+  bots = [bot, { ...bot, server: { name: 'paired' } }]
+  assert.deepEqual(await lookup(), [bot])
+  await register('duplicate', { ...bot, name: 'stale' })
+  assert.deepEqual(await lookup(), [])
 })
 
 test('list scopes by ID, forwards only the pagination token and projects native decisions', async () => {
@@ -153,22 +160,67 @@ test('bulk suggestions keep exact prefix boundaries and skip ambiguous or confli
   assert.deepEqual(suggest(roles, [...bots, { ...qa, id: 'clone' }], 'Equipe'), { orchestrator: bot.id })
 })
 
-test('worker exports all eight profiles over bounded messages in a temporary HOME', async t => {
+function worker(base, read) {
+  const handlers = new Map()
+  registerHandlers({ panels: { handle: (name, fn) => handlers.set(name, fn) } }, { base, read })
+  return (name, input, signal = new AbortController().signal) => handlers.get(name)(input, { signal })
+}
+
+test('worker rechecks local membership before every operation and fails closed on runtime errors', async t => {
+  const base = await sandbox(t)
+  await mkdir(join(base, 'folder'))
+  const meta = join(base, 'folder/bot.json')
+  await writeFile(meta, JSON.stringify(bot))
+  let roster = { bots: [bot], unreachable: [{ name: 'paired' }] }
+  const calls = []
+  const invoke = worker(base, async args => {
+    calls.push(args)
+    if (roster instanceof Error) throw roster
+    return roster
+  })
+  const { data } = await invoke('profiles')
+  assert.deepEqual(data.bots, [{ ...bot, role: null }])
+  assert.equal(data.version, JSON.parse(await readFile(root + 'orca-plugin.json')).version)
+  roster = { bots: [], clients: [{ bots: [bot] }] }
+  for (const name of ['items', 'detail', 'openChat', 'prepare']) {
+    assert.deepEqual(await invoke(name, { bot: bot.id, ...item, selection: { planner: bot.id }, config }),
+      { ok: false, error: 'context' })
+  }
+  assert.deepEqual(calls, Array(5).fill(['list']))
+  for (roster of [null, {}, { bots: {} }, { bots: [null] }, new Error('private')]) {
+    assert.deepEqual(await invoke('profiles'), { ok: false, error: 'unavailable' })
+  }
+  assert.equal(await readFile(meta, 'utf8'), JSON.stringify(bot))
+})
+
+test('canceling a roster read stops the request before any item command', async t => {
+  const controller = new AbortController()
+  const calls = []
+  const invoke = worker(await sandbox(t), async (args, signal) => {
+    calls.push(args)
+    assert.equal(signal, controller.signal)
+    controller.abort()
+    return { bots: [bot] }
+  })
+  const request = () => invoke('items', { bot: bot.id, closed: false }, controller.signal)
+  assert.equal((await request()).ok, false)
+  assert.equal((await request()).ok, false)
+  assert.deepEqual(calls, [['list']])
+})
+
+test('worker exports all eight profiles over bounded messages in a temporary registry', async t => {
   const base = await sandbox(t)
   const selections = {}
+  const bots = []
   for (const role of roles) {
     const dir = join(base, '.orca/bots', role.chave)
     await mkdir(dir, { recursive: true })
     const id = 'local-' + role.chave
     await writeFile(join(dir, 'bot.json'), JSON.stringify({ id, name: role.nome, agent: role.agente }))
+    bots.push({ id, name: role.nome, agent: role.agente })
     selections[role.chave] = id
   }
-  const prior = process.env.HOME
-  process.env.HOME = base
-  t.after(() => { if (prior === undefined) delete process.env.HOME; else process.env.HOME = prior })
-  const handlers = new Map()
-  activate({ panels: { handle: (name, fn) => handlers.set(name, fn) } })
-  const invoke = (name, input) => handlers.get(name)(input, { signal: new AbortController().signal })
+  const invoke = worker(join(base, '.orca/bots'), async () => ({ bots }))
   assert.equal((await invoke('profiles')).data.bots.length, 8)
   const { comunicacao, ...custom } = config
   const result = await invoke('prepare', { config: custom, selection: selections })

@@ -15,6 +15,7 @@ const limit = 8 * 1024 * 1024
 
 // Only fixed executables and argument lists. Never pass command strings or child output to the frame.
 function execute(program, args, signal, input) {
+  signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = execFile(program, args, {
       cwd: root, signal, timeout: 12000, maxBuffer: limit, encoding: 'buffer', windowsHide: true,
@@ -33,7 +34,7 @@ function execute(program, args, signal, input) {
 async function orcaRead(args, signal) {
   const data = await execute(cli, ['bot', ...args, '--environment', 'local', '--json'], signal)
   const reply = JSON.parse(data.toString())
-  if (!reply.ok || !reply.result) throw new Error('unavailable')
+  if (reply.ok !== true || !reply.result) throw new Error('unavailable')
   return reply.result
 }
 
@@ -44,34 +45,60 @@ export function pack(settings, signal) {
 const file = async path => (await lstat(path).catch(() => null))?.isFile() === true
 const directory = async path => (await lstat(path).catch(() => null))?.isDirectory() === true
 
-// Registration folders are not IDs. Only match local registrations, never a paired host by name.
-export async function registry(roles, base = join(homedir(), '.orca', 'bots'), wanted) {
-  if (!await directory(base)) return []
-  const bots = []
-  const ids = new Set()
-  const ambiguous = new Set()
+// --environment local selects the runtime. Its roster still includes paired
+// servers (entry.server) and a separate clients collection.
+async function localRoster(read, signal) {
+  const result = await read(['list'], signal)
+  if (!Array.isArray(result?.bots)) throw new Error('unavailable')
+  const local = new Map()
+  for (const row of result.bots) {
+    if (!row || typeof row.id !== 'string' || !row.id.trim()) throw new Error('unavailable')
+    if ('server' in row || 'client' in row || ('host' in row && row.host !== 'local')) continue
+    if (typeof row.name !== 'string' || !row.name.trim() ||
+        typeof row.agent !== 'string' || !row.agent.trim()) throw new Error('unavailable')
+    local.set(row.id, local.has(row.id) ? null : row)
+  }
+  return local
+}
+
+export async function registry(roles, { base = join(homedir(), '.orca', 'bots'), wanted, signal, read = orcaRead } = {}) {
+  signal?.throwIfAborted()
+  const local = await localRoster(read, signal)
+  signal?.throwIfAborted()
+  if ((wanted !== undefined && !local.get(wanted)) || !local.size || !await directory(base)) return []
+  const records = new Map()
   for (const row of await readdir(base, { withFileTypes: true })) {
+    signal?.throwIfAborted()
     if (!row.isDirectory()) continue
     const path = join(base, row.name)
     const meta = join(path, 'bot.json')
     if (!await file(meta)) continue
-    const bot = await readFile(meta, 'utf8').then(JSON.parse).catch(() => null)
-    if (wanted && bot?.id !== wanted) continue
-    if (!bot || !/^[\w][\w.-]{0,127}$/.test(bot.id) || typeof bot.id !== 'string' ||
-        typeof bot.name !== 'string' || !bot.name.trim() || typeof bot.agent !== 'string') continue
-    if (ids.has(bot.id)) ambiguous.add(bot.id)
-    ids.add(bot.id)
+    const bot = await readFile(meta, { encoding: 'utf8', signal }).then(JSON.parse).catch(() => null)
+    if (!local.get(bot?.id) || (wanted !== undefined && bot.id !== wanted)) continue
+    // Count duplicates before checking metadata, even when one copy is stale.
+    records.set(bot.id, records.has(bot.id) ? null : { bot, path })
+  }
+  const bots = []
+  for (const record of records.values()) {
+    signal?.throwIfAborted()
+    if (!record) continue
+    const { bot, path } = record
+    const current = local.get(bot.id)
+    if (!/^[\w][\w.-]{0,127}$/.test(bot.id) || bot.name !== current.name || bot.agent !== current.agent) continue
     const installed = []
-    if (await directory(join(path, 'skills'))) {
+    const skills = join(path, 'skills')
+    if (await directory(skills)) {
+      const entries = await readdir(skills, { withFileTypes: true })
+      const folders = new Set(entries.filter(entry => entry.isDirectory()).map(entry => entry.name))
       for (const role of roles) {
         const skill = role.chave === 'qa-engineer' ? 'qa-report' : `legion-${role.chave}`
-        const folder = join(path, 'skills', skill)
-        if (await directory(folder) && await file(join(folder, 'SKILL.md'))) installed.push(role.chave)
+        if (folders.has(skill) && await file(join(skills, skill, 'SKILL.md'))) installed.push(role.chave)
       }
     }
     bots.push({ id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null })
   }
-  const valid = bots.filter(bot => !ambiguous.has(bot.id)).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  signal?.throwIfAborted()
+  const valid = bots.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   const names = new Set()
   const duplicated = new Set()
   for (const bot of valid) {
