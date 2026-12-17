@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { activeRepository, matchingDraft, projectCoverage } from '../plugin/workspace.mjs'
-import { compareProfile, registration, repositoriesFor } from '../plugin/review.mjs'
+import { compareProfile, registration, repositoriesFor, summarizeAccess } from '../plugin/review.mjs'
 
 const { bots: roles } = JSON.parse(await readFile(new URL('../config.json', import.meta.url)))
 const folder = join(homedir(), 'Workspace', 'Atlas')
@@ -33,11 +33,49 @@ test('incomplete observations do not confirm the reference model or reasoning ef
   assert.equal(compareProfile(planner, { agent: 'codex', effort: 'medium' }), 'Divergente')
 })
 
-test('resume requires one explicit scope match by local checkout path, including nested worktrees', async () => {
-  const repo = { id: 'repo', path: join(folder, 'api') }
-  const worktree = { hostId: 'local', repoId: repo.id, path: '/unrelated/worktree' }
-  const read = async args => args[0] === 'worktree' ? { worktree } : { repos: [repo] }
-  const active = await activeRepository(undefined, read)
+test('profile comparison accepts verified Orca catalog labels for their specific provider and model', () => {
+  const cases = [
+    ['planner', 'GPT-6.3-Astra'],
+    ['developer', 'GPT-6.2-Sol'],
+    ['orchestrator', 'Opus 5.5'],
+    ['researcher', 'Gemini 4 Neon'],
+  ]
+  for (const [key, label] of cases) {
+    const role = roles.find(role => role.chave === key)
+    const actual = { agent: role.agente, model: label, effort: role.esforco }
+    assert.equal(compareProfile(role, actual), 'Conforme')
+    assert.equal(compareProfile(role, { ...actual, effort: '' }), 'Conferir no Orca')
+    assert.equal(compareProfile(role, { ...actual, effort: 'wrong' }), 'Divergente')
+    assert.equal(compareProfile(role, { ...actual, model: label + ' Plus' }), 'Divergente')
+    assert.equal(compareProfile(role, { ...actual, agent: 'other' }), 'Divergente')
+    assert.equal(compareProfile({ ...role, agente: 'other' }, { ...actual, agent: 'other' }), 'Divergente')
+  }
+
+  const planner = roles.find(role => role.chave === 'planner')
+  const actual = { agent: 'codex', model: 'GPT-6.2-Sol', effort: planner.esforco }
+  assert.equal(compareProfile(planner, actual), 'Divergente')
+  const unknown = { agente: 'codex', modelo: 'gpt-7-luna', esforco: 'medium' }
+  assert.equal(compareProfile(unknown, { agent: 'codex', model: 'GPT-7-Luna', effort: 'medium' }), 'Divergente')
+  assert.equal(compareProfile(unknown, { agent: 'codex', model: 'gpt-7-luna', effort: 'medium' }), 'Conforme')
+})
+
+test('repository access counts confirmed, denied and pending observations separately', () => {
+  assert.deepEqual(summarizeAccess([]), { confirmed: 0, denied: 0, pending: 0 })
+  assert.deepEqual(summarizeAccess(['', '']), { confirmed: 0, denied: 0, pending: 2 })
+  assert.deepEqual(summarizeAccess(['yes', 'no', 'yes', '']), { confirmed: 2, denied: 1, pending: 1 })
+  assert.deepEqual(summarizeAccess(['no', 'no']), { confirmed: 0, denied: 2, pending: 0 })
+})
+
+test('resolve the workspace in focus by host identity even for an external worktree', async () => {
+  const context = { workspaceId: 'identity:feature' }
+  const worktree = { id: context.workspaceId, hostId: 'local', projectId: 'repo', path: '/external/feature' }
+  const repo = { id: 'repo', hostId: 'local', path: join(folder, 'api') }
+  const data = {
+    'workspace.readContext': context, 'workspace.list': { workspaces: [worktree] },
+    'project.list': { projects: [repo] },
+  }
+  const host = { call: async method => data[method] }
+  const active = await activeRepository(host)
   assert.equal(active, repo.path)
   const a = { id: 'A', fields }
   const b = { id: 'B', fields: { ...fields, workspace: folder + '-fork' } }
@@ -45,8 +83,19 @@ test('resume requires one explicit scope match by local checkout path, including
   assert.equal(matchingDraft([b], active), null)
   assert.equal(matchingDraft([a, { id: 'C', fields }], active), null)
   assert.equal(matchingDraft([{ id: 'D', fields: { ...fields, scope: 'single' } }], active), null)
+  repo.path = join(folder + '-fork', 'api')
+  assert.equal(matchingDraft([a, b], await activeRepository(host)), 'B')
   worktree.hostId = 'paired'
-  assert.equal(await activeRepository(undefined, read), null)
+  assert.equal(await activeRepository(host), null)
+  worktree.hostId = 'local'
+  repo.hostId = 'paired'
+  assert.equal(await activeRepository(host), null)
+  repo.hostId = 'local'
+  context.workspaceId = 'unknown'
+  assert.equal(await activeRepository(host), null)
+  data['workspace.readContext'] = null
+  assert.equal(await activeRepository(host), null)
+  await assert.rejects(activeRepository({ call: async () => { throw new Error('not_permitted') } }), /not_permitted/)
 })
 
 test('project discovery joins by path and source ID, never by a similar name or group', async () => {

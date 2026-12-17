@@ -30,6 +30,10 @@ function profile(role) {
   </div>`
 }
 
+function hasExtra(fields) {
+  return fields.repos.split(',').some(name => name.trim() && name.trim() !== fields.ui)
+}
+
 function snapshot(form) {
   const fields = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]))
   const selection = {}
@@ -54,6 +58,7 @@ export function createTeam({ roles, setup }) {
         <button type="button" id="saveDraft" class="link">Salvar rascunho</button>
       </div>
       <button id="resumeDraft" type="button" class="link" hidden></button>
+      <p id="scopeNotice" class="attention" role="status" hidden></p>
       <p class="hint" id="draftStatus" role="status"></p>
       <button type="button" id="reloadDraft" class="link" hidden>Recarregar versão salva</button>
       <div id="discard" hidden>
@@ -91,6 +96,7 @@ export function createTeam({ roles, setup }) {
           <p class="hint">Salve o rascunho. Em Bots → + → Novo bot, use a identidade abaixo e confira o agente antes de criar. Volte ao Legion, atualize a lista e selecione o bot pelo papel.</p>
           <label>Papel pendente<select id="pendingRole"></select></label>
           <p id="suggestedSettings"></p>
+          <p id="identityWarning" class="attention" role="status" hidden></p>
           <label>Identidade sugerida<textarea id="identity" rows="4" readonly></textarea></label>
           <button type="button" id="selectIdentity" class="link">Selecionar identidade</button>
           <span class="hint" id="identityHint"></span>
@@ -113,6 +119,7 @@ export function createTeam({ roles, setup }) {
         <p class="hint">O pacote é pessoal e fica no seu computador. Requer Python 3.9+ no macOS ou Linux. Nenhum perfil muda ao baixar.</p>
         <div id="setupStatus" role="status"></div>
         <button class="primary" id="prepare" type="submit">${icon('box')}Preparar instalador</button>
+        <div id="packageScope" hidden><strong id="packageTeam"></strong><p id="packageRepos"></p><p id="packageNotice" role="status"></p></div>
         <button class="primary" id="save" type="button" hidden>${icon('download')}Salvar legion.pyz</button>
         <div id="run" hidden><p>Feche o Orca e execute na pasta do arquivo salvo.</p>
           <code>python3 legion.pyz</code>
@@ -149,7 +156,10 @@ export function createTeam({ roles, setup }) {
   let scopeKey
   let checking
   let reviewKey
-  let resumeRequest
+  let contextRequest
+  let contextPending = false
+  let savingFile = false
+  const packageScope = $('packageScope')
   const selectors = form.querySelectorAll('[data-role]')
 
   function renderBindings(selection) {
@@ -171,7 +181,7 @@ export function createTeam({ roles, setup }) {
   function openDraft(draft, active) {
     form.reset()
     resume.hidden = true
-    resumeRequest?.abort()
+    contextRequest?.abort()
     reviewKey = undefined
     scopeKey = undefined
     for (const detail of form.querySelectorAll('details')) detail.open = false
@@ -183,6 +193,7 @@ export function createTeam({ roles, setup }) {
     dirty = false
     const initial = active?.role ? { [active.role]: active.id } : { orchestrator: null }
     renderBindings(draft?.selection ?? initial)
+    if (draft) void refreshContext()
   }
 
   function showDrafts(list) {
@@ -198,30 +209,64 @@ export function createTeam({ roles, setup }) {
     if (!reload.hidden) draftStatus.textContent = 'Há uma versão mais recente desta equipe. Confira antes de salvar.'
   }
 
-  async function offerResume(list) {
-    if (!list.length || form.dataset.id || dirty || !discard.hidden) return
-    resumeRequest = new AbortController()
-    const { signal } = resumeRequest
+  function markScope(result) {
+    const notice = $('scopeNotice')
+    contextPending = result === 'loading'
+    save.disabled = contextPending || savingFile
+    notice.hidden = result !== false
+    notice.textContent = result === false ? 'O workspace ativo está fora do escopo desta equipe. Suas escolhas foram mantidas.' : ''
+    const message = $('packageNotice')
+    message.classList.toggle('attention', result !== true)
+    if (contextPending) message.textContent = 'Conferindo o workspace…'
+    else if (result === true) message.textContent = 'O workspace ativo pertence a este escopo.'
+    else if (result === false) message.textContent = 'O pacote é de outra equipe ou projeto. Confira o destino antes de salvar.'
+    else message.textContent = 'Workspace não identificado. Confira o destino antes de salvar.'
+  }
+
+  async function refreshContext() {
+    contextRequest?.abort()
+    resume.hidden = true
+    if (host.hidden) return
+    contextRequest = new AbortController()
+    const { signal } = contextRequest
+    const { fields } = snapshot(form)
+    if (form.dataset.id || dirty || bytes) {
+      if (!fields.workspace || !fields.ui) return markScope(null)
+      markScope('loading')
+      const match = await request('checkScope', fields, signal).catch(() => null)
+      if (!signal.aborted) markScope(match)
+      return
+    }
+    if (!drafts.length || !discard.hidden) return
     const match = await request('resume', {}, signal).catch(() => null)
     if (signal.aborted || dirty || saving || !discard.hidden || host.hidden || form.dataset.id) return
-    const entry = match ? list.find(draft => draft.id === match) : list[0]
-    if (!match && list.length !== 1) return
-    if (!entry) return
+    const entry = match ? drafts.find(draft => draft.id === match) : drafts[0]
+    if (!entry || (!match && drafts.length !== 1)) return
     resume.textContent = (match ? 'Retomar neste workspace · ' : 'Retomar rascunho · ') + entry.fields.grupo
     resume.onclick = () => confirmChange(entry)
     resume.hidden = false
   }
 
+  // The panel can stay mounted as the user changes worktrees. Terminal title
+  // changes also generate events, so only react to changes of workspace.
+  let focusedId
+  orca.on?.('workspace.changed', ({ context }) => {
+    const id = context?.workspaceId
+    if (id && id === focusedId) return
+    focusedId = id
+    void refreshContext()
+  })
+
   async function loadDrafts() {
     const id = ++requestId
-    resumeRequest?.abort()
+    contextRequest?.abort()
     resume.hidden = true
     host.setAttribute('aria-busy', 'true')
     try {
       const list = await request('drafts')
       if (id !== requestId || !form.isConnected || saving) return
       showDrafts(list)
-      await offerResume(list)
+      await refreshContext()
     } catch {
       if (id !== requestId || !form.isConnected || saving) return
       picker.disabled = true
@@ -297,7 +342,13 @@ export function createTeam({ roles, setup }) {
     const role = roles.find(entry => entry.chave === pendingRole.value)
     if (!role) return
     $('suggestedSettings').textContent = reference(role)
-    $('identity').value = registration(role, snapshot(form).fields)
+    const { fields } = snapshot(form)
+    const warning = $('identityWarning')
+    const missing = !fields.grupo || !fields.ui || (fields.scope === 'group' && !hasExtra(fields))
+    warning.hidden = !missing
+    warning.textContent = missing ? 'Preencha a equipe e os repositórios do escopo antes de copiar a identidade.' : ''
+    $('identity').value = missing ? '' : registration(role, fields)
+    $('selectIdentity').disabled = missing
     $('identityHint').textContent = ''
   }
   pendingRole.onchange = identity
@@ -336,7 +387,7 @@ export function createTeam({ roles, setup }) {
   function invalidate() {
     generation++
     bytes = undefined
-    save.hidden = $('run').hidden = true
+    packageScope.hidden = save.hidden = $('run').hidden = true
     prepare.hidden = false
     const { selection, fields } = snapshot(form)
     const group = fields.scope === 'group'
@@ -345,12 +396,13 @@ export function createTeam({ roles, setup }) {
     const scope = JSON.stringify([fields.workspace, fields.grupo, fields.projeto, fields.scope, repositories])
     if (scopeKey !== scope) {
       scopeKey = scope
+      contextRequest?.abort()
+      markScope(null)
       checking?.abort()
       $('coverage').replaceChildren()
       check.disabled = !fields.workspace || !fields.ui
     }
-    const extra = fields.repos.split(',').some(name => name.trim() && name.trim() !== fields.ui)
-    form.elements.repos.setCustomValidity(group && !extra ? 'Informe outro repositório para o grupo.' : '')
+    form.elements.repos.setCustomValidity(group && !hasExtra(fields) ? 'Informe outro repositório para o grupo.' : '')
     const entries = Object.entries(selection)
     const previousRole = pendingRole.value
     const unbound = roles.filter(role => selection[role.chave] === null)
@@ -391,6 +443,9 @@ export function createTeam({ roles, setup }) {
   form.addEventListener('input', event => {
     if (event.target.name || event.target.hasAttribute('data-role')) edited()
   })
+  form.addEventListener('change', event => {
+    if (['workspace', 'ui', 'automacao', 'repos', 'scope', 'grupo', 'projeto'].includes(event.target.name)) void refreshContext()
+  })
   $('matchBots').onclick = () => {
     const matches = suggest(roles, bots, $('prefix').value.trim())
     let count = 0
@@ -409,6 +464,7 @@ export function createTeam({ roles, setup }) {
     if (prepare.disabled || prepare.hidden || !discard.hidden) return
     const revision = generation
     const { fields: config, selection } = snapshot(form)
+    const repositories = repositoriesFor(config)
     if (config.scope !== 'group') delete config.repos
     delete config.scope
     config.pessoa ||= 'responsável'
@@ -436,6 +492,10 @@ export function createTeam({ roles, setup }) {
       if (revision !== generation || !form.isConnected) return
       if (offset !== size) throw new Error('expired')
       bytes = buffer
+      $('packageTeam').textContent = 'Equipe · ' + config.grupo
+      $('packageRepos').textContent = repositories.join(', ')
+      packageScope.hidden = false
+      void refreshContext()
       status.textContent = `Pacote pronto · ${Math.ceil(size / 1024)} KiB`
       prepare.hidden = true
       save.hidden = false
@@ -450,7 +510,7 @@ export function createTeam({ roles, setup }) {
   // Save only on a second, synchronous gesture. A worker round trip consumes the first one.
   save.onclick = async () => {
     const revision = generation
-    save.disabled = true
+    savingFile = save.disabled = true
     try {
       const result = await orca.files.saveAs({ suggestedName: 'legion.pyz', data: bytes.buffer,
         mimeType: 'application/octet-stream' })
@@ -463,7 +523,8 @@ export function createTeam({ roles, setup }) {
       if (revision !== generation) return
       status.textContent = 'Não foi possível salvar. Abra o painel no Orca Desktop e tente novamente.'
     } finally {
-      save.disabled = false
+      savingFile = false
+      save.disabled = contextPending
     }
   }
 

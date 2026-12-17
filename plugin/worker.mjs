@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { activeRepository, matchingDraft, projectCoverage } from './workspace.mjs'
+import { activeRepository, includesRepository, matchingDraft, projectCoverage } from './workspace.mjs'
 import { registerDrafts } from './drafts.mjs'
 import { randomUUID } from 'node:crypto'
 import { root, registry, listItems, detail, pack } from './orca.mjs'
@@ -47,8 +47,13 @@ export function registerHandlers(orca, { base, read } = {}) {
   const drafts = registerDrafts(orca, handle)
   handle('projectCoverage', projectCoverage)
   handle('resume', async (_, signal) => {
-    const active = await activeRepository(signal)
+    const active = await activeRepository(orca.host, signal)
     return active ? matchingDraft(await drafts(), active) : null
+  })
+
+  handle('checkScope', async (fields, signal) => {
+    const active = await activeRepository(orca.host, signal)
+    return active ? includesRepository(fields, active) : null
   })
 
   handle('profiles', async (_, signal) => {

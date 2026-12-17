@@ -15,7 +15,7 @@ O **Legion** é um plugin para o **Orca Desktop**. Veja quais entregas dos bots 
 O plugin requer Orca Desktop 1.4.312+ e CLI local. No **Orca 1.4.313**, comece pelo catálogo comunitário.
 
 1. Em **Plugins → Buscar plugins**, escolha **Legion**, de **elourenco** (`elourenco.legion`).
-2. Revise o **Acesso total** do worker Node e a permissão `storage:own`. Instale e confira se aparece **Ativado**.
+2. Revise o **Acesso total** do worker Node e as permissões `storage:own` e `workspace:read`. Instale e confira se aparece **Ativado**.
 3. Se precisar de um bot, abra **Espaços de Trabalho → Bots → + → Novo bot → Mac local**. Informe nome, identidade e agente. O vínculo individual a um projeto é opcional. Clique em **Criar**.
 
 O Orca gerencia a criação de bots e grupos e inicia a primeira conversa antes da instalação dos perfis.

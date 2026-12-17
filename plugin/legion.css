@@ -86,6 +86,7 @@ footer span:last-child, .number, code { font: 11.5px/1.55 var(--mono); }
 button.primary:not(:disabled):hover { background: color-mix(in srgb, var(--sea) 85%, var(--fg)); color: var(--bg); }
 .primary:disabled { opacity: .52; }
 #intro h2, .others, aside h2 { margin: 21px 0 8px; }
+.inventoryHint { margin-top: 14px; }
 #intro .heading { margin-bottom: 8px; }
 #intro > #setupLink { float: right; margin-left: 8px; }
 #intro > #setupLink + .others { margin-top: 0; }
@@ -207,8 +208,13 @@ summary:hover { color: var(--sea); }
 #review { margin: 16px 0; }
 #review h3 { margin-bottom: 4px; }
 .checkRole { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
-.checkRole summary { flex-wrap: wrap; }
-.checkRole small { margin-left: auto; }
+.checkRole summary { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 8px; }
+.checkRole summary::after { grid-area: 1 / 3; }
+.checkRole [data-access-counts] { grid-column: 1 / -1; }
+.checkRole [data-model-id] { font-family: var(--mono); }
+#scopeNotice, #packageScope { font-size: 12px; margin: 10px 0; }
+#packageScope { padding: 10px; background: var(--soft); border-radius: var(--r); }
+#packageNotice { margin-top: 5px; }
 .checkRole p, #coverage p { margin: 7px 0; }
 .checkFields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); }
 .checkFields select { margin-top: 4px; }

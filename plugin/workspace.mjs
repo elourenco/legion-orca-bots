@@ -15,23 +15,33 @@ function repositoryPath(folder, name) {
   return join(root, name)
 }
 
-// Resolve the main checkout even when the active worktree is elsewhere.
-// Never infer a match from a display name or a branch name.
-export async function activeRepository(signal, read = readLocal) {
-  const { worktree } = await read(['worktree', 'show', '--worktree', 'active'], signal)
-  if (worktree?.hostId !== 'local' || !worktree.repoId) return null
-  const { repos } = await read(['repo', 'list'], signal)
-  const matches = repos.filter(repo => repo.id === worktree.repoId)
-  return matches.length === 1 && matches[0].path ? normalize(matches[0].path) : null
+// The CLI selector "active" resolves its working directory, not the focused tab.
+// Use the host's workspace identity, then resolve the checkout by local project ID.
+export async function activeRepository(host, signal) {
+  const context = await host.call('workspace.readContext', {})
+  if (!context?.workspaceId) return null
+  signal?.throwIfAborted()
+  const [{ workspaces }, { projects }] = await Promise.all([
+    host.call('workspace.list', {}), host.call('project.list', {}),
+  ])
+  signal?.throwIfAborted()
+  const matches = workspaces.filter(row => row.id === context.workspaceId)
+  const current = matches[0]
+  if (matches.length !== 1 || current.hostId !== 'local' || !current.projectId) return null
+  const owners = projects.filter(row => row.id === current.projectId && row.hostId === 'local')
+  if (owners.length !== 1 || !isAbsolute(owners[0].path)) return null
+  return normalize(owners[0].path)
+}
+
+export function includesRepository(fields, active) {
+  if (!active || !fields) return false
+  const extra = fields.scope === 'group' ? (fields.repos || '').split(',') : []
+  return [fields.ui, fields.automacao, ...extra].some(name =>
+    repositoryPath(fields.workspace, name?.trim()) === active)
 }
 
 export function matchingDraft(drafts, active) {
-  if (!active) return null
-  const matches = drafts.filter(({ fields }) => {
-    const extra = fields.scope === 'group' ? (fields.repos || '').split(',') : []
-    return [fields.ui, fields.automacao, ...extra].some(name =>
-      repositoryPath(fields.workspace, name?.trim()) === active)
-  })
+  const matches = drafts.filter(draft => includesRepository(draft.fields, active))
   return matches.length === 1 ? matches[0].id : null
 }
 

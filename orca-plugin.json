@@ -22,7 +22,7 @@
   "execution": "trusted-worker",
   "main": "plugin/worker.mjs",
   "pluginApi": 1,
-  "capabilities": [{ "kind": "storage:own" }],
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "workspace:read" }],
   "contributes": {
     "panels": [{
       "id": "legion",

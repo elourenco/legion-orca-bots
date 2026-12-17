@@ -10,14 +10,15 @@ export function intro(bots) {
   const others = bots.filter(bot => bot.role !== 'orchestrator')
   const title = `<h1>Bots locais · ${bots.length}</h1>`
   const setup = `<button id="setupLink" class="link">Configurar equipe ${icon('arrow')}</button>`
+  const note = `<p class="hint inventoryHint">Todos os bots locais, independentemente do grupo. Se a barra do Orca mostrar outra contagem, confira os filtros em Bots.</p>`
   const heading = `<div class="heading">${title}${setup}</div>`
   if (!bots.length) {
-    return `${heading}<p class="hint">Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.</p>`
+    return `${heading}<p class="hint">Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.</p>${note}`
   }
   return `${leads.length ? `${heading}<h2>Coordenadores</h2>${leads.map(showBot).join('')}` : setup}
     ${others.length ? `<details class="others"${leads.length ? '' : ' open'}>
       <summary>${leads.length ? `Outros bots · ${others.length}` : title}</summary>
-      ${others.map(showBot).join('')}</details>` : ''}`
+      ${others.map(showBot).join('')}</details>` : ''}${note}`
 }
 
 // Only measured intervals in the displayed window. Never count time after closure.

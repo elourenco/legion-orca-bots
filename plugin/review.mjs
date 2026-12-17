@@ -5,14 +5,32 @@ const efforts = new Map([
   ['xhigh', 'Extra alto'], ['max', 'Máximo'], ['ultra', 'Ultra'],
 ])
 
+const modelLabels = {
+  codex: {
+    'gpt-6.3-astra': 'GPT-6.3-Astra',
+    'gpt-6.2-sol': 'GPT-6.2-Sol',
+  },
+  claude: { 'claude-opus-5-5': 'Opus 5.5' },
+  antigravity: { 'gemini-4-neon': 'Gemini 4 Neon' },
+}
+
 function settings(agent, model, effort) {
   return [agent, model, efforts.get(effort) || effort].filter(Boolean).join(' · ')
 }
 
 export function compareProfile(role, actual) {
-  const fields = [[role.agente, actual.agent], [role.modelo, actual.model], [role.esforco, actual.effort]]
+  const labels = Object.hasOwn(modelLabels, role.agente) ? modelLabels[role.agente] : {}
+  const modelLabel = Object.hasOwn(labels, role.modelo) ? labels[role.modelo] : undefined
+  const model = actual.model && actual.model === modelLabel ? role.modelo : actual.model
+  const fields = [[role.agente, actual.agent], [role.modelo, model], [role.esforco, actual.effort]]
   if (fields.some(([expected, value]) => expected && value && value !== expected)) return 'Divergente'
   return fields.every(([expected, value]) => !expected || value) ? 'Conforme' : 'Conferir no Orca'
+}
+
+export function summarizeAccess(values) {
+  const confirmed = values.filter(value => value === 'yes').length
+  const denied = values.filter(value => value === 'no').length
+  return { confirmed, denied, pending: values.length - confirmed - denied }
 }
 
 export function repositoriesFor(fields) {
@@ -36,13 +54,19 @@ export function reviewBindings(host, rows, repos) {
     return
   }
   host.innerHTML = `<h3>Conferência por papel</h3>
-    <p class="hint">Confira modelo e esforço no seletor do chat. Preencha os valores que o Orca omitir. A conferência é temporária. Mudanças no escopo, nos vínculos ou nos bots reiniciam a revisão.</p>
+    <p class="hint">Confirme modelo, esforço e acessos no Orca. Esta conferência manual e temporária é opcional para gerar o pacote. Mudanças no escopo, nos vínculos ou nos bots reiniciam a revisão.</p>
     ${rows.map(({ role, bot }) => `<details class="checkRole">
-      <summary><span>${esc(role.nome)}</span><small data-verdict></small></summary>
-      <p><b>Referência</b> · ${esc(reference(role))}</p>
+      <summary>
+        <span>${esc(role.nome)}</span>
+        <small data-verdict></small>
+        ${repos.length ? '<small data-access-counts></small>' : ''}
+      </summary>
+      <p><b>Referência</b> · ${esc(settings(role.agente, '', role.esforco))}</p>
+      ${role.modelo ? `<label>ID do modelo de referência<input data-model-id readonly value="${esc(role.modelo)}"></label>
+        <p class="hint">O seletor do Orca pode mostrar o nome do catálogo. Na conferência, use esse nome ou o ID acima.</p>` : ''}
       <p><b>${esc(bot.label || bot.name)}</b> · ${esc(settings(bot.agent, bot.model, bot.effort))}</p>
       <div class="checkFields">
-        ${bot.model ? '' : '<label>Modelo observado<input maxlength="128" data-model placeholder="ID do modelo"></label>'}
+        ${bot.model ? '' : '<label>Modelo observado<input maxlength="128" data-model placeholder="Nome no Orca ou ID"></label>'}
         ${bot.effort ? '' : `<label>Esforço observado<select data-effort><option value="">A conferir</option>
           ${[...efforts].map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}
         </select></label>`}
@@ -57,6 +81,10 @@ export function reviewBindings(host, rows, repos) {
   host.querySelectorAll('.checkRole').forEach((element, index) => {
     const { role, bot } = rows[index]
     const verdict = element.querySelector('[data-verdict]')
+    const accessCounts = element.querySelector('[data-access-counts]')
+    const accessInputs = [...element.querySelectorAll('[data-access]')]
+    const modelId = element.querySelector('[data-model-id]')
+    if (modelId) modelId.onfocus = () => modelId.select()
     function review() {
       const actual = {
         agent: bot.agent,
@@ -64,12 +92,13 @@ export function reviewBindings(host, rows, repos) {
         effort: bot.effort || element.querySelector('[data-effort]').value,
       }
       const result = compareProfile(role, actual)
-      const access = [...element.querySelectorAll('[data-access]')].map(select => select.value)
-      const confirmed = access.filter(value => value === 'yes').length
-      const denied = access.filter(value => value === 'no').length
-      const coverage = repos.length ? ` · Acessos ${confirmed}/${repos.length}` : ''
-      verdict.textContent = result + coverage + (denied ? ` · Sem acesso ${denied}` : '')
-      verdict.classList.toggle('attention', result === 'Divergente' || denied > 0)
+      verdict.textContent = result
+      verdict.classList.toggle('attention', result === 'Divergente')
+      if (accessCounts) {
+        const { confirmed, denied, pending } = summarizeAccess(accessInputs.map(select => select.value))
+        accessCounts.textContent = `Acessos · ${confirmed} confirmados · ${denied} negados · ${pending} pendentes`
+        accessCounts.classList.toggle('attention', denied > 0)
+      }
     }
     element.oninput = review
     review()
