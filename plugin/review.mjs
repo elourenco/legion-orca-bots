@@ -92,11 +92,14 @@ export function reviewBindings(host, rows, repos) {
         effort: bot.effort || element.querySelector('[data-effort]').value,
       }
       const result = compareProfile(role, actual)
-      verdict.textContent = result
+      verdict.textContent = 'Perfil · ' + result
       verdict.classList.toggle('attention', result === 'Divergente')
       if (accessCounts) {
         const { confirmed, denied, pending } = summarizeAccess(accessInputs.map(select => select.value))
-        accessCounts.textContent = `Acessos · ${confirmed} confirmados · ${denied} negados · ${pending} pendentes`
+        accessCounts.textContent = [
+          'Acessos', `${confirmed} confirmado${confirmed === 1 ? '' : 's'}`,
+          `${denied} negado${denied === 1 ? '' : 's'}`, `${pending} pendente${pending === 1 ? '' : 's'}`,
+        ].join(' · ')
         accessCounts.classList.toggle('attention', denied > 0)
       }
     }
