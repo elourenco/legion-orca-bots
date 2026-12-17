@@ -1,0 +1,55 @@
+const icons = {
+  next: 'M9 5l7 7-7 7',
+  chat: 'M14 3h7v7m0-7L10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
+  pulse: 'M2 12h5l3-8 4 16 3-8h5',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  user: 'M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  check: 'M5 12l5 5 9-10',
+  branch: 'M6 4v12m0 0a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM6 15c0-6 12 0 12-8m-3-3a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z',
+  alert: 'M12 7v6m0 3v.3M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0Z',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  box: 'M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10m-5-17 9 5',
+}
+export const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`
+export const $ = id => document.getElementById(id)
+const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char])
+export const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
+export const time = at => new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+export const stamp = at => new Date(at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' · ' + time(at)
+export function duration(ms) {
+  const mins = Math.max(0, Math.floor(ms / 60000))
+  if (mins < 1) return '<1 min'
+  if (mins < 60) return mins + ' min'
+  if (mins < 1440) return Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min'
+  return Math.floor(mins / 1440) + ' d ' + Math.floor(mins % 1440 / 60) + ' h'
+}
+const statuses = new Map([
+  ['needs_you', ['Precisa de você', 'attention']],
+  ['in_progress', ['Em andamento', 'running']],
+  ['waiting', ['Aguardando', 'waiting']],
+  ['planned', ['Planejado', 'quiet']],
+  ['done', ['Concluído', 'complete']],
+  ['canceled', ['Cancelado', 'quiet']],
+])
+export const statusOf = key => statuses.get(key) || ['Outro estado', 'quiet']
+export const mark = `<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><use href="#legion-mark"/></svg>`
+const messages = {
+  context: 'Não foi possível confirmar o bot e o item. Atualize a lista e confira a seleção.',
+  history: 'Histórico incompleto ou desatualizado. Confira a conversa antes de usar estes dados.',
+  changed: 'O item mudou durante a leitura. Atualize para ver a última versão.',
+  timeout: 'A consulta demorou demais. Confira se o Orca está disponível.',
+  cli: 'CLI do Orca indisponível. Confira a instalação local.',
+  python: 'Instale o Python 3.9 ou superior para usar este recurso.',
+  expired: 'O pacote expirou. Prepare um novo instalador.',
+  setup: 'Não foi possível preparar os perfis. Confira os campos e o Python 3.9 ou superior.',
+  busy: 'Já existe um pacote em preparação. Aguarde a conclusão.',
+}
+export const errorMessage = error => Object.hasOwn(messages, error.message) ? messages[error.message] :
+  'Falha na comunicação com o Orca. Confira o acesso do plugin e tente atualizar.'
+export async function request(name, input = {}, signal) {
+  const result = await orca.plugin.request(name, input, signal ? { signal } : {})
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}

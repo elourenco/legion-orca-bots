@@ -4,7 +4,7 @@ set -euo pipefail
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 mkdir "$sandbox/scripts" "$sandbox/dist"
-cp scripts/{versao.sh,publicar.sh,pacote.py,notas.md} "$sandbox/scripts/"
+cp scripts/{versao.sh,versao.py,publicar.sh,pacote.py,notas.md} "$sandbox/scripts/"
 cd "$sandbox"
 git init -q -b main
 git config user.name Test
@@ -12,55 +12,116 @@ git config user.email test@example.org
 git add scripts
 git commit -qm initial
 git tag -a v0.1.0 -m initial
-[[ "$(bash scripts/versao.sh)" == v0.1.0 ]]
-mkdir releases
-printf '## Nova opção\n\nEscolha no chat.\n\n### Como atualizar\n\nAbra outra conversa.\n' > releases/chat.md
-git add releases
-git commit -qm merge
-[[ "$(bash scripts/versao.sh)" == v0.1.1 ]]
-git tag v0.1.9 HEAD^
-git tag v0.1.10 HEAD^
-git tag v1.0.0-rc.1
-[[ "$(bash scripts/versao.sh)" == v0.1.11 ]]
-[[ "$(bash scripts/versao.sh --anterior)" == v0.1.10 ]]
+git tag v0.1.9
+git tag v0.1.11
+git tag v0.1.12-rc.1
+export BASE_SHA=$(git rev-parse HEAD)
 
-export GITHUB_REPOSITORY=example/test PR_NUMBER=10
+git switch -qc outra-frente
+git commit -q --allow-empty -m outra-frente
+git tag v4.0.0
+git switch -q main
+git update-ref refs/remotes/origin/main "$BASE_SHA"
+
+mkdir -p releases docs plugin/fixtures
+printf '## Nova opção\n\nEscolha no chat.\n\n### Como atualizar\n\nAbra outra conversa.\n' > releases/chat.md
+printf '{"id":"legion","version":"0.1.11","main":"plugin/worker.mjs"}\n' > orca-plugin.json
+touch LICENSE docs/plugin.md plugin/{worker.mjs,index.html,painel.css,icone.png,helper.py}
+touch plugin/{worker.test.mjs,fixture.png,fixtures/teste.html}
+git add releases docs plugin orca-plugin.json LICENSE
+git commit -qm merge
+
+# A preparação é idempotente e a verificação só olha para o manifesto do commit.
+if bash scripts/versao.sh --conferir "$BASE_SHA" 2>/dev/null; then exit 1; fi
+[[ "$(bash scripts/versao.sh --preparar)" == v0.1.12 ]]
+cp orca-plugin.json preparado.json
+[[ "$(bash scripts/versao.sh --preparar)" == v0.1.12 ]]
+cmp preparado.json orca-plugin.json
+if bash scripts/versao.sh --conferir "$BASE_SHA" 2>/dev/null; then exit 1; fi
+git add orca-plugin.json
+git commit -q --amend --no-edit
+[[ "$(bash scripts/versao.sh --conferir "$BASE_SHA")" == v0.1.12 ]]
+[[ "$(bash scripts/versao.sh --anterior "$BASE_SHA")" == v0.1.11 ]]
+
+# O próximo PR pode ser validado enquanto a release anterior ainda está na fila.
+git switch -qc proxima-versao
+[[ "$(bash scripts/versao.sh --preparar HEAD)" == v0.1.13 ]]
+git add orca-plugin.json
+git commit -qm proxima-versao
+[[ "$(bash scripts/versao.sh --conferir HEAD^)" == v0.1.13 ]]
+git switch -q main
+git tag v0.1.12 "$BASE_SHA"
+if bash scripts/versao.sh --conferir "$BASE_SHA" 2>/dev/null; then exit 1; fi
+git tag -d v0.1.12 >/dev/null
+
+export GITHUB_REPOSITORY=example/test PR_NUMBER=10 PYTHONPATH=scripts
 export PATH="$sandbox:$PATH"
 cat > gh <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 case "$1 $2" in
-  'api --paginate') cat state ;;
-  'api --method') echo tag >> calls; git tag v0.1.11 ;;
-  'api repos/example/test/commits/v0.1.11') git rev-parse v0.1.11 ;;
-  'release create') echo create >> calls; cp "${!#}" draft.md; echo draft > state ;;
+  'api --paginate') cat state; [[ ! -e newer ]] || cat newer ;;
+  'api repos/example/test/git/matching-refs/tags/v0.1.12') cat remote-tag ;;
+  'api --method')
+    [[ "$*" == *"ref=refs/tags/v0.1.12 -f sha=$(git rev-parse HEAD)"* ]]
+    echo tag >> calls
+    printf 'commit %s\n' "$(git rev-parse HEAD)" > remote-tag
+    exit 1 # O servidor criou a referência, mas a resposta da mutação foi perdida.
+    ;;
+  'release create') echo create >> calls; cp "${!#}" draft.md; printf 'v0.1.12\tdraft\n' > state ;;
   'release upload') echo upload >> calls; [[ ! -e fail-upload ]] ;;
-  'release edit') echo publish >> calls; cmp draft.md "${!#}"; echo published > state ;;
+  'release edit')
+    [[ "$*" == *--latest=false* ]]
+    echo publish >> calls
+    cmp draft.md "${!#}"
+    printf 'v0.1.12\tpublished\n' > state
+    ;;
   *) exit 2 ;;
 esac
 MOCK
 chmod +x gh
-(
-  cd dist
-  echo test > legion-orca-bots-v0.1.11.zip
-  sha256sum legion-orca-bots-v0.1.11.zip > legion-orca-bots-v0.1.11.zip.sha256
-)
 
-# As notas e o rodapé precisam vir do commit empacotado, mesmo com edições locais.
+# O ZIP, a versão e as notas precisam vir do commit, mesmo com edições locais.
 echo local > releases/chat.md
 echo local > scripts/notas.md
+echo local > orca-plugin.json
 python3 - <<'PY'
+import os
 from pathlib import Path
-from scripts.pacote import release_notes
+from unittest.mock import patch
+from zipfile import ZipFile
 
-digest = Path("dist/legion-orca-bots-v0.1.11.zip.sha256").read_text().split()[0]
-notes = release_notes("HEAD", "HEAD^", "v0.1.11", digest)
-assert notes.startswith("## Nova opção\n")
-assert "https://github.com/example/test/releases/download/v0.1.11/legion-orca-bots-v0.1.11.zip.sha256" in notes
-assert digest in notes and "@TAG@" not in notes and "@SHA256@" not in notes
-Path("dist/notas.md").write_text(notes)
+from pacote import build, release_notes
+
+dist = Path("dist")
+# Exercita o seletor do plugin com uma árvore mínima. A CI também testa o ZIP inteiro.
+with patch("pacote.FILES", ()), patch("pacote.validate"):
+    build(None, "HEAD", dist, os.environ["BASE_SHA"])
 try:
-    release_notes("HEAD", "HEAD", "v0.1.11", digest)
+    build("v0.1.13", "HEAD", dist, os.environ["BASE_SHA"])
+except ValueError as error:
+    assert "diverge" in str(error), error
+else:
+    raise AssertionError("Versão diferente do manifesto aceita.")
+
+package = "legion-orca-bots-v0.1.12"
+with ZipFile(dist / f"{package}.zip") as archive:
+    paths = {name.removeprefix(f"{package}/") for name in archive.namelist() if not name.endswith("/")}
+    assert {path for path in paths if path.startswith("plugin/")} == {
+        "plugin/worker.mjs", "plugin/index.html", "plugin/painel.css",
+        "plugin/icone.png", "plugin/helper.py",
+    }
+    assert b'"version": "0.1.12"' in archive.read(f"{package}/orca-plugin.json")
+    assert "docs/plugin.md" in paths
+
+digest = (dist / f"{package}.zip.sha256").read_text().split()[0]
+notes = (dist / "notas.md").read_text()
+assert notes.startswith("## Nova opção\n")
+assert f"https://github.com/example/test/releases/download/v0.1.12/{package}.zip.sha256" in notes
+assert "https://github.com/example/test/blob/v0.1.12/docs/plugin.md" in notes
+assert digest in notes and "@TAG@" not in notes and "@SHA256@" not in notes
+try:
+    release_notes("HEAD", "HEAD", "v0.1.12", digest)
 except ValueError:
     pass
 else:
@@ -68,23 +129,30 @@ else:
 PY
 
 # Consulta com erro não equivale a uma release ausente.
-if bash scripts/publicar.sh v0.1.11 2>/dev/null; then exit 1; fi
+if bash scripts/publicar.sh v0.1.12 2>/dev/null; then exit 1; fi
+touch state
+if bash scripts/publicar.sh v0.1.12 2>/dev/null; then exit 1; fi
 [[ ! -e calls ]]
-touch state fail-upload
-if bash scripts/publicar.sh v0.1.11; then exit 1; fi
-[[ "$(cat state)" == draft ]]
-grep -Fq '[Comparar com v0.1.10](https://github.com/example/test/compare/v0.1.10...v0.1.11) · [PR #10](https://github.com/example/test/pull/10)' draft.md
+touch remote-tag fail-upload
+if bash scripts/publicar.sh v0.1.13 2>/dev/null; then exit 1; fi
+[[ ! -e calls ]]
+if bash scripts/publicar.sh v0.1.12; then exit 1; fi
+[[ "$(cat state)" == $'v0.1.12\tdraft' ]]
+grep -Fq '[Comparar com v0.1.11](https://github.com/example/test/compare/v0.1.11...v0.1.12) · [PR #10](https://github.com/example/test/pull/10)' draft.md
 rm fail-upload
-bash scripts/publicar.sh v0.1.11
-bash scripts/publicar.sh v0.1.11
+printf 'v0.1.13\tpublished\n' > newer
+bash scripts/publicar.sh v0.1.12
+bash scripts/publicar.sh v0.1.12
+printf 'commit %s\n' "$BASE_SHA" > remote-tag
+if bash scripts/publicar.sh v0.1.12 2>/dev/null; then exit 1; fi
 [[ "$(cat calls)" == $'tag\ncreate\nupload\nupload\npublish' ]]
-echo "Versão, notas, falha de consulta, recuperação de upload e reexecução verificadas."
+echo "Manifesto, ZIP, notas, colisão, falhas de consulta e upload e reexecução verificados."
 
 printf '## Sem orientação\n\nResumo.\n' > releases/incompleta.md
 git add releases/incompleta.md
 git commit -qm incompleta
 python3 - <<'PY'
-from scripts.pacote import release_notes
+from pacote import release_notes
 
 for base, expected in [("HEAD^", "Como atualizar"), ("HEAD^^", "única nota")]:
     try:

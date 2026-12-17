@@ -1,6 +1,6 @@
 ---
 
-[**Baixar o ZIP**](@REPO@/releases/download/@TAG@/legion-orca-bots-@TAG@.zip) · [Arquivo SHA-256](@REPO@/releases/download/@TAG@/legion-orca-bots-@TAG@.zip.sha256) · [Instalação e recuperação](@REPO@/blob/@TAG@/docs/instalacao.md) · Python 3.9+
+[**Instalar o plugin no Orca**](@REPO@/blob/@TAG@/docs/plugin.md) · [Baixar o ZIP](@REPO@/releases/download/@TAG@/legion-orca-bots-@TAG@.zip) · [Arquivo SHA-256](@REPO@/releases/download/@TAG@/legion-orca-bots-@TAG@.zip.sha256) · [Instalação dos perfis com Python 3.9+](@REPO@/blob/@TAG@/docs/instalacao.md)
 
 <details>
 <summary>Como verificar a integridade do ZIP</summary>

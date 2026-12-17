@@ -1,0 +1,67 @@
+# Legion no Orca
+
+Abra o **Legion na lateral direita de um workspace de projeto**. Na conversa de grupo, o Orca exibe a própria aba Início. O botão **Conversa** leva ao chat associado ao item, sem responder pelo usuário.
+
+![Exemplo com dados fictícios dos marcos, da atividade e da seleção de perfis](../plugin/paineis.png)
+
+## Instalação
+
+Use o Orca Desktop 1.4.312 ou posterior com a CLI local disponível. Para consultar os itens de bots já existentes, basta instalar o plugin e escolher um bot. Os marcos estruturados e o gerador usam Python 3.9 ou posterior. A aplicação pelo instalador personalizado atende macOS e Linux.
+
+1. Em **Configurações → Plugins**, habilite os plugins, se necessário.
+2. Escolha a origem pela tabela. Confira o publicador, a versão e o acesso do worker antes de ativar.
+3. Abra um projeto, selecione **Legion** na lateral direita e escolha **Fluxo**. Se já usa o Legion, os coordenadores são reconhecidos pela skill instalada.
+
+| Origem | Instalação | Atualização |
+| --- | --- | --- |
+| Pasta de teste ou ZIP extraído | **Adicionar plugin → De uma pasta**. Selecione a pasta que contém `orca-plugin.json`, um nível acima de `plugin/`. | Instale a nova pasta. O ID local é `local.legion`. |
+| Git, após a primeira tag com o manifesto | **Adicionar plugin → De uma URL Git** com `https://github.com/elourenco/legion-orca-bots.git` | Use `orca plugin update elourenco.legion --json` para buscar a nova tag de versão. Um SHA fixo permanece fixo. |
+| Catálogo comunitário, após indexação | Pesquise **Legion**, confira `elourenco.legion` e clique em **Revisar e instalar**. | Use **Atualizações** ou as atualizações automáticas do catálogo no Orca. Novos acessos exigem revisão. |
+
+Para evitar dois painéis, remova a cópia local antes de adotar a do catálogo. Para mudar a origem de uma instalação com o mesmo ID, remova a anterior antes de instalar pela nova origem. Consulte o [gerenciamento de plugins do Orca](https://orca.dev/docs/plugins/overview).
+
+## O que o painel mede
+
+- **Em aberto** dá prioridade inicial a um item que precisa de você. A seleção é por bot local e inclui os itens desse bot em seus chats. Confirme a conversa antes de tomar uma decisão. A CLI não oferece ao plugin uma lista consolidada de membros por grupo.
+- **Atividade** mostra até 20 registros de criação e mudança de estado. A barra segue a ordem cronológica e soma intervalos por estado. A lista começa pelo registro mais recente. O cálculo exclui tempo após encerramento e omite a barra se houver horários invertidos ou um único estado. São tempos de calendário, não consumo de modelo nem tempo de CPU.
+- **Marcos** usa o [formato do Lead](../skills/legion-orchestrator/painel.md) e o mesmo leitor do visual inline. Até 20 marcos podem ser consultados. Frentes, dependências, decisões e pareceres aparecem quando registrados. A mudança de revisão invalida pareceres anteriores. Resposta humana posterior ao último marco impede exibir esse resumo até uma nova consolidação. Outras mudanças posteriores geram aviso. O painel não determina o aceite.
+- **Auto** consulta a lista 30 segundos após a leitura anterior. O histórico é solicitado apenas quando o item ou seu último evento muda, ou na atualização manual. Trocar o bot cancela a consulta anterior. Após falhas, o intervalo passa a 60 e depois 120 segundos e a última leitura fica sinalizada. Cada processo tem limite de 12 segundos e 8 MiB de saída. A consulta para ao fechar ou ocultar o painel ou abrir **Equipe**.
+- **Encerrados** e a navegação além da primeira página de 50 itens usam atualização manual. Clique em **Atualizar** para voltar à primeira página. Um sinal `+` após a contagem indica mais resultados.
+
+## Configurar ou atualizar os perfis
+
+1. Crie um bot pelo **+** do Orca e vincule o provedor que você usa. Para começar, basta o Orchestrator. O Orca controla a criação dos bots e do grupo.
+2. Em **Equipe**, selecione os bots cadastrados. Expanda um papel para ver função, modelo de referência, skills e integrações. **Preencher vários papéis** sugere nomes exatos da referência ou, com um prefixo como `Atlas`, procura bots como `Atlas Lead` pela skill de cada papel. Confira os vínculos. O prefixo sozinho não identifica o grupo.
+3. Preencha grupo, pasta absoluta ou iniciada por `~/`, organização e repositório da interface. Em **Mais opções**, personalize projeto, testes, responsável e prefixo de branch. Os padrões usam o grupo como projeto, a interface como repositório de testes, `responsável` e `feature/`.
+4. Clique em **Preparar instalador** e **Salvar legion.pyz**. O arquivo inclui os perfis selecionados, seus identificadores e dados do projeto. Guarde-o em local privado. A geração não altera os bots.
+5. Feche o Orca e, na pasta em que salvou o arquivo, execute `python3 legion.pyz`. Para apenas inspecionar a proposta, use `python3 legion.pyz --extrair revisao-legion` com uma pasta nova.
+6. Confira o cadastro e a prévia. Enter preserva divergências. Para substituir arquivos específicos, selecione os números e confirme com `SUBSTITUIR`. Digite `APLICAR` para gravar e verificar. Se o Orca já criou uma Alma para um bot novo, compare-a antes de escolher a substituição.
+7. Reabra o Orca em uma conversa nova e peça o [diagnóstico do Orchestrator](../README.md#comece-com-o-orchestrator). Confira modelos, esforços, permissões e conectores separadamente.
+
+**Atualizar o plugin não aplica perfis.** Para levar novos prompts e skills aos bots, gere outra proposta. Arquivos iguais são ignorados. Só arquivos cujo conteúdo ainda coincide com o último hash gerenciado são candidatos à atualização direta após `APLICAR`. Diferenças de instalações anteriores ou edições locais são preservadas por padrão. Arquivos extras, `bot.json`, modelos, MCPs, conversas e credenciais ficam fora da aplicação. Para configurações adicionais e atualização de skills individuais, continua disponível o [instalador original](instalacao.md).
+
+## Acessos e recuperação
+
+O Orca identifica o plugin como **Acesso total** porque o worker Node roda com os privilégios da conta local. A única capacidade adicional solicitada ao host é `storage:own` para lembrar o ID do bot e o modo de atualização. O worker lê os cadastros em `~/.orca/bots`, verifica as skills, chama a CLI com `--environment local` e usa o Python para marcos e geração. Não há telemetria externa. O painel não envia mensagens nem altera itens. A abertura de conversa depende de clique.
+
+Para reverter só a interface, use a versão anterior em **Instalados**, quando disponível, ou reinstale uma tag compatível. A desinstalação não desfaz perfis já aplicados.
+
+O instalador personalizado usa trava entre instalações e verifica arquivos e cadastros novamente após a prévia. O backup e os destinos precisam compartilhar o mesmo sistema de arquivos, com suporte a hard links. Antes da gravação, o instalador informa a pasta `~/.orca/legion-backup-…`. Em erro tratado, tenta reverter o que gravou sem sobrescrever uma nova edição. Uma interrupção abrupta entre mover e publicar um arquivo pode deixar o destino ausente. Nesse caso, mantenha o Orca fechado.
+
+1. Leia `mudancas.json` no backup. Compare os hashes de antes e depois com os arquivos atuais. Preserve qualquer nova edição.
+2. Confira `bots/` e `deslocados/aplicacao/bots/` no backup. O segundo pode conter uma gravação concorrente mais recente. Restaure os arquivos afetados nas pastas correspondentes em `~/.orca/bots/`. Remova arquivos criados apenas se o hash ainda corresponder à instalação revertida.
+3. Reconcilie `~/.orca/legion-managed.json` com `estado-anterior.json` do backup. Preserve atualizações posteriores de outras equipes. Sem registro anterior, retire somente os registros da instalação revertida. Repita a prévia para conferir o resultado antes de reabrir o Orca.
+
+## Publicar no catálogo comunitário
+
+O [catálogo comunitário](https://github.com/stablyai/orca-community-plugins) é gerado pelo Orca. O nome do proprietário do repositório define o publicador. A inclusão dá visibilidade na busca da comunidade. O selo oficial e a posição em **Popular** são independentes.
+
+1. Mantenha o repositório público, com `orca-plugin.json` na raiz, `id` estável `legion`, [licença MIT](../LICENSE), créditos das [skills](../skills/NOTICE.md), ícone, capa e imagens sem dados privados. Mantenha ZIPs, arquivos `.pyz`, binários executáveis e links simbólicos fora da árvore publicada.
+2. Siga o [fluxo de versão](../README.md#publicação-de-versões). Confira `orca plugin validate . --json`, `orca plugin inspect . --json` e, no commit definitivo, `orca plugin release-entry . --json`. A CI publica a tag `vX.Y.Z` do merge com a mesma versão do manifesto. A primeira versão planejada é `v0.1.12`.
+3. Quando decidir tornar o plugin descobrível, adicione uma vez o tópico `orca-plugin` em **GitHub → About → Topics**. Pela CLI, use `gh repo edit elourenco/legion-orca-bots --add-topic orca-plugin`. Esse comando altera os metadados públicos do repositório.
+4. Acompanhe o [status da listagem do Legion](https://orca.dev/plugins/elourenco/legion-orca-bots) e consulte as [regras de inclusão](https://orca.dev/plugins/add). Após a indexação, atualize a lista em **Configurações → Plugins** e pesquise **Legion**. Se a fonte comunitária estiver ausente, adicione `https://github.com/stablyai/orca-community-plugins.git` com ref `main` em [Fontes de catálogo](https://orca.dev/docs/plugins/catalogs).
+5. Para cada atualização, publique uma nova tag com versão correspondente. O catálogo fixa o commit e o hash da primeira versão listada. Nunca mova uma tag para corrigir um pacote publicado. Para corrigir uma regressão, publique o próximo patch.
+
+## Decisões de produto
+
+O [Bot Kanban Board](https://orca.dev/plugins/guilatrova/bot-kanban-board) e o [Regia](https://orca.dev/plugins/cryptosecco/orca-regia-plugin) destacam filas e decisões. No Legion, a decisão abre o chat de origem e a revisão distingue os pareceres ainda válidos. O [pstack](https://orca.dev/plugins/posaune0423/pstack-orca) facilita a adoção de perfis e o [Ensemble](https://orca.dev/plugins/duegin/orca-ensemble) mostra o trabalho de uma equipe. Aqui os perfis usam os mesmos arquivos do pacote portátil e o histórico vem dos itens do próprio Orca.

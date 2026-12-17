@@ -22,16 +22,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Validar pacote e nota do PR
         run: |
           args=()
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            version=$(bash scripts/versao.sh --conferir HEAD^1)
             args+=(--base HEAD^1)
+          else
+            version=$(bash scripts/versao.sh)
           fi
-          python3 scripts/pacote.py v0.0.0 "${args[@]}"
-      - run: node --test scripts/sentry-leitura.test.mjs
+          python3 scripts/pacote.py "$version" "${args[@]}"
+      - run: node --test scripts/*.test.mjs
+      - run: python3 scripts/testar-plugin.py
       - run: bash scripts/testar-release.sh
       - name: Identificar PR integrado neste commit
         id: merge
@@ -53,6 +57,8 @@ jobs:
     concurrency:
       group: orca-releases-main
       queue: max
+    env:
+      BASE_SHA: ${{ github.event.before }}
     steps:
       # Use o SHA do push mesmo se outra alteração entrar na main durante a fila.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,11 +67,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Testar o ZIP da versão
-        env:
-          BASE_SHA: ${{ github.event.before }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          version=$(bash scripts/versao.sh)
+          version=$(bash scripts/versao.sh --conferir "$BASE_SHA")
           python3 scripts/pacote.py "$version" --base "$BASE_SHA"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Publicar tag, ZIP e checksum

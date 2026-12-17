@@ -1,0 +1,451 @@
+"""Prévia e instalação offline dos perfis Legion selecionados."""
+
+import argparse
+from contextlib import ExitStack, contextmanager, nullcontext
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+from typing import Optional
+from uuid import uuid4
+from zipfile import ZipFile
+
+
+STATE = "legion-managed.json"
+MAX_FILE = 16 * 1024 * 1024
+
+
+class InstallError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    identity: tuple
+    mode: int
+    changed: tuple
+    content: bytes
+
+
+@dataclass(frozen=True)
+class Target:
+    directory: str
+    identity: tuple
+    registry: Snapshot
+
+
+@dataclass(frozen=True)
+class Change:
+    role: str
+    path: Path
+    before: Optional[Snapshot]
+    content: bytes
+    status: str
+
+
+@dataclass(frozen=True)
+class Applied:
+    parent: int
+    path: Path
+    before: Optional[Snapshot]
+    installed: Snapshot
+    recovery_path: Path
+
+
+def identity(info):
+    return info.st_dev, info.st_ino
+
+
+def stamp(info):
+    return info.st_mtime_ns, info.st_ctime_ns, info.st_size
+
+
+def digest(content):
+    return sha256(content).hexdigest()
+
+
+def matches_after_move(actual, expected):
+    # Mover ou vincular um inode pode mudar seu ctime.
+    if actual is None or expected is None:
+        return actual is expected
+    return (
+        actual.identity == expected.identity
+        and actual.mode == expected.mode
+        and actual.changed[0] == expected.changed[0]
+        and actual.content == expected.content
+    )
+
+
+@contextmanager
+def directory(parent, path, create=False):
+    fd = os.dup(parent)
+    try:
+        for name in path.parts:
+            try:
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                os.mkdir(name, 0o700, dir_fd=fd)
+                os.fsync(fd)
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def get_file(parent, path):
+    try:
+        with directory(parent, path.parent) as fd:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(path.name, flags, dir_fd=fd), "rb") as stream:
+                before = os.fstat(stream.fileno())
+                if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_FILE:
+                    raise InstallError(f"Arquivo incompatível em {path}.")
+                content = stream.read(MAX_FILE + 1)
+                if len(content) > MAX_FILE or stamp(before) != stamp(os.fstat(stream.fileno())):
+                    raise InstallError(f"Arquivo alterado durante leitura em {path}.")
+                return Snapshot(identity(before), stat.S_IMODE(before.st_mode), stamp(before), content)
+    except FileNotFoundError:
+        return None
+
+
+def find_targets(bots, profiles):
+    roles = {profile["id"]: role for role, profile in profiles.items()}
+    targets = {}
+    for name in sorted(os.listdir(bots)):
+        info = os.stat(name, dir_fd=bots, follow_symlinks=False)
+        if not stat.S_ISDIR(info.st_mode):
+            continue
+        with directory(bots, Path(name)) as folder:
+            registry_path = Path("bot.json")
+            try:
+                record = get_file(folder, registry_path)
+                data = json.loads(record.content) if record else None
+            except (OSError, ValueError, InstallError):
+                continue
+            if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+                continue
+            role = roles.get(data["id"])
+            if role is None:
+                continue
+            if role in targets or any(data.get(key) != profiles[role][key] for key in ("name", "agent")):
+                raise InstallError(f"Cadastro duplicado ou alterado para {role}. Gere o instalador novamente.")
+            targets[role] = Target(name, identity(os.fstat(folder)), record)
+    missing = profiles.keys() - targets.keys()
+    if missing:
+        raise InstallError(f"Cadastro ausente ou vinculado por link em {', '.join(sorted(missing))}. Confira no Orca.")
+    return targets
+
+
+def read_state(orca):
+    before = get_file(orca, Path(STATE))
+    if before is None:
+        return before, {}
+    try:
+        state = json.loads(before.content)
+        profiles = state["perfis"]
+        if state["versao"] == 1 and isinstance(profiles, dict):
+            for by_id in profiles.values():
+                if not isinstance(by_id, dict) or not all(isinstance(files, dict) for files in by_id.values()):
+                    raise ValueError
+            return before, profiles
+    except (ValueError, TypeError, KeyError):
+        pass
+    raise InstallError("Registro Legion incompatível. Confira ~/.orca/legion-managed.json antes de reinstalar.")
+
+
+def plan(folders, profiles, state, content):
+    changes = []
+    for role, profile in profiles.items():
+        known = state.get(role, {}).get(profile["id"], {})
+        for name in profile["files"]:
+            before = get_file(folders[role], Path(name))
+            data = content[(role, name)]
+            if before is None:
+                status = "criar"
+            elif before.content == data:
+                status = "igual"
+            elif digest(before.content) == known.get(name):
+                status = "atualizar"
+            else:
+                status = "preservar"
+            changes.append(Change(role, Path(name), before, data, status))
+    return changes
+
+
+def publish(source_fd, source, target_fd, target):
+    os.link(source, target, src_dir_fd=source_fd, dst_dir_fd=target_fd, follow_symlinks=False)
+
+
+@contextmanager
+def capture_current(folder, name, expected, backup, recovery_path):
+    # O rename mantém o inode deslocado, inclusive para gravações por um descritor já aberto.
+    with directory(backup, recovery_path.parent, create=True) as archive:
+        if get_file(folder, name) != expected:
+            raise InstallError(f"O destino mudou antes de gravar {name}.")
+        try:
+            os.rename(name, recovery_path.name, src_dir_fd=folder, dst_dir_fd=archive)
+            os.fsync(archive)
+            os.fsync(folder)
+            moved = get_file(archive, Path(recovery_path.name))
+            if not matches_after_move(moved, expected):
+                raise InstallError(f"O destino mudou durante a operação em {name}. Confira deslocados/ no backup.")
+            yield
+        except BaseException:
+            try:
+                publish(archive, recovery_path.name, folder, name)
+            except (FileExistsError, FileNotFoundError):
+                pass
+            except OSError as exc:
+                raise InstallError(f"Confira em deslocados/ no backup a versão de {name} para recuperação.") from exc
+            else:
+                os.fsync(folder)
+            raise
+
+
+def put_file(parent, path, expected, content, mode, create, applied, *, backup=None, recovery_path=None):
+    with directory(parent, path.parent, create) as folder:
+        if applied is not None and os.fstat(folder).st_dev != os.fstat(backup).st_dev:
+            raise InstallError(f"O backup e o destino de {path} precisam estar no mesmo sistema de arquivos.")
+        temporary = f".legion-{uuid4().hex}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(temporary, flags, 0o600, dir_fd=folder)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fchmod(stream.fileno(), mode)
+                os.fsync(stream.fileno())
+                info = os.fstat(stream.fileno())
+                installed = Snapshot(identity(info), stat.S_IMODE(info.st_mode), stamp(info), content)
+            name = Path(path.name)
+            capture = (
+                capture_current(folder, name, expected, backup, Path("deslocados/aplicacao") / recovery_path)
+                if expected is not None else nullcontext()
+            )
+            with capture:
+                if applied is not None:
+                    applied.append(Applied(parent, path, expected, installed, recovery_path))
+                publish(folder, temporary, folder, name)
+            if not matches_after_move(get_file(folder, name), installed):
+                raise InstallError(f"Falha ao conferir a gravação em {path}.")
+        finally:
+            try:
+                os.unlink(temporary, dir_fd=folder)
+            except FileNotFoundError:
+                pass
+            os.fsync(folder)
+
+
+def rollback(applied, backup):
+    pending = []
+    for item in reversed(applied):
+        path = item.path
+        try:
+            actual = get_file(item.parent, path)
+            if matches_after_move(actual, item.before):
+                continue
+            if not matches_after_move(actual, item.installed):
+                raise InstallError("O destino mudou durante a recuperação.")
+            with directory(item.parent, path.parent) as folder:
+                name = Path(path.name)
+                retained = Path("deslocados/reversao") / item.recovery_path
+                with capture_current(folder, name, actual, backup, retained):
+                    if item.before is not None:
+                        original = Path("deslocados/aplicacao") / item.recovery_path
+                        with directory(backup, original.parent) as archive:
+                            info = os.stat(original.name, dir_fd=archive, follow_symlinks=False)
+                            if identity(info) != item.before.identity:
+                                raise InstallError("O arquivo deslocado mudou no backup.")
+                            publish(archive, original.name, folder, name)
+                            os.fsync(folder)
+        except (OSError, InstallError):
+            pending.append(str(path))
+    return pending
+
+
+def create_backup(orca, targets, selected, previous_state):
+    name = f"legion-backup-{uuid4().hex}"
+    os.mkdir(name, 0o700, dir_fd=orca)
+    os.fsync(orca)
+    with directory(orca, Path(name)) as backup:
+        records = []
+        staged = [(Path("estado-anterior.json"), previous_state)]
+        for change in selected:
+            path = Path(targets[change.role].directory) / change.path
+            records.append({
+                "arquivo": path.as_posix(),
+                "antes": digest(change.before.content) if change.before else None,
+                "depois": digest(change.content),
+                "modo": change.before.mode if change.before else None,
+            })
+            staged.append((Path("bots") / path, change.before))
+        for path, before in staged:
+            if before is not None:
+                put_file(backup, path, None, before.content, 0o600, True, None)
+        journal = {
+            "estado_anterior": previous_state is not None,
+            "arquivos": records,
+            "versoes_deslocadas": ["deslocados/aplicacao", "deslocados/reversao"],
+        }
+        put_file(backup, Path("mudancas.json"), None, json.dumps(journal, indent=2).encode(), 0o600, False, None)
+    return name
+
+
+def select(changes):
+    conflicts = {}
+    safe = []
+    for change in changes:
+        if change.status == "igual":
+            continue
+        suffix = ""
+        if change.status == "preservar":
+            number = len(conflicts) + 1
+            conflicts[number] = change
+            suffix = f" [{number}]"
+        else:
+            safe.append(change)
+        print(f"{change.role}/{change.path} | {change.status}{suffix}")
+    if conflicts:
+        print("Execute python3 legion.pyz --extrair PASTA para comparar PASTA/<papel> com a pasta do bot.")
+        raw = input("Enter preserva todas as divergências. Para substituir, digite os números separados por espaço. ").strip()
+        if raw:
+            try:
+                numbers = list(dict.fromkeys(map(int, raw.split())))
+                replacements = [conflicts[number] for number in numbers]
+            except (ValueError, KeyError):
+                raise InstallError("Seleção inválida.")
+            for change in replacements:
+                print(f"Substituir com backup {change.role}/{change.path}")
+            if input("Digite SUBSTITUIR para confirmar esses arquivos. ").strip() != "SUBSTITUIR":
+                return []
+            safe.extend(replacements)
+    return safe
+
+
+def apply(home, orca, bots, targets, folders, profiles, content):
+    previous_state, state = read_state(orca)
+    changes = plan(folders, profiles, state, content)
+    for role, profile in profiles.items():
+        folder = json.dumps(targets[role].directory, ensure_ascii=False)
+        print(f"{role} → {profile['name']} ({profile['agent']}) | pasta {folder} em ~/.orca/bots")
+    selected = select(changes)
+    if not selected:
+        print("Nenhuma alteração aplicada.")
+        return
+    if input("Com o Orca fechado, digite APLICAR para gravar e conferir as alterações. ").strip() != "APLICAR":
+        print("Instalação cancelada.")
+        return
+
+    def check_registry():
+        for parent, name, fd in ((home, ".orca", orca), (orca, "bots", bots)):
+            if identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != identity(os.fstat(fd)):
+                raise InstallError("O diretório do Orca mudou. Abra o instalador novamente.")
+        if find_targets(bots, profiles) != targets:
+            raise InstallError("O cadastro mudou desde a prévia. Abra o instalador novamente.")
+
+    check_registry()
+    if get_file(orca, Path(STATE)) != previous_state or plan(folders, profiles, state, content) != changes:
+        raise InstallError("A instalação mudou desde a prévia. Abra o instalador novamente.")
+    backup = create_backup(orca, targets, selected, previous_state)
+    print(f"Backup local em ~/.orca/{backup}", flush=True)
+    applied = []
+    with directory(orca, Path(backup)) as archive:
+        try:
+            check_registry()
+            for change in selected:
+                key = profiles[change.role]["id"]
+                mode = change.before.mode & 0o777 if change.before else 0o600
+                recovery_path = Path("bots") / targets[change.role].directory / change.path
+                put_file(
+                    folders[change.role], change.path, change.before, change.content, mode, True, applied,
+                    backup=archive, recovery_path=recovery_path,
+                )
+                state.setdefault(change.role, {}).setdefault(key, {})[change.path.as_posix()] = digest(change.content)
+            check_registry()
+            for item in applied:
+                if not matches_after_move(get_file(item.parent, item.path), item.installed):
+                    raise InstallError(f"Arquivo alterado durante a aplicação em {item.path}.")
+            data = json.dumps({"versao": 1, "perfis": state}, sort_keys=True).encode()
+            put_file(
+                orca, Path(STATE), previous_state, data, 0o600, False, applied,
+                backup=archive, recovery_path=Path(STATE),
+            )
+        except (OSError, InstallError, KeyboardInterrupt) as exc:
+            pending = rollback(applied, archive)
+            status = "Confira o backup e recupere " + ", ".join(pending) if pending else "Alterações revertidas."
+            raise InstallError(f"{exc or 'Instalação interrompida.'} {status}") from None
+    print(f"{len(selected)} arquivo(s) gravados e conferidos. Abra novas conversas no Orca.")
+
+
+def extract(path, content):
+    path = path.expanduser()
+    path.mkdir(mode=0o700)
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for (role, name), data in content.items():
+            put_file(fd, Path(role) / name, None, data, 0o600, True, None)
+    finally:
+        os.close(fd)
+    print(f"Arquivos para revisão em {path}.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extrair", type=Path, metavar="PASTA", help="extrai a proposta em uma pasta nova")
+    args = parser.parse_args()
+    if sys.version_info < (3, 9) or sys.platform not in ("darwin", "linux"):
+        parser.error("Use Python 3.9 ou superior no macOS ou Linux.")
+    import fcntl
+
+    with ZipFile(sys.argv[0]) as package:
+        info = json.loads(package.read("perfis.json"))
+        profiles = info["perfis"]
+        content = {
+            (role, name): package.read(f"perfis/{role}/{name}")
+            for role, profile in profiles.items()
+            for name in profile["files"]
+        }
+        if args.extrair:
+            for name in ("LICENSE", "skills/NOTICE.md", "skills/diagram-design/LICENSE"):
+                content[("", name)] = package.read(name)
+    if args.extrair:
+        extract(args.extrair, content)
+        return 0
+    context = info["contexto"]
+    print(f"{context['grupo']} | {context['projeto']} | {context['workspace']}")
+    home = os.open(Path.home(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with directory(home, Path(".orca")) as orca:
+            try:
+                fcntl.flock(orca, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise InstallError("Há outro instalador Legion em execução.") from None
+            with directory(orca, Path("bots")) as bots:
+                targets = find_targets(bots, profiles)
+                with ExitStack() as opened:
+                    folders = {}
+                    for role, target in targets.items():
+                        folder = opened.enter_context(directory(bots, Path(target.directory)))
+                        if identity(os.fstat(folder)) != target.identity:
+                            raise InstallError("O cadastro mudou. Abra o instalador novamente.")
+                        folders[role] = folder
+                    apply(home, orca, bots, targets, folders, profiles, content)
+    finally:
+        os.close(home)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("Instalação cancelada.")
+    except (OSError, InstallError) as exc:
+        sys.exit(f"Não foi possível concluir. {exc}")

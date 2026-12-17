@@ -1,0 +1,361 @@
+"""Testes do instalador personalizado em HOME descartável."""
+
+from contextlib import redirect_stdout
+import fcntl
+from importlib.util import module_from_spec, spec_from_file_location
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ROLE = "orchestrator"
+REGISTRY = {"id": "id-do-orca", "name": "Lead | Equipe", "agent": "codex", "extra": {"preservar": True}}
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.orca = self.home / ".orca"
+        self.registry = self.orca / "bots"
+        self.bot = self.registry / "nome-da-pasta-independente"
+        self.bot.mkdir(parents=True)
+        self.metadata = self.bot / "bot.json"
+        self.metadata.write_text(json.dumps(REGISTRY), encoding="utf-8")
+        self.other = self.registry / "nao-selecionado"
+        self.other.mkdir()
+        (self.other / "bot.json").write_text(json.dumps({"id": "outro", "name": "Outro", "agent": "codex"}), encoding="utf-8")
+        (self.other / "SOUL.md").write_text("Personalizado", encoding="utf-8")
+        self.soul = self.bot / "SOUL.md"
+        self.state = self.orca / "legion-managed.json"
+        self.package = self.home / "legion.pyz"
+        self.env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)}
+
+    def request(self, group="Equipe"):
+        config = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["config"]
+        config.pop("comunicacao")
+        config.update(grupo=group, workspace="~/codigo")
+        return {"config": config, "bindings": {ROLE: {field: REGISTRY[field] for field in ("id", "name", "agent")}}}
+
+    def generate(self, request):
+        return subprocess.run(
+            [sys.executable, "-I", "-B", "plugin/setup.py"],
+            input=json.dumps(request).encode(),
+            cwd=ROOT, env=self.env, capture_output=True, timeout=15,
+        )
+
+    def build(self, group="Equipe"):
+        result = self.generate(self.request(group))
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(result.stderr, b"")
+        self.package.write_bytes(result.stdout)
+        return self.package
+
+    def run_install(self, *args, confirmation=""):
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(self.package), *args],
+            input=confirmation, text=True, cwd=self.home, env=self.env, capture_output=True, timeout=15,
+        )
+
+    def assert_installed(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("gravados e conferidos", result.stdout)
+
+    def assert_original_registry(self):
+        self.assertEqual(json.loads(self.metadata.read_text(encoding="utf-8")), REGISTRY)
+        self.assertEqual((self.other / "SOUL.md").read_text(encoding="utf-8"), "Personalizado")
+
+    def test_build_and_extract(self):
+        with ZipFile(self.build()) as package:
+            self.assertIsNone(package.testzip())
+            self.assertEqual(package.read("LICENSE"), (ROOT / "LICENSE").read_bytes())
+            self.assertEqual(package.read("skills/NOTICE.md"), (ROOT / "skills/NOTICE.md").read_bytes())
+            self.assertTrue(all(name.startswith(f"perfis/{ROLE}/") for name in package.namelist() if name.startswith("perfis/")))
+        export = self.home / "revisao"
+        result = self.run_install("--extrair", str(export))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((export / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
+        self.assertEqual((export / "skills/NOTICE.md").read_bytes(), (ROOT / "skills/NOTICE.md").read_bytes())
+        soul = (export / ROLE / "SOUL.md").read_text(encoding="utf-8")
+        diagnostic = (export / ROLE / "skills/legion-orchestrator/diagnostico.md").read_text(encoding="utf-8")
+        self.assertTrue(soul.startswith("# Lead | Equipe\n"))
+        self.assertIn(str(self.home / "codigo"), soul)
+        self.assertIn(r"Lead \| Equipe", diagnostic)
+        self.assertIn("Planner (perfil de referência)", diagnostic)
+        self.assertFalse(self.soul.exists())
+        self.assertFalse(self.state.exists())
+
+    def test_reject_private_invalid_input(self):
+        for field, value in (("workspace", "privado/relativo"), ("grupo", "privado\nvalor")):
+            with self.subTest(field=field):
+                request = self.request()
+                request["config"][field] = value
+                result = self.generate(request)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+                self.assertNotIn(b"privado", result.stderr)
+        request = self.request()
+        request["bindings"]["planner"] = request["bindings"][ROLE]
+        result = self.generate(request)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(REGISTRY["id"].encode(), result.stderr)
+
+    def test_requires_confirmation_before_any_changes(self):
+        self.build()
+        self.run_install(confirmation="\n")
+        self.assertFalse(self.soul.exists())
+        self.assertFalse(self.state.exists())
+        self.assertEqual(list(self.orca.glob("legion-backup-*")), [])
+
+    def test_install_update_and_preserve_drift(self):
+        self.build("Primeiro")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        previous = self.soul.read_bytes()
+        self.assertIn(b"Primeiro", previous)
+        self.build("Segundo")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        self.assertIn(b"Segundo", self.soul.read_bytes())
+        backups = list(self.orca.glob(f"legion-backup-*/bots/{self.bot.name}/SOUL.md"))
+        self.assertEqual([item.read_bytes() for item in backups], [previous])
+        self.soul.write_bytes(b"Minha Alma")
+        self.build("Terceiro")
+        preview = self.run_install(confirmation="\nAPLICAR\n")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn("SOUL.md | preservar", preview.stdout)
+        self.assertEqual(self.soul.read_bytes(), b"Minha Alma")
+        self.assert_original_registry()
+
+    def test_existing_conflict_requires_explicit_individual_replacement(self):
+        self.build()
+        self.soul.write_bytes(b"Alma anterior")
+        sibling = self.bot / "skills" / "legion-orchestrator" / "SKILL.md"
+        sibling.parent.mkdir(parents=True)
+        sibling.write_bytes(b"Skill anterior")
+        self.assert_installed(self.run_install(confirmation="\nAPLICAR\n"))
+        self.assertEqual(self.soul.read_bytes(), b"Alma anterior")
+        rejected = self.run_install(confirmation="1\nAPLICAR\n")
+        self.assertIn("Nenhuma alteração aplicada", rejected.stdout)
+        confirmed = self.run_install(confirmation="1\nSUBSTITUIR\nAPLICAR\n")
+        self.assert_installed(confirmed)
+        self.assertTrue(self.soul.read_bytes().startswith(b"# Lead"))
+        self.assertEqual(sibling.read_bytes(), b"Skill anterior")
+        backup = list(self.orca.glob(f"legion-backup-*/bots/{self.bot.name}/SOUL.md"))
+        self.assertEqual([item.read_bytes() for item in backup], [b"Alma anterior"])
+        self.assert_original_registry()
+
+    def test_changed_registry_and_symlink_abort_before_writes(self):
+        self.build()
+        self.metadata.write_text(json.dumps(dict(REGISTRY, name="Renomeado")), encoding="utf-8")
+        result = self.run_install(confirmation="APLICAR\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Cadastro duplicado ou alterado", result.stderr)
+        self.metadata.write_text(json.dumps(REGISTRY), encoding="utf-8")
+        elsewhere = self.home / "externo"
+        elsewhere.mkdir()
+        (self.bot / "skills").symlink_to(elsewhere)
+        result = self.run_install(confirmation="APLICAR\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.soul.exists())
+        self.assertFalse(self.state.exists())
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_second_installer_refuses_to_run(self):
+        self.build()
+        fd = os.open(self.orca, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.run_install(confirmation="APLICAR\n")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("outro instalador Legion", result.stderr)
+        finally:
+            os.close(fd)
+        self.assertFalse(self.soul.exists())
+
+    def load_installer(self):
+        spec = spec_from_file_location("legion_instalacao_test", ROOT / "plugin" / "instalacao.py")
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def run_in_process(self, module, answer):
+        with redirect_stdout(StringIO()), patch.dict(os.environ, self.env), patch.object(sys, "argv", [str(self.package)]):
+            with patch("builtins.input", side_effect=answer):
+                module.main()
+
+    def test_detects_drift_after_preview(self):
+        self.build()
+        module = self.load_installer()
+
+        def answer(_):
+            self.soul.write_bytes(b"Concorrente")
+            return "APLICAR"
+
+        with self.assertRaisesRegex(module.InstallError, "mudou desde a prévia"):
+            self.run_in_process(module, answer)
+        self.assertEqual(self.soul.read_bytes(), b"Concorrente")
+        self.assertFalse(self.state.exists())
+
+    def test_partial_failure_rolls_back_prior_writes(self):
+        self.build()
+        module = self.load_installer()
+        original_put = module.put_file
+
+        def fail_during_apply(parent, path, expected, content, mode, created, applied, **recovery):
+            if applied:
+                raise OSError("falha simulada")
+            original_put(parent, path, expected, content, mode, created, applied, **recovery)
+
+        with patch.object(module, "put_file", side_effect=fail_during_apply):
+            with self.assertRaisesRegex(module.InstallError, "Alterações revertidas"):
+                self.run_in_process(module, lambda _: "APLICAR")
+        self.assertFalse(self.soul.exists())
+        self.assertFalse(self.state.exists())
+        self.assertEqual(len(list(self.orca.glob("legion-backup-*/mudancas.json"))), 1)
+        self.assert_original_registry()
+
+    def test_concurrent_replace_right_before_install_rename_is_preserved(self):
+        self.build("Antes")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        prior_state = self.state.read_bytes()
+        self.build("Depois")
+        module = self.load_installer()
+        original_rename = module.os.rename
+        external = self.bot / "externo.tmp"
+        external.write_bytes(b"Gravacao externa na instalacao")
+
+        def rename_with_concurrent_save(src, dst, **fds):
+            if src == Path("SOUL.md"):
+                os.replace(external, self.soul)
+            original_rename(src, dst, **fds)
+
+        with patch.object(module.os, "rename", side_effect=rename_with_concurrent_save):
+            with self.assertRaisesRegex(module.InstallError, "destino mudou durante a operação"):
+                self.run_in_process(module, lambda _: "APLICAR")
+        self.assertEqual(self.soul.read_bytes(), b"Gravacao externa na instalacao")
+        self.assertEqual(self.state.read_bytes(), prior_state)
+        saved = list(self.orca.glob(f"legion-backup-*/deslocados/aplicacao/bots/{self.bot.name}/SOUL.md"))
+        self.assertEqual([item.read_bytes() for item in saved], [self.soul.read_bytes()])
+
+    def test_concurrent_write_right_before_rollback_rename_is_preserved(self):
+        self.build()
+        module = self.load_installer()
+        original_put = module.put_file
+        original_rename = module.os.rename
+
+        def fail_during_apply(parent, path, expected, content, mode, created, applied, **recovery):
+            if applied:
+                raise OSError("falha simulada")
+            original_put(parent, path, expected, content, mode, created, applied, **recovery)
+
+        def rename_with_concurrent_save(src, dst, **fds):
+            if src == Path("SOUL.md"):
+                self.soul.write_bytes(b"Gravacao externa na reversao")
+            original_rename(src, dst, **fds)
+
+        with patch.object(module, "put_file", side_effect=fail_during_apply):
+            with patch.object(module.os, "rename", side_effect=rename_with_concurrent_save):
+                with self.assertRaisesRegex(module.InstallError, "Confira o backup"):
+                    self.run_in_process(module, lambda _: "APLICAR")
+        self.assertEqual(self.soul.read_bytes(), b"Gravacao externa na reversao")
+        self.assertFalse(self.state.exists())
+        saved = list(self.orca.glob(f"legion-backup-*/deslocados/reversao/bots/{self.bot.name}/SOUL.md"))
+        self.assertEqual([item.read_bytes() for item in saved], [self.soul.read_bytes()])
+
+    def test_concurrent_creation_after_capture_does_not_overwrite_either_version(self):
+        self.build("Antes")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        initial = self.soul.read_bytes()
+        self.build("Depois")
+        module = self.load_installer()
+        original_publish = module.publish
+        bot_inode = self.bot.stat().st_ino
+
+        def create_between_move_and_publish(source_fd, source, target_fd, target):
+            if target == Path("SOUL.md") and os.fstat(target_fd).st_ino == bot_inode and str(source).startswith(".legion-"):
+                with self.soul.open("xb") as concurrent:
+                    concurrent.write(b"Nova gravacao externa")
+            original_publish(source_fd, source, target_fd, target)
+
+        with patch.object(module, "publish", side_effect=create_between_move_and_publish):
+            with self.assertRaisesRegex(module.InstallError, "Confira o backup"):
+                self.run_in_process(module, lambda _: "APLICAR")
+        self.assertEqual(self.soul.read_bytes(), b"Nova gravacao externa")
+        saved = list(self.orca.glob(f"legion-backup-*/deslocados/aplicacao/bots/{self.bot.name}/SOUL.md"))
+        self.assertEqual([item.read_bytes() for item in saved], [initial])
+
+    def test_rollback_restores_displaced_inode(self):
+        self.build("Antes")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        original_inode = self.soul.stat().st_ino
+        self.build("Depois")
+        module = self.load_installer()
+        original_put = module.put_file
+
+        with self.soul.open("r+b") as external:
+            def write_displaced_and_fail(parent, path, expected, content, mode, created, applied, **recovery):
+                if path == Path(module.STATE):
+                    external.seek(0)
+                    external.write(b"Gravacao no inode deslocado")
+                    external.truncate()
+                    external.flush()
+                    raise OSError("falha simulada")
+                original_put(parent, path, expected, content, mode, created, applied, **recovery)
+
+            with patch.object(module, "put_file", side_effect=write_displaced_and_fail):
+                with self.assertRaisesRegex(module.InstallError, "Alterações revertidas"):
+                    self.run_in_process(module, lambda _: "APLICAR")
+        self.assertEqual(self.soul.read_bytes(), b"Gravacao no inode deslocado")
+        self.assertEqual(self.soul.stat().st_ino, original_inode)
+
+    def test_abrupt_exit_after_rename_leaves_recovery_files(self):
+        self.build("Antes")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        before = self.soul.read_bytes()
+        state = self.state.read_bytes()
+        self.build("Depois")
+        command = """
+import importlib.util
+import os
+from pathlib import Path
+import sys
+
+module_path, package = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("legion_fault", module_path)
+installer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installer)
+rename = os.rename
+
+def abort_after_capture(source, destination, **fds):
+    rename(source, destination, **fds)
+    if source == Path("SOUL.md"):
+        os._exit(37)
+
+os.rename = abort_after_capture
+sys.argv = [package]
+installer.main()
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", command, str(ROOT / "plugin" / "instalacao.py"), str(self.package)],
+            cwd=self.home, env=self.env, input="APLICAR\n", capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertIn("Backup local", result.stdout)
+        recovery = list(self.orca.glob(f"legion-backup-*/deslocados/aplicacao/bots/{self.bot.name}/SOUL.md"))
+        preview = list(self.orca.glob(f"legion-backup-*/bots/{self.bot.name}/SOUL.md"))
+        self.assertEqual([item.read_bytes() for item in recovery], [before])
+        self.assertEqual([item.read_bytes() for item in preview], [before])
+        self.assertFalse(self.soul.exists())
+        self.assertEqual(self.state.read_bytes(), state)
+
+
+if __name__ == "__main__":
+    unittest.main()
