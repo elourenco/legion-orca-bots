@@ -41,7 +41,7 @@ def arquivos_skill(skill, config):
     pasta = BASE / origem
     nomes = [Path("SKILL.md")]
     if skill == "legion-orchestrator":
-        nomes.extend([Path("rota.py"), Path("diagnostico.md")])
+        nomes.extend(Path(nome) for nome in ("rota.py", "diagnostico.md", "painel.md", "painel.py", "painel.html"))
     if (pasta / "agents/openai.yaml").is_file():
         nomes.append(Path("agents/openai.yaml"))
     if skill == "diagram-design":

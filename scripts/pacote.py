@@ -16,9 +16,11 @@ FILES = (
     "README.md", "Referencia.html", "config.json", "instalar.py",
     "docs/instalacao.md", "docs/fluxo.html", "docs/assets/fluxo.svg",
     "docs/assets/banner.svg", "skills/NOTICE.md", "scripts/sentry-leitura.mjs",
-    "scripts/mcp-leitura.mjs", "scripts/researcher-leitura.mjs",
+    "scripts/mcp-leitura.mjs", "scripts/researcher-leitura.mjs", "scripts/testar-painel.py",
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
     "skills/legion-orchestrator/rota.py", "skills/legion-orchestrator/diagnostico.md",
+    "skills/legion-orchestrator/painel.md", "skills/legion-orchestrator/painel.py",
+    "skills/legion-orchestrator/painel.html",
     ":(glob)skills/*/agents/openai.yaml", "skills/diagram-design/LICENSE",
     ":(glob)skills/diagram-design/references/**/*.md",
     ":(glob)skills/diagram-design/assets/*.html", ":(glob)skills/diagram-design/scripts/*.py",
@@ -133,6 +135,7 @@ def validate(archive, folder):
         prompt = (root / "inicio/orchestrator/SOUL.md").read_text(encoding="utf-8")
         coordinator = root / "inicio/orchestrator/skills/legion-orchestrator"
         check_routes(coordinator)
+        subprocess.run([sys.executable, "scripts/testar-painel.py"], cwd=project, check=True)
         diagnostic = (coordinator / "diagnostico.md").read_text(encoding="utf-8")
         if "diagnostico.md" not in prompt or "| Bot |" in prompt or "{{equipe}}" in diagnostic:
             raise ValueError("Confira a separação entre a Alma e o diagnóstico da equipe.")
@@ -290,7 +293,7 @@ def validate(archive, folder):
         if missing.exists() or (selected / "SOUL.md").read_text(encoding="utf-8") != "local":
             raise ValueError("A atualização da comunicação alterou outro recurso.")
 
-        for helper in ("diagnostico.md", "rota.py"):
+        for helper in ("diagnostico.md", "rota.py", "painel.md", "painel.py", "painel.html"):
             (selected / "skills/legion-orchestrator" / helper).unlink()
         install("--skill", "legion-orchestrator", "--aplicar")
         install("--skill", "legion-orchestrator", "--verificar")
