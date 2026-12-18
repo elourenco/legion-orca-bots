@@ -17,10 +17,11 @@
     </defs>
   </svg>
   <header class="bar">
-    <strong class="brand"><svg width="29" height="29" aria-hidden="true"><use href="#legion-mark"/></svg>Legion</strong>
+    <strong class="brand"><svg width="29" height="29" aria-hidden="true"><use href="#legion-mark"/></svg><span>Legion</span></strong>
     <nav aria-label="Seções">
       <button id="flowTab" aria-pressed="true">Fluxo</button>
       <button id="teamTab" aria-pressed="false" disabled>Equipe</button>
+      <button id="settingsTab" aria-pressed="false">Configuração</button>
     </nav>
     <button class="icon" id="refresh" title="Atualizar" aria-label="Atualizar">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg>
@@ -48,6 +49,39 @@
       </div>
     </section>
     <section id="team" aria-label="Configuração da equipe" hidden></section>
+    <section id="settings" aria-labelledby="settingsTitle" hidden>
+      <h1 id="settingsTitle">Preferências do painel</h1>
+      <p class="hint">Valem para todos os bots nesta instalação do Legion.</p>
+      <fieldset id="preferences" disabled>
+        <legend>Itens em aberto</legend>
+        <label class="preference">
+          <span>Atualização automática</span>
+          <input type="checkbox" role="switch" id="autoRefresh" aria-describedby="refreshHelp">
+        </label>
+        <p class="hint" id="refreshHelp">Só funciona com a aba Fluxo visível e na primeira página.</p>
+        <label class="preference" id="intervalRow">
+          <span>Intervalo entre consultas</span>
+          <select id="interval">
+            <option value="30">30 segundos</option>
+            <option value="60">1 minuto</option>
+            <option value="120">2 minutos</option>
+          </select>
+        </label>
+      </fieldset>
+      <div>
+        <h2><label for="activity">Atividade ao abrir um item</label></h2>
+        <select id="activity" aria-describedby="activityHelp" disabled>
+          <option value="auto">Aberta se não houver marcos</option>
+          <option value="open">Sempre aberta</option>
+          <option value="closed">Sempre recolhida</option>
+        </select>
+        <p class="hint" id="activityHelp">Você pode expandir ou recolher o histórico a qualquer momento.</p>
+      </div>
+      <div class="preferenceActions">
+        <button id="defaults" class="link" disabled>Restaurar padrões</button>
+        <small id="saveFeedback" role="status"></small>
+      </div>
+    </section>
   </main>
   <script type="module" src="./panel.mjs"></script>
 </body>

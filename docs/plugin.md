@@ -42,8 +42,14 @@ Selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equ
 - **Em aberto** dá prioridade inicial a um item que precisa de você. A seleção é por bot local e inclui os itens desse bot em seus chats. Confirme a conversa antes de tomar uma decisão. A CLI não oferece ao plugin uma lista consolidada de membros por grupo.
 - **Atividade** mostra até 20 registros de criação e mudança de estado. A barra segue a ordem cronológica e soma intervalos por estado. A lista começa pelo registro mais recente. O cálculo exclui tempo após encerramento e omite a barra se houver horários invertidos ou um único estado. São tempos de calendário, não consumo de modelo nem tempo de CPU.
 - **Marcos** usa o [formato do Lead](../skills/legion-orchestrator/painel.md) e o mesmo leitor do visual inline. Até 20 marcos podem ser consultados. Frentes, dependências, decisões e pareceres aparecem quando registrados. A mudança de revisão invalida pareceres anteriores. Resposta humana posterior ao último marco impede exibir esse resumo até uma nova consolidação. Outras mudanças posteriores geram aviso. O painel não determina o aceite.
-- **Auto** consulta a lista 30 segundos após a leitura anterior. O histórico é solicitado apenas quando o item ou seu último evento muda, ou na atualização manual. Trocar o bot cancela a consulta anterior. Após falhas, o intervalo passa a 60 e depois 120 segundos e a última leitura fica sinalizada. Cada processo tem limite de 12 segundos e 8 MiB de saída. A consulta para ao fechar ou ocultar o painel ou abrir **Equipe**.
+- **Auto** consulta a lista após o intervalo escolhido em **Configuração**. O histórico é solicitado apenas quando o item ou seu último evento muda, ou na atualização manual. Trocar o bot cancela a consulta anterior. Após falhas, o intervalo dobra até o limite de dois minutos e a última leitura fica sinalizada. Cada processo tem limite de 12 segundos e 8 MiB de saída. A consulta para ao fechar ou ocultar o painel ou sair de **Fluxo**.
 - **Encerrados** e a navegação além da primeira página de 50 itens usam atualização manual. Clique em **Atualizar** para voltar à primeira página. Em itens abertos, clique em **Manual** após paginar para também retomar as consultas automáticas. Um sinal `+` após a contagem indica mais resultados.
+
+## Preferências do painel
+
+Em **Configuração**, ative ou pause as consultas automáticas e escolha o intervalo de 30 segundos, 1 minuto ou 2 minutos. O botão **Auto** ou **Manual** no Fluxo usa a mesma preferência. Para **Atividade**, escolha se o histórico começa aberto, recolhido ou aberto somente quando o item não tem marcos.
+
+As preferências são salvas nesta instalação para todos os bots. **Restaurar padrões** mantém o bot selecionado e volta à atualização automática a cada 30 segundos, com a atividade aberta apenas em itens sem marcos.
 
 ## Configurar ou atualizar os perfis
 

@@ -72,6 +72,7 @@ nav button[aria-pressed=true]::after {
   padding: 6px 10px; border: 1px solid var(--sea); border-radius: var(--r);
   background: var(--panel); color: var(--orca-card-foreground, var(--fg));
 }
+.bar:has(#settingsTab[aria-pressed=true]) #refresh { visibility: hidden; }
 main { padding: var(--space); max-width: 1100px; margin: auto; }
 h1 { font-size: clamp(17px, 4.5vw, 22px); line-height: 1.29; font-weight: 660; letter-spacing: -.035em; text-wrap: pretty; }
 h2, h3 { font-size: 14px; line-height: 1.38; font-weight: 640; letter-spacing: -.02em; }
@@ -239,11 +240,57 @@ form summary { font-weight: 540; }
 #setupStatus { margin: 12px 0; color: var(--sea); font-size: 12px; }
 #run code { background: var(--tint); display: block; padding: 8px; border-radius: var(--r); }
 .updates { padding: 0; margin: 0; border: none; }
+#settings { max-width: 580px; margin: auto; }
+#settings h1 { margin: 3px 0 6px; }
+#preferences { margin: 24px 0 18px; }
+#settings legend, #settings h2 { font-size: 14px; margin-bottom: 12px; }
+.preference, .preferenceActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.preference { font-weight: 540; }
+#settings select {
+  max-width: 100%; padding: 7px; border-radius: var(--r); border: 1px solid var(--orca-input, var(--border));
+  background: var(--panel); color: var(--orca-card-foreground, var(--fg)); font-size: 13px;
+}
+#intervalRow { margin-top: 15px; flex-wrap: wrap; gap: 6px; }
+#intervalRow:has(:disabled) { color: var(--muted); }
+#interval:disabled { cursor: default; color: var(--muted); }
+#activity { display: block; width: 100%; margin-bottom: 5px; }
+#refreshHelp { margin: 3px 46px 0 0; }
+#autoRefresh {
+  appearance: none; flex: none; width: 36px; height: 21px; border: none; margin: 0; padding: 3px;
+  background: var(--muted); border-radius: 20px; cursor: pointer;
+}
+#autoRefresh::before {
+  display: block; content: ''; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--bg); transition: transform .15s;
+}
+#autoRefresh:checked { background: var(--sea); }
+#autoRefresh:checked::before { transform: translateX(15px); }
+.preferenceActions { border-top: 1px solid var(--border); margin-top: 19px; padding-top: 12px; flex-wrap: wrap; gap: 5px; }
+#defaults { margin-left: -5px; }
+@media (forced-colors: active) {
+  #autoRefresh { appearance: auto; }
+  #autoRefresh::before { display: none; }
+}
+@media (max-width: 430px) {
+  .brand span { display: none; }
+  .bar { gap: 6px; justify-content: space-between; }
+  .brand { margin: 0; }
+  nav button { padding-inline: 7px; }
+}
+@media (max-width: 355px) {
+  .bar { padding-inline: 9px; }
+  .brand { display: none; }
+}
+@media (max-width: 282px) {
+  .bar { font-size: 12px; padding-inline: 5px; }
+  .bar nav button { padding-inline: 4px; }
+  #refresh { padding: 4px; }
+}
 @keyframes ping { 0%, 30% { box-shadow: 0 0 0 2px var(--tint); } 75%, 100% { box-shadow: 0 0 0 5px transparent; } }
 
 @keyframes rotate { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (max-width: 330px) {
   .bar { gap: 4px; }
