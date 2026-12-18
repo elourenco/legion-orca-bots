@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { activeRepository, matchingDraft, projectCoverage } from '../plugin/workspace.mjs'
-import { compareProfile, registration, repositoriesFor, summarizeAccess } from '../plugin/review.mjs'
+import { compareProfile, creationRequest, registration, repositoriesFor, summarizeAccess } from '../plugin/review.mjs'
 
 const { bots: roles } = JSON.parse(await readFile(new URL('../config.json', import.meta.url)))
 const folder = join(homedir(), 'Workspace', 'Atlas')
@@ -19,6 +19,19 @@ test('registration reuses the scope and keeps the function specific to each role
     assert.ok(identity.startsWith('Atlas · web, api, mobile'))
     assert.ok(identity.includes(role.funcao))
   }
+})
+
+test('the Lead request is a proposal with literal role settings and one shared scope', () => {
+  const role = roles.find(r => r.chave === 'reviewer')
+  const request = creationRequest(role, { ...fields, grupo: 'Atlas "Web"' })
+  assert.match(request, /orca bot create --offer/)
+  assert.match(request, /confira orca bot list/)
+  const data = JSON.parse(request.split('\n').find(line => line.startsWith('{')))
+  assert.equal(data.name, 'Atlas "Web" Reviewer')
+  assert.deepEqual([data.agent, data.model, data.effort], [role.agente, role.modelo, role.esforco])
+  assert.ok(data.purpose.includes('web, api, mobile'))
+  assert.ok(data.purpose.includes(role.funcao))
+  assert.ok(!data.purpose.includes(fields.workspace))
 })
 
 test('incomplete observations do not confirm the reference model or reasoning effort', () => {

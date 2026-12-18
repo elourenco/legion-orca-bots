@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readdir, readFile, lstat } from 'node:fs/promises'
+import fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,7 +48,7 @@ export function pack(settings, signal) {
 
 async function statIfPresent(path) {
   try {
-    return await lstat(path)
+    return await fs.lstat(path)
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
     return null
@@ -78,22 +78,40 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
   signal?.throwIfAborted()
   const local = await localRoster(read, signal)
   signal?.throwIfAborted()
-  if ((wanted !== undefined && !local.get(wanted)) || !local.size) return []
+  if ((wanted !== undefined && !local.get(wanted)) || !local.size) {
+    return { bots: [], partial: false, unverifiedBotIds: [] }
+  }
   // A missing or inaccessible registry while the runtime has local bots
   // is a failed refresh, not evidence that every bot was removed.
   if (!await directory(base)) throw new Error('unavailable')
   const records = new Map()
-  for (const row of await readdir(base, { withFileTypes: true })) {
+  let partial = false
+
+  function markUnreadable(error) {
+    signal?.throwIfAborted()
+    if (!error?.syscall) throw error
+    partial = true
+  }
+
+  for (const row of await fs.readdir(base, { withFileTypes: true })) {
     signal?.throwIfAborted()
     if (!row.isDirectory()) continue
     const path = join(base, row.name)
     const meta = join(path, 'bot.json')
-    if (!await file(meta)) continue
-    const raw = await readFile(meta, { encoding: 'utf8', signal })
+    let raw
+    try {
+      if (!await file(meta)) continue
+      raw = await fs.readFile(meta, { encoding: 'utf8', signal })
+    } catch (error) {
+      markUnreadable(error)
+      continue
+    }
     let bot
     try {
       bot = JSON.parse(raw)
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      partial = true
       continue
     }
     if (!local.get(bot?.id) || (wanted !== undefined && bot.id !== wanted)) continue
@@ -101,21 +119,32 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
     records.set(bot.id, records.has(bot.id) ? null : { bot, path })
   }
   const bots = []
-  for (const record of records.values()) {
+  const unverifiedBotIds = []
+  for (const [id, current] of local) {
     signal?.throwIfAborted()
-    if (!record) continue
+    if (!current || !/^[\w][\w.-]{0,127}$/.test(id) || (wanted !== undefined && id !== wanted)) continue
+    const record = records.get(id)
+    if (record === null) continue
+    if (!record || record.bot.name !== current.name || record.bot.agent !== current.agent) {
+      unverifiedBotIds.push(id)
+      continue
+    }
     const { bot, path } = record
-    const current = local.get(bot.id)
-    if (!/^[\w][\w.-]{0,127}$/.test(bot.id) || bot.name !== current.name || bot.agent !== current.agent) continue
     const installed = []
     const skills = join(path, 'skills')
-    if (await directory(skills)) {
-      const entries = await readdir(skills, { withFileTypes: true })
-      const folders = new Set(entries.filter(entry => entry.isDirectory()).map(entry => entry.name))
-      for (const role of roles) {
-        const skill = role.chave === 'qa-engineer' ? 'qa-report' : `legion-${role.chave}`
-        if (folders.has(skill) && await file(join(skills, skill, 'SKILL.md'))) installed.push(role.chave)
+    try {
+      if (await directory(skills)) {
+        const entries = await fs.readdir(skills, { withFileTypes: true })
+        const folders = new Set(entries.filter(entry => entry.isDirectory()).map(entry => entry.name))
+        for (const role of roles) {
+          const skill = role.chave === 'qa-engineer' ? 'qa-report' : `legion-${role.chave}`
+          if (folders.has(skill) && await file(join(skills, skill, 'SKILL.md'))) installed.push(role.chave)
+        }
       }
+    } catch (error) {
+      markUnreadable(error)
+      unverifiedBotIds.push(id)
+      continue
     }
     const entry = { id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null }
     for (const field of ['model', 'effort']) {
@@ -125,17 +154,17 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
     bots.push(entry)
   }
   signal?.throwIfAborted()
-  const valid = bots.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  bots.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   const names = new Set()
   const duplicated = new Set()
-  for (const bot of valid) {
+  for (const bot of bots) {
     if (names.has(bot.name)) duplicated.add(bot.name)
     names.add(bot.name)
   }
-  for (const bot of valid) {
+  for (const bot of bots) {
     if (duplicated.has(bot.name)) bot.label = bot.name + ' · ' + bot.id
   }
-  return valid
+  return { bots, partial: partial || unverifiedBotIds.length > 0, unverifiedBotIds }
 }
 
 const text = (value, size) => typeof value !== 'string' ? '' :

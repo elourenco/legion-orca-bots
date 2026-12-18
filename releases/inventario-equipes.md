@@ -6,6 +6,8 @@ Em Equipe, escolha um projeto ou grupo de projetos, salve rascunhos locais e rev
 
 O painel sugere a retomada pelo workspace ativo e pede o escopo antes de gerar as identidades. Ao trocar de projeto, confira a equipe e os repositórios ao lado da ação de salvar o pacote. Confira por papel os parâmetros do agente e os acessos a cada projeto. A prévia do instalador destaca identidades divergentes e informa quais arquivos locais foram preservados.
 
+Com um Lead vinculado, você pode preparar no Legion o pedido de criação de cada papel pendente e revisar o cartão no chat do Lead. Rascunhos podem ser excluídos com confirmação. O painel mantém a verificação de escopo disponível quando a leitura dos rascunhos falha e sinaliza cadastros parcialmente legíveis.
+
 Nos itens de grupo, abra a sala coletiva em Bots. O atalho de conversa individual pode levar ao chat lateral de um membro.
 
 ### Como atualizar

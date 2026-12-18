@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import fs, { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -41,7 +41,7 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
     await writeFile(join(base, name, 'bot.json'), JSON.stringify(data))
   }
   let bots = [bot]
-  const lookup = wanted => registry(roles, { base, wanted, read: async () => ({ bots }) })
+  const lookup = async wanted => (await registry(roles, { base, wanted, read: async () => ({ bots }) })).bots
   await register('different-folder', bot)
   await register('malformed', { ...bot, id: '--help' })
   await register('invalid', null)
@@ -269,6 +269,85 @@ test('missing local registration storage is not an empty roster', async t => {
   assert.deepEqual(await invoke('profiles'), { ok: false, error: 'unavailable' })
   const empty = worker(fake, async () => ({ bots: [] }))
   assert.deepEqual((await empty('profiles')).data.bots, [])
+})
+
+test('worker keeps verified bots operable when other registrations cannot be read', async t => {
+  const base = await sandbox(t)
+  const denied = { ...bot, id: 'denied', name: 'Denied' }
+  const vanished = { ...bot, id: 'vanished', name: 'Vanished' }
+  const orphan = { ...bot, id: 'orphan', name: 'Orphan' }
+  const duplicate = { ...bot, id: 'duplicate', name: 'Duplicate' }
+  const skillsFailed = { ...bot, id: 'skills-failed', name: 'Skills failed' }
+  for (const [folder, row] of [
+    ['ready', bot], ['denied', denied], ['vanished', vanished], ['orphan', orphan],
+    ['duplicate', duplicate], ['duplicate-stale', { ...duplicate, name: 'Old' }], ['skills-failed', skillsFailed],
+  ]) {
+    await mkdir(join(base, folder))
+    await writeFile(join(base, folder, 'bot.json'), JSON.stringify(row))
+  }
+  const skills = join(base, 'skills-failed/skills')
+  await mkdir(skills)
+  const deniedMeta = join(base, 'denied/bot.json')
+  const vanishedMeta = join(base, 'vanished/bot.json')
+  const abort = new AbortController()
+  t.mock.method(fs, 'readFile', async (path, options) => {
+    if (path === deniedMeta) {
+      if (options.signal === abort.signal) abort.abort()
+      throw Object.assign(new Error('private'), { code: 'EACCES', syscall: 'open' })
+    }
+    if (path === vanishedMeta) await rm(vanishedMeta)
+    return readFile(path, options)
+  })
+  const readdir = fs.readdir
+  t.mock.method(fs, 'readdir', (path, options) => {
+    if (path === skills) throw Object.assign(new Error('private'), { code: 'EACCES', syscall: 'scandir' })
+    return readdir(path, options)
+  })
+
+  let roster = [bot, denied, vanished, duplicate, skillsFailed]
+  let itemReads = 0
+  const invoke = worker(base, async args => {
+    if (args[0] === 'list') return { bots: roster }
+    itemReads++
+    assert.deepEqual(args, ['item', 'list', '--bot', bot.id, '--limit', '50'])
+    return { botId: bot.id, items: [item] }
+  })
+  const profiles = await invoke('profiles')
+  assert.equal(profiles.ok, true)
+  const { bots, partial, unverifiedBotIds, snapshotId } = profiles.data
+  assert.deepEqual(bots, [{ ...bot, role: null }])
+  assert.equal(partial, true)
+  assert.deepEqual(unverifiedBotIds, [denied.id, vanished.id, skillsFailed.id])
+  for (const snapshot of [{ snapshotId }, {}]) {
+    assert.equal((await invoke('items', { bot: bot.id, closed: false, ...snapshot })).ok, true)
+    for (const row of [denied, vanished, skillsFailed]) {
+      assert.deepEqual(await invoke('items', { bot: row.id, closed: false, ...snapshot }),
+        { ok: false, error: 'unavailable' })
+    }
+    for (const row of [orphan, duplicate]) {
+      assert.deepEqual(await invoke('items', { bot: row.id, closed: false, ...snapshot }),
+        { ok: false, error: 'context' })
+    }
+  }
+  assert.equal(itemReads, 2)
+  if (process.platform !== 'win32') {
+    const { comunicacao, ...custom } = config
+    const installer = await invoke('prepare', { config: custom, selection: { planner: bot.id } })
+    assert.equal(installer.ok, true, installer.error)
+    assert.deepEqual(await invoke('prepare', { config: custom, selection: { planner: denied.id } }),
+      { ok: false, error: 'unavailable' })
+  }
+  assert.deepEqual(await invoke('profiles', {}, abort.signal), { ok: false, error: 'unavailable' })
+  assert.equal(abort.signal.aborted, true)
+  assert.equal(await readFile(deniedMeta, 'utf8'), JSON.stringify(denied))
+  assert.equal(await readFile(join(base, 'orphan/bot.json'), 'utf8'), JSON.stringify(orphan))
+
+  roster = [bot]
+  const recovered = await invoke('profiles')
+  assert.deepEqual(recovered.data.unverifiedBotIds, [])
+  assert.equal(recovered.data.partial, true)
+  await rm(deniedMeta)
+  assert.equal((await invoke('profiles')).data.partial, false)
 })
 
 test('canceling a roster read stops the request before any item command', async t => {

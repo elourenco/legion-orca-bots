@@ -43,6 +43,21 @@ export function registration(role, fields) {
   return [context, role.funcao, 'Aguarde um pedido explícito para iniciar tarefas.'].filter(Boolean).join('\n')
 }
 
+export function creationRequest(role, fields) {
+  const bot = {
+    name: fields.grupo + ' ' + role.nome,
+    purpose: registration(role, fields).replaceAll('\n', ' ') + ' Na primeira conversa, apenas se apresente.',
+    agent: role.agente, model: role.modelo, effort: role.esforco,
+  }
+  return [
+    'Proponha um único bot local neste chat com orca bot create --offer.',
+    'Antes, confira orca bot list. Se o nome já existir ou houver proposta pendente, pare e avise.',
+    'Use os dados abaixo como valores literais das opções indicadas. Não delegue tarefas nem vincule worktrees.',
+    JSON.stringify(bot),
+    'Aguarde minha confirmação no cartão do Orca.',
+  ].join('\n')
+}
+
 export function reference(role) {
   return settings(role.agente, role.modelo, role.esforco)
 }

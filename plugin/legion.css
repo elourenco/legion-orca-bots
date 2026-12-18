@@ -189,6 +189,8 @@ summary:hover { color: var(--sea); }
 #discard { flex-wrap: wrap; margin-top: 8px; }
 #discard p { width: 100%; }
 #discard button { background: var(--soft); }
+#deleteDraft { color: var(--muted); }
+#inventoryWarning { margin: 0 0 12px; }
 #draftStatus:not(:empty), #teamPreview p { margin-top: 8px; }
 #teamPreview { border-left: 2px solid var(--sea); padding-left: 10px; margin-bottom: 14px; }
 #teamPreview b { color: var(--fg); }
@@ -203,7 +205,8 @@ summary:hover { color: var(--sea); }
 #registration { margin: 7px 0; }
 #registration p, #match p { color: var(--muted); margin: 8px 0; }
 #registration label, .checkFields label { display: block; margin-top: 8px; color: var(--muted); }
-#identity { margin-top: 4px; width: 100%; resize: vertical; font: inherit; color: var(--fg); padding: 8px;
+#offer { margin-top: 10px; }
+#identity, #offerText { margin-top: 4px; width: 100%; resize: vertical; font: inherit; color: var(--fg); padding: 8px;
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
 #review { margin: 16px 0; }
 #review h3 { margin-bottom: 4px; }

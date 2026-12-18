@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { canonicalWorkspacePath } from './workspace.mjs'
 
 const key = 'team-drafts-v1'
 const names = new Set(['scope', 'grupo', 'workspace', 'projeto', 'organizacao', 'ui',
@@ -30,6 +31,11 @@ function validate(draft) {
   }
 }
 
+function teamKey({ grupo, workspace }) {
+  const path = canonicalWorkspacePath(workspace) ?? workspace.trim().replace(/\/+$/, '')
+  return JSON.stringify([grupo.trim().toLowerCase(), path])
+}
+
 function checkList(list) {
   if (!Array.isArray(list)) throw new Error('setup')
   // Orca limits each storage value to 256 KiB of serialized UTF-8.
@@ -37,14 +43,10 @@ function checkList(list) {
     throw new Error('capacity')
   }
   const ids = new Set()
-  const teams = new Set()
   for (const draft of list) {
     validate(draft)
-    const { grupo, workspace } = draft.fields
-    const team = JSON.stringify([grupo.trim().toLowerCase(), workspace.trim().replace(/\/+$/, '')])
-    if (!draft.id || ids.has(draft.id) || teams.has(team)) throw new Error('conflict')
+    if (!draft.id || ids.has(draft.id)) throw new Error('conflict')
     ids.add(draft.id)
-    teams.add(team)
   }
   return list
 }
@@ -62,12 +64,27 @@ export function registerDrafts(orca, handle) {
     await writes
     return read()
   }
+  async function write(value, signal) {
+    signal?.throwIfAborted()
+    const result = await orca.host.call('storage.set', { key, value })
+    if (result?.ok !== true) throw new Error('unavailable')
+  }
+
+  function changeDrafts(signal, change) {
+    const operation = writes.then(async () => {
+      signal?.throwIfAborted()
+      const list = await read()
+      signal?.throwIfAborted()
+      return change(list)
+    })
+    writes = operation.catch(() => {})
+    return operation
+  }
+
   handle('drafts', currentDrafts)
   handle('saveDraft', async (draft, signal) => {
     validate(draft)
-    const save = writes.then(async () => {
-      signal?.throwIfAborted()
-      const list = await read()
+    return changeDrafts(signal, async list => {
       // A previous write may have succeeded even if the panel lost its reply.
       const prior = list.find(row => (!draft.id || row.id === draft.id) &&
         row.revision === draft.revision + 1 && isDeepStrictEqual(row.fields, draft.fields) &&
@@ -75,18 +92,37 @@ export function registerDrafts(orca, handle) {
       if (prior) return prior
 
       const index = list.findIndex(row => row.id === draft.id)
-      if (draft.id && list[index]?.revision !== draft.revision) throw new Error('conflict')
+      const existing = list[index]
+      if (draft.id && existing?.revision !== draft.revision) throw new Error('conflict')
+      const team = teamKey(draft.fields)
+      // Old aliases can coexist until their owners resolve them by ID.
+      if ((!existing || teamKey(existing.fields) !== team) &&
+          list.some(row => teamKey(row.fields) === team)) throw new Error('conflict')
+
       const saved = { ...draft, id: draft.id || randomUUID(), revision: draft.revision + 1 }
       const value = list.slice()
       value[index < 0 ? list.length : index] = saved
       checkList(value)
-      signal?.throwIfAborted()
-      const result = await orca.host.call('storage.set', { key, value })
-      if (result?.ok !== true) throw new Error('unavailable')
+      await write(value, signal)
       return saved
     })
-    writes = save.catch(() => {})
-    return save
+  })
+
+  handle('deleteDraft', async (input, signal) => {
+    if (!record(input) || Object.keys(input).length !== 2) throw new Error('setup')
+    const { id, revision } = input
+    if (typeof id !== 'string' || !uuid.test(id) ||
+        !Number.isSafeInteger(revision) || revision < 1) throw new Error('setup')
+    return changeDrafts(signal, async list => {
+      const index = list.findIndex(row => row.id === id)
+      // The same request can be replayed after deletion, even after restart.
+      if (index < 0) return { deleted: true }
+      if (list[index].revision !== revision) throw new Error('conflict')
+      const value = list.slice()
+      value.splice(index, 1)
+      await write(value, signal)
+      return { deleted: true }
+    })
   })
   return currentDrafts
 }

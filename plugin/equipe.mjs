@@ -1,4 +1,4 @@
-import { registration, repositoriesFor, reference, reviewBindings } from './review.mjs'
+import { registration, creationRequest, repositoriesFor, reference, reviewBindings } from './review.mjs'
 import { $, esc, icon, request, errorMessage } from './ui.mjs'
 
 // Suggestions populate a draft only. A prefix never proves group membership.
@@ -60,6 +60,7 @@ export function createTeam({ roles, setup }) {
       <button id="resumeDraft" type="button" class="link" hidden></button>
       <p id="scopeNotice" class="attention" role="status" hidden></p>
       <p class="hint" id="draftStatus" role="status"></p>
+      <button type="button" id="deleteDraft" class="link" hidden>Excluir rascunho</button>
       <button type="button" id="reloadDraft" class="link" hidden>Recarregar versão salva</button>
       <div id="discard" hidden>
         <p id="discardPrompt"></p>
@@ -100,6 +101,13 @@ export function createTeam({ roles, setup }) {
           <label>Identidade sugerida<textarea id="identity" rows="4" readonly></textarea></label>
           <button type="button" id="selectIdentity" class="link">Selecionar identidade</button>
           <span class="hint" id="identityHint"></span>
+          <details id="offer">
+            <summary>Preparar pedido ao Lead</summary>
+            <p>Revise o pedido e cole no chat do Lead. Confira o cartão do Orca antes de aceitar. Depois, atualize a lista e vincule o novo bot.</p>
+            <label>Pedido para o chat<textarea id="offerText" rows="6" readonly></textarea></label>
+            <button type="button" id="selectOffer" class="link">Selecionar pedido</button>
+            <span class="hint" id="offerHint" role="status"></span>
+          </details>
         </details>
         <details id="match">
           <summary>Preencher vários papéis</summary>
@@ -141,6 +149,9 @@ export function createTeam({ roles, setup }) {
   const saveDraft = $('saveDraft')
   const draftStatus = $('draftStatus')
   const discard = $('discard')
+  const remove = $('deleteDraft')
+  const confirm = $('changeTeam')
+  const stay = $('stay')
   let bytes
   let generation = 0
   let drafts = []
@@ -148,6 +159,7 @@ export function createTeam({ roles, setup }) {
   let requestId = 0
   let dirty = false
   let target
+  let deletion
   let lastCurrent
   const reload = $('reloadDraft')
   const resume = $('resumeDraft')
@@ -188,6 +200,7 @@ export function createTeam({ roles, setup }) {
     for (const [key, value] of Object.entries(draft?.fields ?? {})) form.elements[key].value = value
     form.dataset.id = picker.value = draft?.id ?? ''
     form.dataset.revision = draft?.revision ?? 0
+    remove.hidden = !draft
     draftStatus.textContent = ''
     reload.hidden = true
     dirty = false
@@ -205,6 +218,13 @@ export function createTeam({ roles, setup }) {
     picker.value = form.dataset.id
     picker.disabled = !list.length || !discard.hidden
     const latest = list.find(entry => entry.id === form.dataset.id)
+    remove.hidden = !latest
+    if (form.dataset.id && !latest) {
+      form.dataset.id = ''
+      form.dataset.revision = 0
+      dirty = true
+      draftStatus.textContent = 'O rascunho foi removido. Seus dados continuam no formulário para salvar uma nova cópia.'
+    }
     reload.hidden = !latest || latest.revision === Number(form.dataset.revision)
     if (!reload.hidden) draftStatus.textContent = 'Há uma versão mais recente desta equipe. Confira antes de salvar.'
   }
@@ -226,7 +246,10 @@ export function createTeam({ roles, setup }) {
   async function refreshContext() {
     contextRequest?.abort()
     resume.hidden = true
-    if (host.hidden) return
+    if (host.hidden) {
+      markScope(null)
+      return
+    }
     contextRequest = new AbortController()
     const { signal } = contextRequest
     const { fields } = snapshot(form)
@@ -260,36 +283,49 @@ export function createTeam({ roles, setup }) {
   async function loadDrafts() {
     const id = ++requestId
     contextRequest?.abort()
+    const hasScope = Boolean(form.dataset.id || dirty || bytes)
+    const scopeRead = hasScope ? refreshContext() : null
     resume.hidden = true
     host.setAttribute('aria-busy', 'true')
     try {
       const list = await request('drafts')
-      if (id !== requestId || !form.isConnected || saving) return
+      if (id !== requestId || !form.isConnected || saving || !discard.hidden) return false
       showDrafts(list)
-      await refreshContext()
+      if (!hasScope) await refreshContext()
+      return true
     } catch {
-      if (id !== requestId || !form.isConnected || saving) return
+      if (id !== requestId || !form.isConnected || saving) return false
       picker.disabled = true
       picker.replaceChildren(new Option('Equipes indisponíveis', ''))
       draftStatus.textContent = 'Não foi possível carregar os rascunhos. Reabra a aba para tentar novamente.'
+      return false
     } finally {
+      await scopeRead
       if (id === requestId) host.setAttribute('aria-busy', 'false')
     }
   }
 
-  function confirmChange(next) {
-    if (!dirty) return openDraft(next)
+  function confirmChange(next, deleting = false) {
+    if (!dirty && !deleting) return openDraft(next)
     target = next
+    deletion = deleting
     picker.value = form.dataset.id
-    $('discardPrompt').textContent = 'Descartar as alterações e abrir ' + (next?.fields.grupo ?? 'uma nova equipe') + '?'
+    const name = next?.fields.grupo ?? 'uma nova equipe'
+    $('discardPrompt').textContent = deleting
+      ? 'Excluir o rascunho de ' + name + ' em ' + next.fields.workspace + '? Os bots, grupos e perfis instalados serão preservados.'
+      : 'Descartar as alterações e abrir ' + name + '?'
+    confirm.textContent = deleting ? 'Confirmar exclusão' : 'Descartar e trocar'
+    stay.textContent = deleting ? 'Cancelar' : 'Continuar editando'
+    remove.disabled = true
     discard.hidden = false
     picker.disabled = saveDraft.disabled = reload.disabled = true
     for (const fieldset of form.querySelectorAll('fieldset')) fieldset.inert = true
-    $('stay').focus()
+    stay.focus()
   }
 
   function closePrompt() {
     discard.hidden = true
+    remove.disabled = false
     picker.disabled = saveDraft.disabled = reload.disabled = false
     for (const fieldset of form.querySelectorAll('fieldset')) fieldset.inert = false
     picker.focus()
@@ -297,11 +333,43 @@ export function createTeam({ roles, setup }) {
 
   picker.onchange = () => confirmChange(drafts.find(entry => entry.id === picker.value))
   reload.onclick = () => confirmChange(drafts.find(entry => entry.id === form.dataset.id))
-  $('changeTeam').onclick = () => {
-    closePrompt()
-    openDraft(target)
+  remove.onclick = () => {
+    const current = drafts.find(entry => entry.id === form.dataset.id)
+    if (current && current.revision === Number(form.dataset.revision)) confirmChange(current, true)
+    else draftStatus.textContent = 'Recarregue a versão salva antes de excluir.'
   }
-  $('stay').onclick = closePrompt
+  confirm.onclick = async () => {
+    if (!deletion) {
+      closePrompt()
+      openDraft(target)
+      return
+    }
+    const id = form.dataset.id
+    const revision = Number(form.dataset.revision)
+    confirm.disabled = stay.disabled = saving = true
+    try {
+      await request('deleteDraft', { id, revision })
+      drafts = drafts.filter(entry => entry.id !== id)
+      if (dirty) {
+        form.dataset.id = ''
+        form.dataset.revision = 0
+        invalidate()
+      } else {
+        openDraft(null)
+      }
+      showDrafts(drafts)
+      draftStatus.textContent = dirty ? 'Rascunho excluído. Edições mantidas no formulário.' : 'Rascunho excluído.'
+    } catch (error) {
+      draftStatus.textContent = error.message === 'conflict'
+        ? 'O rascunho mudou em outra janela. Confira a versão salva antes de excluir.'
+        : 'Não foi possível confirmar a exclusão. Confira a lista antes de tentar novamente.'
+    } finally {
+      confirm.disabled = stay.disabled = saving = false
+      closePrompt()
+      void loadDrafts()
+    }
+  }
+  stay.onclick = closePrompt
   saveDraft.onclick = async () => {
     const input = snapshot(form)
     if (!input.fields.grupo || !input.fields.workspace) {
@@ -315,7 +383,7 @@ export function createTeam({ roles, setup }) {
       return
     }
     const savedInput = JSON.stringify(input)
-    picker.disabled = saveDraft.disabled = reload.disabled = saving = true
+    picker.disabled = saveDraft.disabled = reload.disabled = remove.disabled = saving = true
     draftStatus.textContent = 'Salvando…'
     try {
       const result = await request('saveDraft', input)
@@ -327,12 +395,12 @@ export function createTeam({ roles, setup }) {
       if (error.message === 'conflict') {
         draftStatus.textContent = 'Essa equipe já existe ou mudou em outra janela. Confira a versão salva antes de continuar.'
       } else if (error.message === 'capacity') {
-        draftStatus.textContent = 'Limite de 64 equipes ou 256 KiB atingido. Reduza os campos ou edite uma equipe existente.'
+        draftStatus.textContent = 'Limite de 64 equipes ou 256 KiB atingido. Reduza os campos ou exclua um rascunho antigo.'
       } else {
         draftStatus.textContent = 'Não foi possível confirmar a gravação. Confira as equipes salvas e tente novamente.'
       }
     } finally {
-      saveDraft.disabled = reload.disabled = saving = false
+      saveDraft.disabled = reload.disabled = remove.disabled = saving = false
       if (form.isConnected) void loadDrafts()
     }
   }
@@ -350,12 +418,21 @@ export function createTeam({ roles, setup }) {
     $('identity').value = missing ? '' : registration(role, fields)
     $('selectIdentity').disabled = missing
     $('identityHint').textContent = ''
+    const lead = form.querySelector('[data-role="orchestrator"]').value
+    $('offer').hidden = missing || !labels.has(lead) || role.chave === 'orchestrator'
+    $('offerText').value = $('offer').hidden ? '' : creationRequest(role, fields)
+    $('offerHint').textContent = ''
   }
   pendingRole.onchange = identity
   $('selectIdentity').onclick = () => {
     $('identity').focus()
     $('identity').select()
     $('identityHint').textContent = 'Copie com ⌘C ou Ctrl+C.'
+  }
+  $('selectOffer').onclick = () => {
+    $('offerText').focus()
+    $('offerText').select()
+    $('offerHint').textContent = 'Copie com ⌘C ou Ctrl+C.'
   }
   $('includeAll').onclick = () => {
     for (const select of selectors) {
@@ -545,6 +622,7 @@ export function createTeam({ roles, setup }) {
       renderBindings(snapshot(form).selection)
     }
     lastCurrent = current
-    if (!saving && discard.hidden) void loadDrafts()
+    if (!saving && discard.hidden) return loadDrafts()
+    return refreshContext().then(() => false)
   }
 }

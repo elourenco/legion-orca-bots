@@ -5,6 +5,7 @@ import { createTeam } from './equipe.mjs'
 let profiles
 let updateTeam
 let bot = ''
+let unverifiedBot = ''
 let auto = true
 let closed = false
 let timer
@@ -91,11 +92,14 @@ function reconcile(data, stored) {
     $('bot').innerHTML = '<option value="">Escolher outro bot…</option>' +
       bots.map(b => `<option value="${esc(b.id)}">${esc(b.label || b.name)}</option>`).join('')
   }
-  const selected = stored?.bot ?? bot
+  $('inventoryWarning').hidden = !data.partial
+  const selected = stored?.bot || bot || unverifiedBot
+  unverifiedBot = ''
   const current = bots.find(row => row.id === selected)
   if (selected && !current) {
     resetBoard('', false)
-    remember()
+    if (data.unverifiedBotIds?.includes(selected)) unverifiedBot = selected
+    else remember()
   } else if (current) {
     if (bot !== selected) resetBoard(selected, false)
     else if (changed) {
@@ -103,7 +107,7 @@ function reconcile(data, stored) {
       $('initials').textContent = initials(current.name)
     }
   }
-  if (!$('team').hidden) updateTeam(profiles.bots, bot)
+  if (!$('team').hidden) return updateTeam(profiles.bots, bot)
 }
 
 async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
@@ -134,7 +138,9 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
         profiles ? null : orca.storage.get(key).catch(() => null),
       ])
       if (signal.aborted) return
-      reconcile(data, stored)
+      const teamUpdated = await reconcile(data, stored)
+      if (signal.aborted) return
+      if (teamUpdated === false || data.partial) failed = true
       snapshotId = data.snapshotId
       if (!active()) {
         if (!bot) retry = 0
@@ -212,6 +218,7 @@ function resetBoard(id, archived) {
 }
 
 function choose(id, archived = false) {
+  unverifiedBot = ''
   cancel()
   resetBoard(id, archived)
   void sync({ catalog: true })
@@ -253,7 +260,7 @@ $('refresh').onclick = () => void sync({ catalog: true, manual: true })
 $('live').onclick = () => {
   auto = state?.paged || !auto
   remember()
-  if (auto) void sync({ catalog: true })
+  if (auto) void sync({ catalog: true, manual: Boolean(state?.paged) })
   else schedule()
 }
 $('active').onclick = () => { if (closed) choose(bot) }

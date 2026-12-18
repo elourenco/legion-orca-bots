@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { registerDrafts } from '../plugin/drafts.mjs'
 
 function memory() {
@@ -72,6 +73,45 @@ test('concurrent duplicates, stale updates and unknown IDs conflict without over
   assert.deepEqual(await drafts(), [await winner, b])
 })
 
+test('workspace aliases identify one team while distinct workspaces remain independent', async () => {
+  const { saveDraft, drafts } = memory()
+  const home = homedir()
+  const a = team('A')
+  const saved = await saveDraft(a)
+  for (const workspace of [
+    home + '/Workspace', '~/./Workspace//', ' ' + home + '//Workspace/./ ',
+  ]) {
+    const alias = team(' a ')
+    alias.fields.workspace = workspace
+    await assert.rejects(saveDraft(alias), /^Error: conflict$/)
+  }
+
+  const aliasFields = { ...a.fields, workspace: home + '/Workspace/' }
+  const edited = await saveDraft({ ...saved, fields: aliasFields })
+  assert.equal(edited.id, saved.id)
+  assert.deepEqual(edited.fields, aliasFields)
+  const distinct = await saveDraft({ ...a, fields: { ...a.fields, workspace: '~/Other' } })
+  assert.deepEqual(await drafts(), [edited, distinct])
+})
+
+test('legacy duplicate teams remain readable and individually editable and removable', async () => {
+  const { data, saveDraft, deleteDraft, drafts, restart } = memory()
+  const a = await saveDraft(team('A'))
+  const [key] = data.keys()
+  const alias = { ...a, id: randomUUID(), fields: { ...a.fields, workspace: homedir() + '/Workspace' },
+    selection: { orchestrator: 'legacy-lead' } }
+  data.set(key, [a, alias])
+  assert.deepEqual(await restart().drafts(), [a, alias])
+  const b = await saveDraft(team('B'))
+  await assert.rejects(saveDraft({ ...team('A'), selection: {} }), /^Error: conflict$/)
+  await assert.rejects(saveDraft({ ...b, fields: a.fields }), /^Error: conflict$/)
+
+  const edited = await saveDraft({ ...alias, selection: { ...alias.selection, developer: null } })
+  assert.deepEqual(await drafts(), [a, edited, b])
+  assert.deepEqual(await deleteDraft({ id: a.id, revision: a.revision }), { deleted: true })
+  assert.deepEqual(await restart().drafts(), [edited, b])
+})
+
 test('invalid fields, revisions, oversized selections and duplicate bots never persist', async () => {
   const { saveDraft, data } = memory()
   const draft = team('A')
@@ -100,14 +140,18 @@ test('failed writes and corrupt reads preserve storage and release the queue', a
   assert.equal((await saveDraft(saved)).revision, 2)
 })
 
-test('at capacity an existing draft remains editable', async () => {
-  const { saveDraft, drafts } = memory()
+test('at capacity an existing draft remains editable and deletion frees only its slot', async () => {
+  const { saveDraft, deleteDraft, drafts } = memory()
   const rows = await Promise.all(Array.from({ length: 64 }, (_, i) => saveDraft(team(String(i)))))
   await assert.rejects(saveDraft(team('overflow')), /capacity/)
-  assert.equal((await saveDraft(rows[0])).revision, 2)
-  assert.equal((await drafts()).length, 64)
+  const updated = await saveDraft(rows[0])
+  assert.equal(updated.revision, 2)
+  const { id, revision } = rows[1]
+  await deleteDraft({ id, revision })
+  assert.deepEqual(await drafts(), [updated, ...rows.slice(2)])
+  const added = await saveDraft(team('overflow'))
+  assert.deepEqual(await drafts(), [updated, ...rows.slice(2), added])
 })
-
 
 test('capacity uses serialized UTF-8 bytes and refuses the write before the host does', async () => {
   const { host, saveDraft, drafts } = memory()
@@ -183,4 +227,76 @@ test('retries reconcile lost replies for creation and update without repeating a
   assert.equal(writes, 2)
   assert.deepEqual(await drafts(), [saved])
   await assert.rejects(saveDraft(created), /conflict/)
+})
+
+test('deleting a draft requires a valid ID and the current revision after queued saves', async () => {
+  const { saveDraft, deleteDraft, drafts } = memory()
+  const original = await saveDraft(team('A'))
+  const { id, revision } = original
+  for (const input of [
+    null, { id }, { id: '', revision }, { id, revision: 0 },
+    { id, revision: 1.5 }, { id, revision, selection: {} },
+  ]) await assert.rejects(deleteDraft(input), /^Error: setup$/)
+
+  const updated = saveDraft({ ...original, selection: { developer: null } })
+  await assert.rejects(deleteDraft({ id, revision }), /^Error: conflict$/)
+  const winner = await updated
+  assert.deepEqual(await drafts(), [winner])
+  const deletion = deleteDraft({ id, revision: winner.revision })
+  await assert.rejects(saveDraft(winner), /^Error: conflict$/)
+  assert.deepEqual(await deletion, { deleted: true })
+  assert.deepEqual(await drafts(), [])
+})
+
+test('canceling queued deletion or during storage read preserves the draft', async () => {
+  const { host, saveDraft, deleteDraft, drafts } = memory()
+  const saved = await saveDraft(team('A'))
+  const input = { id: saved.id, revision: saved.revision }
+  const first = new AbortController()
+  const queued = new AbortController()
+  const call = host.call
+  let reads = 0
+  host.call = async (method, params) => {
+    assert.equal(method, 'storage.get')
+    reads++
+    const result = await call(method, params)
+    first.abort()
+    queued.abort()
+    return result
+  }
+  const operations = [deleteDraft(input, first.signal), deleteDraft(input, queued.signal)]
+  await Promise.all(operations.map(operation => assert.rejects(operation, { name: 'AbortError' })))
+  assert.equal(reads, 1)
+  host.call = call
+  assert.deepEqual(await drafts(), [saved])
+  host.fail = true
+  await assert.rejects(deleteDraft(input), /^Error: unavailable$/)
+  host.fail = false
+  assert.deepEqual(await drafts(), [saved])
+  assert.deepEqual(await deleteDraft(input), { deleted: true })
+})
+
+test('replaying deletion after a lost reply and restart preserves a replacement with a new ID', async () => {
+  const { host, data, saveDraft, deleteDraft, restart } = memory()
+  const saved = await saveDraft(team('A'))
+  const untouched = await saveDraft(team('B'))
+  data.set('other-plugin-data', { preference: true })
+  const call = host.call
+  let writes = 0
+  host.call = async (method, params) => {
+    const result = await call(method, params)
+    if (method === 'storage.set' && ++writes === 1) throw new Error('response lost')
+    return result
+  }
+
+  const input = { id: saved.id, revision: saved.revision }
+  await assert.rejects(deleteDraft(input), /response lost/)
+  const restarted = restart()
+  assert.deepEqual(await restarted.deleteDraft(input), { deleted: true })
+  const replacement = await restarted.saveDraft(team('A'))
+  assert.notEqual(replacement.id, saved.id)
+  assert.deepEqual(await restarted.deleteDraft(input), { deleted: true })
+  assert.deepEqual(await restarted.drafts(), [untouched, replacement])
+  assert.deepEqual(data.get('other-plugin-data'), { preference: true })
+  assert.equal(writes, 2)
 })

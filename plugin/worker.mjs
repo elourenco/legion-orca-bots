@@ -59,22 +59,25 @@ export function registerHandlers(orca, { base, read } = {}) {
   handle('profiles', async (_, signal) => {
     snapshot = undefined
     const { bots: roles } = await reference
-    const bots = await registry(roles, { base, read, signal })
+    const inventory = await registry(roles, { base, read, signal })
+    const { version } = await manifest
+    signal?.throwIfAborted()
     // bot list also waits for paired hosts. Reuse this roster only for the
     // read-only item list and history in the same panel refresh.
     const snapshotId = randomUUID()
-    snapshot = { snapshotId, bots, readAt: Date.now() }
-    return { bots, roles, snapshotId, version: (await manifest).version, setup: process.platform !== 'win32' }
+    snapshot = { snapshotId, inventory, readAt: Date.now() }
+    return { ...inventory, roles, snapshotId, version, setup: process.platform !== 'win32' }
   })
 
   async function localBot(id, signal, snapshotId) {
+    signal?.throwIfAborted()
     if (typeof id !== 'string' || !id) throw new Error('context')
     const canReuse = snapshotId && snapshotId === snapshot?.snapshotId && Date.now() - snapshot.readAt < 12000
-    const bots = canReuse
-      ? snapshot.bots
+    const { bots, unverifiedBotIds } = canReuse
+      ? snapshot.inventory
       : await registry((await reference).bots, { base, read, wanted: id, signal })
     const bot = bots.find(row => row.id === id)
-    if (!bot) throw new Error('context')
+    if (!bot) throw new Error(unverifiedBotIds.includes(id) ? 'unavailable' : 'context')
     return bot
   }
 
@@ -89,11 +92,15 @@ export function registerHandlers(orca, { base, read } = {}) {
     preparing = true
     try {
       const { bots: roles } = await reference
-      const bindings = bindingsFor(roles, await registry(roles, { base, read, signal }), selection)
+      const { bots, unverifiedBotIds } = await registry(roles, { base, read, signal })
+      if (Object.values(selection).some(id => unverifiedBotIds.includes(id))) throw new Error('unavailable')
+      const bindings = bindingsFor(roles, bots, selection)
       const bytes = await pack({ config, bindings }, signal).catch(error => {
+        signal?.throwIfAborted()
         if (error.message === 'unavailable') throw new Error('setup')
         throw error
       })
+      signal?.throwIfAborted()
       const token = randomUUID()
       download = { bytes, token }
       clearTimeout(cleanup)
