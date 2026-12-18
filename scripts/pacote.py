@@ -19,7 +19,7 @@ else:
 FILES = (
     "README.md", "Referencia.html", "config.json", "instalar.py",
     "docs/instalacao.md", "docs/fluxo.html", "docs/assets/fluxo.svg",
-    "docs/assets/banner.svg", "skills/NOTICE.md", "scripts/sentry-leitura.mjs",
+    "docs/assets/legion-subagentes.svg", "skills/NOTICE.md", "scripts/sentry-leitura.mjs",
     "scripts/mcp-leitura.mjs", "scripts/researcher-leitura.mjs", "scripts/testar-painel.py",
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
     "skills/legion-orchestrator/rota.py", "skills/legion-orchestrator/diagnostico.md",
