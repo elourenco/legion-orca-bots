@@ -65,6 +65,10 @@ O Orca identifica o plugin como **Acesso total** porque o worker Node roda com o
 
 Para reverter só a interface, use a versão anterior em **Instalados**, quando disponível, ou reinstale uma tag compatível. A desinstalação não desfaz perfis já aplicados.
 
+O instalador registra a equipe e a pasta de cada bot alterado em `~/.orca/legion-managed.json`. Para mudar a equipe ou a pasta, confira os bots listados e digite `REATRIBUIR` antes de `APLICAR`. Em cadastros da versão 1 sem equipe registrada, a primeira alteração exige `VINCULAR`. Enter cancela. A verificação acontece no instalador mesmo se o rascunho tiver sido excluído.
+
+Na primeira gravação, o registro passa à versão 2 e preserva os hashes antigos. Use o instalador atualizado para mudanças posteriores. Instaladores anteriores recusam o novo formato. O backup contém o estado anterior. Para reverter a migração, restaure os arquivos e o registro em conjunto depois de conferir se houve alterações posteriores.
+
 O instalador personalizado usa trava entre instalações e verifica arquivos e cadastros novamente após a prévia. O backup e os destinos precisam compartilhar o mesmo sistema de arquivos, com suporte a hard links. Antes da gravação, o instalador informa a pasta `~/.orca/legion-backup-…`. Em erro tratado, tenta reverter o que gravou sem sobrescrever uma nova edição. Uma interrupção abrupta entre mover e publicar um arquivo pode deixar o destino ausente. Nesse caso, mantenha o Orca fechado.
 
 1. Leia `mudancas.json` no backup. Compare os hashes de antes e depois com os arquivos atuais. Preserve qualquer nova edição.

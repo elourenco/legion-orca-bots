@@ -53,8 +53,10 @@ class InstallerTest(unittest.TestCase):
             cwd=ROOT, env=self.env, capture_output=True, timeout=15,
         )
 
-    def build(self, group="Equipe"):
-        result = self.generate(self.request(group))
+    def build(self, group="Equipe", **changes):
+        request = self.request(group)
+        request["config"].update(changes)
+        result = self.generate(request)
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         self.assertEqual(result.stderr, b"")
         self.package.write_bytes(result.stdout)
@@ -174,11 +176,11 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(list(self.orca.glob("legion-backup-*")), [])
 
     def test_install_update_and_preserve_drift(self):
-        self.build("Primeiro")
+        self.build(pessoa="Primeiro")
         self.assert_installed(self.run_install(confirmation="APLICAR\n"))
         previous = self.soul.read_bytes()
         self.assertIn(b"Primeiro", previous)
-        self.build("Segundo")
+        self.build(pessoa="Segundo")
         updated = self.run_install(confirmation="APLICAR\n")
         self.assert_installed(updated)
         self.assertIn("atualização de cadastro com arquivos gerenciados", updated.stdout)
@@ -187,12 +189,77 @@ class InstallerTest(unittest.TestCase):
         backups = list(self.orca.glob(f"legion-backup-*/bots/{self.bot.name}/SOUL.md"))
         self.assertEqual([item.read_bytes() for item in backups], [previous])
         self.soul.write_bytes(b"Minha Alma")
-        self.build("Terceiro")
+        self.build(pessoa="Terceiro")
         preview = self.run_install(confirmation="\nAPLICAR\n")
         self.assertEqual(preview.returncode, 0, preview.stderr)
         self.assertIn("SOUL.md | preservar", preview.stdout)
         self.assertEqual(self.soul.read_bytes(), b"Minha Alma")
         self.assert_original_registry()
+
+    def test_bot_cannot_be_reassigned_by_applying_another_team_package(self):
+        self.build("Atlas")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        original = self.soul.read_bytes()
+        state = self.state.read_bytes()
+        backups = set(self.orca.glob("legion-backup-*"))
+        for group, workspace in (("Boreal", "~/codigo"), ("Atlas", "~/outro")):
+            self.build(group, workspace=workspace)
+            denied = self.run_install(confirmation="APLICAR\n")
+            self.assertEqual(denied.returncode, 0, denied.stderr)
+            self.assertIn("REATRIBUIR", denied.stdout)
+            self.assertEqual(self.soul.read_bytes(), original)
+            self.assertEqual(self.state.read_bytes(), state)
+            self.assertEqual(set(self.orca.glob("legion-backup-*")), backups)
+        self.build("Boreal")
+        self.assert_installed(self.run_install(confirmation="REATRIBUIR\nAPLICAR\n"))
+        self.assertIn(b"Boreal", self.soul.read_bytes())
+        self.assertEqual(json.loads(self.state.read_bytes())["equipes"][REGISTRY["id"]]["grupo"], "boreal")
+        self.assertIn("Nenhuma alteração", self.run_install().stdout)
+        self.assert_original_registry()
+
+    def test_legacy_bot_needs_explicit_adoption_on_change(self):
+        self.build("Atlas")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        state = json.loads(self.state.read_bytes())
+        previous = json.dumps({"versao": 1, "perfis": state["perfis"]}).encode()
+        self.state.write_bytes(previous)
+        self.assertIn("Nenhuma alteração", self.run_install().stdout)
+        self.build("Atlas", pessoa="Nova pessoa")
+        denied = self.run_install(confirmation="APLICAR\n")
+        self.assertIn("VINCULAR", denied.stdout)
+        self.assertNotIn(b"Nova pessoa", self.soul.read_bytes())
+        self.assertEqual(self.state.read_bytes(), previous)
+        self.assert_installed(self.run_install(confirmation="VINCULAR\nAPLICAR\n"))
+        self.assertEqual(json.loads(self.state.read_bytes())["versao"], 2)
+        self.assertIn(previous, [p.read_bytes() for p in self.orca.glob("legion-backup-*/estado-anterior.json")])
+        self.assertIn(b"Nova pessoa", self.soul.read_bytes())
+
+    def test_team_transfer_and_migration_restore_previous_state_on_publication_failure(self):
+        self.build("Atlas")
+        self.assert_installed(self.run_install(confirmation="APLICAR\n"))
+        original = self.soul.read_bytes()
+        self.build("Boreal")
+        module = self.load_installer()
+        publish = module.publish
+
+        def fail_state(source_fd, source, target_fd, target):
+            if target == Path(module.STATE) and str(source).endswith(".tmp"):
+                raise OSError("simulated state publication failure")
+            publish(source_fd, source, target_fd, target)
+
+        for token in ("REATRIBUIR", "VINCULAR"):
+            with self.subTest(token=token):
+                if token == "VINCULAR":
+                    hashes = json.loads(self.state.read_bytes())["perfis"]
+                    self.state.write_text(json.dumps({"versao": 1, "perfis": hashes}), encoding="utf-8")
+                previous = self.state.read_bytes()
+                answers = iter([token, "APLICAR"])
+                with patch.object(module, "publish", side_effect=fail_state):
+                    with self.assertRaisesRegex(module.InstallError, "Alterações revertidas"):
+                        self.run_in_process(module, lambda _: next(answers))
+                self.assertEqual(self.state.read_bytes(), previous)
+                self.assertEqual(self.soul.read_bytes(), original)
+                self.assert_original_registry()
 
     def test_existing_conflict_requires_explicit_individual_replacement(self):
         self.build()
@@ -356,10 +423,10 @@ class InstallerTest(unittest.TestCase):
         self.assert_original_registry()
 
     def test_concurrent_replace_right_before_install_rename_is_preserved(self):
-        self.build("Antes")
+        self.build(pessoa="Antes")
         self.assert_installed(self.run_install(confirmation="APLICAR\n"))
         prior_state = self.state.read_bytes()
-        self.build("Depois")
+        self.build(pessoa="Depois")
         module = self.load_installer()
         original_rename = module.os.rename
         external = self.bot / "externo.tmp"
@@ -404,10 +471,10 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual([item.read_bytes() for item in saved], [self.soul.read_bytes()])
 
     def test_concurrent_creation_after_capture_does_not_overwrite_either_version(self):
-        self.build("Antes")
+        self.build(pessoa="Antes")
         self.assert_installed(self.run_install(confirmation="APLICAR\n"))
         initial = self.soul.read_bytes()
-        self.build("Depois")
+        self.build(pessoa="Depois")
         module = self.load_installer()
         original_publish = module.publish
         bot_inode = self.bot.stat().st_ino
@@ -426,10 +493,10 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual([item.read_bytes() for item in saved], [initial])
 
     def test_rollback_restores_displaced_inode(self):
-        self.build("Antes")
+        self.build(pessoa="Antes")
         self.assert_installed(self.run_install(confirmation="APLICAR\n"))
         original_inode = self.soul.stat().st_ino
-        self.build("Depois")
+        self.build(pessoa="Depois")
         module = self.load_installer()
         original_put = module.put_file
 
@@ -450,11 +517,11 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.soul.stat().st_ino, original_inode)
 
     def test_abrupt_exit_after_rename_leaves_recovery_files(self):
-        self.build("Antes")
+        self.build(pessoa="Antes")
         self.assert_installed(self.run_install(confirmation="APLICAR\n"))
         before = self.soul.read_bytes()
         state = self.state.read_bytes()
-        self.build("Depois")
+        self.build(pessoa="Depois")
         command = """
 import importlib.util
 import os

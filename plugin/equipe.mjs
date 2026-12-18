@@ -119,6 +119,7 @@ export function createTeam({ roles, setup }) {
         ${roles.map(profile).join('')}
       </fieldset>
       <fieldset><legend>3. Revise e instale</legend>
+        <p class="warning" id="otherTeam" hidden></p>
         <div id="teamPreview" class="hint" aria-live="polite"></div>
         <p class="hint">No Orca, abra Bots → grupo e confira Membros e Respostas. Defina o Lead como respondente padrão.</p>
         <button type="button" id="checkProjects" class="link">Conferir projetos no Orca</button>
@@ -160,7 +161,6 @@ export function createTeam({ roles, setup }) {
   let dirty = false
   let target
   let deletion
-  let lastCurrent
   const reload = $('reloadDraft')
   const resume = $('resumeDraft')
   const pendingRole = $('pendingRole')
@@ -190,7 +190,7 @@ export function createTeam({ roles, setup }) {
     invalidate()
   }
 
-  function openDraft(draft, active) {
+  function openDraft(draft) {
     form.reset()
     resume.hidden = true
     contextRequest?.abort()
@@ -204,8 +204,7 @@ export function createTeam({ roles, setup }) {
     draftStatus.textContent = ''
     reload.hidden = true
     dirty = false
-    const initial = active?.role ? { [active.role]: active.id } : { orchestrator: null }
-    renderBindings(draft?.selection ?? initial)
+    renderBindings(draft?.selection ?? { orchestrator: null })
     if (draft) void refreshContext()
   }
 
@@ -216,6 +215,7 @@ export function createTeam({ roles, setup }) {
       picker.add(new Option(entry.fields.grupo + ' · ' + entry.fields.workspace, entry.id))
     }
     picker.value = form.dataset.id
+    checkAssignments()
     picker.disabled = !list.length || !discard.hidden
     const latest = list.find(entry => entry.id === form.dataset.id)
     remove.hidden = !latest
@@ -461,6 +461,19 @@ export function createTeam({ roles, setup }) {
     }
   }
 
+  function checkAssignments() {
+    const { selection, id } = snapshot(form)
+    const chosen = new Set(Object.values(selection).filter(Boolean))
+    const shared = drafts.filter(draft => draft.id !== id &&
+      Object.values(draft.selection).some(value => chosen.has(value)))
+    const warning = $('otherTeam')
+    warning.hidden = !shared.length
+    warning.textContent = shared.length
+      ? 'Há bots selecionados em outros rascunhos. Confira os vínculos antes de instalar · ' +
+        shared.map(draft => draft.fields.grupo).join(', ')
+      : ''
+  }
+
   function invalidate() {
     generation++
     bytes = undefined
@@ -480,6 +493,7 @@ export function createTeam({ roles, setup }) {
       check.disabled = !fields.workspace || !fields.ui
     }
     form.elements.repos.setCustomValidity(group && !hasExtra(fields) ? 'Informe outro repositório para o grupo.' : '')
+    checkAssignments()
     const entries = Object.entries(selection)
     const previousRole = pendingRole.value
     const unbound = roles.filter(role => selection[role.chave] === null)
@@ -607,7 +621,7 @@ export function createTeam({ roles, setup }) {
 
   // Keep the same form while worker requests are pending. Only the roster
   // changes on refresh, and an unavailable ID is never rebound by name.
-  return function update(next, current) {
+  return function update(next) {
     const changed = bots !== next
     if (changed) {
       reviewKey = undefined
@@ -615,13 +629,8 @@ export function createTeam({ roles, setup }) {
     }
     bots = next
     if (changed) labels = new Map(bots.map(bot => [bot.id, bot.label || bot.name]))
-    const fresh = !form.dataset.id && !dirty && !saving
-    if (fresh && lastCurrent !== current) {
-      openDraft(null, bots.find(bot => bot.id === current))
-    } else if (changed) {
-      renderBindings(snapshot(form).selection)
-    }
-    lastCurrent = current
+    if (!form.dataset.revision) openDraft(null)
+    else if (changed) renderBindings(snapshot(form).selection)
     if (!saving && discard.hidden) return loadDrafts()
     return refreshContext().then(() => false)
   }

@@ -12,4 +12,4 @@ Nos itens de grupo, abra a sala coletiva em Bots. O atalho de conversa individua
 
 ### Como atualizar
 
-Em Plugins, revise a nova permissão `workspace:read` para identificar o workspace ativo e acompanhar trocas de projeto. Após atualizar o Legion, clique em Atualizar no Fluxo. Confira os bots locais e revise os vínculos de cada equipe. A atualização do painel preserva os perfis existentes. Para aplicar novos perfis, gere o instalador e confira a prévia antes de confirmar.
+Em Plugins, revise a nova permissão `workspace:read` para identificar o workspace ativo e acompanhar trocas de projeto. Após atualizar o Legion, clique em Atualizar no Fluxo. Confira os bots locais e revise os vínculos de cada equipe. A atualização do painel preserva os perfis existentes. Gere um instalador novo para aplicar perfis. Ele passa o registro local de arquivos para a versão 2 ao gravar, com backup. Confira o vínculo antes de digitar VINCULAR para um cadastro anterior ou REATRIBUIR para uma troca de equipe. Os instaladores antigos recusam o novo registro.

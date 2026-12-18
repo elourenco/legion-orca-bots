@@ -148,15 +148,23 @@ def find_targets(bots, profiles):
 def read_state(orca):
     before = get_file(orca, Path(STATE))
     if before is None:
-        return before, {}
+        return before, {}, {}
     try:
         state = json.loads(before.content)
         profiles = state["perfis"]
-        if state["versao"] == 1 and isinstance(profiles, dict):
+        if state["versao"] in (1, 2) and isinstance(profiles, dict):
             for by_id in profiles.values():
                 if not isinstance(by_id, dict) or not all(isinstance(files, dict) for files in by_id.values()):
                     raise ValueError
-            return before, profiles
+            teams = state["equipes"] if state["versao"] == 2 else {}
+            if not isinstance(teams, dict):
+                raise ValueError
+            for team in teams.values():
+                if not isinstance(team, dict) or not all(
+                    isinstance(team.get(key), str) and team[key].strip() for key in ("grupo", "workspace")
+                ):
+                    raise ValueError
+            return before, profiles, teams
     except (ValueError, TypeError, KeyError):
         pass
     raise InstallError("Registro Legion incompatível. Confira ~/.orca/legion-managed.json antes de reinstalar.")
@@ -356,8 +364,42 @@ def report_preserved(preserved):
         print(f"{role} · Arquivos locais mantidos {count}{details}.")
 
 
-def apply(home, orca, bots, targets, folders, profiles, content):
-    previous_state, state = read_state(orca)
+def team_identity(context):
+    return {
+        "grupo": context["grupo"].strip().lower(),
+        "workspace": os.path.normpath(context["workspace"]),
+    }
+
+
+def confirm_team(selected, profiles, state, teams, destination):
+    # A hash proves which file was installed, not which team may replace it.
+    managed = {bot_id for by_id in state.values() for bot_id in by_id}
+    transfers = []
+    legacy = []
+    for role in dict.fromkeys(change.role for change in selected):
+        profile = profiles[role]
+        bot_id = profile["id"]
+        owner = teams.get(bot_id)
+        if owner is not None and owner != destination:
+            transfers.append(f"{profile['name']} ({role}) · {owner['grupo']} em {owner['workspace']}")
+        elif owner is None and bot_id in managed:
+            legacy.append(f"{profile['name']} ({role})")
+    if not transfers and not legacy:
+        return True
+    if transfers:
+        print("Bots gerenciados por outra equipe")
+        print(*transfers, sep="\n")
+    if legacy:
+        print("Bots com registro anterior sem equipe identificada")
+        print(*legacy, sep="\n")
+    print(f"Equipe de destino · {destination['grupo']} em {destination['workspace']}")
+    token = "REATRIBUIR" if transfers else "VINCULAR"
+    return input(f"Digite {token} para associar esses bots à equipe de destino. Enter cancela. ").strip() == token
+
+
+def apply(home, orca, bots, targets, folders, profiles, content, context):
+    previous_state, state, teams = read_state(orca)
+    destination = team_identity(context)
     changes = plan(folders, profiles, state, content)
     for role, profile in profiles.items():
         folder = json.dumps(targets[role].directory, ensure_ascii=False)
@@ -372,6 +414,9 @@ def apply(home, orca, bots, targets, folders, profiles, content):
     if not selected:
         print("Nenhuma alteração aplicada.")
         report_preserved(preserved)
+        return
+    if not confirm_team(selected, profiles, state, teams, destination):
+        print("Instalação cancelada. Vínculos e arquivos preservados.")
         return
     print(f"Gravar {len(selected)} · Preservar {len(preserved)}")
     if input("Com o Orca fechado, digite APLICAR para gravar e conferir. Enter cancela. ").strip() != "APLICAR":
@@ -407,7 +452,9 @@ def apply(home, orca, bots, targets, folders, profiles, content):
             for item in applied:
                 if not matches_after_move(get_file(item.parent, item.path), item.installed):
                     raise InstallError(f"Arquivo alterado durante a aplicação em {item.path}.")
-            data = json.dumps({"versao": 1, "perfis": state}, sort_keys=True).encode()
+            for change in selected:
+                teams[profiles[change.role]["id"]] = destination
+            data = json.dumps({"versao": 2, "perfis": state, "equipes": teams}, sort_keys=True).encode()
             put_file(
                 orca, Path(STATE), previous_state, data, 0o600, False, applied,
                 backup=archive, recovery_path=Path(STATE),
@@ -473,7 +520,7 @@ def main():
                         if identity(os.fstat(folder)) != target.identity:
                             raise InstallError("O cadastro mudou. Abra o instalador novamente.")
                         folders[role] = folder
-                    apply(home, orca, bots, targets, folders, profiles, content)
+                    apply(home, orca, bots, targets, folders, profiles, content, context)
     finally:
         os.close(home)
     return 0

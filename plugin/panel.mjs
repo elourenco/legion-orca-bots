@@ -107,7 +107,7 @@ function reconcile(data, stored) {
       $('initials').textContent = initials(current.name)
     }
   }
-  if (!$('team').hidden) return updateTeam(profiles.bots, bot)
+  if (!$('team').hidden) return updateTeam(profiles.bots)
 }
 
 async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
@@ -234,7 +234,7 @@ function view(showTeam) {
   pressed('teamTab', showTeam)
   if (showTeam) {
     updateTeam ??= createTeam(profiles)
-    updateTeam(profiles.bots, bot)
+    updateTeam(profiles.bots)
     readiness('loading')
   } else {
     void sync({ catalog: true })
