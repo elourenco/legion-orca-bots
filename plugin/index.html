@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Legion</title>
   <link rel="stylesheet" href="./legion.css">
+  <link rel="stylesheet" href="./desk.css">
+  <link rel="stylesheet" href="./profiles.css">
+  <link rel="stylesheet" href="./routes.css">
+  <link rel="stylesheet" href="./domain-editor.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -23,15 +27,24 @@
       <button id="teamTab" aria-pressed="false" disabled>Equipe</button>
       <button id="settingsTab" aria-pressed="false">Configuração</button>
     </nav>
+    <button class="icon" id="expanded" aria-label="Visão ampliada" aria-pressed="false" title="Visão ampliada">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M8 20H4v-4m12 4h4v-4"/></svg>
+    </button>
     <button class="icon" id="refresh" title="Atualizar" aria-label="Atualizar">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg>
     </button>
   </header>
   <div id="refreshFeedback" role="status" aria-atomic="true"></div>
   <main>
+    <p class="hint" id="wideHelp" hidden>Para abrir em uma aba central, escolha <b>+ → Legion · Visão ampliada</b> no workspace. Não é preciso salvar o arquivo.</p>
+    <p id="platformFeedback" role="status" hidden></p>
     <p id="inventoryWarning" class="warning" role="status" hidden>Leitura parcial dos cadastros. Confira os arquivos locais e clique em Atualizar. Só os bots confirmados estão disponíveis.</p>
     <div id="notice" role="alert" hidden></div>
     <section id="flow" data-state="loading" aria-busy="true" aria-label="Carregando o fluxo">
+      <select id="domainPicker" aria-label="Domínio acompanhado" hidden></select>
+      <div id="deliveries"><p class="hint" role="status">Lendo domínios…</p></div>
+      <details id="legacy">
+      <summary>Itens dos bots locais</summary>
       <div id="intro"><p class="hint" role="status">Lendo os perfis locais…</p></div>
       <div id="board" hidden>
         <div class="scope">
@@ -47,6 +60,7 @@
         <div id="items"></div>
         <footer><span id="fresh" role="status"></span><span id="version"></span></footer>
       </div>
+      </details>
     </section>
     <section id="team" aria-label="Configuração da equipe" hidden></section>
     <section id="settings" aria-labelledby="settingsTitle" hidden>
@@ -81,6 +95,7 @@
         <button id="defaults" class="link" disabled>Restaurar padrões</button>
         <small id="saveFeedback" role="status"></small>
       </div>
+      <div id="domainSettingsRoot"></div>
     </section>
   </main>
   <script type="module" src="./panel.mjs"></script>

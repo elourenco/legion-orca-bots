@@ -1,0 +1,123 @@
+.legion-profiles { display: grid; gap: 14px; container-type: inline-size; }
+.legion-profiles .lp-switcher { gap: 3px; }
+.legion-profiles .lp-switcher button { border-color: transparent; }
+.legion-profiles .lp-notice:empty { display: none; }
+.legion-profiles .lp-notice {
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r);
+  background: var(--soft); white-space: pre-line; font-size: 12px;
+}
+.legion-profiles .lp-notice.lp-good { border-color: var(--sea); background: var(--tint); }
+.legion-profiles .lp-notice.lp-warn { border-color: var(--amber); }
+.legion-profiles .lp-stage[aria-busy=true] { opacity: .78; }
+.legion-profiles .lp-workspace { display: grid; gap: 14px; align-items: start; }
+.legion-profiles .lp-roster, .legion-profiles .lp-editor, .legion-profiles .lp-skill-detail {
+  border: 1px solid var(--border); border-radius: calc(var(--r) + 4px);
+  background: var(--panel); color: var(--orca-card-foreground, var(--fg));
+}
+.legion-profiles .lp-roster-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.legion-profiles .lp-roster > .lp-roster-head { padding: 11px 12px; }
+.legion-profiles .lp-roster-compact { padding: 0 12px 11px; }
+.legion-profiles .lp-profile-list { display: none; overflow: auto; border-top: 1px solid var(--border); }
+.legion-profiles .lp-button { border: 1px solid var(--border); font-size: 12px; font-weight: 550; }
+.legion-profiles .lp-button.lp-strong { background: var(--sea); color: var(--bg); border-color: var(--sea); }
+.legion-profiles .lp-button.lp-strong:not(:disabled):hover {
+  background: color-mix(in srgb, var(--sea) 85%, var(--fg)); color: var(--bg);
+}
+.legion-profiles .lp-button.lp-link { border-color: transparent; padding-inline: 0; color: var(--sea); }
+.legion-profiles .lp-person {
+  width: 100%; min-height: 47px; justify-content: start; text-align: start;
+  padding: 7px 10px; border: 1px solid transparent; border-radius: 0;
+}
+.legion-profiles .lp-person[aria-pressed=true] { background: var(--tint); border-inline-start: 2px solid var(--sea); }
+.legion-profiles .lp-person:focus-visible, .legion-profiles .lp-catalog-row:focus-visible { outline-offset: -3px; }
+.legion-profiles .lp-person-text { display: grid; gap: 1px; margin-right: auto; }
+.legion-profiles .lp-person-text small { font-size: 11px; }
+.legion-profiles .lp-avatar {
+  width: 30px; height: 30px; display: grid; place-items: center; flex: none;
+  overflow: hidden; border-radius: var(--r); background: var(--tint); color: var(--sea);
+  font: 650 11px/1 var(--mono);
+}
+.legion-profiles .lp-avatar-lg { width: 42px; height: 42px; font-size: 15px; }
+.legion-profiles .lp-tag {
+  border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px;
+  font-size: 11px; font-weight: 520; color: var(--muted); width: fit-content;
+}
+.legion-profiles .lp-tag.lp-good { border-color: transparent; color: var(--sea); background: var(--tint); }
+.legion-profiles .lp-tag.lp-draft { border-color: transparent; color: var(--amber); background: var(--soft); }
+.legion-profiles .lp-editor { display: grid; gap: 12px; padding: clamp(11px, 3cqi, 18px); }
+.legion-profiles .lp-editor-header { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+.legion-profiles .lp-editor-header h2 { font-size: 17px; }
+.legion-profiles .lp-meta { display: flex; gap: 3px 9px; align-items: baseline; flex-wrap: wrap; }
+.legion-profiles .lp-meta code { color: var(--sea); font-size: 11px; }
+.legion-profiles .lp-edit-state { font-size: 11px; }
+.legion-profiles .lp-block { display: grid; gap: 9px; border-top: 1px solid var(--border); padding-top: 10px; }
+.legion-profiles .lp-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); gap: 8px 10px;
+  align-items: start;
+}
+.legion-profiles .lp-field { display: grid; gap: 4px; align-content: start; font-size: 12px; font-weight: 570; }
+.legion-profiles .lp-field > .lp-hint { font-weight: 400; }
+.legion-profiles .lp-control {
+  display: block; width: 100%; margin: 0; padding: 6px 8px; min-height: 32px;
+  border: 1px solid var(--orca-input, var(--border)); border-radius: var(--r);
+  color: var(--orca-card-foreground, var(--fg)); background: var(--panel); font: inherit; font-weight: 400;
+}
+.legion-profiles textarea.lp-control { min-height: 64px; resize: vertical; font: 11.5px/1.55 var(--mono); }
+.legion-profiles .lp-hint { color: var(--muted); font-size: 12px; }
+.legion-profiles .lp-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.legion-profiles .lp-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.legion-profiles .lp-fold { border: 1px solid var(--border); border-radius: var(--r); }
+.legion-profiles .lp-fold > summary { padding: 8px 10px; }
+.legion-profiles .lp-fold-body { border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 8px; }
+.legion-profiles .lp-check { display: flex; align-items: baseline; gap: 7px; font-size: 12px; cursor: pointer; }
+.legion-profiles .lp-check input { accent-color: var(--sea); width: 14px; height: 14px; flex: none; margin: 0; align-self: center; }
+.legion-profiles .lp-choices {
+  padding: 8px; border: 1px solid var(--border); border-radius: var(--r); max-height: 176px;
+  overflow: auto; display: grid; gap: 7px; align-content: start;
+}
+.legion-profiles .lp-alternative { display: grid; gap: 6px; align-items: start; justify-items: start; padding-bottom: 8px; }
+.legion-profiles .lp-alternative > .lp-grid { width: 100%; }
+.legion-profiles .lp-history-change, .legion-profiles .lp-library, .legion-profiles .lp-integrations,
+.legion-profiles .lp-import-review { display: grid; gap: 10px; }
+.legion-profiles .lp-history-change:empty, .legion-profiles .lp-skill-panel:empty { display: none; }
+.legion-profiles .lp-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 6px; }
+.legion-profiles .lp-diff-pane {
+  border: 1px solid var(--border); border-left: 2px solid var(--sea);
+  border-radius: var(--r); padding: 7px; font-size: 12px; background: var(--bg);
+}
+.legion-profiles .lp-diff-pane.lp-minus { border-left-color: var(--amber); }
+.legion-profiles .lp-diff pre, .legion-profiles .lp-markdown {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto;
+  font: 11.5px/1.6 var(--mono); margin: 6px 0 0;
+}
+.legion-profiles .lp-markdown { padding: 10px; border-radius: var(--r); background: var(--soft); }
+.legion-profiles .lp-catalog { display: grid; gap: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
+.legion-profiles .lp-catalog > p { padding: 10px; }
+.legion-profiles .lp-catalog-row {
+  border: 0; border-radius: 0; padding: 8px 10px; text-align: start; min-height: 44px; justify-content: space-between;
+}
+.legion-profiles .lp-catalog-row + .lp-catalog-row { border-top: 1px solid var(--border); }
+.legion-profiles .lp-catalog-row[aria-pressed=true] { background: var(--tint); box-shadow: inset 2px 0 var(--sea); }
+.legion-profiles .lp-catalog-title { display: grid; }
+.legion-profiles .lp-catalog-title small { font-size: 11px; font-weight: 400; }
+.legion-profiles .lp-skill-detail { padding: 12px; display: grid; gap: 8px; }
+.legion-profiles .lp-integrations > .lp-field { max-width: 24rem; }
+.legion-profiles .lp-matrix-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r); }
+.legion-profiles .lp-matrix { width: 100%; border-collapse: collapse; table-layout: auto; background: var(--panel); }
+.legion-profiles .lp-matrix caption { text-align: left; padding: 8px 10px; font-weight: 600; }
+.legion-profiles .lp-matrix th, .legion-profiles .lp-matrix td {
+  padding: 8px 10px; border-top: 1px solid var(--border); vertical-align: top; text-align: start;
+  min-width: 92px; font-size: 12px;
+}
+.legion-profiles .lp-matrix th[scope=row] { min-width: 120px; max-width: 210px; }
+.legion-profiles .lp-matrix :is(th, td):nth-child(3) { min-width: 110px; }
+.legion-profiles .lp-matrix th[scope=col] { background: var(--soft); }
+.legion-profiles .lp-matrix .lp-matrix-mark { color: var(--muted); font-size: 11px; }
+.legion-profiles .lp-probe { display: grid; justify-items: start; gap: 4px; }
+@container (min-width: 640px) {
+  .legion-profiles .lp-workspace { grid-template-columns: minmax(190px, 1fr) minmax(380px, 2fr); }
+  .legion-profiles .lp-roster-compact { display: none; }
+  .legion-profiles .lp-profile-list { display: block; max-height: min(70vh, 540px); }
+}

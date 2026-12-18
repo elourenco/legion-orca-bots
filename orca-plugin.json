@@ -2,9 +2,9 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "license": "MIT",
-  "description": "Acompanhe entregas e decisões dos bots no Orca. Veja frentes e pareceres por revisão e prepare sua equipe Legion.",
+  "description": "Coordene entregas com um Legion por domínio. Configure subagentes, edite rotas e acompanhe decisões, sessões e evidências no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
   "icon": "plugin/icone.png",
   "cover": {
@@ -18,12 +18,25 @@
       "caption": "Veja a revisão de cada parecer, o tempo por estado e os perfis da equipe. Dados fictícios."
     }
   ],
-  "engines": { "orca": ">=1.4.312" },
+  "engines": { "orca": ">=1.4.313" },
   "execution": "trusted-worker",
   "main": "plugin/worker.mjs",
   "pluginApi": 1,
-  "capabilities": [{ "kind": "storage:own" }, { "kind": "workspace:read" }],
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "workspace:read" }, { "kind": "notifications:show" }],
   "contributes": {
+    "events": [{ "on": "workspace.changed" }],
+    "commands": [
+      { "id": "flow", "title": "Legion · Abrir fluxo" },
+      { "id": "new", "title": "Legion · Nova entrega" },
+      { "id": "decisions", "title": "Legion · Abrir decisões" },
+      { "id": "status", "title": "Legion · Consultar estado" }
+    ],
+    "statusBarItems": [{ "id": "flow", "text": "Legion", "command": "decisions", "icon": "activity", "tooltip": "Abrir decisões do Legion" }],
+    "customEditors": [{
+      "id": "legion-desk", "title": "Legion", "extensions": [".legion"],
+      "entry": "plugin/index.html", "frame": "isolated"
+    }],
+    "newFiles": [{ "id": "legion-desk", "title": "Legion · Visão ampliada", "extension": ".legion" }],
     "panels": [{
       "id": "legion",
       "title": "Legion",

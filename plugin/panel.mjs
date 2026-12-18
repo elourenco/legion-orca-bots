@@ -1,10 +1,9 @@
 import { $, esc, initials, time, errorMessage, request, refreshFeedback } from './ui.mjs'
 import { intro, renderBoard, milestones } from './flow.mjs'
-import { createTeam } from './equipe.mjs'
+import { shell } from './shell.mjs'
 import { preferences, refreshDelay, initialActivity } from './preferences.mjs'
 
 let profiles
-let updateTeam
 let bot = ''
 let unverifiedBot = ''
 let prefs = preferences()
@@ -15,7 +14,7 @@ let retry = 0
 let state
 let saved = Promise.resolve()
 const key = 'view-v1'
-const active = () => !$('flow').hidden && !document.hidden && Boolean(profiles && bot)
+const active = () => !$('flow').hidden && !document.hidden && $('legacy').open && Boolean(profiles && bot)
 const pressed = (id, value) => $(id).setAttribute('aria-pressed', String(value))
 
 function notice(message = '') {
@@ -83,7 +82,11 @@ function schedule() {
     `Pausar consultas automáticas a cada ${prefs.interval} segundos` : `Ativar consultas a cada ${prefs.interval} segundos`
   $('live').disabled = closed
   if (document.hidden || $('flow').hidden || pending) return
-  if (live) timer = setTimeout(() => sync({ catalog: true }), delay)
+  if (live) timer = setTimeout(() => {
+    desk.update()
+    if ($('legacy').open) void sync({ catalog: true })
+    else schedule()
+  }, delay)
 }
 
 function readiness(state) {
@@ -148,7 +151,7 @@ function reconcile(data) {
       $('initials').textContent = initials(current.name)
     }
   }
-  if (!$('team').hidden) return updateTeam(profiles.bots)
+  desk.setBots(profiles.bots)
 }
 
 async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
@@ -275,12 +278,11 @@ function view(tab) {
     $(id).hidden = id !== tab
     pressed(id + 'Tab', id === tab)
   }
-  if (tab === 'team') {
-    updateTeam ??= createTeam(profiles)
-    updateTeam(profiles.bots)
-    readiness('loading')
-  } else if (tab === 'flow') {
-    void sync({ catalog: true })
+  if (tab === 'team') desk.showTeam()
+  if (tab === 'flow') {
+    desk.update()
+    if ($('legacy').open || !profiles) void sync({ catalog:true })
+    else schedule()
   }
   window.scrollTo(0, 0)
 }
@@ -291,7 +293,10 @@ $('settingsTab').onclick = () => view('settings')
 $('autoRefresh').onchange = event => changePreferences({ ...prefs, auto: event.target.checked })
 $('interval').onchange = event => changePreferences({ ...prefs, interval: Number(event.target.value) })
 $('activity').onchange = event => changePreferences({ ...prefs, activity: event.target.value })
-$('defaults').onclick = () => changePreferences(preferences())
+$('defaults').onclick = () => {
+  changePreferences(preferences())
+  desk.reset()
+}
 $('intro').onclick = event => {
   const button = event.target.closest('button')
   if (button?.id === 'setupLink') view('team')
@@ -304,7 +309,10 @@ $('bot').onchange = event => {
   choose(event.target.value)
   remember()
 }
-$('refresh').onclick = () => void sync({ catalog: true, manual: true })
+$('refresh').onclick = () => {
+  void desk.refresh().catch(error=>desk.feedback(errorMessage(error),true))
+  void sync({ catalog: true, manual: true })
+}
 $('live').onclick = () => {
   changePreferences({ ...prefs, auto: state?.paged || !prefs.auto })
   if (prefs.auto) void sync({ catalog: true, manual: Boolean(state?.paged) })
@@ -337,10 +345,18 @@ $('items').onclick = async event => {
   }
 }
 const restored = restore()
+const desk = shell({view,preferences:()=>prefs,legacy(open) {
+  if (open) void sync({catalog:true})
+  else { cancel(); schedule() }
+}})
+desk.ready.then(()=>{ $('teamTab').disabled=false })
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) cancel()
-  else if ($('settings').hidden) void sync({ catalog: true })
+  else if ($('settings').hidden) {
+    desk.update()
+    void sync({ catalog: true })
+  }
 })
 window.addEventListener('pagehide', cancel)
 void sync({ catalog: true })

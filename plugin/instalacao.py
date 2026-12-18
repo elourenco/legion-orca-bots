@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
+from hmac import compare_digest
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ from zipfile import ZipFile
 STATE = "legion-managed.json"
 SOUL = Path("SOUL.md")
 MAX_FILE = 16 * 1024 * 1024
+MAX_PREVIEW_TEXT = 256 * 1024
 
 
 class InstallError(Exception):
@@ -115,6 +117,17 @@ def get_file(parent, path):
                 return Snapshot(identity(before), stat.S_IMODE(before.st_mode), stamp(before), content)
     except FileNotFoundError:
         return None
+
+
+def version(snapshot):
+    if snapshot is None:
+        return None
+    return {
+        "identity": snapshot.identity,
+        "mode": snapshot.mode,
+        "stamp": snapshot.changed,
+        "hash": digest(snapshot.content),
+    }
 
 
 def find_targets(bots, profiles):
@@ -365,13 +378,16 @@ def report_preserved(preserved):
 
 
 def team_identity(context):
-    return {
+    team = {
         "grupo": context["grupo"].strip().lower(),
         "workspace": os.path.normpath(context["workspace"]),
     }
+    if "dominio" in context:
+        team["dominio"] = context["dominio"]
+    return team
 
 
-def confirm_team(selected, profiles, state, teams, destination):
+def team_changes(selected, profiles, state, teams, destination):
     # A hash proves which file was installed, not which team may replace it.
     managed = {bot_id for by_id in state.values() for bot_id in by_id}
     transfers = []
@@ -384,6 +400,11 @@ def confirm_team(selected, profiles, state, teams, destination):
             transfers.append(f"{profile['name']} ({role}) · {owner['grupo']} em {owner['workspace']}")
         elif owner is None and bot_id in managed:
             legacy.append(f"{profile['name']} ({role})")
+    return transfers, legacy
+
+
+def confirm_team(selected, profiles, state, teams, destination):
+    transfers, legacy = team_changes(selected, profiles, state, teams, destination)
     if not transfers and not legacy:
         return True
     if transfers:
@@ -397,29 +418,87 @@ def confirm_team(selected, profiles, state, teams, destination):
     return input(f"Digite {token} para associar esses bots à equipe de destino. Enter cancela. ").strip() == token
 
 
-def apply(home, orca, bots, targets, folders, profiles, content, context):
+def preview_text(content):
+    if content is None or len(content) > MAX_PREVIEW_TEXT:
+        return None
+    return content.decode("utf-8", errors="replace")
+
+
+def domain_preview(previous, state, teams, destination, changes, targets, profiles, text=False):
+    fingerprints = {
+        "state": version(previous),
+        "destination": destination,
+        "targets": {role: [target.directory, target.identity, version(target.registry)]
+                    for role, target in targets.items()},
+        "changes": [(change.role, change.path.as_posix(), change.status, version(change.before), digest(change.content))
+                    for change in changes],
+    }
+    preview_hash = digest(json.dumps(fingerprints, sort_keys=True, separators=(",", ":")).encode())
+    statuses = {"criar": "create", "atualizar": "update", "igual": "same", "preservar": "conflict"}
+    rows = []
+    for change in changes:
+        row = {"path": change.path.as_posix(), "status": statuses[change.status],
+               "beforeHash": digest(change.before.content) if change.before else None, "afterHash": digest(change.content)}
+        if text and change.path == SOUL:
+            row["beforeText"] = preview_text(change.before.content) if change.before else ""
+            row["afterText"] = preview_text(change.content)
+        rows.append(row)
+    edited = [change for change in changes if change.status != "igual"]
+    transfers, legacy = team_changes(edited, profiles, state, teams, destination)
+    return {
+        "status": "offline",
+        "hash": preview_hash,
+        "changes": rows,
+        "requiresRebind": bool(transfers or legacy),
+        "requiresReplacements": [change.path.as_posix() for change in edited if change.status == "preservar"],
+    }
+
+
+def offline_selection(preview, expected_hash, replacements, rebind, changes):
+    if len(expected_hash) != 64 or not expected_hash.isascii() or not compare_digest(preview["hash"], expected_hash):
+        raise InstallError("A prévia mudou. Gere outra confirmação antes de aplicar.")
+    conflicts = set(preview["requiresReplacements"])
+    if set(replacements) != conflicts:
+        raise InstallError("Confirme cada caminho divergente com --substituir CAMINHO após comparar a proposta.")
+    if preview["requiresRebind"] and not rebind:
+        raise InstallError("Confirme a transferência do vínculo com --reatribuir após revisar o domínio.")
+    return [change for change in changes if change.status != "igual"], ()
+
+
+def apply(home, orca, bots, targets, folders, profiles, content, context, *, expected_hash=None,
+          replacements=(), rebind=False):
     previous_state, state, teams = read_state(orca)
     destination = team_identity(context)
     changes = plan(folders, profiles, state, content)
+    domain = "dominio" in context
     for role, profile in profiles.items():
         folder = json.dumps(targets[role].directory, ensure_ascii=False)
         managed = bool(state.get(role, {}).get(profile["id"]))
         phase = "atualização de cadastro com arquivos gerenciados" if managed else "primeira aplicação gerenciada"
         print(f"{role} → {profile['name']} ({profile['agent']}) | pasta {folder} em ~/.orca/bots | {phase}")
-    selection = select(changes)
+    if expected_hash is not None:
+        preview = domain_preview(previous_state, state, teams, destination, changes, targets, profiles)
+        selection = offline_selection(preview, expected_hash, replacements, rebind, changes)
+    else:
+        selection = select(changes)
     if selection is None:
         print("Nenhuma alteração aplicada.")
         return
     selected, preserved = selection
+    if domain and preserved:
+        report_preserved(preserved)
+        raise InstallError("A ativação exige a revisão de todos os arquivos divergentes. Nenhum arquivo foi gravado.")
     if not selected:
         print("Nenhuma alteração aplicada.")
         report_preserved(preserved)
         return
-    if not confirm_team(selected, profiles, state, teams, destination):
+    if expected_hash is None and not confirm_team(selected, profiles, state, teams, destination):
         print("Instalação cancelada. Vínculos e arquivos preservados.")
         return
     print(f"Gravar {len(selected)} · Preservar {len(preserved)}")
-    if input("Com o Orca fechado, digite APLICAR para gravar e conferir. Enter cancela. ").strip() != "APLICAR":
+    if expected_hash is None and input(
+        "Com o Orca fechado, digite APLICAR para gravar e conferir. Enter cancela. "
+    ).strip() != "APLICAR":
         print("Instalação cancelada.")
         return
 
@@ -482,7 +561,13 @@ def extract(path, content):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--extrair", type=Path, metavar="PASTA", help="extrai a proposta em uma pasta nova")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--extrair", type=Path, metavar="PASTA", help="extrai a proposta em uma pasta nova")
+    mode.add_argument("--previa-json", action="store_true", help="lê a prévia de ativação de domínio")
+    mode.add_argument("--aplicar", metavar="HASH", help="confirma a prévia de domínio com o Orca fechado")
+    parser.add_argument("--substituir", metavar="CAMINHO", action="append", default=[],
+                        help="confirma a troca de um arquivo divergente após revisar o conteúdo")
+    parser.add_argument("--reatribuir", action="store_true", help="confirma a troca do vínculo anterior do bot")
     args = parser.parse_args()
     if sys.version_info < (3, 9) or sys.platform not in ("darwin", "linux"):
         parser.error("Use Python 3.9 ou superior no macOS ou Linux.")
@@ -490,6 +575,10 @@ def main():
 
     with ZipFile(sys.argv[0]) as package:
         info = json.loads(package.read("perfis.json"))
+        if (args.previa_json or args.aplicar is not None) and info.get("formato") != "dominio":
+            parser.error("A prévia por hash está disponível apenas no pacote de domínio.")
+        if args.aplicar is None and (args.substituir or args.reatribuir):
+            parser.error("Use --substituir e --reatribuir com --aplicar HASH.")
         profiles = info["perfis"]
         content = {
             (role, name): package.read(f"perfis/{role}/{name}")
@@ -503,12 +592,14 @@ def main():
         extract(args.extrair, content)
         return 0
     context = info["contexto"]
-    print(f"{context['grupo']} | {context['projeto']} | {context['workspace']}")
+    if not args.previa_json:
+        print(f"{context['grupo']} | {context['projeto']} | {context['workspace']}")
     home = os.open(Path.home(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         with directory(home, Path(".orca")) as orca:
             try:
-                fcntl.flock(orca, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock = fcntl.LOCK_SH if args.previa_json else fcntl.LOCK_EX
+                fcntl.flock(orca, lock | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise InstallError("Há outro instalador Legion em execução.") from None
             with directory(orca, Path("bots")) as bots:
@@ -520,7 +611,14 @@ def main():
                         if identity(os.fstat(folder)) != target.identity:
                             raise InstallError("O cadastro mudou. Abra o instalador novamente.")
                         folders[role] = folder
-                    apply(home, orca, bots, targets, folders, profiles, content, context)
+                    if args.previa_json:
+                        previous, state, teams = read_state(orca)
+                        changes = plan(folders, profiles, state, content)
+                        print(json.dumps(domain_preview(previous, state, teams, team_identity(context), changes,
+                                                        targets, profiles, text=True), ensure_ascii=False))
+                    else:
+                        apply(home, orca, bots, targets, folders, profiles, content, context, expected_hash=args.aplicar,
+                              replacements=args.substituir, rebind=args.reatribuir)
     finally:
         os.close(home)
     return 0

@@ -24,7 +24,7 @@ FILES = (
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
     "skills/legion-orchestrator/rota.py", "skills/legion-orchestrator/diagnostico.md",
     "skills/legion-orchestrator/painel.md", "skills/legion-orchestrator/painel.py",
-    "skills/legion-orchestrator/painel.html",
+    "skills/legion-orchestrator/painel.html", "skills/legion-orchestrator/subagentes.md",
     ":(glob)skills/*/agents/openai.yaml", "skills/diagram-design/LICENSE",
     ":(glob)skills/diagram-design/references/**/*.md",
     ":(glob)skills/diagram-design/assets/*.html", ":(glob)skills/diagram-design/scripts/*.py",
@@ -35,7 +35,9 @@ def plugin_files(sha):
     files = [MANIFEST, "LICENSE", "docs/plugin.md"]
     # As versões anteriores ao README modular não têm esses guias.
     guides = ("docs/equipe.md", "docs/orquestracao.md", "docs/publicacao.md",
-              "docs/painel.html", "docs/assets/painel.svg")
+              "docs/painel.html", "docs/assets/painel.svg", "docs/subagentes.md", "docs/perfis.md",
+              "docs/rotas.md", "docs/provedores.md", "docs/instalacao-dominio.md", "docs/mcp-app.md",
+              "docs/politica-mcp.md", "docs/orca-isolado.md")
     tracked = git("ls-tree", "-r", "--name-only", "-z", sha, "--", "plugin", *guides)
     for entry in tracked.rstrip("\0").split("\0"):
         path = PurePosixPath(entry)

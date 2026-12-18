@@ -3,6 +3,8 @@
 from io import BytesIO
 import json
 from pathlib import Path
+import re
+from shlex import quote
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -13,6 +15,9 @@ CUSTOM_FIELDS = {
     "grupo", "workspace", "pessoa", "projeto", "organizacao", "prefixo", "ui", "automacao",
 }
 INPUT_LIMIT = 32 * 1024
+DOMAIN_INPUT_LIMIT = 512 * 1024
+DOMAIN_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+PACKAGE_LICENSES = ("LICENSE", "skills/NOTICE.md", "skills/diagram-design/LICENSE")
 
 # Python -I retira o diretório do script da busca por módulos.
 sys.path.insert(0, str(ROOT))
@@ -96,7 +101,7 @@ def build(request):
     output = BytesIO()
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as package:
         package.write(PLUGINS / "instalacao.py", "__main__.py")
-        for name in ("LICENSE", "skills/NOTICE.md", "skills/diagram-design/LICENSE"):
+        for name in PACKAGE_LICENSES:
             package.write(ROOT / name, name)
         manifest = {}
         for role, bot in profiles.items():
@@ -118,12 +123,93 @@ def build(request):
     return output.getvalue()
 
 
+def installation_soul(before, domain_id):
+    runtime = quote(str(PLUGINS / "coordinator.mjs"))
+    # Remove the packaged group routing block while preserving the profile's own context.
+    # Custom or imported profiles keep their body under the single-orchestrator instructions.
+    if "## Roteamento\n" in before and "skills/legion-orchestrator/diagnostico.md" in before:
+        before = re.sub(r"\n## Roteamento\n.*?\n(?=\nChat em pt-BR\.)", "\n", before, count=1, flags=re.S)
+    return (
+        "# Orquestrador Legion\n\n"
+        f"Domínio ativo: {domain_id}.\n\n"
+        "Priorize esta seção quando o restante da identidade contiver regras de outro modo de trabalho. "
+        "Use somente os subagentes do domínio no painel Legion. "
+        "Carregue a skill 'legion-domain' para coordenar etapas e verificar os resultados. "
+        "Confirme o domínio, a execução e as autorizações antes de delegar. "
+        "O painel é a fonte de verdade para decisões, perfis, permissões e evidências. "
+        "Mantenha alterações, publicação e comunicação externa condicionadas à autorização correspondente.\n\n"
+        "Para consultar uma execução deste domínio, substitua <jobId> pelo ID exibido no painel:\n\n"
+        f"    node {runtime} {domain_id} <jobId> show\n\n"
+        "## Contexto do perfil\n\n"
+        + before.rstrip() + "\n"
+    ).encode()
+
+
+def build_domain(request):
+    if request.keys() != {"mode", "binding", "domainId", "revision", "soul", "name", "workspace"}:
+        raise ValueError
+    domain_id = request["domainId"]
+    revision = request["revision"]
+    name = request["name"]
+    workspace = request["workspace"]
+    soul = request["soul"]
+    if not isinstance(domain_id, str) or DOMAIN_ID.fullmatch(domain_id) is None:
+        raise ValueError
+    if type(revision) is not int or not 0 <= revision <= 2**53 - 1:
+        raise ValueError
+    if not string(name) or not string(workspace) or not Path(workspace).is_absolute():
+        raise ValueError
+    if not isinstance(soul, str) or not soul.strip() or len(soul) > 65536 or "\0" in soul:
+        raise ValueError
+    if not isinstance(request["binding"], dict) or request["binding"].get("agent") not in ("claude", "codex", "antigravity"):
+        raise ValueError
+    role = "orchestrator"
+    bindings = bindings_by_role({role: request["binding"]}, {role: True})
+    metadata = {"format": 1, "domainId": domain_id, "bootstrapRevision": revision}
+    skill = (
+        "---\n"
+        "name: legion-domain\n"
+        "description: Coordena etapas e subagentes do domínio Legion vinculado.\n"
+        "---\n\n"
+        "# Coordenação do domínio Legion\n\n"
+        "Leia 'subagentes.md' neste diretório para o fluxo e o contrato do coordenador. "
+        "Confirme o ID atual em 'legion-domain.json' na pasta do bot. "
+        "Consulte a execução pelo comando da SOUL.md e use as ações do painel para as decisões.\n"
+    ).encode()
+    files = {
+        "SOUL.md": installation_soul(soul, domain_id),
+        "legion-domain.json": json.dumps(metadata, sort_keys=True).encode(),
+        "skills/legion-domain/SKILL.md": skill,
+        "skills/legion-domain/subagentes.md": (ROOT / "skills/legion-orchestrator/subagentes.md").read_bytes(),
+    }
+    manifest = {
+        "formato": "dominio",
+        "contexto": {"grupo": name, "projeto": name, "workspace": workspace, "dominio": domain_id},
+        "perfis": {role: dict(bindings[role], files=list(files))},
+    }
+    output = BytesIO()
+    with ZipFile(output, "w", compression=ZIP_DEFLATED) as package:
+        package.write(PLUGINS / "instalacao.py", "__main__.py")
+        for path in PACKAGE_LICENSES:
+            package.write(ROOT / path, path)
+        for path, data in files.items():
+            package.writestr(f"perfis/{role}/{path}", data)
+        package.writestr("perfis.json", json.dumps(manifest, ensure_ascii=False).encode())
+    return output.getvalue()
+
+
 def main():
     try:
-        raw = sys.stdin.buffer.read(INPUT_LIMIT + 1)
-        if len(raw) > INPUT_LIMIT:
+        raw = sys.stdin.buffer.read(DOMAIN_INPUT_LIMIT + 1)
+        if len(raw) > DOMAIN_INPUT_LIMIT:
             raise ValueError
-        result = build(json.loads(raw, object_pairs_hook=unique_fields))
+        request = json.loads(raw, object_pairs_hook=unique_fields)
+        if isinstance(request, dict) and request.get("mode") == "domain":
+            result = build_domain(request)
+        else:
+            if len(raw) > INPUT_LIMIT:
+                raise ValueError
+            result = build(request)
         sys.stdout.buffer.write(result)
     except (OSError, ValueError, KeyError, RuntimeError, TypeError):
         # A entrada pode conter nomes, IDs e caminhos locais.

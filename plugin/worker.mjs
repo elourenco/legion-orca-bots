@@ -1,12 +1,15 @@
 import { readFile } from 'node:fs/promises'
 import { activeRepository, includesRepository, matchingDraft, projectCoverage } from './workspace.mjs'
 import { registerDrafts } from './drafts.mjs'
+import { platform } from './platform.mjs'
 import { randomUUID } from 'node:crypto'
 import { root, registry, listItems, detail, pack } from './orca.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
-const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup', 'conflict', 'capacity'])
+const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup',
+  'conflict', 'capacity', 'permission', 'integrity', 'unknown', 'binding', 'profile', 'skill', 'route', 'secret',
+  'budget', 'limit', 'revoked', 'storage', 'bootstrap'])
 
 export function bindingsFor(roles, bots, selection) {
   const bindings = {}
@@ -22,27 +25,69 @@ export function bindingsFor(roles, bots, selection) {
 }
 
 export default function activate(orca) {
-  registerHandlers(orca)
+  const app = registerHandlers(orca)
+  return () => app.dispose()
 }
 
-export function registerHandlers(orca, { base, read } = {}) {
+export function registerHandlers(orca, { base, read, folder, local } = {}) {
   const reference = json('config.json')
   const manifest = json('orca-plugin.json')
   let snapshot
   let preparing = false
   let download
   let cleanup
+  const transfers = new Map()
+  function reserve(transfer) {
+    if (transfers.size >= 8) throw new Error('busy')
+    const token = randomUUID()
+    transfers.set(token, transfer)
+    setTimeout(() => transfers.delete(token),60000).unref()
+    return token
+  }
 
   function handle(name, fn) {
     orca.panels.handle(name, async (input, { signal }) => {
       try {
-        return { ok: true, data: await fn(input, signal) }
+        if (input?.transferId && name !== 'writeChunk') {
+          const row = transfers.get(input.transferId)
+          if (!row || row.method !== name || !row.complete) throw new Error('expired')
+          transfers.delete(input.transferId)
+          input = JSON.parse(row.text)
+        }
+        // The native bridge refuses undefined, null-prototype SQLite rows and
+        // messages over 1 MiB. Normalize once before choosing the transfer mode.
+        const text = JSON.stringify((await fn(input, signal)) ?? null)
+        if (name !== 'readChunk' && name !== 'part' && Buffer.byteLength(text)>240*1024) {
+          if (Buffer.byteLength(text)>16*1024*1024) throw new Error('capacity')
+          return {ok:true,transfer:reserve({output:text}),count:Math.ceil(text.length/65536)}
+        }
+        return { ok: true, data: JSON.parse(text) }
       } catch (error) {
         // No paths, item bodies, CLI stderr or inherited environment in plugin logs.
         return { ok: false, error: exposed.has(error.message) ? error.message : 'unavailable' }
       }
     })
   }
+
+  handle('readChunk',({token,index})=>{
+    const row = transfers.get(token)
+    if (!row?.output || !Number.isSafeInteger(index) || index<0 || index*65536>=row.output.length) throw new Error('expired')
+    const text=row.output.slice(index*65536,(index+1)*65536)
+    if ((index+1)*65536>=row.output.length) transfers.delete(token)
+    return text
+  })
+  handle('writeChunk',({token,method,index,text,complete})=>{
+    if (!Number.isSafeInteger(index) || index<0 || typeof text!=='string' || text.length>65536 ||
+        !['saveDomain','createDomain','importLegacy','start','plan','profileDiagnosis'].includes(method)) throw new Error('capacity')
+    const id = index===0 ? reserve({method,index:0,text:''}) : token
+    const row = transfers.get(id)
+    if (row?.method!==method || row.complete || row.index!==index) throw new Error('expired')
+    if (Buffer.byteLength(row.text)+Buffer.byteLength(text)>16*1024*1024) throw new Error('capacity')
+    row.text+=text
+    row.index++
+    row.complete=complete===true
+    return id
+  })
 
   const drafts = registerDrafts(orca, handle)
   handle('projectCoverage', projectCoverage)
@@ -85,6 +130,15 @@ export function registerHandlers(orca, { base, read } = {}) {
   handle('detail', async (input, signal) => detail(await localBot(input.bot, signal, input.snapshotId), { ...input, open: false }, signal, read))
   handle('openChat', async (input, signal) => detail(await localBot(input.bot, signal), { ...input, open: true }, signal, read))
 
+  function offer(bytes) {
+    const token = randomUUID()
+    download = { bytes, token }
+    clearTimeout(cleanup)
+    cleanup = setTimeout(() => { download = null }, 60000)
+    cleanup.unref()
+    return { token, size: bytes.length, count: Math.ceil(bytes.length / partSize) }
+  }
+
   // No disk staging. A second generation supersedes the first token, never interleaves its bytes.
   handle('prepare', async ({ config, selection }, signal) => {
     if (preparing) throw new Error('busy')
@@ -101,12 +155,7 @@ export function registerHandlers(orca, { base, read } = {}) {
         throw error
       })
       signal?.throwIfAborted()
-      const token = randomUUID()
-      download = { bytes, token }
-      clearTimeout(cleanup)
-      cleanup = setTimeout(() => { download = null }, 60000)
-      cleanup.unref()
-      return { token, size: bytes.length, count: Math.ceil(bytes.length / partSize) }
+      return offer(bytes)
     } finally {
       preparing = false
     }
@@ -122,4 +171,6 @@ export function registerHandlers(orca, { base, read } = {}) {
     }
     return slice.toString('base64')
   })
+  return platform(orca, {handle,localBot,base,folder,download:offer,read:local,
+    inventory:async signal => registry((await reference).bots,{base,read,signal})})
 }

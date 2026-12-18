@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util'
 export const root = fileURLToPath(new URL('../', import.meta.url))
 const macCLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
 const localCLI = process.env.ORCA_CLI_COMMAND
-const cli = localCLI && isAbsolute(localCLI) ? localCLI
+export const cli = localCLI && isAbsolute(localCLI) ? localCLI
   : process.platform === 'darwin' ? macCLI : process.platform === 'linux' ? 'orca-ide' : 'orca'
 const python = process.platform === 'win32' ? 'python' : 'python3'
 const limit = 8 * 1024 * 1024

@@ -1,0 +1,269 @@
+import { readFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+import { once } from 'node:events'
+import { containsCredential } from './profiles.mjs'
+import { nodeTypes } from './routes.mjs'
+
+const uri = 'ui://legion/execution.html'
+const mimeType = 'text/html;profile=mcp-app'
+const resourceMeta = { ui: { csp: {}, availableDisplayModes: ['inline', 'fullscreen'] } }
+const resource = { name: 'Execução Legion', uri, mimeType, _meta: resourceMeta }
+const jobStates = ['queued', 'running', 'paused', 'decision', 'blocked', 'unknown', 'cancelling', 'cancelled', 'done']
+const stepStates = ['pending', 'ready', 'decision', 'starting', 'running', 'unknown', 'stopping', 'done', 'failed', 'blocked', 'cancelled']
+const decisionStates = ['open', 'approved', 'changes', 'obsolete', 'cancelled']
+const diagnosticsStates = ['failed', 'blocked', 'unknown', 'cancelled']
+const states = {
+  queued: 'Na fila', running: 'Em execução', paused: 'Pausada', decision: 'Aguardando decisão',
+  blocked: 'Bloqueada', unknown: 'Estado a confirmar', cancelling: 'Cancelando', cancelled: 'Cancelada', done: 'Concluída',
+  pending: 'Aguardando dependências', ready: 'Pronta', starting: 'Iniciando', stopping: 'Interrompendo',
+  failed: 'Falhou', open: 'Pendente', approved: 'Aprovada', changes: 'Ajustes solicitados', obsolete: 'Obsoleta',
+}
+const metricKeys = ['inputTokens', 'outputTokens', 'cacheTokens', 'toolCalls']
+const maxLineBytes = 256 * 1024
+const control = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u
+const links = /\b[a-z][a-z0-9+.-]*:\/\/|(?:^|\s)(?:~\/|\/(?:Users|home|tmp|Volumes|var|etc)\/|[a-z]:[\\/])/iu
+const text = (maxLength, minLength = 0) => ({ type: 'string', maxLength, minLength })
+const id = { ...text(96, 1), pattern: '^[a-z0-9][a-z0-9_-]*$' }
+const revision = { ...text(128), pattern: '^[0-9a-f]*$' }
+const integer = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }
+const nullableCount = { ...integer, type: ['integer', 'null'] }
+const objects = properties => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) })
+const items = (schema, maxItems) => ({ type: 'array', items: schema, maxItems })
+const values = enumeration => ({ type: 'string', enum: enumeration })
+const inputSchema = objects({
+  schema: { type: 'integer', const: 1 },
+  domain: text(128, 1),
+  execution: objects({
+    id, version: integer, title: text(160, 1), state: values(jobStates), route: text(160, 1),
+    routeVersion: integer, revision, updatedAt: { ...integer, maximum: 8640000000000000 },
+  }),
+  steps: items(objects({
+    id, label: text(180, 1), type: values(Object.keys(nodeTypes)), state: values(stepStates), profile: text(80), summary: text(520),
+    plan: { type: 'boolean' },
+  }), 120),
+  decisions: items(objects({ id, stepId: id, question: text(250, 1), state: values(decisionStates) }), 30),
+  evidence: items(objects({ stepId: id, label: text(120, 1), revision }), 40),
+  diagnostics: items(objects({ stepId: id, state: values(diagnosticsStates), label: text(250, 1) }), 30),
+  usage: objects({
+    attempts: integer, observedAttempts: integer, ...Object.fromEntries(metricKeys.map(key => [key, nullableCount])),
+  }),
+})
+
+const tool = {
+  name: 'legion_execution',
+  description: 'Mostra a projeção JSON do comando Legion no contexto verificado do chat atual. Use somente a projeção devolvida pelo comando. Para atualizar, consulte novamente a mesma execução neste chat.',
+  annotations: { title: 'Execução Legion', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  inputSchema,
+  outputSchema: inputSchema,
+  _meta: { ui: { resourceUri: uri } },
+}
+
+const plain = value => value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype
+const safeCount = value => Number.isSafeInteger(value) && value >= 0
+
+function matches(value, schema) {
+  if (value === null) return Array.isArray(schema.type) && schema.type.includes('null')
+  if (schema.type === 'object') {
+    return plain(value) && Object.keys(value).length === schema.required.length &&
+      schema.required.every(key => Object.hasOwn(value, key) && matches(value[key], schema.properties[key]))
+  }
+  if (schema.type === 'array') {
+    return Array.isArray(value) && value.length <= schema.maxItems && Array.from(value).every(item => matches(item, schema.items))
+  }
+  if (schema.type === 'integer' || Array.isArray(schema.type)) {
+    return safeCount(value) && (schema.const === undefined || value === schema.const) &&
+      (schema.maximum === undefined || value <= schema.maximum)
+  }
+  if (schema.type === 'boolean') return typeof value === 'boolean'
+  return typeof value === 'string' &&
+    (schema.enum ? schema.enum.includes(value) : value.length >= schema.minLength && value.length <= schema.maxLength) &&
+    (!schema.pattern || new RegExp(schema.pattern).test(value)) &&
+    !control.test(value) && !links.test(value) && !containsCredential(value)
+}
+
+function validate(data) {
+  if (!matches(data, inputSchema)) throw new Error('input')
+  const steps = new Set(data.steps.map(step => step.id))
+  const decisions = new Set(data.decisions.map(decision => decision.id))
+  if (steps.size !== data.steps.length || decisions.size !== data.decisions.length ||
+      [...data.decisions, ...data.evidence, ...data.diagnostics].some(row => !steps.has(row.stepId)) ||
+      data.usage.observedAttempts > data.usage.attempts ||
+      (!data.usage.observedAttempts && metricKeys.some(key => data.usage[key] !== null))) throw new Error('input')
+  return data
+}
+
+function projectText(value, limit, fallback = '') {
+  if (typeof value !== 'string' || containsCredential(value)) return fallback
+  const source = value.replace(/\s+/gu, ' ').trim()
+  if (!source || control.test(source) || links.test(source)) return fallback
+  if (source.length <= limit) return source
+  return [...source.slice(0, limit - 1)].join('').replace(/[\ud800-\udbff]$/u, '') + '…'
+}
+
+function recent(list, limit) {
+  return Array.isArray(list) ? list.slice(-limit) : []
+}
+
+function collectUsage(nodes) {
+  const usage = { attempts: 0, observedAttempts: 0, ...Object.fromEntries(metricKeys.map(key => [key, null])) }
+  const overflow = new Set()
+  for (const step of nodes) {
+    for (const attempt of step.attempts ?? []) {
+      usage.attempts++
+      if (!metricKeys.some(key => safeCount(attempt.metrics?.[key]))) continue
+      usage.observedAttempts++
+      for (const key of metricKeys) {
+        const n = attempt.metrics?.[key]
+        if (!safeCount(n) || overflow.has(key)) continue
+        const total = (usage[key] ?? 0) + n
+        if (safeCount(total)) usage[key] = total
+        else {
+          overflow.add(key)
+          usage[key] = null
+        }
+      }
+    }
+  }
+  return usage
+}
+
+// The caller has already resolved both records and proved their chat membership.
+export function chatSnapshot(job, domain) {
+  if (!plain(job) || !plain(domain) || job.domainId !== domain.id || job.botId !== domain.botId ||
+      !Array.isArray(job.nodes) || job.nodes.length > 120) throw new Error('context')
+  const profiles = new Map((domain.profiles ?? []).map(profile => [profile.id, profile.nome]))
+  const steps = job.nodes.map(entry => ({
+    id: entry.id,
+    label: projectText(entry.label, 180, nodeTypes[entry.type] ?? 'Etapa'),
+    type: entry.type,
+    state: entry.state,
+    profile: projectText(profiles.get(entry.profileId), 80),
+    summary: projectText(entry.result?.summary, 520),
+    plan: entry.outputs?.includes('plano') === true,
+  }))
+  const open = (job.decisions ?? []).filter(entry => entry.state === 'open').slice(0, 30)
+  const resolved = open.length < 30 ? recent((job.decisions ?? []).filter(entry => entry.state !== 'open'), 30 - open.length) : []
+  const reference = value => value && typeof value === 'string' && /^[0-9a-f]{1,128}$/.test(value) ? value : ''
+  return validate({
+    schema: 1,
+    domain: projectText(domain.name, 128, 'Domínio Legion'),
+    execution: {
+      id: job.id,
+      version: job.version,
+      title: projectText(job.request?.title, 160, 'Execução Legion'),
+      state: job.state,
+      route: projectText(job.route, 160, 'Rota Legion'),
+      routeVersion: job.routeVersion,
+      revision: reference(job.revision),
+      updatedAt: job.events?.at(-1)?.at ?? job.createdAt,
+    },
+    steps,
+    decisions: [...open, ...resolved].map(entry => ({
+      id: entry.id, stepId: entry.stepId, question: projectText(entry.question, 250, 'Decisão da execução'),
+      state: entry.state,
+    })),
+    evidence: recent(job.artifacts, 40).map(entry => ({
+      stepId: entry.stepId, label: projectText(entry.label, 120, 'Evidência registrada'), revision: reference(entry.revision),
+    })),
+    diagnostics: steps.filter(entry => diagnosticsStates.includes(entry.state)).slice(0, 30).map(entry => ({
+      stepId: entry.id, state: entry.state, label: projectText(entry.summary, 250, states[entry.state]),
+    })),
+    usage: collectUsage(job.nodes),
+  })
+}
+
+export function render(input) {
+  const data = validate(input)
+  const { execution, steps, decisions, evidence, diagnostics, usage } = data
+  const lines = [
+    'Legion · ' + execution.title + ' · ' + states[execution.state],
+    data.domain + ' · ' + execution.route + ' v' + execution.routeVersion + ' · execução ' + execution.id + ' / v' + execution.version,
+    steps.length + ' etapas · ' + decisions.filter(decision => decision.state === 'open').length + ' decisões pendentes · ' +
+      evidence.length + ' evidências · ' + diagnostics.length + ' registros de diagnóstico',
+    ...steps.slice(0, 12).map(step => step.label + ' · ' + states[step.state]),
+    ...decisions.filter(decision => decision.state === 'open').slice(0, 5).map(decision => 'Decisão: ' + decision.question),
+    usage.attempts + ' tentativas · métricas observadas em ' + usage.observedAttempts,
+  ]
+  if (execution.revision) lines.push('Revisão: ' + execution.revision)
+  if (usage.observedAttempts) {
+    const labels = { inputTokens: 'entrada', outputTokens: 'saída', cacheTokens: 'cache', toolCalls: 'chamadas' }
+    for (const key of metricKeys) if (usage[key] !== null) lines.push(labels[key] + ': ' + usage[key])
+  }
+  return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: data }
+}
+
+const unavailable = { isError: true, content: [{ type: 'text', text: 'Dados indisponíveis. Consulte a execução no chat atual ou no painel Legion.' }] }
+const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+const replyError = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } })
+let html
+
+export async function respond(request) {
+  const { id, method, params } = request ?? {}
+  if (!plain(request) || request.jsonrpc !== '2.0' || typeof method !== 'string' ||
+    (id !== undefined && typeof id !== 'string' && !Number.isSafeInteger(id))) {
+    return replyError(null, -32600, 'Invalid Request')
+  }
+  if (id === undefined) return undefined
+  const reply = result => ({ jsonrpc: '2.0', id, result })
+  switch (method) {
+    case 'initialize':
+      return reply({
+        protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: 'legion', version: '1.0.0' },
+      })
+    case 'ping': return reply({})
+    case 'tools/list': return reply({ tools: [tool] })
+    case 'resources/list': return reply({ resources: [resource] })
+    case 'resources/templates/list': return reply({ resourceTemplates: [] })
+    case 'resources/read':
+      if (params?.uri !== uri) return replyError(id, -32002, 'Unknown resource')
+      html ??= await readFile(new URL('./chat.html', import.meta.url), 'utf8')
+      return reply({ contents: [{ uri, mimeType, text: html, _meta: resourceMeta }] })
+    case 'tools/call':
+      if (params?.name !== tool.name) return replyError(id, -32602, 'Unknown tool')
+      try { return reply(render(params.arguments)) }
+      catch { return reply(unavailable) }
+    default: return replyError(id, -32601, 'Method not found')
+  }
+}
+
+export async function serveStdio(input = process.stdin, output = process.stdout) {
+  let buffer = Buffer.alloc(0)
+  let overflow = false
+  const send = async reply => {
+    if (reply && !output.write(JSON.stringify(reply) + '\n')) await once(output, 'drain')
+  }
+  for await (const data of input) {
+    const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data)
+    let start = 0
+    while (start < chunk.length) {
+      const newline = chunk.indexOf(10, start)
+      const end = newline === -1 ? chunk.length : newline
+      if (buffer.length + end - start > maxLineBytes) overflow = true
+      if (!overflow) buffer = Buffer.concat([buffer, chunk.subarray(start, end)])
+      if (newline === -1) break
+      if (overflow) await send(replyError(null, -32700, 'Request too large'))
+      else {
+        let request
+        try { request = JSON.parse(buffer.toString('utf8')) }
+        catch { await send(replyError(null, -32700, 'Parse error')) }
+        if (request !== undefined) {
+          try { await send(await respond(request)) }
+          catch { await send(replyError(request?.id ?? null, -32603, 'Internal error')) }
+        }
+      }
+      buffer = Buffer.alloc(0)
+      overflow = false
+      start = newline + 1
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.length === 3 && process.argv[2] === '--stdio') await serveStdio()
+  else {
+    process.stderr.write('Uso: node plugin/chat.mjs --stdio\n')
+    process.exitCode = 1
+  }
+}
