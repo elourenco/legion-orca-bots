@@ -1,6 +1,6 @@
 ## Confirmação de versões no catálogo
 
-A publicação aguarda até quatro horas pela indexação do Orca. Após os primeiros 15 minutos, as consultas passam a ocorrer a cada cinco minutos. A verificação continua exigindo o commit exato da versão.
+A publicação aguarda até uma hora pela indexação do Orca. Após os primeiros 15 minutos, as consultas passam a ocorrer a cada cinco minutos. A verificação continua exigindo o commit exato da versão.
 
 ### Como atualizar
 

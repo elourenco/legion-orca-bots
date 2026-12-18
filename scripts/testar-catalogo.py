@@ -14,7 +14,7 @@ ENTRY = {"repoId": 123, "commit": SHA, "contentHash": "b" * 64}
 
 
 class CatalogTest(unittest.TestCase):
-    def test_catalog_delay_like_v015(self):
+    def test_catalog_within_one_hour(self):
         clock = [0]
         delays = []
 
@@ -23,21 +23,21 @@ class CatalogTest(unittest.TestCase):
             clock[0] += seconds
 
         with patch.object(catalogo, "check_project", return_value=123), \
-                patch.object(catalogo, "confirmed", side_effect=lambda *_: clock[0] >= 8320), \
+                patch.object(catalogo, "confirmed", side_effect=lambda *_: clock[0] >= 3200), \
                 patch.object(catalogo.time, "monotonic", side_effect=lambda: clock[0]), \
                 patch.object(catalogo.time, "sleep", side_effect=sleep), patch("builtins.print"):
-            catalogo.wait_for(TAG, SHA, 14400)
+            catalogo.wait_for(TAG, SHA, 3600)
         self.assertEqual(delays[0], 120)
         self.assertEqual(delays[-1], 300)
-        self.assertLess(clock[0], 14400)
+        self.assertLess(clock[0], 3600)
 
     def test_final_wait_is_bounded(self):
         with patch.object(catalogo, "check_project", return_value=123), \
                 patch.object(catalogo, "confirmed", return_value=False), \
-                patch.object(catalogo.time, "monotonic", side_effect=[0, 0, 50]), \
+                patch.object(catalogo.time, "monotonic", side_effect=[0, 3550, 3600]), \
                 patch.object(catalogo.time, "sleep") as sleep:
             with self.assertRaises(catalogo.Conflict):
-                catalogo.wait_for(TAG, SHA, 50)
+                catalogo.wait_for(TAG, SHA, 3600)
             sleep.assert_called_once_with(50)
 
     def test_delayed_index_and_transient_failure(self):
