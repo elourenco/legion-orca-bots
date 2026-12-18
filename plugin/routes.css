@@ -1,0 +1,256 @@
+.routes-view {
+  display: grid;
+  gap: 12px;
+}
+.routes-view .route-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+}
+.routes-view .route-workspace {
+  display: grid;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.routes-view .route-actions,
+.route-graph .route-graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.routes-view button,
+.route-graph button {
+  min-height: 32px;
+}
+.routes-view .route-actions button,
+.routes-view .route-heading button,
+.route-graph .route-graph-toolbar button {
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.routes-view .route-actions .route-publish {
+  background: var(--sea);
+  border-color: var(--sea);
+  color: var(--bg);
+}
+.routes-view .route-actions .route-publish:not(:disabled):hover {
+  background: color-mix(in srgb, var(--sea) 85%, var(--fg));
+  color: var(--bg);
+}
+.routes-view .route-settings,
+.routes-view .route-edit-body {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-items: start;
+}
+.routes-view label:not(.route-check) {
+  display: grid;
+  gap: 5px;
+  font-weight: 550;
+}
+.routes-view .route-check {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  margin: 2px 0;
+}
+.routes-view input[type="checkbox"] {
+  appearance: auto;
+  width: 15px;
+  height: 15px;
+  margin: 4px 2px 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--sea);
+}
+.routes-view :is(input:not([type="checkbox"]), select) {
+  min-height: 32px;
+  width: 100%;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: var(--r);
+  padding: 5px 7px;
+  font-weight: 400;
+}
+.routes-view .route-box {
+  display: grid;
+  gap: 9px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r) + 2px);
+  background: var(--panel);
+  padding: 10px;
+}
+.routes-view details[open] > :is(label, fieldset, p, ul, button) {
+  margin-top: 8px;
+}
+.routes-view fieldset:not(.route-workspace) {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 7px;
+  margin-inline: 0;
+}
+.routes-view fieldset:not(.route-workspace) > label + label {
+  margin-top: 5px;
+}
+.routes-view summary {
+  color: var(--fg);
+  font-weight: 600;
+}
+.routes-view .route-box > button,
+.routes-view .route-inspector > button {
+  justify-self: start;
+  border: 1px solid var(--border);
+}
+.routes-view .route-order,
+.route-graph .route-graph-list,
+.route-graph .route-graph-list ul {
+  padding: 0;
+  list-style: none;
+}
+.routes-view .route-order li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.routes-view .route-order li + li {
+  border-top: 1px solid var(--border);
+}
+.routes-view .route-order li [data-route-action="select-node"] {
+  flex: 1;
+  display: grid;
+  gap: 0;
+  text-align: start;
+  justify-content: stretch;
+}
+.routes-view .route-order li button:nth-child(n + 2) {
+  min-width: 32px;
+  padding: 3px;
+  font-weight: 700;
+}
+.routes-view .route-order [aria-pressed="true"],
+.route-graph [aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--sea);
+}
+.routes-view .route-inspector {
+  display: grid;
+  gap: 9px;
+}
+.routes-view .route-deps {
+  max-height: min(240px, 36vh);
+  overflow-y: auto;
+  margin-top: 5px;
+}
+.routes-view :is(.route-issues, .route-error) {
+  color: var(--amber);
+}
+.routes-view :is(.route-issues, .route-conflicts) {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.routes-view .route-dialog {
+  max-width: min(95vw, 1300px);
+  width: 100%;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r) + 3px);
+  color: var(--fg);
+  background: var(--panel);
+}
+.routes-view .route-dialog::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+.routes-view .route-dialog .route-heading {
+  margin-bottom: 9px;
+}
+.route-graph {
+  container-type: inline-size;
+  display: grid;
+  gap: 6px;
+}
+.route-graph .route-graph-toolbar output {
+  min-width: 5ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.route-graph .route-graph-viewport {
+  max-height: 58vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--soft);
+}
+.route-graph .route-graph-size {
+  position: relative;
+  overflow: hidden;
+}
+.route-graph .route-graph-stage {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: top left;
+}
+.route-graph .route-graph-stage svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  stroke: var(--muted);
+  stroke-width: 1.3px;
+}
+.route-graph .route-card {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  justify-content: stretch;
+  gap: 1px;
+  left: var(--route-x);
+  top: var(--route-y);
+  width: var(--route-card-w);
+  height: var(--route-card-h);
+  text-align: start;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 4px 9px;
+  background: var(--panel);
+}
+.route-graph .route-card strong {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.28;
+}
+.route-graph .route-card[aria-pressed="true"] {
+  border-color: var(--sea);
+}
+.route-graph .route-graph-list {
+  display: none;
+}
+.route-graph .route-graph-list > li {
+  padding: 3px 8px 7px 12px;
+  border-inline-start: 1px solid var(--border);
+}
+.route-graph .route-graph-list li button {
+  width: 100%;
+  display: grid;
+  gap: 0;
+  justify-content: stretch;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  margin-top: 4px;
+  text-align: start;
+}
+@container (max-width: 540px) {
+  .route-graph .route-graph-toolbar,
+  .route-graph .route-graph-viewport { display: none; }
+  .route-graph .route-graph-list { display: block; }
+}

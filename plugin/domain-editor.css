@@ -1,0 +1,167 @@
+.legion-domains {
+  display: grid;
+  gap: 12px;
+  container-type: inline-size;
+}
+.legion-domains .de-heading, .legion-domains .de-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.legion-domains .de-heading {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.legion-domains .de-heading h1 { margin: 0; }
+.legion-domains .de-meta, .legion-domains .de-hint { color: var(--muted); font-size: 12px; }
+.legion-domains .de-meta { margin-top: 3px; }
+.legion-domains .de-selector { margin-top: 9px; }
+.legion-domains button:is([data-de-action], .de-primary) {
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 570;
+}
+.legion-domains button.de-primary {
+  color: var(--bg);
+  background: var(--sea);
+  border-color: var(--sea);
+}
+.legion-domains button.de-primary:not(:disabled):hover {
+  color: var(--bg);
+  background: color-mix(in srgb, var(--sea) 84%, var(--fg));
+}
+.legion-domains :is(.de-card, .de-empty, .de-dialog) {
+  background: var(--panel);
+  color: var(--orca-card-foreground, var(--fg));
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r) + 4px);
+  padding: 12px;
+}
+.legion-domains .de-card, .legion-domains .de-empty {
+  display: grid;
+  gap: 8px;
+  align-items: start;
+}
+.legion-domains .de-card > button, .legion-domains .de-empty > button,
+.legion-domains [data-de-pane] > button { justify-self: start; }
+.legion-domains .de-dialog {
+  width: min(94vw, 480px);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.legion-domains .de-dialog::backdrop { background: color-mix(in srgb, var(--fg) 36%, transparent); }
+.legion-domains .de-dialog form { display: grid; gap: 10px; }
+.legion-domains .de-dialog .de-actions { justify-content: flex-end; }
+.legion-domains [data-de-pane]:not([data-de-pane=profiles], [data-de-pane=routes]) {
+  display: grid;
+  gap: 9px;
+  align-items: start;
+}
+.legion-domains .de-field {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 570;
+}
+.legion-domains .de-field :is(input, textarea, select) {
+  width: 100%;
+  min-height: 33px;
+  margin: 0;
+  border: 1px solid var(--orca-input, var(--border));
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--orca-card-foreground, var(--fg));
+  padding: 6px 8px;
+  font: inherit;
+  font-weight: 450;
+}
+.legion-domains .de-field textarea { resize: vertical; min-height: 68px; }
+.legion-domains .de-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 8px;
+}
+.legion-domains .de-feedback {
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--soft);
+  color: var(--fg);
+  white-space: pre-line;
+  font-size: 12px;
+}
+.legion-domains .de-feedback:empty, .legion-domains [data-de-diagnostic-results]:empty { display: none; }
+.legion-domains .de-warning { border-color: var(--amber); }
+.legion-domains .de-inline-warning {
+  background: color-mix(in srgb, var(--amber) 9%, var(--panel));
+  border-left: 2px solid var(--amber);
+  border-radius: 3px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.legion-domains ul.de-inline-warning { margin: 0; padding-left: 23px; }
+.legion-domains .de-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.legion-domains .de-list > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding: 5px 0;
+  font-size: 12px;
+}
+.legion-domains .de-list > li > span { color: var(--muted); text-align: end; }
+.legion-domains .de-details {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.legion-domains .de-details > summary { min-height: 30px; }
+.legion-domains .de-details > :not(summary) { margin-top: 6px; }
+.legion-domains .de-details.de-card { display: block; }
+.legion-domains .de-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));
+  gap: 6px;
+}
+.legion-domains .de-compare > div {
+  padding: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: var(--r);
+  font-size: 12px;
+}
+.legion-domains .de-compare pre, .legion-domains .de-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.55 var(--mono);
+}
+.legion-domains .de-compare pre {
+  max-height: 15rem;
+  overflow: auto;
+  margin: 4px 0 0;
+}
+.legion-domains .de-code {
+  display: block;
+  padding: 7px 8px;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  user-select: all;
+}
+.legion-domains .de-check {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  font-size: 12px;
+}
+.legion-domains .de-check input { width: 14px; height: 14px; margin: 2px 0 0; flex: none; accent-color: var(--sea); }
+@container (max-width: 400px) {
+  .legion-domains .de-selector { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+}

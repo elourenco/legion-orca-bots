@@ -1,65 +1,115 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Da triagem à revisão final | Legion Orca Bots</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Como o Legion coordena uma entrega</title>
   <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 32px 16px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f4f6f5; color: #172e38; }
-    .frame { max-width: 1120px; margin: auto; }
-    h1 { margin: 0 0 24px; font-size: 28px; letter-spacing: -.6px; }
-    .diagram-container { width: 100%; overflow-x: auto; }
-    svg { display: block; width: 100%; min-width: 960px; }
-    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
-    .lane { font: 600 12px monospace; letter-spacing: 1px; fill: #445f66; }
-    .note { font-size: 14px; fill: #445f66; }
-    .name { font-size: 17px; font-weight: 600; fill: #172e38; }
-    .action { font-size: 14px; fill: #445f66; }
-    .step { fill: #fff; stroke: #50716e; stroke-width: 1.25; }
-    .flow { fill: none; stroke: #445f66; stroke-width: 1.75; marker-end: url(#arrow); }
-    .focus { fill: #d5ece6; stroke: #075e51; stroke-width: 2; }
+    body { margin:0; padding:24px 16px; background:#fff; color:#102f3c; font:17px/1.5 system-ui,sans-serif }
+    main { margin:auto; max-width:960px }
+    h1 { font-size:clamp(24px,4vw,34px); letter-spacing:-.04em }
+    figure { margin:0; overflow:auto }
+    svg { display:block; width:100%; min-width:740px; height:auto }
+    @media print { svg { min-width:0 } }
   </style>
 </head>
 <body>
-  <main class="frame">
-    <h1>Da triagem à revisão final</h1>
-    <div class="diagram-container" tabindex="0" aria-label="Fluxo de trabalho do Legion Orca Bots">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1180" role="img" aria-labelledby="fluxo-title fluxo-desc">
-  <title id="fluxo-title">Da triagem à revisão final</title>
-  <desc id="fluxo-desc">O Orchestrator escolhe a rota por complexidade e risco; consultas encerram na resposta, implementações passam por aprovação humana, execução, validação no mesmo alvo e CI.</desc>
-  <defs><marker id="arrow" markerWidth="7" markerHeight="6" refX="6.8" refY="3" orient="auto"><polygon points="0 0, 7 3, 0 6" fill="#445f66"/></marker></defs>
-  <rect width="960" height="1180" fill="#f4f6f5"/>
-  <path fill="#102e38" d="M0 0H960V56H0Z"/>
-  <text x="32" y="35" font-size="18" font-weight="600" fill="#fff">O Orchestrator escolhe a rota antes de delegar</text>
-  <text x="928" y="34" text-anchor="end" font-family="monospace" font-size="13" fill="#78dfc3">LEGION / ORCA BOTS</text>
-  <path fill="#e9efed" d="M0 620H960V820H0Z M0 1000H960V1112H0Z"/>
-  <path d="M172 56V1112M0 620H960M0 820H960M0 1000H960M0 1112H960" fill="none" stroke="#c9d6d7"/>
-  <g class="lane"><text x="24" y="108">TRIAGEM</text><text x="24" y="656">EXECUÇÃO</text><text x="24" y="864">VALIDAÇÃO</text><text x="24" y="1040">CONCLUSÃO</text></g>
-  <g class="note"><text x="24" y="132">Complexidade</text><text x="24" y="152">e risco</text><text x="24" y="680">Escopo aprovado</text><text x="24" y="888">Mesmo alvo</text><text x="24" y="1064">Pareceres e CI</text></g>
-  <path class="flow" d="M564 492V524"/>
-  <path class="flow" d="M564 596V644"/>
-  <path class="flow" d="M564 796V852"/>
-  <path class="flow" d="M564 972V1024"/>
-  <g>
-    <rect class="step" x="208" y="80" width="712" height="412" rx="6"/>
-    <text class="name" x="232" y="112">Orchestrator · classifica e define o planejamento</text>
-    <path d="M232 176H896M232 228H896M232 280H896M232 344H896" fill="none" stroke="#c9d6d7"/>
-    <text class="name" x="232" y="148">0 · Consulta</text><text class="action" x="412" y="148">Responde ou investiga e encerra no ponto pedido.</text>
-    <text class="name" x="232" y="204">1 · Simples</text><text class="action" x="412" y="200">Local, reversível, contrato estável.</text><text class="action" x="412" y="220">Plano curto do Orchestrator.</text>
-    <text class="name" x="232" y="256">2 · Média</text><text class="action" x="412" y="252">Comportamento delimitado.</text><text class="action" x="412" y="272">Planner define o plano.</text>
-    <text class="name" x="232" y="312">3 · Complexa</text><text class="action" x="412" y="304">Vários repositórios, migração ou compatibilidade.</text><text class="action" x="412" y="328">Planner fixa contratos e plano.</text>
-    <text class="name" x="232" y="380">4 · Crítica</text><text class="action" x="412" y="372">Perda de dados, segurança ou efeito irreversível.</text><text class="action" x="412" y="396">Planner + revisão de arquitetura independente.</text>
+  <main>
+    <h1>Como o Legion coordena uma entrega</h1>
+    <figure tabindex="0" aria-label="Etapas e responsabilidades">
+      <svg xmlns="http://www.w3.org/2000/svg" width="960" height="824" viewBox="0 0 960 824" role="img" aria-labelledby="fluxo-title fluxo-desc">
+  <title id="fluxo-title">Como o Legion coordena uma entrega</title>
+  <desc id="fluxo-desc">O Legion seleciona a rota, você aprova o plano e cada repositório passa por implementação, QA e revisão independente antes do aceite, com nova validação após correções.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="9" refY="5" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#37736f"/></marker>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:#102f3c}
+      .step{fill:#fff;stroke:#a9c3c0;stroke-width:1.6}
+      .focus{fill:#d6f4eb;stroke:#14836f;stroke-width:2}
+      .gate{fill:#fff1da;stroke:#bc7a26;stroke-width:2}
+      .name,.note{text-anchor:middle}
+      .name{font-size:22px;font-weight:650}
+      .note,.aside{font-size:17px;fill:#385861}
+      .aside{font-weight:500}
+      .tag{font-size:14px;letter-spacing:1.5px;font-weight:700;fill:#126958}
+      .wires{fill:none;stroke:#37736f;stroke-width:2;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="960" height="824" rx="20" fill="#f3f8f7"/>
+  <g class="wires">
+    <path d="M340 86H252"/>
+    <path d="M480 128V166"/>
+    <path d="M480 252V290"/>
+    <path d="M480 376V414"/>
+    <path d="M480 500V520H260V552"/>
+    <path d="M480 520H700V552"/>
+    <path d="M260 638V668H480V706"/>
+    <path d="M700 638V668H480" marker-end="none"/>
+    <path d="M310 750H58V458H268" stroke-dasharray="7 6"/>
   </g>
-  <rect x="580" y="496" width="112" height="24" fill="#f4f6f5"/><text class="lane" x="588" y="513">ROTAS 1–4</text>
-  <g class="note"><text x="232" y="452">Researcher investiga lacunas. Product Designer propõe a experiência quando necessário.</text><text x="232" y="476">Planner e Designer trabalham em paralelo quando independentes.</text></g>
-  <g text-anchor="middle"><rect class="focus" x="404" y="524" width="320" height="72" rx="6"/><text x="564" y="554" font-size="17" font-weight="700" fill="#075e51">Aprovação humana</text><text class="action" x="564" y="578">Antes de toda implementação</text></g>
-  <g><rect class="step" x="208" y="644" width="712" height="152" rx="6"/><text class="name" x="232" y="676">Developer → documentação → integração</text><text class="action" x="232" y="704">Nas rotas 3 e 4, QA pode preparar cenários enquanto o Developer implementa e testa.</text><text class="action" x="232" y="728">O Writer pode antecipar a leitura. Só escreve em docs/ após liberação do Developer.</text><text class="action" x="232" y="752">O Reviewer confere se a dispensa de documentação se justifica pelo diff.</text><text class="action" x="232" y="776">Developer integra e fixa o SHA ou patch imutável.</text></g>
-  <g><rect class="step" x="208" y="852" width="712" height="120" rx="6"/><text class="name" x="232" y="884">QA + Reviewer + Design Review quando exigido</text><text class="action" x="232" y="912">Validação em paralelo no mesmo SHA ou patch imutável, com os checks obrigatórios.</text><text class="action" x="232" y="936">Uma correção exige reteste do impacto. Mudou o escopo? Volte ao planejamento.</text><text class="action" x="232" y="956">A revisão de design segue os critérios de aceite.</text></g>
-  <g text-anchor="middle"><rect x="340" y="1024" width="448" height="64" rx="6" fill="#102e38"/><text x="564" y="1051" font-size="17" font-weight="600" fill="#fff">Orchestrator</text><text x="564" y="1073" font-size="14" fill="#e6faf4">Confere documentação, pareceres e CI</text></g>
-  <g class="note"><rect x="208" y="1140" width="24" height="16" rx="4" class="step"/><text x="244" y="1153">Etapa do fluxo</text><rect x="444" y="1140" width="24" height="16" rx="4" class="focus"/><text x="480" y="1153">Decisão humana</text><rect x="716" y="1140" width="24" height="16" rx="4" fill="#102e38"/><text x="752" y="1153">Resultado final</text></g>
+  <g transform="translate(340 44)">
+    <rect width="280" height="84" rx="14" class="focus"/>
+    <text class="name" x="140" y="34">Legion</text>
+    <text class="note" x="140" y="61">Classifica o pedido</text>
+  </g>
+  <g transform="translate(30 44)">
+    <rect width="220" height="84" rx="14" class="step"/>
+    <text class="name" x="110" y="34">Consulta</text>
+    <text class="note" x="110" y="61">Resposta no chat</text>
+  </g>
+  <g transform="translate(310 168)">
+    <rect width="340" height="84" rx="14" class="step"/>
+    <text class="name" x="170" y="34">Plano</text>
+    <text class="note" x="170" y="61">Escopo e critérios de aceite</text>
+  </g>
+  <g transform="translate(304 292)">
+    <rect width="352" height="84" rx="14" class="gate"/>
+    <text class="name" x="176" y="34">Sua aprovação</text>
+    <text class="note" x="176" y="61">Libera a implementação</text>
+  </g>
+  <g transform="translate(270 416)">
+    <rect width="420" height="84" rx="14" class="step"/>
+    <text class="name" x="210" y="34">Developer</text>
+    <text class="note" x="210" y="61">Implementa, testa e fixa a revisão</text>
+  </g>
+  <g transform="translate(103 554)">
+    <rect width="314" height="84" rx="14" class="step"/>
+    <text class="name" x="157" y="34">QA Engineer</text>
+    <text class="note" x="157" y="61">Valida os critérios de aceite</text>
+  </g>
+  <g transform="translate(543 554)">
+    <rect width="314" height="84" rx="14" class="step"/>
+    <text class="name" x="157" y="34">Reviewer</text>
+    <text class="note" x="157" y="61">Revisa código e documentação</text>
+  </g>
+  <g transform="translate(310 708)">
+    <rect width="340" height="84" rx="14" class="focus"/>
+    <text class="name" x="170" y="34">Legion</text>
+    <text class="note" x="170" y="61">Confere pareceres e CI</text>
+  </g>
+  <g>
+    <text class="tag" x="684" y="66">ENTREGA</text>
+    <text class="aside" x="684" y="93">O risco define a rota e os</text>
+    <text class="aside" x="684" y="116">especialistas necessários.</text>
+    <text class="tag" x="684" y="181">RISCO CRÍTICO</text>
+    <text class="aside" x="684" y="208">O Reviewer avalia a</text>
+    <text class="aside" x="684" y="231">arquitetura antes da</text>
+    <text class="aside" x="684" y="254">aprovação do plano.</text>
+    <text class="tag" x="90" y="382">CORREÇÃO</text>
+    <text class="aside" x="90" y="409">Nova revisão,</text>
+    <text class="aside" x="90" y="432">novos pareceres.</text>
+    <text class="tag" x="716" y="427">MESMA REVISÃO</text>
+    <text class="aside" x="716" y="454">QA e revisão por</text>
+    <text class="aside" x="716" y="477">repositório, em paralelo</text>
+    <text class="aside" x="716" y="500">quando possível.</text>
+    <text class="tag" x="687" y="736">ACEITE</text>
+    <text class="aside" x="687" y="763">Todos os critérios</text>
+    <text class="aside" x="687" y="786">devem ser atendidos.</text>
+  </g>
 </svg>
-    </div>
+    </figure>
+    <p>Quando faltam evidências, o Researcher investiga antes de o Legion reclassificar o pedido. O Product Designer participa das decisões de UX e da validação visual quando exigida. O Technical Writer documenta a mudança quando há impacto para o leitor.</p>
+    <p>Você também revisa as propostas de alteração dos arquivos. Publicar, abrir um PR ou fazer deploy exige autorização própria.</p>
   </main>
 </body>
 </html>

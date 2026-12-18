@@ -1,12 +1,12 @@
 import { $, esc, initials, time, errorMessage, request, refreshFeedback } from './ui.mjs'
 import { intro, renderBoard, milestones } from './flow.mjs'
-import { createTeam } from './equipe.mjs'
+import { shell } from './shell.mjs'
+import { preferences, refreshDelay, initialActivity } from './preferences.mjs'
 
 let profiles
-let updateTeam
 let bot = ''
 let unverifiedBot = ''
-let auto = true
+let prefs = preferences()
 let closed = false
 let timer
 let pending
@@ -14,7 +14,7 @@ let retry = 0
 let state
 let saved = Promise.resolve()
 const key = 'view-v1'
-const active = () => !$('flow').hidden && !document.hidden && Boolean(bot)
+const active = () => !$('flow').hidden && !document.hidden && $('legacy').open && Boolean(profiles && bot)
 const pressed = (id, value) => $(id).setAttribute('aria-pressed', String(value))
 
 function notice(message = '') {
@@ -22,26 +22,71 @@ function notice(message = '') {
   $('notice').textContent = message
 }
 
+function showPreferences() {
+  $('autoRefresh').checked = prefs.auto
+  $('interval').value = String(prefs.interval)
+  $('interval').disabled = !prefs.auto
+  $('activity').value = prefs.activity
+}
+
+async function restore() {
+  try {
+    const stored = await orca.storage.get(key)
+    if (typeof stored?.bot === 'string') unverifiedBot = stored.bot
+    prefs = preferences(stored)
+  } catch {
+    $('saveFeedback').textContent = 'Não foi possível ler as preferências.'
+  }
+  showPreferences()
+  $('preferences').disabled = $('activity').disabled = $('defaults').disabled = false
+}
+
 function remember() {
-  const value = { bot, auto }
-  saved = saved.then(() => orca.storage.set(key, value)).catch(() => {
-    notice('Não foi possível guardar a preferência. Ela vale até fechar o painel.')
+  const value = { bot: bot || unverifiedBot, ...prefs }
+  const feedback = $('saveFeedback')
+  feedback.textContent = 'Salvando…'
+  const current = saved.then(async () => {
+    try {
+      await orca.storage.set(key, value)
+      if (saved === current) feedback.textContent = 'Salvo neste dispositivo'
+    } catch {
+      if (saved !== current) return
+      feedback.textContent = 'Não foi possível salvar. As alterações valem até fechar o painel.'
+      if ($('settings').hidden) notice(feedback.textContent)
+    }
   })
+  saved = current
+}
+
+function changePreferences(next) {
+  if (state && next.activity !== prefs.activity) {
+    state.expanded = initialActivity(next.activity)
+    state.rendered = null
+    draw()
+  }
+  prefs = next
+  showPreferences()
+  remember()
+  schedule()
 }
 
 function schedule() {
   clearTimeout(timer)
-  const live = auto && !closed && !state?.paged
-  const paused = !live || retry > 0
+  const delay = refreshDelay(prefs, { closed, paged: state?.paged, retry })
+  const live = delay !== null
   pressed('live', live)
   $('live').classList.toggle('delayed', retry > 0)
-  $('live').querySelector('span').textContent = !live ? 'Manual' : paused ? 'Sem sinal' : 'Auto'
+  $('live').querySelector('span').textContent = !live ? 'Manual' : retry ? 'Sem sinal' : 'Auto'
   $('live').title = closed ? 'Histórico com atualização manual' : state?.paged ?
     'Voltar à primeira página para retomar a atualização' : live ?
-    'Pausar consultas automáticas a cada 30 segundos' : 'Ativar consultas a cada 30 segundos'
+    `Pausar consultas automáticas a cada ${prefs.interval} segundos` : `Ativar consultas a cada ${prefs.interval} segundos`
   $('live').disabled = closed
   if (document.hidden || $('flow').hidden || pending) return
-  if (!bot || live) timer = setTimeout(() => sync({ catalog: true }), Math.min(120000, 30000 * 2 ** retry))
+  if (live) timer = setTimeout(() => {
+    desk.update()
+    if ($('legacy').open) void sync({ catalog: true })
+    else schedule()
+  }, delay)
 }
 
 function readiness(state) {
@@ -77,12 +122,11 @@ function itemRequest(item) {
   return { bot, uid: item.uid, number: item.number, lastEventId: item.lastEventId }
 }
 
-function reconcile(data, stored) {
+function reconcile(data) {
   const { bots } = data
   const changed = JSON.stringify(profiles?.bots) !== JSON.stringify(bots)
   profiles = changed ? data : { ...data, bots: profiles.bots }
   $('teamTab').disabled = false
-  if (stored) auto = stored.auto !== false
   $('version').textContent = 'v' + data.version
   if (changed) {
     const expanded = $('intro').querySelector('.others')?.open
@@ -93,7 +137,7 @@ function reconcile(data, stored) {
       bots.map(b => `<option value="${esc(b.id)}">${esc(b.label || b.name)}</option>`).join('')
   }
   $('inventoryWarning').hidden = !data.partial
-  const selected = stored?.bot || bot || unverifiedBot
+  const selected = bot || unverifiedBot
   unverifiedBot = ''
   const current = bots.find(row => row.id === selected)
   if (selected && !current) {
@@ -107,7 +151,7 @@ function reconcile(data, stored) {
       $('initials').textContent = initials(current.name)
     }
   }
-  if (!$('team').hidden) return updateTeam(profiles.bots)
+  desk.setBots(profiles.bots)
 }
 
 async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
@@ -133,12 +177,12 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
   let snapshotId
   try {
     if (catalog) {
-      const [data, stored] = await Promise.all([
+      const [data] = await Promise.all([
         request('profiles', {}, signal),
-        profiles ? null : orca.storage.get(key).catch(() => null),
+        restored,
       ])
       if (signal.aborted) return
-      const teamUpdated = await reconcile(data, stored)
+      const teamUpdated = await reconcile(data)
       if (signal.aborted) return
       if (teamUpdated === false || data.partial) failed = true
       snapshotId = data.snapshotId
@@ -146,7 +190,7 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
         if (!bot) retry = 0
         return
       }
-      if (!operation.manual && state && (!auto || closed || state.paged)) {
+      if (!operation.manual && state && (!prefs.auto || closed || state.paged)) {
         // The list may be paused while visibilitychange interrupted its history request.
         if (!state.current || state.detail) return
         pick = state.current.uid
@@ -161,12 +205,14 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
     const items = more ? [...new Map([...state.items, ...page.items].map(item => [item.uid, item])).values()] : page.items
     const current = items.find(i => i.uid === (pick || state?.current?.uid)) ||
       items.find(i => i.status === 'needs_you') || items[0]
-    const same = current && current.uid === state?.current?.uid && current.lastEventId === state.current.lastEventId
+    const sameItem = current && current.uid === state?.current?.uid
+    const same = sameItem && current.lastEventId === state.current.lastEventId
     state = {
       items, current, next: page.next, closed, paged: more || Boolean(pick && state.paged),
       readAt: pick ? state.readAt : Date.now(),
       detail: same ? state.detail : null, rendered: state?.rendered,
-      expanded: same ? $('timeline')?.open : undefined, selected: same ? state.selected : undefined,
+      expanded: sameItem ? $('timeline')?.open ?? state.expanded : initialActivity(prefs.activity),
+      selected: same ? state.selected : undefined,
     }
     draw()
     if (current && (!state.detail || operation.manual)) {
@@ -224,29 +270,36 @@ function choose(id, archived = false) {
   void sync({ catalog: true })
 }
 
-function view(showTeam) {
-  if (!profiles || showTeam === !$('team').hidden) return
+function view(tab) {
+  if (!$(tab).hidden) return
   cancel()
   notice()
-  $('flow').hidden = showTeam
-  $('team').hidden = !showTeam
-  pressed('flowTab', !showTeam)
-  pressed('teamTab', showTeam)
-  if (showTeam) {
-    updateTeam ??= createTeam(profiles)
-    updateTeam(profiles.bots)
-    readiness('loading')
-  } else {
-    void sync({ catalog: true })
+  for (const id of ['flow', 'team', 'settings']) {
+    $(id).hidden = id !== tab
+    pressed(id + 'Tab', id === tab)
+  }
+  if (tab === 'team') desk.showTeam()
+  if (tab === 'flow') {
+    desk.update()
+    if ($('legacy').open || !profiles) void sync({ catalog:true })
+    else schedule()
   }
   window.scrollTo(0, 0)
 }
 
-$('teamTab').onclick = () => view(true)
-$('flowTab').onclick = () => view(false)
+$('teamTab').onclick = () => view('team')
+$('flowTab').onclick = () => view('flow')
+$('settingsTab').onclick = () => view('settings')
+$('autoRefresh').onchange = event => changePreferences({ ...prefs, auto: event.target.checked })
+$('interval').onchange = event => changePreferences({ ...prefs, interval: Number(event.target.value) })
+$('activity').onchange = event => changePreferences({ ...prefs, activity: event.target.value })
+$('defaults').onclick = () => {
+  changePreferences(preferences())
+  desk.reset()
+}
 $('intro').onclick = event => {
   const button = event.target.closest('button')
-  if (button?.id === 'setupLink') view(true)
+  if (button?.id === 'setupLink') view('team')
   else if (button?.dataset.bot) {
     choose(button.dataset.bot)
     remember()
@@ -256,12 +309,13 @@ $('bot').onchange = event => {
   choose(event.target.value)
   remember()
 }
-$('refresh').onclick = () => void sync({ catalog: true, manual: true })
+$('refresh').onclick = () => {
+  void desk.refresh().catch(error=>desk.feedback(errorMessage(error),true))
+  void sync({ catalog: true, manual: true })
+}
 $('live').onclick = () => {
-  auto = state?.paged || !auto
-  remember()
-  if (auto) void sync({ catalog: true, manual: Boolean(state?.paged) })
-  else schedule()
+  changePreferences({ ...prefs, auto: state?.paged || !prefs.auto })
+  if (prefs.auto) void sync({ catalog: true, manual: Boolean(state?.paged) })
 }
 $('active').onclick = () => { if (closed) choose(bot) }
 $('closed').onclick = () => { if (!closed) choose(bot, true) }
@@ -290,9 +344,19 @@ $('items').onclick = async event => {
     }
   }
 }
+const restored = restore()
+const desk = shell({view,preferences:()=>prefs,legacy(open) {
+  if (open) void sync({catalog:true})
+  else { cancel(); schedule() }
+}})
+desk.ready.then(()=>{ $('teamTab').disabled=false })
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) cancel()
-  else void sync({ catalog: true })
+  else if ($('settings').hidden) {
+    desk.update()
+    void sync({ catalog: true })
+  }
 })
 window.addEventListener('pagehide', cancel)
 void sync({ catalog: true })

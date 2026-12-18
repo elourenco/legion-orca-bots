@@ -35,6 +35,21 @@ const statuses = new Map([
 ])
 export const statusOf = key => statuses.get(key) || ['Outro estado', 'quiet']
 const messages = {
+  permission: 'O perfil não concede o acesso exigido. Confira a política e a revisão.',
+  integrity: 'Falha na verificação de integridade. Preserve os dados e confira os backups.',
+  unknown: 'O Orca ainda não confirmou a operação. Confira a conversa antes de repetir.',
+  binding: 'Confira o vínculo com um único bot local e o chat individual do responsável.',
+  profile: 'Perfil inválido ou desativado. Revise os dados e as ferramentas.',
+  skill: 'Skill ausente ou inválida. Confira o conteúdo e o identificador.',
+  route: 'Rota incompatível com o risco ou os perfis disponíveis. Confira a simulação.',
+  secret: 'Remova credenciais e dados de autenticação antes de salvar.',
+  budget: 'Limite de consumo observado atingido. Confira a execução.',
+  limit: 'Limite de tentativas atingido. Revise o bloqueio com o Legion.',
+  revoked: 'As permissões mudaram. Confira a revisão e planeje uma nova execução.',
+  storage: 'Não foi possível acessar o armazenamento privado do Legion.',
+  bootstrap: 'Não foi possível preparar a instalação. Confira o vínculo e os arquivos locais.',
+  conflict: 'A versão mudou em outra sessão. Recarregue antes de aplicar.',
+  capacity: 'O conteúdo ultrapassa a capacidade disponível. Reduza os dados da operação.',
   context: 'Não foi possível confirmar o bot e o item. Atualize a lista e confira a seleção.',
   history: 'Histórico incompleto ou desatualizado. Confira a conversa antes de usar estes dados.',
   changed: 'O item mudou durante a leitura. Atualize para ver a última versão.',
@@ -58,7 +73,28 @@ export function refreshFeedback(state) {
 }
 
 export async function request(name, input = {}, signal) {
-  const result = await orca.plugin.request(name, input, signal ? { signal } : {})
+  const send = (method,params) => orca.plugin.request(method,params,signal ? {signal} : {})
+  const serialized = JSON.stringify(input)
+  if (new TextEncoder().encode(serialized).length>240*1024) {
+    let token = null
+    for (let i=0;i<serialized.length;i+=65536) {
+      const part=await send('writeChunk',{method:name,token,index:i/65536,text:serialized.slice(i,i+65536),
+        complete:i+65536>=serialized.length})
+      if (!part.ok) throw new Error(part.error)
+      token=part.data
+    }
+    input={transferId:token}
+  }
+  const result = await send(name,JSON.parse(JSON.stringify(input)))
   if (!result.ok) throw new Error(result.error)
+  if (result.transfer) {
+    let payload=''
+    for (let index=0;index<result.count;index++) {
+      const part=await send('readChunk',{token:result.transfer,index})
+      if (!part.ok) throw new Error(part.error)
+      payload+=part.data
+    }
+    return JSON.parse(payload)
+  }
   return result.data
 }

@@ -18,6 +18,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = "orchestrator"
 REGISTRY = {"id": "id-do-orca", "name": "Lead | Equipe", "agent": "codex", "extra": {"preservar": True}}
+DOMAIN_ID = "6dc996b3-88ac-48f2-a2e0-896b1dc000f1"
 
 
 class InstallerTest(unittest.TestCase):
@@ -62,6 +63,27 @@ class InstallerTest(unittest.TestCase):
         self.package.write_bytes(result.stdout)
         return self.package
 
+    def build_domain(self, **overrides):
+        request = {
+            "mode": "domain",
+            "binding": {field: REGISTRY[field] for field in ("id", "name", "agent")},
+            "domainId": DOMAIN_ID,
+            "revision": 1,
+            "name": "Equipe",
+            "workspace": str(self.home / "codigo"),
+            "soul": "# Lead renderizado\n\nInstruções particulares.",
+            **overrides,
+        }
+        result = self.generate(request)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.package.write_bytes(result.stdout)
+        return self.package
+
+    def domain_preview(self):
+        result = self.run_install("--previa-json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
     def run_install(self, *args, confirmation=""):
         return subprocess.run(
             [sys.executable, "-I", "-B", str(self.package), *args],
@@ -94,6 +116,92 @@ class InstallerTest(unittest.TestCase):
         self.assertIn(r"Lead \| Equipe", diagnostic)
         self.assertIn("Planner (perfil de referência)", diagnostic)
         self.assertFalse(self.soul.exists())
+        self.assertFalse(self.state.exists())
+
+    def test_domain_bootstrap_only_includes_lead_and_portable_metadata(self):
+        role = (ROOT / "bots" / ROLE / "SOUL.md").read_text(encoding="utf-8")
+        role = role.replace("{{grupo}}", "Equipe fixture").replace("{{workspace}}", "/tmp/scope")
+        with ZipFile(self.build_domain(soul=role)) as package:
+            manifest = json.loads(package.read("perfis.json"))
+            self.assertEqual(list(manifest["perfis"]), [ROLE])
+            self.assertEqual(manifest["formato"], "dominio")
+            content = package.read(f"perfis/{ROLE}/SOUL.md").decode()
+            self.assertIn(DOMAIN_ID, content)
+            self.assertIn("coordinator.mjs", content)
+            self.assertIn("Equipe fixture em /tmp/scope", content)
+            self.assertNotIn("legion-orchestrator/diagnostico.md", content)
+            self.assertNotIn("Confirme grupo e destinatário", content)
+            self.assertEqual(json.loads(package.read(f"perfis/{ROLE}/legion-domain.json")),
+                             {"format": 1, "domainId": DOMAIN_ID, "bootstrapRevision": 1})
+            self.assertIn(f"perfis/{ROLE}/skills/legion-domain/subagentes.md", package.namelist())
+            self.assertFalse(any("coordinator.mjs" in path or ".sqlite" in path for path in package.namelist()))
+        self.assertFalse(self.soul.exists())
+
+    def test_domain_preview_is_read_only_and_pins_the_installed_soul(self):
+        self.build_domain()
+        self.soul.write_bytes(b"# Alma existente")
+        preview = self.domain_preview()
+        self.assertEqual(preview["status"], "offline")
+        self.assertEqual(preview["requiresReplacements"], ["SOUL.md"])
+        self.assertEqual(self.domain_preview(), preview)
+        soul = next(row for row in preview["changes"] if row["path"] == "SOUL.md")
+        self.assertEqual(soul["beforeText"], "# Alma existente")
+        self.assertIn("Instruções particulares.", soul["afterText"])
+        self.assertFalse(self.state.exists())
+        self.assertFalse(list(self.orca.glob("legion-backup-*")))
+
+        denied = self.run_install("--aplicar", preview["hash"])
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertEqual(self.soul.read_bytes(), b"# Alma existente")
+        self.assertFalse((self.bot / "legion-domain.json").exists())
+        self.assertFalse(self.state.exists())
+
+        result = self.run_install("--aplicar", preview["hash"], "--substituir", "SOUL.md")
+        self.assert_installed(result)
+        self.assertEqual(self.soul.read_text(encoding="utf-8"), soul["afterText"])
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(state["versao"], 2)
+        self.assertEqual(state["equipes"][REGISTRY["id"]]["dominio"], DOMAIN_ID)
+        backed_up = list(self.orca.glob(f"legion-backup-*/bots/{self.bot.name}/SOUL.md"))
+        self.assertEqual([path.read_bytes() for path in backed_up], [b"# Alma existente"])
+        self.assert_original_registry()
+        self.assertTrue(all(row["status"] == "same" for row in self.domain_preview()["changes"]))
+
+    def test_domain_rejects_hash_from_stale_snapshot_without_partial_application(self):
+        self.build_domain()
+        self.soul.write_bytes(b"# Alma atual")
+        preview = self.domain_preview()
+        self.soul.write_bytes(b"# Edicao externa")
+        result = self.run_install("--aplicar", preview["hash"], "--substituir", "SOUL.md")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("prévia mudou", result.stderr)
+        self.assertEqual(self.soul.read_bytes(), b"# Edicao externa")
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.bot / "skills").exists())
+        self.assertFalse(list(self.orca.glob("legion-backup-*")))
+
+    def test_domain_requires_rebind_to_transfer_ownership_even_with_same_team_name(self):
+        self.build_domain()
+        first = self.domain_preview()
+        self.assert_installed(self.run_install("--aplicar", first["hash"]))
+        before = self.state.read_bytes()
+        self.build_domain(domainId="bcb7c53d-415a-4228-8a29-502c807724c4")
+        preview = self.domain_preview()
+        self.assertTrue(preview["requiresRebind"])
+        result = self.run_install("--aplicar", preview["hash"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("transferência do vínculo", result.stderr)
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assert_installed(self.run_install("--aplicar", preview["hash"], "--reatribuir"))
+
+    def test_domain_rejects_symlink_in_installation_path(self):
+        self.build_domain()
+        outside = self.home / "outside"
+        outside.mkdir()
+        (self.bot / "skills").symlink_to(outside, target_is_directory=True)
+        result = self.run_install("--previa-json")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(outside.iterdir()), [])
         self.assertFalse(self.state.exists())
 
     def test_group_only_adds_context_to_selected_souls(self):

@@ -1,0 +1,190 @@
+import { activeRepository } from './workspace.mjs'
+import { join } from 'node:path'
+import { readLocal } from './orca.mjs'
+
+export function activeDomain(domains, repo) {
+  const matches = repo ? domains.filter(d => d.repos.some(name => join(d.workspace, name) === repo)) : []
+  return matches.length === 1 ? matches[0] : null
+}
+
+export function counts(store, domainId = null) {
+  const rows = store.db
+    .prepare(
+      `SELECT state, count(*) AS n FROM jobs
+    WHERE (? IS NULL OR domain=?) AND state NOT IN ('done','cancelled') GROUP BY state`
+    )
+    .all(domainId, domainId)
+  const data = Object.fromEntries(rows.map(row => [row.state, row.n]))
+  const decisions = store.db
+    .prepare(
+      `SELECT count(*) AS n FROM jobs, json_each(jobs.body,'$.decisions') AS d
+      WHERE (? IS NULL OR domain=?) AND jobs.state NOT IN ('done','cancelled')
+      AND json_extract(d.value,'$.state')='open'`
+    )
+    .get(domainId, domainId).n
+  return {
+    running: data.running || 0,
+    decisions,
+    blocked: (data.blocked || 0) + (data.unknown || 0),
+    queued: data.queued || 0,
+    paused: data.paused || 0,
+  }
+}
+
+const titles = {
+  decision: 'Há uma decisão pendente',
+  blocked: 'Especialista bloqueado',
+  failed: 'Falha na execução',
+  review: 'Parecer recebido',
+  done: 'Entrega concluída',
+  budget: 'Limite de consumo atingido',
+}
+export function registerStatus(orca, getStore, read = readLocal, pluginId = 'legion') {
+  let pending,
+    generation = 0,
+    navigation = 0,
+    last = ''
+  const host = orca.host
+  async function refresh() {
+    const seq = generation
+    try {
+      const store = getStore()
+      const repo = await activeRepository(host).catch(() => null)
+      if (seq !== generation) return
+      const active = activeDomain(
+        store.list().map(d => store.domain(d.id)),
+        repo
+      )
+      const totals = counts(store, active?.id || null)
+      const label = active?.name || 'Legion global'
+      const tail = [totals.running + ' em execução', totals.decisions + ' decisões']
+      if (totals.blocked) tail.push(totals.blocked + ' bloqueios')
+      const text = label + ' · ' + tail.join(' · ')
+      const tone = totals.blocked ? 'danger' : totals.decisions ? 'warning' : 'neutral'
+      const tooltip = `${text} · ${totals.queued} na fila · ${totals.paused} em pausa. Abrir decisões.`
+      if (tooltip !== last) {
+        await host.call('statusBar.update', { id: 'flow', text, tone, tooltip })
+        last = tooltip
+      }
+      return tooltip
+    } catch {
+      last = ''
+      await host
+        .call('statusBar.update', {
+          id: 'flow',
+          text: 'Legion · indisponível',
+          tone: 'warning',
+          tooltip: 'Não foi possível atualizar o estado. Abra o Legion para diagnosticar.',
+        })
+        .catch(() => {})
+    }
+  }
+  function update() {
+    if (!pending)
+      pending = refresh().finally(() => {
+        pending = null
+      })
+    return pending
+  }
+  async function navigate(view) {
+    const command = ++navigation
+    const store = getStore()
+    async function resolve() {
+      const seq = generation
+      const repo = await activeRepository(host).catch(() => null)
+      const active =
+        seq === generation &&
+        activeDomain(
+          store.list().map(d => store.domain(d.id)),
+          repo
+        )
+      return { seq, request: { view, domainId: active?.id || null, at: Date.now() } }
+    }
+    let candidates = []
+    try {
+      const { plugins } = await read(['plugin', 'list'])
+      candidates = plugins.filter(
+        p =>
+          ['local.' + pluginId, 'elourenco.' + pluginId].includes(p.pluginKey) &&
+          ['running', 'idle'].includes(p.status)
+      )
+    } catch {
+      // The request remains useful if the user opens the panel manually.
+    }
+    let resolved = await resolve()
+    if (command !== navigation) return 'Legion'
+    store.setFlag('navigation', resolved.request)
+    try {
+      if (candidates.length !== 1) throw new Error('context')
+      await read(['plugin', 'open', candidates[0].pluginKey, '--panel', 'legion'])
+      if (resolved.seq !== generation) resolved = await resolve()
+      if (command !== navigation) return 'Legion'
+      store.setFlag('navigation', resolved.request)
+      await Promise.resolve(orca.panels.post('navigate', resolved.request)).catch(() => {})
+      return 'Legion'
+    } catch {
+      return 'Abra Legion na lateral do bot individual ou de um workspace de projeto.'
+    }
+  }
+  for (const view of ['flow', 'decisions', 'new']) orca.commands.register(view, () => navigate(view))
+  orca.commands.register('status', async () => (await update()) || 'Estado indisponível.')
+  const changed = () => {
+    generation++
+    if (pending) pending.then(update)
+    else void update()
+  }
+  const sub = orca.events.on('workspace.changed', changed)
+  // Native worker updates arrive from separate processes, even with no open panel.
+  // Only read SQLite on the heartbeat. No CLI, provider or item calls here.
+  let rev = '',
+    initial = true
+  async function tick() {
+    const store = getStore()
+    const stamp = store.flag('latestJob', { at: 0, version: 0 })
+    const next = JSON.stringify(stamp)
+    if (next === rev) return
+    const previous = rev
+    rev = next
+    if (!initial) {
+      await Promise.resolve(orca.panels.post('changed', { at: stamp.at })).catch(() => {})
+    }
+    initial = false
+    await update()
+    if (!previous) return
+    const rows = store.db
+      .prepare(
+        `SELECT domain,id,updated,json_extract(body,'$.events[#-1]') as event
+      FROM jobs WHERE updated>=? ORDER BY updated DESC LIMIT 32`
+      )
+      .all(JSON.parse(previous).at || 0)
+    const sent = new Set()
+    for (const row of rows) {
+      const e = JSON.parse(row.event)
+      if (!e) continue
+      const kind =
+        e.kind === 'completed' && ['qa-engineer', 'reviewer', 'product-designer'].includes(e.profileId)
+          ? 'review'
+          : e.kind
+      if (!titles[kind] || sent.has(row.domain + kind)) continue
+      const domain = store.domain(row.domain)
+      if (!domain.settings.notifications.includes(kind)) continue
+      const key = 'notice:' + row.id
+      if (store.flag(key, 0) >= e.seq) continue
+      store.setFlag(key, e.seq)
+      sent.add(row.domain + kind)
+      await host
+        .call('notifications.show', { title: 'Legion · ' + domain.name, body: titles[kind] })
+        .catch(() => {})
+    }
+  }
+  const timer = setInterval(() => void tick().catch(() => {}), 5000)
+  timer.unref?.()
+  void tick().catch(() => {})
+  return {
+    changed,
+    dispose() {
+      clearInterval(timer)
+      sub?.dispose()
+    },
+  }
+}

@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Execução Legion</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    font: 14px/1.45 system-ui, sans-serif;
+    --fg: light-dark(#163137, #e1eff0);
+    --muted: light-dark(#4d656a, #a3b9bd);
+    --bg: light-dark(#f7fbfb, #12191b);
+    --surface: light-dark(#fff, #1c2729);
+    --line: light-dark(#ccdcde, #3a5155);
+    --accent: light-dark(#07695c, #77e0c7);
+    --attention: light-dark(#8a4e11, #ffbf79);
+    color: var(--fg);
+    background: var(--bg);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; min-width: 0; }
+  [hidden] { display: none !important; }
+  body { margin: 12px; overflow-wrap: anywhere; }
+  main { display: grid; gap: 10px; max-width: 900px; margin-inline: auto; }
+  h1, h2, p, dl, ol, ul { margin: 0; }
+  h1 { font-size: clamp(16px, 4vw, 21px); line-height: 1.25; }
+  h2 { font-size: 15px; }
+  small, dt { color: var(--muted); }
+  button, select, textarea { font: inherit; color: inherit; }
+  button, select, textarea {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 6px 8px;
+    min-height: 32px;
+  }
+  button, select, summary { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { cursor: default; opacity: .55; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .summary, details, form, #fallback { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .summary { display: grid; gap: 7px; }
+  .heading { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+  .state { color: var(--accent); font-weight: 650; }
+  .state[data-status="blocked"], .state[data-status="unknown"], .state[data-status="decision"] { color: var(--attention); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  details:not([open]) > :not(summary) { display: none; }
+  summary { color: var(--fg); font-weight: 650; }
+  summary + :is(ol, ul, dl, p, div) { margin-top: 8px; }
+  ol, ul { padding-inline-start: 21px; }
+  li + li { margin-top: 6px; }
+  form, label { display: grid; gap: 6px; }
+  form button { justify-self: start; }
+  label { font-weight: 550; }
+  label :is(textarea, select) { width: 100%; font-weight: 400; }
+  textarea { resize: vertical; }
+  dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #feedback { font-size: 13px; color: var(--muted); }
+  #feedback:empty { display: none; }
+</style>
+<main>
+  <header class="summary">
+    <div class="heading"><h1>Execução Legion</h1><span class="state" hidden></span></div>
+    <small id="context">Aguardando a execução…</small>
+    <div class="toolbar" id="controls" hidden>
+      <button id="refresh" type="button">Atualizar</button>
+      <button id="review" type="button">Revisar</button>
+      <button id="filter" type="button" aria-pressed="false">Só pendências</button>
+      <button id="expand" type="button" aria-pressed="false">Expandir detalhes</button>
+      <button id="fullscreen" type="button" hidden>Tela cheia</button>
+    </div>
+  </header>
+  <section id="cards" hidden aria-label="Detalhes da execução"></section>
+  <form id="action" hidden>
+    <h2>Solicitar ação</h2>
+    <label>Ação<select id="intent" aria-label="Ação"></select></label>
+    <label id="target-field" hidden>Etapa<select id="target" aria-label="Etapa"></select></label>
+    <label id="orientation-field" hidden>Orientação<textarea id="orientation" maxlength="600" rows="3"></textarea></label>
+    <button id="send" type="button">Enviar pedido no chat</button>
+  </form>
+  <div id="fallback" hidden><label>Texto do pedido<textarea id="copy-text" rows="4" readonly></textarea></label></div>
+  <p role="status" id="feedback"></p>
+</main>
+<script>
+  'use strict'
+  const find = id => document.getElementById(id)
+  const controls = find('controls')
+  const cards = find('cards')
+  const form = find('action')
+  const intent = find('intent')
+  const target = find('target')
+  const orientation = find('orientation')
+  const feedback = find('feedback')
+  const filter = find('filter')
+  const expand = find('expand')
+  const fullscreen = find('fullscreen')
+  const pending = new Map()
+  const openCards = new Map()
+  const securityId = /^[a-z0-9][a-z0-9_-]{0,95}$/
+  const labels = {
+    queued: 'Na fila', running: 'Em execução', paused: 'Pausada', decision: 'Aguardando decisão',
+    blocked: 'Bloqueada', unknown: 'Estado a confirmar', cancelling: 'Cancelando', cancelled: 'Cancelada', done: 'Concluída',
+    pending: 'Aguardando dependências', ready: 'Pronta', starting: 'Iniciando', stopping: 'Interrompendo', failed: 'Falhou',
+    open: 'Pendente', approved: 'Aprovada', changes: 'Ajustes solicitados', obsolete: 'Obsoleta',
+  }
+  const intents = {
+    orient: ['Orientar etapa em execução', 'avaliação de orientação para a etapa'],
+    inspect: ['Consultar decisão pendente', 'conferência da decisão e do plano atual'],
+    pause: ['Solicitar pausa', 'análise do pedido de pausa'],
+    resume: ['Solicitar retomada', 'análise do pedido de retomada'],
+    retry: ['Solicitar nova tentativa', 'análise de recuperação ou nova tentativa da etapa'],
+    cancel: ['Solicitar cancelamento', 'análise do pedido de cancelamento'],
+  }
+  const keyState = value => Object.hasOwn(labels, value) ? labels[value] : 'A conferir'
+  const getOptions = () => ({
+    orient: data?.steps.filter(step => step.state === 'running') ?? [],
+    retry: data?.steps.filter(step => ['failed', 'blocked', 'cancelled'].includes(step.state)) ?? [],
+  })
+  const element = (tag, content) => {
+    const node = document.createElement(tag)
+    if (content !== undefined) node.textContent = content
+    return node
+  }
+  let data
+  let hostOrigin
+  let context = {}
+  let caps = {}
+  let initialized = false
+  let closed = false
+  let waiting = false
+  let nextId = 1
+  let lastHeight = 0
+
+  function signal(message) {
+    if (!closed && parent !== window) parent.postMessage({ jsonrpc: '2.0', ...message }, hostOrigin || '*')
+  }
+
+  function request(method, params, handle) {
+    const id = nextId++
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      handle(null, true)
+    }, 5000)
+    pending.set(id, { handle, timer })
+    signal({ id, method, params })
+  }
+
+  function selectOptions(node, options) {
+    const previous = node.value
+    node.replaceChildren(...options.map(([value, name]) => {
+      const option = element('option', name)
+      option.value = value
+      return option
+    }))
+    if (options.some(option => option[0] === previous)) node.value = previous
+  }
+
+  function updateTarget() {
+    const options = getOptions()[intent.value]
+    find('target-field').hidden = !options
+    find('orientation-field').hidden = intent.value !== 'orient'
+    orientation.required = intent.value === 'orient'
+    selectOptions(target, (options ?? []).map(step => [step.id, step.label]))
+  }
+
+  function actionOptions() {
+    const active = !['cancelled', 'done', 'cancelling'].includes(data.execution.state)
+    const options = getOptions()
+    const keys = []
+    if (active && data.decisions.some(row => row.state === 'open')) keys.push('inspect')
+    if (active && options.orient.length) keys.push('orient')
+    if (active) keys.push(data.execution.state === 'paused' ? 'resume' : 'pause')
+    if (active && options.retry.length) keys.push('retry')
+    if (active) keys.push('cancel')
+    selectOptions(intent, keys.map(key => [key, intents[key][0]]))
+    form.hidden = keys.length === 0
+    updateTarget()
+  }
+
+  function section(key, title, child, expanded = false) {
+    const details = element('details')
+    details.dataset.section = key
+    details.style.marginTop = '6px'
+    details.open = openCards.get(key) ?? expanded
+    details.append(element('summary', title), child)
+    details.addEventListener('toggle', () => openCards.set(key, details.open))
+    cards.append(details)
+  }
+
+  function list(entries, empty, ordered = false) {
+    if (!entries.length) return element('p', empty)
+    const node = element(ordered ? 'ol' : 'ul')
+    for (const [title, description] of entries) {
+      const item = element('li')
+      item.append(element('strong', title))
+      if (description) item.append(element('p', description))
+      node.append(item)
+    }
+    return node
+  }
+
+  function draw() {
+    const { execution, steps, decisions, evidence, diagnostics, usage } = data
+    const state = document.querySelector('.state')
+    state.textContent = keyState(execution.state)
+    state.dataset.status = execution.state
+    state.hidden = false
+    document.querySelector('h1').textContent = execution.title
+    const timestamp = new Date(execution.updatedAt).toLocaleString('pt-BR')
+    find('context').textContent = [data.domain, execution.route + ' v' + execution.routeVersion, timestamp].join(' · ')
+    controls.hidden = false
+    const only = filter.getAttribute('aria-pressed') === 'true'
+    const pendingDecisions = decisions.filter(decision => decision.state === 'open')
+    const visibleSteps = only ? steps.filter(step => !['done', 'cancelled'].includes(step.state)) : steps
+    cards.hidden = false
+    cards.replaceChildren()
+    section('steps', 'Execução · ' + visibleSteps.length + (visibleSteps.length === 1 ? ' etapa' : ' etapas'), list(visibleSteps.map(step => [
+      step.label, [step.profile, keyState(step.state), step.summary].filter(Boolean).join(' · '),
+    ]), 'Nenhuma etapa nesta visão.', true), true)
+    section('plan', 'Plano', list(steps.filter(step => step.plan).map(step =>
+      [step.label, step.summary || keyState(step.state)]), 'Nenhuma etapa de plano nesta execução.'))
+    section('decisions', 'Decisões · ' + pendingDecisions.length + (pendingDecisions.length === 1 ? ' pendente' : ' pendentes'), list(
+      (only ? pendingDecisions : decisions).map(decision => [decision.question, keyState(decision.state)]),
+      'Nenhuma decisão nesta visão.'), pendingDecisions.length > 0)
+    if (!only) {
+      const evidenceList = list(evidence.map(item =>
+        [item.label, item.revision ? 'Revisão ' + item.revision : '']), 'Nenhuma evidência registrada.')
+      const revision = element('div')
+      if (execution.revision) revision.append(element('p', 'Revisão da execução ' + execution.revision))
+      revision.append(evidenceList)
+      section('evidence', 'Evidências · ' + evidence.length, revision)
+    }
+    section('diagnostics', 'Diagnóstico · ' + diagnostics.length, list(diagnostics.map(item => [
+      steps.find(step => step.id === item.stepId)?.label ?? 'Etapa',
+      keyState(item.state) + ' · ' + item.label,
+    ]), 'Nenhum bloqueio ou falha registrada.'), diagnostics.length > 0)
+    if (!only) {
+      const stats = element('dl')
+      for (const [name, value] of [
+        ['Tentativas', usage.attempts], ['Tentativas com métricas', usage.observedAttempts],
+        ['Tokens de entrada', usage.inputTokens], ['Tokens de saída', usage.outputTokens],
+        ['Tokens em cache', usage.cacheTokens], ['Chamadas de ferramentas', usage.toolCalls],
+      ]) {
+        const row = element('div')
+        row.append(element('dt', name), element('dd', value === null ? 'Indisponível' : value.toLocaleString('pt-BR')))
+        stats.append(row)
+      }
+      section('usage', 'Consumo observado', stats)
+    }
+    actionOptions()
+  }
+
+  function showFallback(message, uncertain) {
+    find('copy-text').value = message
+    find('fallback').hidden = false
+    feedback.textContent = uncertain
+      ? 'O Orca ainda não confirmou o recebimento. Confira o chat antes de reenviar.'
+      : 'Envie este pedido no chat do orquestrador.'
+  }
+
+  function sendRequest(event, description, stepId, note = '') {
+    if (!event.isTrusted || !data || waiting) return
+    const { execution } = data
+    const targetRef = stepId && securityId.test(stepId) ? ' Etapa ' + stepId + '.' : ''
+    const message = 'Legion · Execução ' + execution.id + ', versão ' + execution.version + '.' + targetRef +
+      ' Solicito ' + description + ' no contexto confirmado deste chat. Confira a versão atual e apresente o resultado ou a etapa de confirmação no painel. Preserve as autorizações existentes.' +
+      (note ? ' Orientação informada pelo operador: ' + JSON.stringify(note) : '')
+    find('fallback').hidden = true
+    if (!initialized || !Object.hasOwn(caps.message ?? {}, 'text')) {
+      showFallback(message, false)
+      return
+    }
+    waiting = true
+    for (const id of ['refresh', 'review', 'send']) find(id).disabled = true
+    feedback.textContent = 'Aguardando recebimento pelo Orca…'
+    request('ui/message', { role: 'user', content: [{ type: 'text', text: message }] }, (reply, timedOut) => {
+      waiting = false
+      for (const id of ['refresh', 'review', 'send']) find(id).disabled = false
+      if (reply?.result && reply.result.isError !== true) feedback.textContent = 'Pedido recebido pelo Orca. Acompanhe a resposta no chat.'
+      else showFallback(message, timedOut)
+    })
+  }
+
+  find('refresh').addEventListener('click', event => sendRequest(event, 'atualização da consulta'))
+  find('review').addEventListener('click', event => sendRequest(event, 'revisão do plano, pareceres e evidências'))
+  intent.addEventListener('change', updateTarget)
+  find('send').addEventListener('click', event => {
+    const chosen = intent.value
+    if (!Object.hasOwn(intents, chosen)) return
+    const allowed = getOptions()[chosen]
+    if (allowed && !allowed.some(step => step.id === target.value)) return
+    const note = chosen === 'orient' ? orientation.value.trim() : ''
+    if (chosen === 'orient' && (!note || note.length > 600 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note))) {
+      feedback.textContent = 'Informe uma orientação de até 600 caracteres.'
+      return
+    }
+    sendRequest(event, intents[chosen][1], allowed ? target.value : '', note)
+  })
+  filter.addEventListener('click', () => {
+    filter.setAttribute('aria-pressed', String(filter.getAttribute('aria-pressed') !== 'true'))
+    if (data) draw()
+  })
+  expand.addEventListener('click', () => {
+    const next = expand.getAttribute('aria-pressed') !== 'true'
+    expand.setAttribute('aria-pressed', String(next))
+    expand.textContent = next ? 'Recolher detalhes' : 'Expandir detalhes'
+    for (const details of cards.querySelectorAll('details')) {
+      details.open = next
+      openCards.set(details.dataset.section, next)
+    }
+  })
+  fullscreen.addEventListener('click', event => {
+    if (!event.isTrusted || !initialized) return
+    const mode = context.displayMode === 'fullscreen' ? 'inline' : 'fullscreen'
+    if (!context.availableDisplayModes?.includes(mode)) return
+    fullscreen.disabled = true
+    request('ui/request-display-mode', { mode }, reply => {
+      fullscreen.disabled = false
+      if (reply?.result?.mode) applyContext({ displayMode: reply.result.mode })
+      if (reply?.result?.mode !== mode) feedback.textContent = 'O Orca manteve o modo de exibição atual.'
+    })
+  })
+
+  function applyContext(update) {
+    if (!update || typeof update !== 'object') return
+    context = { ...context, ...update }
+    if (['light', 'dark'].includes(context.theme)) document.documentElement.dataset.theme = context.theme
+    const choices = Array.isArray(context.availableDisplayModes) ? context.availableDisplayModes : []
+    fullscreen.hidden = !choices.includes('fullscreen') || !choices.includes('inline')
+    fullscreen.textContent = context.displayMode === 'fullscreen' ? 'Sair da tela cheia' : 'Tela cheia'
+  }
+
+  function canRender(snapshot) {
+    const exec = snapshot?.execution
+    return snapshot?.schema === 1 && typeof exec?.id === 'string' && securityId.test(exec.id) &&
+      Number.isSafeInteger(exec.version) && exec.version >= 0 && Number.isSafeInteger(exec.updatedAt) &&
+      ['steps', 'decisions', 'evidence', 'diagnostics'].every(key =>
+        Array.isArray(snapshot[key]) && snapshot[key].length <= 120 &&
+        snapshot[key].every(item => item && typeof item === 'object')) &&
+      snapshot.usage && ['attempts', 'observedAttempts', 'inputTokens', 'outputTokens', 'cacheTokens', 'toolCalls'].every(key =>
+        snapshot.usage[key] === null || Number.isSafeInteger(snapshot.usage[key]))
+  }
+
+  addEventListener('message', ({ source, origin, data: message }) => {
+    if (source !== parent || message?.jsonrpc !== '2.0' || closed || (hostOrigin && hostOrigin !== origin)) return
+    if (pending.has(message.id) && !message.method) {
+      const entry = pending.get(message.id)
+      pending.delete(message.id)
+      clearTimeout(entry.timer)
+      if (message.id === 1 && origin !== 'null') hostOrigin = origin
+      entry.handle(message)
+      return
+    }
+    if (!initialized) return
+    if (message.method === 'ui/notifications/host-context-changed') applyContext(message.params)
+    else if (message.method === 'ui/notifications/tool-result') {
+      const snapshot = message.params?.structuredContent
+      if (!message.params?.isError && canRender(snapshot)) {
+        data = snapshot
+        draw()
+      } else feedback.textContent = 'Consulta indisponível. Confira o retorno textual.'
+    } else if (message.method === 'ui/notifications/tool-cancelled') {
+      feedback.textContent = 'A consulta foi cancelada.'
+    } else if (message.method === 'ui/resource-teardown') {
+      if (message.id !== undefined) signal({ id: message.id, result: {} })
+      closed = true
+      observer.disconnect()
+      for (const value of pending.values()) clearTimeout(value.timer)
+      pending.clear()
+    }
+  })
+
+  const observer = new ResizeObserver(() => {
+    if (!initialized) return
+    const height = Math.ceil(document.body.offsetHeight) + 24
+    if (height === lastHeight) return
+    lastHeight = height
+    signal({ method: 'ui/notifications/size-changed', params: { height } })
+  })
+  observer.observe(document.body)
+  request('ui/initialize', {
+    appInfo: { name: 'Legion', version: '1.0.0' },
+    appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+    protocolVersion: '2026-01-26',
+  }, reply => {
+    if (!reply?.result) {
+      feedback.textContent = 'Cartão indisponível neste host. Confira o retorno textual.'
+      return
+    }
+    initialized = true
+    caps = reply.result.hostCapabilities ?? {}
+    applyContext(reply.result.hostContext)
+    signal({ method: 'ui/notifications/initialized', params: {} })
+  })
+</script>
+</html>
