@@ -1,15 +1,42 @@
-![Legion · Plugin para Orca](docs/assets/banner.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner.svg#static">
+  <img src="docs/assets/banner.svg" width="100%" alt="Legion para Orca · Pedido, plano, aprovação humana, implementação, QA, revisão e aceite">
+</picture>
 
 # Legion para Orca
 
-O Legion coordena entregas com um orquestrador por domínio. Os especialistas são perfis acionados por etapa, com instruções, modelos e acessos próprios. O painel reúne estratégias, sessões, decisões e evidências da revisão.
+Você conversa com **um único bot por domínio**. O Legion avalia o pedido, escolhe uma rota e chama os especialistas necessários em sessões separadas. Você acompanha o trabalho pelo painel do Orca e decide quando a implementação pode começar.
 
-Um domínio descreve o workspace, seus repositórios e as regras de execução. Você pode criar um domínio e simular uma rota antes de vincular um bot.
+[Instalação](#instalação) · [Rotas](docs/rotas.md) · [Subagentes](docs/perfis.md) · [Cartões no chat](docs/mcp-app.md)
+
+## Como funciona uma entrega
+
+Uma consulta simples pode terminar na própria conversa. Para uma mudança de código, o Legion apresenta o plano e aguarda sua aprovação. O diagrama mostra o caminho até o aceite e o retorno à implementação quando há bloqueios.
+
+![O Legion classifica a demanda. Após a aprovação do plano, o Developer implementa a mudança. QA e Reviewer avaliam a mesma revisão por repositório. O Legion confere os pareceres e a CI antes do aceite.](docs/assets/fluxo.svg)
+
+[Ampliar o diagrama](docs/assets/fluxo.svg) · [Versão HTML para leitura offline](docs/fluxo.html)
+
+**Exemplo de pedido**
+
+> Planeje a sincronização offline dos convites no aplicativo e na API. Inclua um teste de reconexão sem duplicatas e aguarde minha aprovação.
+
+Como o pedido envolve dois repositórios, o Legion propõe a rota **Complexa**. Se você autorizar a entrega, cada repositório recebe seus próprios pareceres de QA e revisão. Se a API precisar de correção, o trabalho já feito no aplicativo é preservado e os pareceres são renovados sobre o novo conjunto de revisões.
+
+O **Researcher** investiga lacunas, o **Planner** detalha o plano, o **Product Designer** participa das decisões de UX e o **Technical Writer** atualiza a documentação quando necessário. Você pode editar os [sete perfis de referência](docs/equipe.md#perfis-de-referência) ou criar outros.
+
+**Aprovar o plano** libera o trabalho previsto. Você ainda revisa as alterações propostas nos arquivos. Commit, push, abertura de PR, merge e deploy exigem autorização própria.
+
+## Experimente sem iniciar agentes
+
+1. Em **Equipe**, crie um domínio com a pasta de trabalho e os repositórios. Você pode vincular o bot depois.
+2. Em **Fluxo → Nova entrega**, informe o pedido e escolha **Planejar** ou **Entregar com aprovação do plano**.
+3. Clique em **Simular estratégia** para ver os especialistas, as dependências e quais etapas podem ocorrer em paralelo. Em **Equipe → Rotas**, simule também uma falha.
 
 ## Instalação
 
 1. No Orca Desktop 1.4.313 ou posterior, instale **Legion** pelo catálogo ou [por pasta ou URL Git](docs/plugin.md#instalação).
-2. Crie um cadastro individual de bot local no Orca, caso ainda não tenha um. Abra **Legion → Equipe → Novo domínio**, informe o workspace e os repositórios e vincule esse cadastro.
+2. Crie um cadastro individual de bot local no Orca, caso ainda não tenha um. Em **Legion → Equipe**, crie ou selecione o domínio e vincule o bot.
 3. Em **Equipe → Ativação**, confira a prévia e salve `legion.pyz`. Feche o Orca e execute `python3 legion.pyz`. Revise as divergências, confirme a aplicação e reabra o Orca em uma conversa nova com o orquestrador. [Ativação e recuperação](docs/instalacao-dominio.md)
 4. Em **Equipe → Diagnóstico**, confira o cadastro e os projetos. Configure os perfis em **Perfis e acessos**, valide os [provedores](docs/provedores.md) e simule uma demanda em **Fluxo**.
 

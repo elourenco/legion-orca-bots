@@ -1,70 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="banner-title banner-desc">
-  <title id="banner-title">Legion · Plugin para Orca</title>
-  <desc id="banner-desc">Entregas, decisões e perfis de bots. O símbolo do Legion aparece sobre três painéis sobrepostos.</desc>
+<svg id="static" xmlns="http://www.w3.org/2000/svg" width="1280" height="380" viewBox="0 0 1280 380" role="img" aria-labelledby="banner-title banner-desc">
+  <title id="banner-title">Legion para Orca</title>
+  <desc id="banner-desc">O Legion organiza o plano, aguarda sua aprovação e coordena implementação, QA e revisão antes do aceite.</desc>
   <defs>
-    <linearGradient id="sea" x2="1" y2=".35">
-      <stop stop-color="#081d2a"/><stop offset=".5" stop-color="#0b303b"/><stop offset="1" stop-color="#0b5254"/>
+    <linearGradient id="ocean" x2="1" y2=".5">
+      <stop stop-color="#071b29"/><stop offset=".65" stop-color="#0a333c"/><stop offset="1" stop-color="#0a494b"/>
     </linearGradient>
-    <radialGradient id="light" cx=".77" cy=".5" r=".38" gradientTransform="translate(0 -1) scale(1 3)">
-      <stop stop-color="#208578" stop-opacity=".64"/><stop offset="1" stop-color="#0f5b5c" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#d0fff2"/><stop offset=".42" stop-color="#63e5cc"/><stop offset="1" stop-color="#279992"/>
-    </linearGradient>
-    <linearGradient id="tile" x1=".08" y1="0" x2=".86" y2="1">
-      <stop stop-color="#19575c"/><stop offset=".54" stop-color="#0e3543"/><stop offset="1" stop-color="#081f30"/>
-    </linearGradient>
-    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#75ffde" stop-opacity=".49"/><stop offset=".52" stop-color="#279c96" stop-opacity=".68"/><stop offset="1" stop-color="#082f3a" stop-opacity=".84"/>
-    </linearGradient>
-    <linearGradient id="fade">
-      <stop offset=".4" stop-color="#000"/><stop offset=".54" stop-color="#fff"/>
-    </linearGradient>
-    <mask id="texture"><rect width="1280" height="360" fill="url(#fade)"/></mask>
-    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
-      <circle cx="1" cy="1" r="1.1" fill="#a2f4d9" opacity=".24"/>
+    <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#a5ecdd" opacity=".15"/>
     </pattern>
-    <path id="orbit" d="M-508 120C-288 120-276-116-60-116S216 86 504 24"/>
-    <rect id="panel" x="-128" y="-128" width="256" height="256" rx="46"/>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:#effffa}
+      .label{font-size:23px;font-weight:600;text-anchor:middle}
+      .track{fill:none;stroke:#71bfb7;stroke-width:2.5}
+      .node{fill:#0b303c;stroke:#498581;stroke-width:1.6}
+      .signal{display:none}
+      #static:target .signal{display:none;animation:none}
+      @media screen and (prefers-reduced-motion:no-preference){
+        .signal{display:block;animation:travel 7.2s linear infinite}
+      }
+      @keyframes travel{
+        0%{transform:translate(82px,239px);opacity:0}
+        4%{opacity:1}
+        19%{transform:translate(265px,239px)}
+        34%,43%{transform:translate(479px,239px)}
+        61%{transform:translate(713px,239px)}
+        96%{opacity:1}
+        100%{transform:translate(1196px,239px);opacity:0}
+      }
+    </style>
   </defs>
-  <rect width="1280" height="360" fill="url(#sea)"/>
-  <rect width="1280" height="360" fill="url(#light)"/>
-  <g mask="url(#texture)">
-    <rect width="1280" height="360" fill="url(#dots)"/>
-    <g transform="translate(991 178) rotate(-13)" stroke="#8cead5" fill="none">
-      <g stroke-opacity=".16">
-        <use href="#orbit" y="-100"/><use href="#orbit" y="-80"/><use href="#orbit" y="-60"/>
-        <use href="#orbit" y="-40"/><use href="#orbit" y="-20"/><use href="#orbit"/>
-        <use href="#orbit" y="20"/><use href="#orbit" y="40"/><use href="#orbit" y="60"/>
-        <use href="#orbit" y="80"/><use href="#orbit" y="100"/><use href="#orbit" y="120"/>
-        <use href="#orbit" y="140"/><use href="#orbit" y="160"/><use href="#orbit" y="180"/>
-      </g>
-      <use href="#orbit" y="40" stroke-opacity=".55" stroke-width="1.5"/>
-    </g>
+  <rect width="1280" height="380" rx="24" fill="url(#ocean)"/>
+  <path d="M600 0H1256Q1280 0 1280 24V190H600Z" fill="url(#grid)"/>
+  <g fill="none" stroke="#7ce6cd" stroke-width="1.4" opacity=".23" aria-hidden="true">
+    <path d="M840 0q-55 42 65 78t125 97"/>
+    <path d="M864 0q-55 45 65 82t137 94"/>
+    <path d="M888 0q-55 48 65 86t149 91"/>
+    <path d="M912 0q-55 51 65 90t161 88"/>
+    <path d="M936 0q-55 54 65 94t173 85"/>
+    <path d="M960 0q-55 57 65 98t185 82"/>
+    <path d="M984 0q-55 60 65 102t197 79"/>
+    <path d="M1008 0q-55 63 65 106t209 76"/>
+    <path d="M1032 0q-55 66 65 110t221 73"/>
   </g>
-  <g fill="#0b4247" stroke="#87ebd2" stroke-width="1.5">
-    <circle cx="749" cy="245" r="5"/><circle cx="1210" cy="99" r="5"/>
-    <path d="M778 58h12m-6-6v12m415 175h12m-6-6v12M683 253h8m-4-4v8"/>
+  <g transform="translate(50 43) scale(1.66)" aria-hidden="true">
+    <path fill="#33c4b9" d="M6 31L17 36L19 44L27 50V62L9 49Z M58 31L47 36L45 44L37 50V62L55 49Z"/>
+    <path fill="#83f2cf" d="M5 26Q6 13 17 7L32 24L47 7Q58 13 59 26L37 34V42L32 47L27 42V34Z"/>
+    <path fill="#e3fff6" d="M32 1C34 6 36 8 42 10C36 12 34 14 32 19C30 14 28 12 22 10C28 8 30 6 32 1Z"/>
   </g>
-  <g transform="translate(948 183) skewY(-12) scale(.89 1)">
-    <g fill="url(#glass)" stroke="url(#edge)" stroke-width="1.6">
-      <use href="#panel" x="136" y="10" opacity=".46"/>
-      <use href="#panel" x="72" y="5" opacity=".82"/>
+  <text x="178" y="125" font-size="98" font-weight="700" letter-spacing="-4">Legion</text>
+  <text x="526" y="83" font-size="18" font-weight="600" letter-spacing="4" style="fill:#83f2cf">PLUGIN PARA ORCA</text>
+  <text x="524" y="125" font-size="31" font-weight="500">Um bot por domínio. Especialistas sob demanda.</text>
+  <path class="track" d="M82 239H1196"/>
+  <g class="signal" aria-hidden="true"><circle r="9" fill="#83f2cf" stroke="#092f35" stroke-width="3"/></g>
+  <g class="label">
+    <g transform="translate(82 239)">
+      <circle r="29" class="node"/>
+      <path d="M-12 -10h24V7H-3l-7 6V7h-2Z" fill="none" stroke="#83f2cf" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <text y="76">Pedido</text>
     </g>
-    <use href="#panel" x="7" y="4" fill="#052333" stroke="#217f7a" stroke-width="2"/>
-    <use href="#panel" fill="url(#tile)" stroke="url(#edge)" stroke-width="2.5"/>
-    <use href="#panel" transform="scale(.94)" fill="none" stroke="#a5ffdf" stroke-opacity=".14"/>
-    <!-- Símbolo do plugin, conforme plugin/index.html. -->
-    <g transform="translate(-95 -97) scale(3)">
-      <path fill="#33c4b9" d="M6 31L17 36L19 44L27 50V62L9 49Z M58 31L47 36L45 44L37 50V62L55 49Z"/>
-      <path fill="#83f2cf" d="M5 26Q6 13 17 7L32 24L47 7Q58 13 59 26L37 34V42L32 47L27 42V34Z"/>
-      <path fill="#e3fff6" d="M32 1C34 6 36 8 42 10C36 12 34 14 32 19C30 14 28 12 22 10C28 8 30 6 32 1Z"/>
+    <g transform="translate(300 239)">
+      <circle r="29" class="node"/>
+      <path d="M-11 -9h4m5 0h13M-11 0h4m5 0h13M-11 9h4m5 0h13" fill="none" stroke="#83f2cf" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <text y="76">Plano</text>
     </g>
-  </g>
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif">
-    <path d="M76 78h44" stroke="#83f2cf" stroke-width="3"/>
-    <text x="137" y="85" font-size="23" letter-spacing="4" font-weight="600" fill="#83f2cf">PLUGIN PARA ORCA</text>
-    <text x="66" y="221" font-size="148" font-weight="700" letter-spacing="-3" fill="#f0fff9">Legion</text>
-    <text x="76" y="294" font-size="34" letter-spacing="-.65" fill="#c3e6e3">Entregas, decisões e perfis de bots</text>
+    <g transform="translate(524 239)">
+      <path d="M0 -31L31 0 0 31 -31 0Z" fill="#513f2c" stroke="#ffcd88" stroke-width="2"/>
+      <path d="M-10 0l7 7L10 -7" fill="none" stroke="#ffcd88" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <text y="76" style="fill:#ffcd88">Sua aprovação</text>
+    </g>
+    <g transform="translate(751 239)">
+      <circle r="29" class="node"/>
+      <path d="M-7 -8l-8 8 8 8M7 -8l8 8 -8 8M3 -12l-6 24" fill="none" stroke="#83f2cf" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <text y="76">Implementação</text>
+    </g>
+    <g transform="translate(974 239)">
+      <circle r="29" class="node"/>
+      <path d="M-12 0h5Q0 0 0 -9h12M-7 0Q0 0 0 9h12" fill="none" stroke="#83f2cf" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <text y="76">QA + revisão</text>
+    </g>
+    <g transform="translate(1196 239)">
+      <circle r="29" class="node"/>
+      <path d="M-14 0l6 7 13 -14M0 5l3 3 12 -14" fill="none" stroke="#83f2cf" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <text y="76">Aceite</text>
+    </g>
   </g>
 </svg>

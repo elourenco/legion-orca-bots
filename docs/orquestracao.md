@@ -32,4 +32,4 @@ Em **Equipe → Rotas**, edite dependências, perfis, condições, recursos e ca
 
 ## Progresso na conversa
 
-O orquestrador de domínio pode exibir um [cartão MCP opcional](mcp-app.md). Se a conversa oferecer texto, consulte **Fluxo** para abrir as etapas e decisões. Em **Fluxo**, os itens antigos permanecem acessíveis na seção legada. O [diagrama anterior](fluxo.html) descreve a referência histórica e o [roteador Python](instalacao.md#simular-o-fluxo-adaptativo) permite comparações offline.
+O orquestrador de domínio pode exibir um [cartão MCP opcional](mcp-app.md). Se a conversa oferecer texto, consulte **Fluxo** para abrir as etapas e decisões. Em **Fluxo**, os itens antigos permanecem acessíveis na seção legada. Consulte o [diagrama da entrega](fluxo.html) e use o [roteador Python](instalacao.md#simular-o-fluxo-adaptativo) para comparações offline.
