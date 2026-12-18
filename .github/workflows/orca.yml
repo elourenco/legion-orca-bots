@@ -52,7 +52,7 @@ jobs:
     needs: validate
     if: github.event_name == 'push' && needs.validate.outputs.pr != '' && github.repository == 'elourenco/legion-orca-bots'
     runs-on: ubuntu-latest
-    timeout-minutes: 85
+    timeout-minutes: 250
     permissions:
       contents: read
     steps:
@@ -66,7 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.before }}
-        run: python3 scripts/catalogo.py "$BASE_SHA" --previous --wait 4800
+        run: python3 scripts/catalogo.py "$BASE_SHA" --previous --wait 14400
 
   release:
     name: Publicar versão
@@ -105,7 +105,7 @@ jobs:
     needs: release
     if: github.repository == 'elourenco/legion-orca-bots' && needs.release.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 85
+    timeout-minutes: 250
     permissions:
       contents: read
     steps:
@@ -116,4 +116,4 @@ jobs:
       - name: Conferir versão, repositório e commit no registro comunitário
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/catalogo.py "$GITHUB_SHA" --wait 4800
+        run: python3 scripts/catalogo.py "$GITHUB_SHA" --wait 14400
