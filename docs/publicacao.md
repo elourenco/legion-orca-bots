@@ -41,4 +41,10 @@ O job **Publicar versão** usa o SHA testado, confere o incremento de patch, cri
 
 ## Publicar no catálogo comunitário
 
+O Orca busca a tag estável mais recente. Para que duas entregas próximas não pulem uma versão, a pipeline do Legion consulta o [registro imutável do catálogo](https://github.com/stablyai/orca-community-plugins/blob/main/releases.lock.json) antes de criar outra tag. A espera ocorre fora da fila de publicação. O workflow confere também a visibilidade pública, a licença, o tópico e a identidade do repositório.
+
+Depois da release, um job de leitura confirma a versão nova contra o SHA exato do merge. Cada conferência tenta por até 80 minutos, com intervalo de dois minutos. Uma colisão de identidade ou SHA interrompe a conferência. Se a versão anterior estiver pendente, a publicação no GitHub aguarda. Se o tempo esgotar depois de publicar, a release continua disponível no GitHub. Confira o status no Orca e reexecute os jobs com falha no mesmo evento, sem mover tags.
+
+Use `python3 scripts/catalogo.py v0.1.15` para verificar uma tag local com a CLI do GitHub autenticada. A confirmação registra a inclusão daquela versão, sem garantir atualização simultânea de todos os clientes. A automação vale para releases do fluxo de merge na main. Tags manuais fora desse processo podem ser puladas.
+
 Mantenha `orca-plugin.json` na raiz, o ID `legion` estável, licença e créditos, imagens sem dados privados e artefatos de release fora da árvore fonte. No commit final, confira também `orca plugin release-entry . --json`. O tópico de repositório `orca-plugin` e as [regras de inclusão](https://orca.dev/plugins/add) orientam a descoberta. Acompanhe [a listagem do Legion](https://orca.dev/plugins/elourenco/legion-orca-bots) depois da indexação.

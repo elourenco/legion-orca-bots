@@ -2,20 +2,35 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "license": "MIT",
   "description": "Coordene entregas com um Legion por domínio. Configure subagentes, edite rotas e acompanhe decisões, sessões e evidências no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
   "icon": "plugin/icone.png",
   "cover": {
-    "path": "plugin/capa.png",
-    "alt": "Legion em temas escuro e claro com um exemplo de sincronização offline, os pareceres e o tempo por estado."
+    "path": "plugin/capa-legion.png",
+    "alt": "Legion para Orca com os painéis Fluxo, Equipe e Configuração de um domínio de exemplo."
   },
   "screenshots": [
     {
-      "path": "plugin/paineis.png",
-      "alt": "Painéis de marcos, atividade e configuração dos papéis de uma equipe de exemplo.",
-      "caption": "Veja a revisão de cada parecer, o tempo por estado e os perfis da equipe. Dados fictícios."
+      "path": "plugin/tela-fluxo.png",
+      "alt": "Entrega com plano aguardando aprovação e etapas de implementação e revisão.",
+      "caption": "Revise o plano e acompanhe as etapas da entrega. Dados fictícios."
+    },
+    {
+      "path": "plugin/tela-equipe.png",
+      "alt": "Orquestrador e sete especialistas com editor de perfil no tema claro.",
+      "caption": "Configure os perfis e os modelos por domínio. Dados fictícios."
+    },
+    {
+      "path": "plugin/tela-rotas.png",
+      "alt": "Editor da rota Complexa com as etapas paralelas de planejamento e design.",
+      "caption": "Edite e simule as dependências da rota antes da execução. Dados fictícios."
+    },
+    {
+      "path": "plugin/tela-configuracao.png",
+      "alt": "Preferências de atualização, retomada e execução no painel do Legion.",
+      "caption": "Escolha como retomar entregas e ajuste os limites de execução. Dados fictícios."
     }
   ],
   "engines": { "orca": ">=1.4.313" },

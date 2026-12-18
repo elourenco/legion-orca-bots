@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner.svg#static">
-  <img src="docs/assets/banner.svg" width="100%" alt="Legion para Orca · Pedido, plano, aprovação humana, implementação, QA, revisão e aceite">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/legion-subagentes.svg#static">
+  <img src="docs/assets/legion-subagentes.svg" width="100%" alt="Legion para Orca · Pedido, plano, aprovação humana, implementação, QA, revisão e aceite">
 </picture>
 
 # Legion para Orca
