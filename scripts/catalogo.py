@@ -48,7 +48,8 @@ def confirmed(tag, sha, repo_id):
 def wait_for(tag, sha, seconds):
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or not re.fullmatch("[a-f0-9]{40}", sha):
         raise Conflict("Tag ou SHA inválido.")
-    deadline = time.monotonic() + seconds
+    start = time.monotonic()
+    deadline = start + seconds
     repo_id = None
     while True:
         try:
@@ -63,12 +64,14 @@ def wait_for(tag, sha, seconds):
             reason = "versão ainda sem registro"
         except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, TypeError):
             reason = "consulta ao GitHub indisponível ou resposta inválida"
-        remaining = deadline - time.monotonic()
+        now = time.monotonic()
+        remaining = deadline - now
         if remaining <= 0:
             raise Conflict(f"{tag} sem confirmação no Orca ({reason}). Confira https://orca.dev/plugins/{REPO} "
                            "e reexecute o job no mesmo SHA quando a pendência estiver resolvida.")
-        print(f"{tag} · {reason}. Nova consulta em até dois minutos.", flush=True)
-        time.sleep(min(120, remaining))
+        delay = min(120 if now - start < 900 else 300, remaining)
+        print(f"{tag} · {reason}. Espera de {int(now - start)} s. Nova consulta em {delay:.0f} s.", flush=True)
+        time.sleep(delay)
 
 
 def main():
