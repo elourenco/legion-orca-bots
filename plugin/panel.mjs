@@ -1,9 +1,11 @@
-import { $, esc, initials, time, errorMessage, request } from './ui.mjs'
+import { $, esc, initials, time, errorMessage, request, refreshFeedback } from './ui.mjs'
 import { intro, renderBoard, milestones } from './flow.mjs'
-import { team } from './equipe.mjs'
+import { createTeam } from './equipe.mjs'
 
 let profiles
+let updateTeam
 let bot = ''
+let unverifiedBot = ''
 let auto = true
 let closed = false
 let timer
@@ -38,12 +40,23 @@ function schedule() {
     'Voltar à primeira página para retomar a atualização' : live ?
     'Pausar consultas automáticas a cada 30 segundos' : 'Ativar consultas a cada 30 segundos'
   $('live').disabled = closed
-  if (active() && live && !pending) timer = setTimeout(() => sync(), Math.min(120000, 30000 * 2 ** retry))
+  if (document.hidden || $('flow').hidden || pending) return
+  if (!bot || live) timer = setTimeout(() => sync({ catalog: true }), Math.min(120000, 30000 * 2 ** retry))
+}
+
+function readiness(state) {
+  const panel = $('flow')
+  panel.dataset.state = state
+  panel.setAttribute('aria-busy', String(state === 'loading'))
+  panel.setAttribute('aria-label', {
+    loading: 'Carregando o fluxo', ready: 'Fluxo do Legion carregado', error: 'Falha ao carregar o fluxo',
+  }[state])
 }
 
 function cancel() {
   clearTimeout(timer)
-  pending?.abort()
+  pending?.controller.abort()
+  refreshFeedback('clear')
   pending = null
   $('refresh').removeAttribute('aria-busy')
 }
@@ -64,19 +77,85 @@ function itemRequest(item) {
   return { bot, uid: item.uid, number: item.number, lastEventId: item.lastEventId }
 }
 
-async function sync({ more = false, pick, force = false } = {}) {
-  if (!active()) return
+function reconcile(data, stored) {
+  const { bots } = data
+  const changed = JSON.stringify(profiles?.bots) !== JSON.stringify(bots)
+  profiles = changed ? data : { ...data, bots: profiles.bots }
+  $('teamTab').disabled = false
+  if (stored) auto = stored.auto !== false
+  $('version').textContent = 'v' + data.version
+  if (changed) {
+    const expanded = $('intro').querySelector('.others')?.open
+    $('intro').innerHTML = intro(bots)
+    const others = $('intro').querySelector('.others')
+    if (expanded !== undefined && others) others.open = expanded
+    $('bot').innerHTML = '<option value="">Escolher outro bot…</option>' +
+      bots.map(b => `<option value="${esc(b.id)}">${esc(b.label || b.name)}</option>`).join('')
+  }
+  $('inventoryWarning').hidden = !data.partial
+  const selected = stored?.bot || bot || unverifiedBot
+  unverifiedBot = ''
+  const current = bots.find(row => row.id === selected)
+  if (selected && !current) {
+    resetBoard('', false)
+    if (data.unverifiedBotIds?.includes(selected)) unverifiedBot = selected
+    else remember()
+  } else if (current) {
+    if (bot !== selected) resetBoard(selected, false)
+    else if (changed) {
+      $('bot').value = selected
+      $('initials').textContent = initials(current.name)
+    }
+  }
+  if (!$('team').hidden) return updateTeam(profiles.bots)
+}
+
+async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
+  if (document.hidden || (!catalog && !active())) return
+  if (manual && pending?.manual) return
+  if (catalog && pending?.catalog) {
+    if (manual) {
+      pending.manual = true
+      refreshFeedback('loading')
+    }
+    return
+  }
   cancel()
-  const controller = new AbortController()
-  const { signal } = controller
-  pending = controller
+  readiness('loading')
+  const operation = { controller: new AbortController(), catalog, manual }
+  const { signal } = operation.controller
+  pending = operation
   $('refresh').setAttribute('aria-busy', 'true')
+  if (manual) refreshFeedback('loading')
+  if (active() && !state) $('items').innerHTML = '<p class="hint" role="status">Buscando itens…</p>'
   notice()
-  if (!state) $('items').innerHTML = '<p class="hint" role="status">Buscando itens…</p>'
+  let failed = false
+  let snapshotId
   try {
+    if (catalog) {
+      const [data, stored] = await Promise.all([
+        request('profiles', {}, signal),
+        profiles ? null : orca.storage.get(key).catch(() => null),
+      ])
+      if (signal.aborted) return
+      const teamUpdated = await reconcile(data, stored)
+      if (signal.aborted) return
+      if (teamUpdated === false || data.partial) failed = true
+      snapshotId = data.snapshotId
+      if (!active()) {
+        if (!bot) retry = 0
+        return
+      }
+      if (!operation.manual && state && (!auto || closed || state.paged)) {
+        // The list may be paused while visibilitychange interrupted its history request.
+        if (!state.current || state.detail) return
+        pick = state.current.uid
+      }
+      operation.catalog = false
+    }
     let page = state
     if (!pick) {
-      page = await request('items', { bot, closed, cursor: more ? state.next : null }, signal)
+      page = await request('items', { bot, closed, snapshotId, cursor: more ? state.next : null }, signal)
       if (signal.aborted) return
     }
     const items = more ? [...new Map([...state.items, ...page.items].map(item => [item.uid, item])).values()] : page.items
@@ -90,8 +169,8 @@ async function sync({ more = false, pick, force = false } = {}) {
       expanded: same ? $('timeline')?.open : undefined, selected: same ? state.selected : undefined,
     }
     draw()
-    if (current && (!state.detail || force)) {
-      const result = await request('detail', itemRequest(current), signal)
+    if (current && (!state.detail || operation.manual)) {
+      const result = await request('detail', { ...itemRequest(current), snapshotId }, signal)
       if (signal.aborted) return
       state.detail = result
       draw()
@@ -99,7 +178,9 @@ async function sync({ more = false, pick, force = false } = {}) {
     retry = 0
   } catch (error) {
     if (signal.aborted) return
+    failed = true
     retry = Math.min(retry + 1, 2)
+    if (!profiles) $('intro').replaceChildren()
     if (!state) $('items').replaceChildren()
     else {
       $('fresh').textContent = 'Última leitura às ' + time(state.readAt)
@@ -107,9 +188,12 @@ async function sync({ more = false, pick, force = false } = {}) {
       if (loading) loading.textContent = 'Histórico indisponível.'
       state.rendered = null
     }
-    notice((state ? 'Os dados podem estar desatualizados. ' : '') + errorMessage(error))
+    notice('Os dados podem estar desatualizados. ' + errorMessage(error) + ' Tente novamente pelo botão Atualizar.')
   } finally {
     if (!signal.aborted) {
+      if (!$('flow').hidden) readiness(failed ? 'error' : 'ready')
+      if (failed) refreshFeedback('clear')
+      else if (operation.manual) refreshFeedback('success')
       pending = null
       $('refresh').removeAttribute('aria-busy')
       schedule()
@@ -117,8 +201,7 @@ async function sync({ more = false, pick, force = false } = {}) {
   }
 }
 
-function choose(id, archived = false) {
-  cancel()
+function resetBoard(id, archived) {
   state = null
   bot = id
   closed = archived
@@ -132,37 +215,13 @@ function choose(id, archived = false) {
   if (bot) $('initials').textContent = initials(profiles.bots.find(row => row.id === id).name)
   pressed('active', !closed)
   pressed('closed', closed)
-  schedule()
-  if (bot) void sync()
 }
 
-let generation = 0
-async function start(initial = false) {
-  const version = ++generation
+function choose(id, archived = false) {
+  unverifiedBot = ''
   cancel()
-  $('refresh').setAttribute('aria-busy', 'true')
-  try {
-    const data = await request('profiles')
-    const stored = initial ? await orca.storage.get(key).catch(() => null) : null
-    if (version !== generation) return
-    profiles = data
-    const { bots } = profiles
-    const selected = stored?.bot ?? bot
-    if (initial) auto = stored?.auto !== false
-    $('version').textContent = 'v' + profiles.version
-    $('intro').innerHTML = intro(bots)
-    $('bot').innerHTML = '<option value="">Escolher outro bot…</option>' +
-      bots.map(b => `<option value="${esc(b.id)}">${esc(b.label || b.name)}</option>`).join('')
-    if (!$('team').hidden) team(data, selected)
-    choose(bots.some(b => b.id === selected) ? selected : '', closed)
-  } catch (error) {
-    if (version !== generation) return
-    if (!profiles) $('intro').replaceChildren()
-    notice(errorMessage(error))
-    schedule()
-  } finally {
-    if (version === generation && !pending) $('refresh').removeAttribute('aria-busy')
-  }
+  resetBoard(id, archived)
+  void sync({ catalog: true })
 }
 
 function view(showTeam) {
@@ -173,8 +232,13 @@ function view(showTeam) {
   $('team').hidden = !showTeam
   pressed('flowTab', !showTeam)
   pressed('teamTab', showTeam)
-  if (showTeam) team(profiles, bot)
-  else if (bot) void sync()
+  if (showTeam) {
+    updateTeam ??= createTeam(profiles)
+    updateTeam(profiles.bots)
+    readiness('loading')
+  } else {
+    void sync({ catalog: true })
+  }
   window.scrollTo(0, 0)
 }
 
@@ -192,14 +256,11 @@ $('bot').onchange = event => {
   choose(event.target.value)
   remember()
 }
-$('refresh').onclick = () => {
-  if (!bot || !$('team').hidden || !profiles) void start()
-  else void sync({ force: true })
-}
+$('refresh').onclick = () => void sync({ catalog: true, manual: true })
 $('live').onclick = () => {
   auto = state?.paged || !auto
   remember()
-  if (auto) void sync()
+  if (auto) void sync({ catalog: true, manual: Boolean(state?.paged) })
   else schedule()
 }
 $('active').onclick = () => { if (closed) choose(bot) }
@@ -231,7 +292,7 @@ $('items').onclick = async event => {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) cancel()
-  else if (active() && (!state || (auto && !closed && !state.paged))) void sync()
+  else void sync({ catalog: true })
 })
 window.addEventListener('pagehide', cancel)
-void start(true)
+void sync({ catalog: true })

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readdir, readFile, lstat } from 'node:fs/promises'
+import fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,7 @@ const limit = 8 * 1024 * 1024
 
 // Only fixed executables and argument lists. Never pass command strings or child output to the frame.
 function execute(program, args, signal, input) {
+  signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = execFile(program, args, {
       cwd: root, signal, timeout: 12000, maxBuffer: limit, encoding: 'buffer', windowsHide: true,
@@ -30,10 +31,14 @@ function execute(program, args, signal, input) {
   })
 }
 
-async function orcaRead(args, signal) {
-  const data = await execute(cli, ['bot', ...args, '--environment', 'local', '--json'], signal)
+function orcaRead(args, signal) {
+  return readLocal(['bot', ...args], signal)
+}
+
+export async function readLocal(args, signal) {
+  const data = await execute(cli, [...args, '--environment', 'local', '--json'], signal)
   const reply = JSON.parse(data.toString())
-  if (!reply.ok || !reply.result) throw new Error('unavailable')
+  if (reply.ok !== true || !reply.result) throw new Error('unavailable')
   return reply.result
 }
 
@@ -41,47 +46,125 @@ export function pack(settings, signal) {
   return execute(python, ['-I', '-B', 'plugin/setup.py'], signal, JSON.stringify(settings))
 }
 
-const file = async path => (await lstat(path).catch(() => null))?.isFile() === true
-const directory = async path => (await lstat(path).catch(() => null))?.isDirectory() === true
+async function statIfPresent(path) {
+  try {
+    return await fs.lstat(path)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return null
+  }
+}
 
-// Registration folders are not IDs. Only match local registrations, never a paired host by name.
-export async function registry(roles, base = join(homedir(), '.orca', 'bots'), wanted) {
-  if (!await directory(base)) return []
-  const bots = []
-  const ids = new Set()
-  const ambiguous = new Set()
-  for (const row of await readdir(base, { withFileTypes: true })) {
+const file = async path => (await statIfPresent(path))?.isFile() === true
+const directory = async path => (await statIfPresent(path))?.isDirectory() === true
+
+// --environment local selects the runtime. Its roster still includes paired
+// servers (entry.server) and a separate clients collection.
+async function localRoster(read, signal) {
+  const result = await read(['list'], signal)
+  if (!Array.isArray(result?.bots)) throw new Error('unavailable')
+  const local = new Map()
+  for (const row of result.bots) {
+    if (!row || typeof row.id !== 'string' || !row.id.trim()) throw new Error('unavailable')
+    if ('server' in row || 'client' in row || ('host' in row && row.host !== 'local')) continue
+    if (typeof row.name !== 'string' || !row.name.trim() ||
+        typeof row.agent !== 'string' || !row.agent.trim()) throw new Error('unavailable')
+    local.set(row.id, local.has(row.id) ? null : row)
+  }
+  return local
+}
+
+export async function registry(roles, { base = join(homedir(), '.orca', 'bots'), wanted, signal, read = orcaRead } = {}) {
+  signal?.throwIfAborted()
+  const local = await localRoster(read, signal)
+  signal?.throwIfAborted()
+  if ((wanted !== undefined && !local.get(wanted)) || !local.size) {
+    return { bots: [], partial: false, unverifiedBotIds: [] }
+  }
+  // A missing or inaccessible registry while the runtime has local bots
+  // is a failed refresh, not evidence that every bot was removed.
+  if (!await directory(base)) throw new Error('unavailable')
+  const records = new Map()
+  let partial = false
+
+  function markUnreadable(error) {
+    signal?.throwIfAborted()
+    if (!error?.syscall) throw error
+    partial = true
+  }
+
+  for (const row of await fs.readdir(base, { withFileTypes: true })) {
+    signal?.throwIfAborted()
     if (!row.isDirectory()) continue
     const path = join(base, row.name)
     const meta = join(path, 'bot.json')
-    if (!await file(meta)) continue
-    const bot = await readFile(meta, 'utf8').then(JSON.parse).catch(() => null)
-    if (wanted && bot?.id !== wanted) continue
-    if (!bot || !/^[\w][\w.-]{0,127}$/.test(bot.id) || typeof bot.id !== 'string' ||
-        typeof bot.name !== 'string' || !bot.name.trim() || typeof bot.agent !== 'string') continue
-    if (ids.has(bot.id)) ambiguous.add(bot.id)
-    ids.add(bot.id)
-    const installed = []
-    if (await directory(join(path, 'skills'))) {
-      for (const role of roles) {
-        const skill = role.chave === 'qa-engineer' ? 'qa-report' : `legion-${role.chave}`
-        const folder = join(path, 'skills', skill)
-        if (await directory(folder) && await file(join(folder, 'SKILL.md'))) installed.push(role.chave)
-      }
+    let raw
+    try {
+      if (!await file(meta)) continue
+      raw = await fs.readFile(meta, { encoding: 'utf8', signal })
+    } catch (error) {
+      markUnreadable(error)
+      continue
     }
-    bots.push({ id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null })
+    let bot
+    try {
+      bot = JSON.parse(raw)
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      partial = true
+      continue
+    }
+    if (!local.get(bot?.id) || (wanted !== undefined && bot.id !== wanted)) continue
+    // Count duplicates before checking metadata, even when one copy is stale.
+    records.set(bot.id, records.has(bot.id) ? null : { bot, path })
   }
-  const valid = bots.filter(bot => !ambiguous.has(bot.id)).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  const bots = []
+  const unverifiedBotIds = []
+  for (const [id, current] of local) {
+    signal?.throwIfAborted()
+    if (!current || !/^[\w][\w.-]{0,127}$/.test(id) || (wanted !== undefined && id !== wanted)) continue
+    const record = records.get(id)
+    if (record === null) continue
+    if (!record || record.bot.name !== current.name || record.bot.agent !== current.agent) {
+      unverifiedBotIds.push(id)
+      continue
+    }
+    const { bot, path } = record
+    const installed = []
+    const skills = join(path, 'skills')
+    try {
+      if (await directory(skills)) {
+        const entries = await fs.readdir(skills, { withFileTypes: true })
+        const folders = new Set(entries.filter(entry => entry.isDirectory()).map(entry => entry.name))
+        for (const role of roles) {
+          const skill = role.chave === 'qa-engineer' ? 'qa-report' : `legion-${role.chave}`
+          if (folders.has(skill) && await file(join(skills, skill, 'SKILL.md'))) installed.push(role.chave)
+        }
+      }
+    } catch (error) {
+      markUnreadable(error)
+      unverifiedBotIds.push(id)
+      continue
+    }
+    const entry = { id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null }
+    for (const field of ['model', 'effort']) {
+      const value = current[field]
+      if (typeof value === 'string' && value.trim() && value.length <= 128) entry[field] = value.trim()
+    }
+    bots.push(entry)
+  }
+  signal?.throwIfAborted()
+  bots.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   const names = new Set()
   const duplicated = new Set()
-  for (const bot of valid) {
+  for (const bot of bots) {
     if (names.has(bot.name)) duplicated.add(bot.name)
     names.add(bot.name)
   }
-  for (const bot of valid) {
+  for (const bot of bots) {
     if (duplicated.has(bot.name)) bot.label = bot.name + ' · ' + bot.id
   }
-  return valid
+  return { bots, partial: partial || unverifiedBotIds.length > 0, unverifiedBotIds }
 }
 
 const text = (value, size) => typeof value !== 'string' ? '' :
@@ -93,6 +176,10 @@ export function summary(item, bot) {
   if (item?.owner?.botId !== bot.id || !Number.isSafeInteger(item.number) || item.number < 1 ||
       typeof item.uid !== 'string' || !item.uid || !validEvent(item.lastEventId) ||
       typeof item.status !== 'string' || !validDate(item.updatedAt)) throw new Error('context')
+  const chat = item.chat
+  const hasChatId = usableChat(chat?.id)
+  // Orca uses this session namespace for members of collective rooms, even when kind is "chat".
+  const groupChat = hasChatId && chat.id.replace(/^chat:/, '').startsWith('bot-group-member-')
   const decisions = item.question?.decisions
   const questions = Array.isArray(decisions) ? decisions.map(d => text(d?.question, 400)).filter(Boolean) : []
   return {
@@ -100,7 +187,8 @@ export function summary(item, bot) {
     updatedAt: item.updatedAt, lastEventId: item.lastEventId,
     assignee: item.assignee?.kind === 'owner' ? 'Você' : text(item.assignee?.name, 120),
     question: item.status === 'needs_you' ? text(questions.join('\n') || item.question?.gist, 600) : '',
-    canOpen: Boolean(item.chat?.kind === 'chat' && !item.chat.gone && usableChat(item.chat.id)),
+    groupChat,
+    canOpen: !groupChat && hasChatId && chat.kind === 'chat' && !chat.gone,
   }
 }
 

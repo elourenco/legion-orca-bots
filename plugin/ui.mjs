@@ -34,7 +34,6 @@ const statuses = new Map([
   ['canceled', ['Cancelado', 'quiet']],
 ])
 export const statusOf = key => statuses.get(key) || ['Outro estado', 'quiet']
-export const mark = `<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><use href="#legion-mark"/></svg>`
 const messages = {
   context: 'Não foi possível confirmar o bot e o item. Atualize a lista e confira a seleção.',
   history: 'Histórico incompleto ou desatualizado. Confira a conversa antes de usar estes dados.',
@@ -48,6 +47,16 @@ const messages = {
 }
 export const errorMessage = error => Object.hasOwn(messages, error.message) ? messages[error.message] :
   'Falha na comunicação com o Orca. Confira o acesso do plugin e tente atualizar.'
+let refreshTimer
+export function refreshFeedback(state) {
+  clearTimeout(refreshTimer)
+  const feedback = $('refreshFeedback')
+  feedback.textContent = state === 'loading' ? 'Atualizando…' : state === 'success' ? 'Atualizado' : ''
+  if (state === 'success') {
+    refreshTimer = setTimeout(() => { feedback.textContent = '' }, 2500)
+  }
+}
+
 export async function request(name, input = {}, signal) {
   const result = await orca.plugin.request(name, input, signal ? { signal } : {})
   if (!result.ok) throw new Error(result.error)

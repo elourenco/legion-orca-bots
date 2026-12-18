@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import fs, { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import activate, { bindingsFor } from '../plugin/worker.mjs'
+import { registerHandlers, bindingsFor } from '../plugin/worker.mjs'
 import { registry, listItems, detail, summary, root } from '../plugin/orca.mjs'
 import { elapsed, intro, renderBoard, milestones } from '../plugin/flow.mjs'
 import { suggest } from '../plugin/equipe.mjs'
@@ -18,6 +18,7 @@ const item = {
   description: 'private', question: { text: 'private', gist: 'Resumo', decisions: [{ question: 'Liberar?' }] },
   chat: { id: 'chat:abc', kind: 'chat' }, lastEventId: 'e70',
 }
+const groupSession = 'bot-group-member-80a880f5-6991-492e-adfb-a0cf2208801f'
 const event = (n, text, actor = {}) => ({
   id: 'e' + n, at: epoch + n * 1000, kind: 'commented', data: { text },
   actor: { kind: 'bot', botId: bot.id, chatId: item.chat.id, ...actor },
@@ -39,6 +40,8 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
     await mkdir(join(base, name))
     await writeFile(join(base, name, 'bot.json'), JSON.stringify(data))
   }
+  let bots = [bot]
+  const lookup = async wanted => (await registry(roles, { base, wanted, read: async () => ({ bots }) })).bots
   await register('different-folder', bot)
   await register('malformed', { ...bot, id: '--help' })
   await register('invalid', null)
@@ -46,10 +49,18 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
   const skill = join(base, 'different-folder/skills/legion-orchestrator')
   await mkdir(skill, { recursive: true })
   await writeFile(join(skill, 'SKILL.md'), '')
-  assert.deepEqual(await registry(roles, base), [bot])
-  assert.deepEqual(await registry(roles, base, 'nonexistent'), [])
-  await register('duplicate', bot)
-  assert.deepEqual(await registry(roles, base), [])
+  assert.deepEqual(await lookup(), [bot])
+  const observed = { ...bot, model: 'model-local', effort: 'medium' }
+  bots = [{ ...observed, specialty: 'private' }]
+  assert.deepEqual(await lookup(), [observed])
+  assert.deepEqual(await lookup('nonexistent'), [])
+  for (bots of [[], [bot, bot], [{ ...bot, server: { name: 'paired', on: 'paired' } }],
+    [{ ...bot, host: 'remote' }], [{ ...bot, id: 'other' }], [{ ...bot, name: 'renamed' }],
+    [{ ...bot, agent: 'other' }]]) assert.deepEqual(await lookup(), [])
+  bots = [bot, { ...bot, server: { name: 'paired' } }]
+  assert.deepEqual(await lookup(), [bot])
+  await register('duplicate', { ...bot, name: 'stale' })
+  assert.deepEqual(await lookup(), [])
 })
 
 test('list scopes by ID, forwards only the pagination token and projects native decisions', async () => {
@@ -85,6 +96,43 @@ test('show and chat navigation reconcile the owner, version and item before the 
   assert.equal(calls.length, 2)
   assert.deepEqual(await open({ chat: { id: 'untrusted' } }), { opened: true })
   assert.deepEqual(calls.slice(-2), [['item', 'show', '42'], ['chats', 'open', 'chat:abc', '--bot', bot.id, '--focus']])
+})
+
+test('native group items show the manual room route and never open a member session', async () => {
+  for (const id of [groupSession, 'chat:' + groupSession]) {
+    const groupItem = { ...item, chat: { kind: 'chat', id, title: 'private room title' } }
+    const { items: [current] } = await listItems(bot, { closed: false }, undefined, async () => ({
+      botId: bot.id, items: [groupItem],
+    }))
+    assert.equal(current.groupChat, true)
+    assert.equal(current.canOpen, false)
+    assert.doesNotMatch(JSON.stringify(current), /bot-group-member-|private room title/)
+    const calls = []
+    await assert.rejects(detail(bot, { ...current, open: true, groupChat: false, chat: item.chat },
+      undefined, async args => {
+        calls.push(args)
+        return { item: groupItem }
+      }), /context/)
+    assert.deepEqual(calls, [['item', 'show', '42']])
+    const html = renderBoard({ items: [current], current, readAt: epoch + 9000 })
+    assert.match(html, /Bots → sala coletiva.*Membros e Respostas/)
+    assert.doesNotMatch(html, /id="chat"|bot-group-member-|private room title/)
+  }
+})
+
+test('individual chat navigation depends on the native ID and availability', () => {
+  const current = summary({ ...item, chat: { ...item.chat, title: 'Sala coletiva da equipe' } }, bot)
+  assert.equal(current.groupChat, false)
+  assert.equal(current.canOpen, true)
+  const html = renderBoard({ items: [current], current, readAt: epoch + 9000 })
+  assert.match(html, /id="chat"/)
+  assert.doesNotMatch(html, /Membros e Respostas/)
+  for (const chat of [null, { ...item.chat, id: '--help' }, { ...item.chat, gone: true },
+    { ...item.chat, kind: 'home' }, { ...item.chat, kind: 'thread' }]) {
+    const unavailable = summary({ ...item, chat }, bot)
+    assert.equal(unavailable.groupChat, false)
+    assert.equal(unavailable.canOpen, false)
+  }
 })
 
 test('native activity works without markers, ignores free text and rejects inconsistent history', async () => {
@@ -153,22 +201,183 @@ test('bulk suggestions keep exact prefix boundaries and skip ambiguous or confli
   assert.deepEqual(suggest(roles, [...bots, { ...qa, id: 'clone' }], 'Equipe'), { orchestrator: bot.id })
 })
 
-test('worker exports all eight profiles over bounded messages in a temporary HOME', async t => {
+function worker(base, read) {
+  const handlers = new Map()
+  registerHandlers({ panels: { handle: (name, fn) => handlers.set(name, fn) } }, { base, read })
+  return (name, input, signal = new AbortController().signal) => handlers.get(name)(input, { signal })
+}
+
+test('worker rechecks local membership before every operation and fails closed on runtime errors', async t => {
+  const base = await sandbox(t)
+  await mkdir(join(base, 'folder'))
+  const meta = join(base, 'folder/bot.json')
+  await writeFile(meta, JSON.stringify(bot))
+  let roster = { bots: [bot], unreachable: [{ name: 'paired' }] }
+  const calls = []
+  const invoke = worker(base, async args => {
+    calls.push(args)
+    if (roster instanceof Error) throw roster
+    return roster
+  })
+  const { data } = await invoke('profiles')
+  assert.deepEqual(data.bots, [{ ...bot, role: null }])
+  assert.equal(data.version, JSON.parse(await readFile(root + 'orca-plugin.json')).version)
+  roster = { bots: [], clients: [{ bots: [bot] }] }
+  for (const name of ['items', 'detail', 'openChat', 'prepare']) {
+    assert.deepEqual(await invoke(name, { bot: bot.id, ...item, selection: { planner: bot.id }, config }),
+      { ok: false, error: 'context' })
+  }
+  assert.deepEqual(calls, Array(5).fill(['list']))
+  for (roster of [null, {}, { bots: {} }, { bots: [null] }, new Error('private')]) {
+    assert.deepEqual(await invoke('profiles'), { ok: false, error: 'unavailable' })
+  }
+  assert.equal(await readFile(meta, 'utf8'), JSON.stringify(bot))
+})
+
+test('a refresh shares one roster across item reads but never authorizes actions', async t => {
+  const base = await sandbox(t)
+  await mkdir(join(base, 'folder'))
+  await writeFile(join(base, 'folder/bot.json'), JSON.stringify(bot))
+  let listed = 0
+  let bots = [bot]
+  const invoke = worker(base, async args => {
+    if (args[0] === 'list') {
+      listed++
+      return { bots }
+    }
+    if (args[1] === 'list') return { botId: bot.id, items: [item] }
+    assert.equal(args[1], 'show')
+    return show()()
+  })
+  const { data: { snapshotId } } = await invoke('profiles')
+  const input = { bot: bot.id, snapshotId, closed: false, ...item }
+  assert.equal((await invoke('items', input)).ok, true)
+  assert.equal((await invoke('detail', input)).ok, true)
+  assert.equal(listed, 1)
+  bots = []
+  assert.equal((await invoke('openChat', input)).error, 'context')
+  assert.equal((await invoke('prepare', { ...input, selection: { planner: bot.id } })).error, 'context')
+  await invoke('profiles')
+  assert.equal((await invoke('items', input)).error, 'context')
+  assert.equal(listed, 5)
+})
+
+test('missing local registration storage is not an empty roster', async t => {
+  const base = await sandbox(t)
+  const fake = join(base, 'missing')
+  const invoke = worker(fake, async () => ({ bots: [bot] }))
+  assert.deepEqual(await invoke('profiles'), { ok: false, error: 'unavailable' })
+  const empty = worker(fake, async () => ({ bots: [] }))
+  assert.deepEqual((await empty('profiles')).data.bots, [])
+})
+
+test('worker keeps verified bots operable when other registrations cannot be read', async t => {
+  const base = await sandbox(t)
+  const denied = { ...bot, id: 'denied', name: 'Denied' }
+  const vanished = { ...bot, id: 'vanished', name: 'Vanished' }
+  const orphan = { ...bot, id: 'orphan', name: 'Orphan' }
+  const duplicate = { ...bot, id: 'duplicate', name: 'Duplicate' }
+  const skillsFailed = { ...bot, id: 'skills-failed', name: 'Skills failed' }
+  for (const [folder, row] of [
+    ['ready', bot], ['denied', denied], ['vanished', vanished], ['orphan', orphan],
+    ['duplicate', duplicate], ['duplicate-stale', { ...duplicate, name: 'Old' }], ['skills-failed', skillsFailed],
+  ]) {
+    await mkdir(join(base, folder))
+    await writeFile(join(base, folder, 'bot.json'), JSON.stringify(row))
+  }
+  const skills = join(base, 'skills-failed/skills')
+  await mkdir(skills)
+  const deniedMeta = join(base, 'denied/bot.json')
+  const vanishedMeta = join(base, 'vanished/bot.json')
+  const abort = new AbortController()
+  t.mock.method(fs, 'readFile', async (path, options) => {
+    if (path === deniedMeta) {
+      if (options.signal === abort.signal) abort.abort()
+      throw Object.assign(new Error('private'), { code: 'EACCES', syscall: 'open' })
+    }
+    if (path === vanishedMeta) await rm(vanishedMeta)
+    return readFile(path, options)
+  })
+  const readdir = fs.readdir
+  t.mock.method(fs, 'readdir', (path, options) => {
+    if (path === skills) throw Object.assign(new Error('private'), { code: 'EACCES', syscall: 'scandir' })
+    return readdir(path, options)
+  })
+
+  let roster = [bot, denied, vanished, duplicate, skillsFailed]
+  let itemReads = 0
+  const invoke = worker(base, async args => {
+    if (args[0] === 'list') return { bots: roster }
+    itemReads++
+    assert.deepEqual(args, ['item', 'list', '--bot', bot.id, '--limit', '50'])
+    return { botId: bot.id, items: [item] }
+  })
+  const profiles = await invoke('profiles')
+  assert.equal(profiles.ok, true)
+  const { bots, partial, unverifiedBotIds, snapshotId } = profiles.data
+  assert.deepEqual(bots, [{ ...bot, role: null }])
+  assert.equal(partial, true)
+  assert.deepEqual(unverifiedBotIds, [denied.id, vanished.id, skillsFailed.id])
+  for (const snapshot of [{ snapshotId }, {}]) {
+    assert.equal((await invoke('items', { bot: bot.id, closed: false, ...snapshot })).ok, true)
+    for (const row of [denied, vanished, skillsFailed]) {
+      assert.deepEqual(await invoke('items', { bot: row.id, closed: false, ...snapshot }),
+        { ok: false, error: 'unavailable' })
+    }
+    for (const row of [orphan, duplicate]) {
+      assert.deepEqual(await invoke('items', { bot: row.id, closed: false, ...snapshot }),
+        { ok: false, error: 'context' })
+    }
+  }
+  assert.equal(itemReads, 2)
+  if (process.platform !== 'win32') {
+    const { comunicacao, ...custom } = config
+    const installer = await invoke('prepare', { config: custom, selection: { planner: bot.id } })
+    assert.equal(installer.ok, true, installer.error)
+    assert.deepEqual(await invoke('prepare', { config: custom, selection: { planner: denied.id } }),
+      { ok: false, error: 'unavailable' })
+  }
+  assert.deepEqual(await invoke('profiles', {}, abort.signal), { ok: false, error: 'unavailable' })
+  assert.equal(abort.signal.aborted, true)
+  assert.equal(await readFile(deniedMeta, 'utf8'), JSON.stringify(denied))
+  assert.equal(await readFile(join(base, 'orphan/bot.json'), 'utf8'), JSON.stringify(orphan))
+
+  roster = [bot]
+  const recovered = await invoke('profiles')
+  assert.deepEqual(recovered.data.unverifiedBotIds, [])
+  assert.equal(recovered.data.partial, true)
+  await rm(deniedMeta)
+  assert.equal((await invoke('profiles')).data.partial, false)
+})
+
+test('canceling a roster read stops the request before any item command', async t => {
+  const controller = new AbortController()
+  const calls = []
+  const invoke = worker(await sandbox(t), async (args, signal) => {
+    calls.push(args)
+    assert.equal(signal, controller.signal)
+    controller.abort()
+    return { bots: [bot] }
+  })
+  const request = () => invoke('items', { bot: bot.id, closed: false }, controller.signal)
+  assert.equal((await request()).ok, false)
+  assert.equal((await request()).ok, false)
+  assert.deepEqual(calls, [['list']])
+})
+
+test('worker exports all eight profiles over bounded messages in a temporary registry', async t => {
   const base = await sandbox(t)
   const selections = {}
+  const bots = []
   for (const role of roles) {
     const dir = join(base, '.orca/bots', role.chave)
     await mkdir(dir, { recursive: true })
     const id = 'local-' + role.chave
     await writeFile(join(dir, 'bot.json'), JSON.stringify({ id, name: role.nome, agent: role.agente }))
+    bots.push({ id, name: role.nome, agent: role.agente })
     selections[role.chave] = id
   }
-  const prior = process.env.HOME
-  process.env.HOME = base
-  t.after(() => { if (prior === undefined) delete process.env.HOME; else process.env.HOME = prior })
-  const handlers = new Map()
-  activate({ panels: { handle: (name, fn) => handlers.set(name, fn) } })
-  const invoke = (name, input) => handlers.get(name)(input, { signal: new AbortController().signal })
+  const invoke = worker(join(base, '.orca/bots'), async () => ({ bots }))
   assert.equal((await invoke('profiles')).data.bots.length, 8)
   const { comunicacao, ...custom } = config
   const result = await invoke('prepare', { config: custom, selection: selections })

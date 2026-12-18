@@ -2,7 +2,7 @@
 
 [Legion](../README.md) · **Plugin** · [Equipe](equipe.md) · [Orquestração](orquestracao.md) · [Pacote portátil](instalacao.md) · [Publicação](publicacao.md)
 
-Abra o **Legion na lateral direita de um workspace de projeto**. Na conversa de grupo, o Orca exibe a própria aba Início. O botão **Conversa** leva ao chat associado ao item, sem responder pelo usuário.
+Na sala coletiva, o Orca mostra a aba **Início**. Para voltar ao Legion, abra **Espaços de Trabalho → Projetos**, selecione um workspace e use **Legion** na lateral direita.
 
 ![Exemplo com dados fictícios dos marcos, da atividade e da seleção de perfis](../plugin/paineis.png)
 
@@ -10,21 +10,32 @@ Abra o **Legion na lateral direita de um workspace de projeto**. Na conversa de 
 
 Use o Orca Desktop 1.4.312 ou posterior com a CLI local disponível. Para consultar os itens de bots já existentes, basta instalar o plugin e escolher um bot. Os marcos estruturados e o gerador usam Python 3.9 ou posterior. A aplicação pelo instalador personalizado atende macOS e Linux.
 
-1. Em **Configurações → Plugins**, habilite os plugins, se necessário.
-2. Escolha a origem pela tabela. Confira o publicador, a versão e o acesso do worker antes de ativar.
-3. Abra um projeto, selecione **Legion** na lateral direita e escolha **Fluxo**. Se já usa o Legion, os coordenadores são reconhecidos pela skill instalada.
+### Instalar pelo catálogo e cadastrar o primeiro bot no Orca 1.4.313
+
+1. Em **Plugins → Buscar plugins**, escolha **Legion**, de **elourenco** (`elourenco.legion`).
+2. Revise o **Acesso total** do worker Node e as permissões `storage:own` e `workspace:read`. Instale e confira se aparece **Ativado**.
+3. Se precisar de um bot, abra **Espaços de Trabalho → Bots → + → Novo bot → Mac local**. Informe nome, identidade e agente. O vínculo individual a um projeto é opcional. Clique em **Criar**.
+
+O Orca gerencia a criação de bots e grupos e inicia a primeira conversa antes da instalação dos perfis.
+
+Abra **Legion → Fluxo** no workspace. O painel exibe os bots locais confirmados pelo Orca e pelos cadastros em disco.
+
+### Alternativas e atualizações
+
+Para atualizar pelo catálogo, use **Atualizações** ou as atualizações automáticas do Orca. Revise novos acessos. Para instalar por outra origem, use **Adicionar plugin**.
 
 | Origem | Instalação | Atualização |
 | --- | --- | --- |
 | Pasta de teste ou ZIP extraído | **Adicionar plugin → De uma pasta**. Selecione a pasta que contém `orca-plugin.json`, um nível acima de `plugin/`. | Instale a nova pasta. O ID local é `local.legion`. |
 | URL Git | **Adicionar plugin → De uma URL Git** com `https://github.com/elourenco/legion-orca-bots.git` | Use `orca plugin update elourenco.legion --json` para buscar a nova tag de versão. Um SHA fixo permanece fixo. |
-| Catálogo comunitário, após indexação | Pesquise **Legion**, confira `elourenco.legion` e clique em **Revisar e instalar**. | Use **Atualizações** ou as atualizações automáticas do catálogo no Orca. Novos acessos exigem revisão. |
 
-Para evitar dois painéis, remova a cópia local antes de adotar a do catálogo. Para mudar a origem de uma instalação com o mesmo ID, remova a anterior antes de instalar pela nova origem. Consulte o [gerenciamento de plugins do Orca](https://orca.dev/docs/plugins/overview).
+Rascunhos ficam no armazenamento da origem usada. Uma instalação por pasta usa uma chave diferente da versão do catálogo. Para evitar dois painéis, remova a cópia local antes de adotar a do catálogo. Para mudar a origem de uma instalação com o mesmo ID, remova a anterior antes de instalar pela nova origem. Consulte o [gerenciamento de plugins do Orca](https://orca.dev/docs/plugins/overview).
 
 ## O que o painel mede
 
-Em **Fluxo**, selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equipe fictícia da imagem](../plugin/capa.png), o item de sincronização aguarda uma decisão sobre o piloto. Confira em **Marcos** quais revisões da API e do app receberam pareceres, consulte **Atividade** e abra **Conversa** para responder no chat de origem.
+**Fluxo** consulta a CLI local e os cadastros em disco ao reexibir o painel, ao clicar em **Atualizar** e a cada 30 segundos na lista de bots ou com **Auto** ativo. A contagem abrange o inventário local. Confira filtros em **Bots** se a barra do Orca mostrar menos resultados. Para ver a composição de uma sala, consulte **Membros**. A lista de itens e o histórico compartilham a mesma consulta de inventário durante a atualização. Se a leitura de um cadastro falhar, o painel indica inventário parcial e mantém disponíveis os bots confirmados. Se aparecer um erro ou aviso de dados desatualizados, confira a CLI e os cadastros e clique em **Atualizar**.
+
+Selecione um bot para ver os itens em aberto ou encerrados. Por exemplo, na [equipe fictícia da imagem](../plugin/capa.png), o item de sincronização aguarda uma decisão sobre o piloto. Confira em **Marcos** quais revisões da API e do app receberam pareceres, consulte **Atividade** e use **Conversa** para abrir um chat individual. Para itens de grupo, abra **Bots → sala coletiva** e confira **Membros** e **Respostas** antes de responder. No Orca 1.4.313, abrir a sessão de um membro pela CLI pode levar ao chat lateral.
 
 [Diagrama do painel em HTML](painel.html) · [Versão em SVG](assets/painel.svg)
 
@@ -32,25 +43,31 @@ Em **Fluxo**, selecione um bot para ver os itens em aberto ou encerrados. Por ex
 - **Atividade** mostra até 20 registros de criação e mudança de estado. A barra segue a ordem cronológica e soma intervalos por estado. A lista começa pelo registro mais recente. O cálculo exclui tempo após encerramento e omite a barra se houver horários invertidos ou um único estado. São tempos de calendário, não consumo de modelo nem tempo de CPU.
 - **Marcos** usa o [formato do Lead](../skills/legion-orchestrator/painel.md) e o mesmo leitor do visual inline. Até 20 marcos podem ser consultados. Frentes, dependências, decisões e pareceres aparecem quando registrados. A mudança de revisão invalida pareceres anteriores. Resposta humana posterior ao último marco impede exibir esse resumo até uma nova consolidação. Outras mudanças posteriores geram aviso. O painel não determina o aceite.
 - **Auto** consulta a lista 30 segundos após a leitura anterior. O histórico é solicitado apenas quando o item ou seu último evento muda, ou na atualização manual. Trocar o bot cancela a consulta anterior. Após falhas, o intervalo passa a 60 e depois 120 segundos e a última leitura fica sinalizada. Cada processo tem limite de 12 segundos e 8 MiB de saída. A consulta para ao fechar ou ocultar o painel ou abrir **Equipe**.
-- **Encerrados** e a navegação além da primeira página de 50 itens usam atualização manual. Clique em **Atualizar** para voltar à primeira página. Um sinal `+` após a contagem indica mais resultados.
+- **Encerrados** e a navegação além da primeira página de 50 itens usam atualização manual. Clique em **Atualizar** para voltar à primeira página. Em itens abertos, clique em **Manual** após paginar para também retomar as consultas automáticas. Um sinal `+` após a contagem indica mais resultados.
 
 ## Configurar ou atualizar os perfis
 
-1. Crie um bot pelo **+** do Orca e vincule o provedor que você usa. Para começar, basta o Orchestrator. O Orca controla a criação dos bots e do grupo.
-2. Em **Equipe**, selecione os bots cadastrados. Expanda um papel para ver função, modelo de referência, skills e integrações. **Preencher vários papéis** sugere nomes exatos da referência ou, com um prefixo como `Atlas`, procura bots como `Atlas Lead` pela skill de cada papel. Confira os vínculos. O prefixo sozinho não identifica o grupo.
-3. Preencha grupo, pasta absoluta ou iniciada por `~/`, organização e repositório da interface. Em **Mais opções**, personalize projeto, testes, responsável e prefixo de branch. Os padrões usam o grupo como projeto, a interface como repositório de testes, `responsável` e `feature/`.
-4. Clique em **Preparar instalador** e **Salvar legion.pyz**. O arquivo inclui os perfis selecionados, seus identificadores e dados do projeto. Guarde-o em local privado. A geração não altera os bots.
-5. Feche o Orca e, na pasta em que salvou o arquivo, execute `python3 legion.pyz`. Para apenas inspecionar a proposta, use `python3 legion.pyz --extrair revisao-legion` com uma pasta nova.
-6. Confira o cadastro e a prévia. Enter preserva divergências. Para substituir arquivos específicos, selecione os números e confirme com `SUBSTITUIR`. Digite `APLICAR` para gravar e verificar. Se o Orca já criou uma Alma para um bot novo, compare-a antes de escolher a substituição.
-7. Reabra o Orca em uma conversa nova e peça o [diagnóstico do Orchestrator](equipe.md#comece-com-o-orchestrator). Confira modelos, esforços, permissões e conectores separadamente.
+1. Em **Equipe**, use **Retomar neste workspace** quando o checkout ativo corresponder a um único rascunho. Se houver apenas um rascunho disponível e o workspace não puder ser confirmado, o painel oferece **Retomar rascunho**. Confira o nome antes de abrir. Você também pode escolher uma equipe na lista ou iniciar uma nova.
+2. Escolha **Projeto único** ou **Grupo de projetos**. Informe equipe, pasta que contém os repositórios (absoluta ou iniciada por `~/`), organização e repositório principal. No modo grupo, separe os demais repositórios por vírgula. **Conferir projetos no Orca** procura cada pasta no inventário local e compara o ID do repositório com as origens dos projetos. A lista entra na `SOUL.md` como contexto. As permissões e a composição do grupo são controladas pelo Orca.
+3. Escolha **Incluir todos os papéis** para preencher os papéis vazios ou marque **Criar ou vincular** nos desejados. Após informar a equipe, o repositório principal e os demais repositórios do grupo, **Preparar cadastros no Orca** oferece uma identidade para cada papel pendente com a equipe e os repositórios informados. Use **Salvar rascunho** antes de sair do painel. O limite é de 64 equipes e 256 KiB no total. Caminhos equivalentes como `~/Workspace/Atlas` e o caminho absoluto da mesma pasta identificam a mesma equipe. Para liberar espaço, selecione um rascunho, clique em **Excluir rascunho** e confirme o nome e a pasta. A exclusão preserva o grupo, os bots, os perfis instalados e as demais equipes. Se outra janela salvar primeiro, confira a versão mais recente em **Recarregar versão salva**.
+4. Com o Lead vinculado, abra **Preparar cadastros no Orca → Preparar pedido ao Lead** para um papel pendente. Revise o pedido, copie para o chat do Lead e confira o cartão de criação do Orca antes de aceitar. O pedido inclui a identidade, o agente, o modelo e o esforço de referência. Se já houver um cartão pendente, confira o resultado no Orca antes de repetir. Para vincular os bots, clique em **Atualizar** e selecione um bot por papel. **Preencher vários papéis** sugere vínculos por nome ou prefixo e skill. Um bot indisponível mantém o ID no rascunho. Se o bot for recriado, selecione o novo cadastro. Em **Bots**, confira os membros do grupo e defina o Lead como respondente padrão.
+5. Em **Conferência por papel**, compare agente, modelo e esforço com a referência. Quando a CLI omitir campos, informe o ID ou o nome de catálogo reconhecido e o esforço observados no chat. Selecione o campo de referência para copiar o ID. **Divergente** indica uma diferença conhecida. **Conferir no Orca** indica informação incompleta. **Conforme** cobre os três valores comparados. Confira os totais de acessos confirmados, negados e pendentes por bot. A revisão manual é opcional para gerar o pacote. A revisão é temporária e não altera as configurações dos bots.
+6. Clique em **Preparar instalador** e **Salvar legion.pyz**. Antes de salvar, confira a equipe e os repositórios do pacote. Ao trocar de workspace, o painel mantém as edições e avisa se o novo projeto estiver fora desse escopo ou se não puder identificá-lo. O pacote contém os perfis selecionados, os IDs e dados do projeto. Guarde-o em local privado.
+7. Para comparar a proposta com os arquivos locais, execute `python3 legion.pyz --extrair revisao-legion` com uma pasta nova. Feche o Orca antes de instalar e execute `python3 legion.pyz`. A prévia identifica a primeira aplicação gerenciada e as atualizações por papel e ID.
+8. O Orca já cria uma `SOUL.md` ao cadastrar cada bot. Na escolha dos conflitos, **Enter** preserva os arquivos locais e pode deixar o perfil incompleto. Para substituir arquivos específicos, selecione os números e confirme com `SUBSTITUIR`. Na confirmação final, `APLICAR` grava e verifica os arquivos com backup. **Enter** nessa etapa cancela a aplicação. Confira no resumo quais identidades foram preservadas.
+9. Reabra o Orca em uma conversa nova e peça o [diagnóstico do Orchestrator](equipe.md#comece-com-o-orchestrator). Confira permissões e conectores separadamente.
 
 **Atualizar o plugin não aplica perfis.** Para levar novos prompts e skills aos bots, gere outra proposta. Arquivos iguais são ignorados. Só arquivos cujo conteúdo ainda coincide com o último hash gerenciado são candidatos à atualização direta após `APLICAR`. Diferenças de instalações anteriores ou edições locais são preservadas por padrão. Arquivos extras, `bot.json`, modelos, MCPs, conversas e credenciais ficam fora da aplicação. Para configurações adicionais e atualização de skills individuais, continua disponível o [instalador original](instalacao.md).
 
 ## Acessos e recuperação
 
-O Orca identifica o plugin como **Acesso total** porque o worker Node roda com os privilégios da conta local. A única capacidade adicional solicitada ao host é `storage:own` para lembrar o ID do bot e o modo de atualização. O worker lê os cadastros em `~/.orca/bots`, verifica as skills, chama a CLI com `--environment local` e usa o Python para marcos e geração. Não há telemetria externa. O painel não envia mensagens nem altera itens. A abertura de conversa depende de clique.
+O Orca identifica o plugin como **Acesso total** porque o worker Node roda com os privilégios da conta local. `storage:own` guarda o ID do bot, o modo de atualização e os rascunhos locais por equipe e pasta. `workspace:read` permite consultar metadados de projetos, workspaces e terminais e receber eventos de mudança de foco. Para retomar uma equipe, o worker cruza o ID do workspace ativo com o ID do projeto local e a pasta do checkout principal. O painel recebe a sugestão de rascunho e o resultado da comparação de escopo. O worker lê os cadastros em `~/.orca/bots`, verifica as skills, chama a CLI com `--environment local` e usa o Python para marcos e geração. Não há telemetria externa. O painel não envia mensagens nem altera itens. A abertura de conversa depende de clique.
 
 Para reverter só a interface, use a versão anterior em **Instalados**, quando disponível, ou reinstale uma tag compatível. A desinstalação não desfaz perfis já aplicados.
+
+O instalador registra a equipe e a pasta de cada bot alterado em `~/.orca/legion-managed.json`. Para mudar a equipe ou a pasta, confira os bots listados e digite `REATRIBUIR` antes de `APLICAR`. Em cadastros da versão 1 sem equipe registrada, a primeira alteração exige `VINCULAR`. Enter cancela. A verificação acontece no instalador mesmo se o rascunho tiver sido excluído.
+
+Na primeira gravação, o registro passa à versão 2 e preserva os hashes antigos. Use o instalador atualizado para mudanças posteriores. Instaladores anteriores recusam o novo formato. O backup contém o estado anterior. Para reverter a migração, restaure os arquivos e o registro em conjunto depois de conferir se houve alterações posteriores.
 
 O instalador personalizado usa trava entre instalações e verifica arquivos e cadastros novamente após a prévia. O backup e os destinos precisam compartilhar o mesmo sistema de arquivos, com suporte a hard links. Antes da gravação, o instalador informa a pasta `~/.orca/legion-backup-…`. Em erro tratado, tenta reverter o que gravou sem sobrescrever uma nova edição. Uma interrupção abrupta entre mover e publicar um arquivo pode deixar o destino ausente. Nesse caso, mantenha o Orca fechado.
 

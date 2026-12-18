@@ -45,7 +45,7 @@ button:disabled { cursor: default; opacity: .6; }
 button:not(:disabled):hover { background: var(--hover); color: var(--orca-accent-foreground, var(--fg)); }
 button:not(:disabled):active { transform: translateY(1px); }
 :focus-visible { outline: 2px solid var(--orca-ring, var(--sea)); outline-offset: 1px; }
-svg:not(.emblem, .brand svg) {
+svg:not(.brand svg) {
   stroke: currentColor; fill: none; stroke-linecap: round; stroke-linejoin: round;
   width: 16px; height: 16px; stroke-width: 1.75; flex: none;
 }
@@ -63,7 +63,15 @@ nav button[aria-pressed=true]::after {
   position: absolute; bottom: -1px; left: 8px; right: 8px; content: ''; height: 2px; background: var(--sea);
 }
 .icon { color: var(--muted); padding: 7px; }
-[aria-busy=true] svg { animation: rotate 1.1s linear infinite; }
+#refresh[aria-busy=true] svg { animation: rotate 1.1s linear infinite; }
+#refreshFeedback {
+  position: fixed; right: var(--space); bottom: var(--space); z-index: 3; pointer-events: none;
+  max-width: calc(100% - 2 * var(--space)); font-size: 12px; font-weight: 550;
+}
+#refreshFeedback:not(:empty) {
+  padding: 6px 10px; border: 1px solid var(--sea); border-radius: var(--r);
+  background: var(--panel); color: var(--orca-card-foreground, var(--fg));
+}
 main { padding: var(--space); max-width: 1100px; margin: auto; }
 h1 { font-size: clamp(17px, 4.5vw, 22px); line-height: 1.29; font-weight: 660; letter-spacing: -.035em; text-wrap: pretty; }
 h2, h3 { font-size: 14px; line-height: 1.38; font-weight: 640; letter-spacing: -.02em; }
@@ -77,22 +85,12 @@ footer span:last-child, .number, code { font: 11.5px/1.55 var(--mono); }
 .primary { background: var(--sea); color: var(--bg); font-weight: 620; padding: 10px 14px; width: 100%; }
 button.primary:not(:disabled):hover { background: color-mix(in srgb, var(--sea) 85%, var(--fg)); color: var(--bg); }
 .primary:disabled { opacity: .52; }
-.hero {
-  position: relative; isolation: isolate; display: flex; align-items: center; gap: 5%; justify-content: space-between;
-  padding: clamp(16px, 5vw, 28px); border-radius: calc(var(--r) + 5px); overflow: hidden;
-  color: #f4fffc; background: linear-gradient(110deg, #0a2836 2%, #104b4d 95%);
-}
-.hero::before {
-  position: absolute; inset: 0; z-index: -1; content: '';
-  background: repeating-radial-gradient(circle at 90% 52%, transparent 0 12px, #82f7d525 12.5px 13px, transparent 13.5px 17px);
-  mask-image: linear-gradient(90deg, transparent 25%, black);
-}
-.hero h1 { margin: 4px 0 6px; font-size: clamp(19px, 5vw, 26px); }
-.hero small { color: #8be8cf; font: 600 10px var(--mono); letter-spacing: .1em; }
-.hero p { color: #c7e4e3; max-width: 38ch; font-size: 12px; line-height: 1.5; }
-.emblem { flex: none; width: clamp(60px, 23%, 110px); }
 #intro h2, .others, aside h2 { margin: 21px 0 8px; }
-#intro .link { margin-top: 15px; }
+.inventoryHint { margin-top: 14px; }
+#intro .heading { margin-bottom: 8px; }
+#intro > #setupLink { float: right; margin-left: 8px; }
+#intro > #setupLink + .others { margin-top: 0; }
+#intro .others summary:has(h1) { gap: 8px; margin-bottom: 8px; }
 .botRow, .row { width: 100%; justify-content: start; text-align: left; padding: 11px 4px; gap: 9px; }
 .botRow + .botRow, .row + .row { border-top: 1px solid var(--border); border-radius: 0; }
 .botRow span:nth-child(2) { font-weight: 570; }
@@ -185,9 +183,45 @@ summary:hover { color: var(--sea); }
 .line time { margin-left: auto; font-size: 11px; }
 .empty { display: grid; justify-items: center; gap: 8px; padding: 34px 10px; text-align: center; }
 .empty svg { color: var(--sea); }
-#team > p { margin: 14px 0 19px; }
-#match { font-size: 12px; background: var(--soft); border-radius: var(--r); padding: 8px 11px; }
-#match p { color: var(--muted); margin: 8px 0; }
+#team > p { margin: 8px 0 14px; }
+.draftActions, #discard { display: flex; gap: 8px; align-items: center; }
+.draftActions select { flex: 1; }
+#discard { flex-wrap: wrap; margin-top: 8px; }
+#discard p { width: 100%; }
+#discard button { background: var(--soft); }
+#deleteDraft { color: var(--muted); }
+#inventoryWarning { margin: 0 0 12px; }
+#draftStatus:not(:empty), #teamPreview p { margin-top: 8px; }
+#teamPreview { border-left: 2px solid var(--sea); padding-left: 10px; margin-bottom: 14px; }
+#teamPreview b { color: var(--fg); }
+#team .hint + .hint, #team .hint + details { margin-top: 8px; }
+#team .fields select { margin-top: 4px; }
+@media (min-width: 480px) {
+  #team .fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+  #groupFields, #team .fields details { grid-column: 1/-1; }
+}
+#resumeDraft { margin: 6px 0; text-align: left; }
+#registration, #match { font-size: 12px; background: var(--soft); border-radius: var(--r); padding: 8px 11px; }
+#registration { margin: 7px 0; }
+#registration p, #match p { color: var(--muted); margin: 8px 0; }
+#registration label, .checkFields label { display: block; margin-top: 8px; color: var(--muted); }
+#offer { margin-top: 10px; }
+#identity, #offerText { margin-top: 4px; width: 100%; resize: vertical; font: inherit; color: var(--fg); padding: 8px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
+#review { margin: 16px 0; }
+#review h3 { margin-bottom: 4px; }
+.checkRole { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.checkRole summary { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 8px; }
+.checkRole summary::after { grid-area: 1 / 3; }
+.checkRole [data-access-counts] { grid-column: 1 / -1; }
+.checkRole [data-model-id] { font-family: var(--mono); }
+#scopeNotice, #packageScope { font-size: 12px; margin: 10px 0; }
+#packageScope { padding: 10px; background: var(--soft); border-radius: var(--r); }
+#packageNotice { margin-top: 5px; }
+.checkRole p, #coverage p { margin: 7px 0; }
+.checkFields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); }
+.checkFields select { margin-top: 4px; }
+.access { display: grid; grid-template-columns: 1fr min(145px, 52%); gap: 8px; align-items: center; padding: 3px 0; }
 #match .link { margin-top: 6px; }
 fieldset { border: 0; border-bottom: 1px solid var(--border); padding: 0 0 19px; margin: 17px 0; }
 legend { font-weight: 630; font-size: 15px; padding: 0; margin-bottom: 10px; }
@@ -221,7 +255,7 @@ form summary { font-weight: 540; }
   .role details { padding: 0; }
 }
 @media (max-width: 260px) {
-  .brand svg, .emblem { display: none; }
+  .brand svg { display: none; }
   .bar { font-size: 12px; padding: 0 6px; }
   .scope, .line { flex-wrap: wrap; }
   .role { gap: 2px; }

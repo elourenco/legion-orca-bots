@@ -1,4 +1,4 @@
-import { esc, initials, mark, icon, duration, statusOf, stamp, errorMessage } from './ui.mjs'
+import { esc, initials, icon, duration, statusOf, stamp, errorMessage } from './ui.mjs'
 
 const label = status => `<span class="status ${statusOf(status)[1]}"><i></i>${statusOf(status)[0]}</span>`
 const showBot = b => `<button class="botRow" data-bot="${esc(b.id)}">
@@ -8,15 +8,17 @@ const showBot = b => `<button class="botRow" data-bot="${esc(b.id)}">
 export function intro(bots) {
   const leads = bots.filter(bot => bot.role === 'orchestrator')
   const others = bots.filter(bot => bot.role !== 'orchestrator')
-  return `<div class="hero">
-    <div><small>LEGION · FLUXO</small><h1>${bots.length ? 'Qual bot acompanhar?' : 'Sua equipe no Orca'}</h1>
-    <p>${bots.length ? 'Veja entregas, decisões e o histórico de cada item.' : 'Crie seu primeiro bot no Orca e prepare o perfil do Orchestrator.'}</p></div>
-    ${mark}</div>
-    ${leads.length ? `<h2>Coordenadores</h2>${leads.map(showBot).join('')}` : ''}
-    ${others.length ? `<details class="others" ${!leads.length ? 'open' : ''}>
-      <summary>${leads.length ? 'Outros bots' : 'Bots locais'} · ${others.length}</summary>
-      ${others.map(showBot).join('')}</details>` : ''}
-    <button id="setupLink" class="link">Configurar equipe ${icon('arrow')}</button>`
+  const title = `<h1>Bots locais · ${bots.length}</h1>`
+  const setup = `<button id="setupLink" class="link">Configurar equipe ${icon('arrow')}</button>`
+  const note = `<p class="hint inventoryHint">Todos os bots locais, independentemente do grupo. Se a barra do Orca mostrar outra contagem, confira os filtros em Bots.</p>`
+  const heading = `<div class="heading">${title}${setup}</div>`
+  if (!bots.length) {
+    return `${heading}<p class="hint">Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.</p>${note}`
+  }
+  return `${leads.length ? `${heading}<h2>Coordenadores</h2>${leads.map(showBot).join('')}` : setup}
+    ${others.length ? `<details class="others"${leads.length ? '' : ' open'}>
+      <summary>${leads.length ? `Outros bots · ${others.length}` : title}</summary>
+      ${others.map(showBot).join('')}</details>` : ''}${note}`
 }
 
 // Only measured intervals in the displayed window. Never count time after closure.
@@ -90,16 +92,17 @@ export function milestones(history, selected) {
 
 export function selectedItem(item, detail, options) {
   const { closed, readAt, expanded, selected } = options
-  const { number, status, assignee, question, canOpen, title, updatedAt } = item
+  const { number, status, assignee, question, groupChat, canOpen, title, updatedAt } = item
   const since = detail?.since
   const when = !closed && since && since <= readAt ? 'há ' + duration(readAt - since) : stamp(updatedAt)
   return `<article>
     <div class="itemTop">${label(status)}<span class="number">#${number}</span>
-      ${canOpen ? `<button id="chat" class="link">Conversa ${icon('chat')}</button>` : ''}</div>
+      ${!groupChat && canOpen ? `<button id="chat" class="link">Conversa ${icon('chat')}</button>` : ''}</div>
     <h1>${esc(title || 'Item ' + number)}</h1>
     <div class="byline">${assignee ? `<span>${icon('user')}${esc(assignee)}</span>` : ''}
       <span title="${since && !closed ? 'Neste estado desde ' + stamp(since) : 'Última alteração'}">${icon('clock')}${esc(when)}</span>
     </div>
+    ${groupChat ? '<p class="hint">No Orca, abra Bots → sala coletiva da equipe e confira Membros e Respostas.</p>' : ''}
     ${question ? `<div class="question">${icon('alert')}<div>${esc(question)}</div></div>` : ''}
     ${detail ? `<div id="history">${milestones(detail.history, selected)}</div>
       ${timeline(detail, expanded ?? !detail.history?.marcos, readAt)}` :

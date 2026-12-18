@@ -50,6 +50,12 @@ python3 scripts/testar-painel.py
 orca plugin check . --json
 ```
 
+## Conferir a captura do painel
+
+Antes de usar `orca plugin shot`, abra **Fluxo** e aguarde o nome acessível **Fluxo do Legion carregado**. Em testes pelo DOM, aguarde `#flow:not([hidden])[data-state="ready"][aria-busy="false"]` e confira o contador de bots ou o quadro do bot selecionado. O estado `error` deve exibir o aviso de falha e só serve como evidência de erro. Em **Equipe**, aguarde a conclusão da leitura dos rascunhos e confira o conteúdo esperado.
+
+O Orca 1.4.313 pode devolver `settled: true` com o HTML ainda em “Lendo os perfis locais…”. Descarte capturas que mostrem apenas carregamento ou que não correspondam ao estado verificado.
+
 ## Auditoria da configuração de referência
 
 O teste de instalação executa o roteador extraído do ZIP para conferir os cinco níveis, a ordem de aprovação, a revisão de arquitetura, os limites de paralelismo e a separação entre preparação e aceite.

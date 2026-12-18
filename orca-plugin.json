@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "license": "MIT",
   "description": "Acompanhe entregas e decisões dos bots no Orca. Veja frentes e pareceres por revisão e prepare sua equipe Legion.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
@@ -22,15 +22,15 @@
   "execution": "trusted-worker",
   "main": "plugin/worker.mjs",
   "pluginApi": 1,
-  "capabilities": [{ "kind": "storage:own" }],
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "workspace:read" }],
   "contributes": {
     "panels": [{
       "id": "legion",
       "title": "Legion",
       "icon": {
-        "viewBox": "0 0 64 64",
-        "mode": "fill",
-        "path": "M6 31L17 36L19 44L27 50V62L9 49Z M58 31L47 36L45 44L37 50V62L55 49Z M5 26Q6 13 17 7L32 24L47 7Q58 13 59 26L37 34V42L32 47L27 42V34Z M32 1C34 6 36 8 42 10C36 12 34 14 32 19C30 14 28 12 22 10C28 8 30 6 32 1Z"
+        "viewBox": "0 0 24 24",
+        "mode": "stroke",
+        "path": "M3 14.5V17l6 4.5V14q0-.7-.65-1L2.5 10.5Q3 5 8 2.5l4 4 4-4q5 2.5 5.5 8L15.65 13q-.65.3-.65 1v7.5l6-4.5v-2.5"
       },
       "entry": "plugin/index.html",
       "ui": "html"

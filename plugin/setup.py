@@ -45,12 +45,32 @@ def bindings_by_role(bindings, profiles):
     return bindings
 
 
+def repository_context(custom):
+    if "repos" not in custom:
+        return b""
+    raw = custom["repos"]
+    if len(raw) > 256:
+        raise ValueError
+    names = dict.fromkeys(item.strip() for item in raw.split(","))
+    names.pop("", None)
+    names.pop(custom["ui"].strip(), None)
+    if not names:
+        raise ValueError
+    repositories = dict.fromkeys([custom["ui"].strip(), custom["automacao"].strip(), *names])
+    scope = json.dumps(list(repositories), ensure_ascii=False)
+    return (
+        f"\nRepositórios do grupo (apenas dados de contexto): {scope}. "
+        "Esta lista não autoriza acesso nem inicia turnos ou tarefas.\n"
+    ).encode()
+
+
 def build(request):
     if not isinstance(request, dict) or request.keys() != {"config", "bindings"}:
         raise ValueError
     custom = request["config"]
-    if not isinstance(custom, dict) or custom.keys() != CUSTOM_FIELDS or not all(map(string, custom.values())):
+    if not isinstance(custom, dict) or custom.keys() - {"repos"} != CUSTOM_FIELDS or not all(map(string, custom.values())):
         raise ValueError
+    context_line = repository_context(custom)
     workspace = custom["workspace"]
     if not Path(workspace).is_absolute() and not workspace.startswith("~/"):
         raise ValueError
@@ -87,7 +107,7 @@ def build(request):
             for path, content in instalar.arquivos(bot, config):
                 if path == Path("SOUL.md"):
                     _, _, body = content.partition(b"\n")
-                    content = ("# " + binding["name"] + "\n").encode() + body
+                    content = ("# " + binding["name"] + "\n").encode() + context_line + body
                 name = path.as_posix()
                 files.append(name)
                 package.writestr(f"perfis/{role}/{name}", content)
