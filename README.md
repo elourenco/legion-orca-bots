@@ -5,9 +5,23 @@
 
 # Legion para Orca
 
-O Legion coordena entregas de software em um ou vários repositórios. Você faz o pedido no chat do orquestrador, revisa a especificação e o plano e acompanha os especialistas no painel **Fluxo**. Para entregar código, você escolhe as branches, confere as alterações e decide quando criar os pull requests.
+**Do pedido no chat ao pull request, acompanhe a entrega dentro do Orca.** O Legion reúne especialistas de IA para planejar, implementar e testar mudanças em um ou vários repositórios. Você revisa o plano, acompanha o trabalho em paralelo e decide o que publicar.
 
-[Instalação](#instalação) · [Primeira demanda](#primeira-demanda) · [Revisão e publicação](#revisão-e-publicação) · [Última versão e checksum](https://github.com/elourenco/legion-orca-bots/releases/latest)
+**[Instalar pelo catálogo do Orca](https://orca.dev/plugins/elourenco/legion-orca-bots)** · [Baixar o ZIP da versão mais recente](https://github.com/elourenco/legion-orca-bots/releases/latest) · [Ver requisitos](#instalação)
+
+## Por dentro do Legion
+
+> “Quero que o app envie os convites quando a conexão voltar, sem duplicar nenhum envio.”
+
+Com um pedido assim, você pode escolher quem participa da entrega, comentar a regra de reconexão na especificação e acompanhar o desenvolvimento enquanto o QA prepara os testes.
+
+| [Monte sua equipe](docs/assets/legion-equipe.png) | [Revise a especificação](docs/assets/legion-documentos.png) | [Acompanhe a execução](docs/assets/legion-fluxo.png) |
+| :---: | :---: | :---: |
+| [![Orquestrador e sete especialistas conectados no painel Equipe](docs/assets/legion-equipe.png)](docs/assets/legion-equipe.png) | [![Trecho selecionado para comentar no chat e critérios de aceite para o envio offline](docs/assets/legion-documentos.png)](docs/assets/legion-documentos.png) | [![Desenvolvedor e QA ativos em paralelo, com etapas, tempo e consumo de tokens](docs/assets/legion-fluxo.png)](docs/assets/legion-fluxo.png) |
+
+*Capturas do plugin com dados de demonstração. Clique em uma tela para ampliar.*
+
+**[Experimente com uma primeira demanda](#primeira-demanda)** · [Veja como revisar o código e abrir PRs](#revisão-e-publicação)
 
 ## Instalação
 
