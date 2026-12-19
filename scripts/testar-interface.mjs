@@ -310,6 +310,7 @@ try {
       if (n === 10) {
         assert.match(await loc('#effective').textContent(), /3 em paralelo · limite do computador/)
         await page.emulateMedia({ reducedMotion: 'reduce' })
+        assert.equal(await loc('.bar nav').evaluate(nav => getComputedStyle(nav, '::before').transitionDuration), '0s')
         assert.equal(await loc('#slots g').first().evaluate(g => getComputedStyle(g).animationName), 'none')
         await shot('limite-10', 720)
       }
@@ -704,10 +705,22 @@ try {
     await loc(`[data-act=open][data-value="${job.id}"]`).waitFor()
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
     await shot('historico-claro', 360)
-    for (const width of [260, 320, 390, 480, 720, 1024]) {
+    assert.equal(await loc('.barActions #refresh + #settingsTab:last-child').count(), 1)
+    for (const width of [260, 291, 320, 366, 390, 410, 480, 720, 1024]) {
       await page.setViewportSize({ width, height: 720 })
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), width === 410)
       for (const selector of ['#settingsTab', '#flowTab', '#teamTab']) {
         await click(selector)
+        assert.equal(await loc('.bar [aria-pressed=true]:not(#expanded)').getAttribute('id'), selector.slice(1))
+        const nav = await loc('.bar nav').boundingBox()
+        const brand = await loc('.bar .brand').boundingBox()
+        const actions = await loc('.barActions').boundingBox()
+        assert.ok(Math.abs(nav.x + nav.width / 2 - width / 2) <= 1, 'centralização ' + width)
+        assert.ok(brand.x + brand.width <= nav.x && nav.x + nav.width <= actions.x, 'sobreposição ' + width)
+        if (output && width === 410) {
+          await page.mouse.move(0, 0)
+          await loc('.bar').screenshot({ path: join(output, 'legion-' + selector.slice(1) + '.png') })
+        }
         assert.ok(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
           selector + ' ' + width
