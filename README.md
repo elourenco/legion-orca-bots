@@ -5,50 +5,63 @@
 
 # Legion para Orca
 
-Você conversa com **um único bot por domínio**. O Legion avalia o pedido, escolhe uma rota e chama os especialistas necessários em sessões separadas. Você acompanha o trabalho pelo painel do Orca e decide quando a implementação pode começar.
+O Legion coordena entregas de software em um ou vários repositórios. Você faz o pedido no chat do orquestrador, revisa a especificação e o plano e acompanha os especialistas no painel **Fluxo**. Para entregar código, você escolhe as branches, confere as alterações e decide quando criar os pull requests.
 
-[Instalação](#instalação) · [Rotas](docs/rotas.md) · [Subagentes](docs/perfis.md) · [Cartões no chat](docs/mcp-app.md)
-
-## Como funciona uma entrega
-
-Uma consulta simples pode terminar na própria conversa. Para uma mudança de código, o Legion apresenta o plano e aguarda sua aprovação. O diagrama mostra o caminho até o aceite e o retorno à implementação quando há bloqueios.
-
-![O Legion classifica a demanda. Após a aprovação do plano, o Developer implementa a mudança. QA e Reviewer avaliam a mesma revisão por repositório. O Legion confere os pareceres e a CI antes do aceite.](docs/assets/fluxo.svg)
-
-[Ampliar o diagrama](docs/assets/fluxo.svg) · [Versão HTML para leitura offline](docs/fluxo.html)
-
-**Exemplo de pedido**
-
-> Planeje a sincronização offline dos convites no aplicativo e na API. Inclua um teste de reconexão sem duplicatas e aguarde minha aprovação.
-
-Como o pedido envolve dois repositórios, o Legion propõe a rota **Complexa**. Se você autorizar a entrega, cada repositório recebe seus próprios pareceres de QA e revisão. Se a API precisar de correção, o trabalho já feito no aplicativo é preservado e os pareceres são renovados sobre o novo conjunto de revisões.
-
-O **Researcher** investiga lacunas, o **Planner** detalha o plano, o **Product Designer** participa das decisões de UX e o **Technical Writer** atualiza a documentação quando necessário. Você pode editar os [sete perfis de referência](docs/equipe.md#perfis-de-referência) ou criar outros.
-
-**Aprovar o plano** libera o trabalho previsto. Você ainda revisa as alterações propostas nos arquivos. Commit, push, abertura de PR, merge e deploy exigem autorização própria.
-
-## Experimente sem iniciar agentes
-
-1. Selecione um grupo ou combine projetos, escolha o principal e confirme a equipe sugerida. Você pode vincular o bot depois.
-2. Em **Fluxo → Nova entrega**, informe o pedido e escolha **Planejar** ou **Entregar com aprovação do plano**.
-3. Clique em **Simular estratégia** para ver os especialistas, as dependências e quais etapas podem ocorrer em paralelo. Em **Equipe → Rotas**, simule também uma falha.
+[Instalação](#instalação) · [Primeira demanda](#primeira-demanda) · [Revisão e publicação](#revisão-e-publicação) · [Última versão e checksum](https://github.com/elourenco/legion-orca-bots/releases/latest)
 
 ## Instalação
 
-1. No Orca Desktop 1.4.313 ou posterior, instale **Legion** pelo catálogo ou [por pasta ou URL Git](docs/plugin.md#instalação).
-2. Crie um cadastro individual de bot local no Orca, caso ainda não tenha um. Em **Legion → Equipe**, selecione ou crie a equipe e vincule o bot. Antes da primeira seleção com raízes explícitas, confira a [migração do SQLite](docs/compatibilidade.md#seleção-de-projetos-e-banco-v2).
-3. Com o bot ocioso, use **Equipe → Gerenciar → Ativação → Ativar orquestrador**. Confira o resultado em uma conversa nova. Para divergências ou recuperação, use a prévia e o instalador offline. [Ativação e recuperação](docs/instalacao-dominio.md)
-4. Em **Equipe → Diagnóstico**, confira o cadastro e os projetos. Configure os perfis em **Perfis e acessos**, valide os [provedores](docs/provedores.md) e simule uma demanda em **Fluxo**.
+Use o **Orca Desktop 1.4.313 ou posterior**, a CLI local do Orca, Git, Python 3.9+ para ativação e Node.js com suporte a `node:sqlite` para o coordenador. A ativação atende macOS e Linux. O despacho de especialistas no Linux permanece bloqueado até a validação do isolamento nesse sistema.
 
-A ativação direta ou offline requer Python 3.9+ e atende macOS e Linux. O coordenador exige Node.js com `node:sqlite`. A execução isolada dos especialistas tem validação em macOS com instância e respostas sintéticas. Em Linux, o diagnóstico bloqueia o despacho enquanto o transporte isolado ao provedor estiver sem validação. Para executar com uma conta real, valide as credenciais, o modelo e os acessos autorizados. [Compatibilidade e evidências](docs/provedores.md)
+> **Atualizando da série 0.x?** Antes de salvar a primeira equipe com raízes explícitas, reconcilie tentativas pendentes, faça um backup consistente do SQLite com o WAL e atualize o plugin e os coordenadores em conjunto. Essa gravação ativa o formato v2. Para voltar ao binário anterior, será preciso restaurar uma cópia compatível e reconciliar os efeitos posteriores. [Migração e recuperação](docs/compatibilidade.md#seleção-de-projetos-e-banco-v2)
 
-Comece pelo [chat do orquestrador](docs/plugin.md#começar-no-chat). Em entregas de código, revise o plano, confira as branches e valide o diff final. Commit, push e abertura de PR exigem confirmações separadas. [Revisão e publicação](docs/plugin.md#revisão-humana-e-publicação)
+1. No Orca, abra **Plugins → Buscar plugins** e instale **Legion**, de **elourenco**. Confira os acessos solicitados pelo worker local. Também é possível [instalar por pasta ou URL Git](docs/plugin.md#instalação).
+2. Em **Onde vamos trabalhar?**, confira a sugestão do projeto em foco. Escolha **Um grupo** ou combine repositórios em **Vários projetos**. Defina o projeto principal e confira a seleção.
+3. Reutilize uma equipe existente ou personalize a equipe sugerida. Cada equipe tem um orquestrador e perfis de especialistas. Selecione um papel para editar modelo, esforço, skills e integrações.
+4. Vincule um bot individual local. Com o bot ocioso, abra **Equipe → Gerenciar → Ativação** e escolha **Ativar orquestrador**. Confira a identidade em uma conversa nova. Para conflitos e recuperação, use a [prévia e o instalador offline](docs/instalacao-dominio.md).
+5. Em **Equipe → Diagnóstico**, valide os projetos e os provedores. Para exibir documentos no chat, configure a [integração MCP do orquestrador](docs/mcp-app.md#ativar-no-bot).
 
-## Fluxo, Equipe e Configuração
+O supervisor usa as CLIs de Codex, Claude e Antigravity com credenciais de API próprias por provedor. O login do chat no Orca, por si só, não configura o supervisor. Cada ferramenta MCP externa exige uma política de leitura vinculada ao perfil e ao checkout. [Provedores](docs/provedores.md) · [Política de MCPs](docs/politica-mcp.md)
 
-- **Fluxo** simula a estratégia, acompanha entregas e concentra decisões, sessões, consumo observado e evidências. A visão ampliada também está disponível como **Legion · Visão ampliada** no Orca.
-- **Equipe** reúne perfis, Biblioteca, Integrações, rotas, diagnóstico, ativação e importação de cadastros legados. Salvar um perfil ou uma rota no painel cria uma revisão do domínio.
-- **Configuração** define projetos, concorrência, limites de execução, notificações e memória revisada. Também oferece verificação de integridade, exportação e restauração de configuração.
+## Primeira demanda
+
+Abra o **Home do responsável** no bot vinculado. Indique o resultado esperado, os projetos envolvidos e os critérios de aceite.
+
+> Planeje uma busca de convidados por nome no aplicativo e na API. Ignore diferenças de acentuação e preserve o filtro de presença ao limpar a busca. Inclua testes para nomes repetidos e aguarde minha aprovação.
+
+Uma consulta pode terminar na conversa. Um pedido de planejamento termina com os documentos para revisão. Para implementar, peça uma entrega e confira a decisão correspondente em **Fluxo**.
+
+**Para experimentar sem iniciar agentes**, use **Nova entrega → Simular estratégia**. A simulação mostra a rota, as dependências e as etapas que podem ocorrer em paralelo. Em **Equipe → Rotas**, também é possível simular uma falha.
+
+## Acompanhamento no painel
+
+| Área | O que você pode fazer |
+| --- | --- |
+| **Fluxo** | Acompanhar a fila, especialistas ativos, tentativas, tempo, tokens observados e decisões. Selecione uma etapa para abrir ou fechar os detalhes. Consulte o grafo, o histórico e as evidências. |
+| **Equipe** | Configurar o orquestrador, os sete especialistas de referência e perfis adicionais. Gerenciar rotas, acessos, biblioteca de skills e integrações. |
+| **Configuração** | Ajustar sessões simultâneas, limites, notificações, memória revisada e retomada. Conferir integridade, exportar e restaurar configurações. |
+
+O limite de **1 a 10 sessões por equipe** vale para o conjunto das entregas. O padrão é 3. O limite do computador, a rota e os recursos compartilhados também restringem o paralelismo. Em uma execução, o painel distingue consumo parcial, zero medido e dados indisponíveis.
+
+![Etapas de planejamento, implementação, QA e revisão de uma entrega](docs/assets/fluxo.svg)
+
+[Ampliar diagrama](docs/assets/fluxo.svg) · [Versão HTML offline](docs/fluxo.html) · [Rotas e dependências](docs/rotas.md)
+
+## Documentos e decisões
+
+- No cartão do chat, clique em **Visualizar** para abrir a especificação ou o plano na lateral. Também é possível consultar as versões em **Fluxo → entrega → Documentos**.
+- Selecione um trecho e escolha **Comentar no chat**. Reúna comentários nos dois documentos antes de solicitar a revisão. Compare as palavras alteradas e resolva ou reabra cada comentário individualmente.
+- A resposta à pergunta no chat registra a intenção. Para autorizar a implementação, confira a versão em **Fluxo → Revisar e aprovar**. Comentários abertos exigem resolução ou dispensa explícita. Mudanças de escopo exigem nova decisão.
+- O painel avisa o orquestrador após registrar uma ação em uma entrega aberta. Se o aviso ficar incerto, confira a conversa e use **Avisar o Legion** na mesma versão para consultar o recibo.
+
+## Revisão e publicação
+
+1. Após aprovar o plano, use **Escolher branches e worktrees** para conferir a base e o destino de cada projeto.
+2. Em **Revisar arquivos**, confira o conteúdo proposto antes da aplicação. O Legion verifica se os arquivos de origem ainda correspondem à versão usada na proposta.
+3. QA e revisão de código avaliam a mesma revisão congelada. Em **Revisar diff final**, examine os arquivos, marque os vistos e comente por linha. Se pedir ajustes, uma nova rodada preserva o histórico.
+4. Autorize separadamente **commit**, **push** e **criação dos PRs**. Revise o título e o Markdown de cada repositório alternando entre **Editar** e **Visualizar**.
+
+A publicação usa Git e a CLI `gh` autenticada para o mesmo repositório em GitHub.com. A entrega termina quando todos os projetos com mudanças têm PR confirmado, inclusive em rascunho. Em falha parcial, confira os recibos e retome apenas as pendências. O merge e o deploy ficam a cargo da equipe. [Limites e recuperação](docs/plugin.md#limites-e-recuperação)
 
 ## Guias
 
