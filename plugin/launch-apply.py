@@ -81,8 +81,17 @@ def main():
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
     try:
         proposal = json.loads(sys.stdin.buffer.read(1024 * 1024))
+        proof = None
+        if isinstance(proposal, dict):
+            proof, proposal = proposal['proof'], proposal['proposal']
+            if not isinstance(proof, dict):
+                raise InstallError("Identidade do worktree incompatível.")
         project = os.open(project_path, flags)
         try:
+            if proof is not None:
+                meta = os.fstat(project)
+                if proof['device'] != str(meta.st_dev) or proof['inode'] != str(meta.st_ino):
+                    raise InstallError("O worktree mudou antes da aplicação.")
             backup = os.open(backup_path, flags)
             try:
                 meta = os.fstat(backup)

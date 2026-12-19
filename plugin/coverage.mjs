@@ -4,7 +4,7 @@ import { requireState } from './store.mjs'
 const controls = new Set(['start', 'finish', 'approval', 'decision', 'verify', 'architecture-review'])
 const reviews = new Set(['qa', 'review', 'design-review'])
 
-export function expandCoverage(plan, repos, corrections) {
+export function expandCoverage(plan, repos, corrections, primary = repos.at(-1)) {
   if (repos.length === 1) return { ...plan, corrections }
   const shared = n => controls.has(n.type) || n.outputs?.includes('plano') || n.profileId === 'orchestrator'
   const copies = new Map(
@@ -32,7 +32,7 @@ export function expandCoverage(plan, repos, corrections) {
         : {}),
     }))
     if (!freezes.has(node.id)) return local
-    return [...local, { ...node, repo: repos.at(-1), globalFreeze: true, deps: local.map(n => n.id) }]
+    return [...local, { ...node, repo: primary, globalFreeze: true, deps: local.map(n => n.id) }]
   })
   requireState(nodes.length <= 120 && new Set(nodes.map(n => n.id)).size === nodes.length, 'capacity')
   const active = new Set(plan.nodes.map(n => n.id))

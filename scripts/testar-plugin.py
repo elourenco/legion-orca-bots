@@ -137,6 +137,106 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(any("coordinator.mjs" in path or ".sqlite" in path for path in package.namelist()))
         self.assertFalse(self.soul.exists())
 
+    def test_two_windows_and_offline_share_one_publication(self):
+        import sqlite3
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        self.build_domain()
+        db = self.home / "state.sqlite"
+        with sqlite3.connect(db) as conn:
+            conn.executescript("CREATE TABLE domains(id,revision,bot); CREATE TABLE claims(domain);")
+            conn.execute("INSERT INTO domains VALUES (?,1,?)", (DOMAIN_ID, REGISTRY["id"]))
+        conn.close()
+        preview = self.domain_preview()
+        gate = Barrier(3)
+        def attempt(worker):
+            gate.wait(timeout=5)
+            args = ["--worker-db", str(db)] if worker else []
+            return self.run_install("--aplicar", preview["hash"], *args)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(attempt, [True, True, False]))
+        self.assertEqual(sum(r.returncode == 0 for r in results), 1)
+        self.assertTrue(self.domain_preview()["verified"])
+        self.assertEqual(len(list(self.orca.glob("legion-backup-*"))), 1)
+        self.assert_original_registry()
+
+    def test_lost_receipt_reconciles_without_rewriting(self):
+        self.build_domain()
+        module = self.load_installer()
+        args = [str(self.package), "--aplicar", self.domain_preview()["hash"]]
+        with redirect_stdout(StringIO()), patch.dict(os.environ, self.env), patch.object(sys, "argv", args):
+            with patch.object(module, "clear_pending", side_effect=SystemExit(99)), self.assertRaises(SystemExit):
+                module.main()
+        stale = self.domain_preview()
+        self.assertTrue(stale["pending"])
+        self.assertFalse(stale["verified"])
+        before = (self.state.stat(), self.soul.stat())
+        self.assertEqual(self.run_install("--aplicar", stale["hash"]).returncode, 0)
+        self.assertTrue(self.domain_preview()["verified"])
+        self.assertEqual(before, (self.state.stat(), self.soul.stat()))
+
+    def test_default_orca_soul_exact_match_and_idempotent_receipt(self):
+        self.build_domain()
+        original = f"# {REGISTRY['name']}\n\nDescribe {REGISTRY['name']} here: what it is for, how it talks, and what it must never do.\n"
+        self.soul.write_text(original + " ")
+        self.assertEqual(self.domain_preview()["requiresReplacements"], ["SOUL.md"])
+        self.soul.write_text(original)
+        preview = self.domain_preview()
+        self.assertEqual(preview["requiresReplacements"], [])
+        self.assert_installed(self.run_install("--aplicar", preview["hash"]))
+        receipt = self.domain_preview()
+        self.assertTrue(receipt["verified"])
+        self.assertEqual(self.run_install("--aplicar", receipt["hash"]).returncode, 0)
+        self.assertEqual(receipt, self.domain_preview())
+        self.assertEqual(len(list(self.orca.glob("legion-backup-*"))), 1)
+
+    def test_worker_checks_database_and_shares_offline_lock(self):
+        import sqlite3
+        self.build_domain()
+        db = self.home / "state.sqlite"
+        conn = sqlite3.connect(db)
+        self.addCleanup(conn.close)
+        conn.executescript("CREATE TABLE domains(id,revision,bot); CREATE TABLE claims(domain);")
+        conn.execute("INSERT INTO domains VALUES (?,2,?)", (DOMAIN_ID, REGISTRY["id"]))
+        conn.commit()
+        args = ("--aplicar", self.domain_preview()["hash"], "--worker-db", str(db))
+        self.assertNotEqual(self.run_install(*args).returncode, 0)
+        conn.execute("UPDATE domains SET revision=1")
+        conn.execute("INSERT INTO claims VALUES (?)", (DOMAIN_ID,))
+        conn.commit()
+        self.assertNotEqual(self.run_install(*args).returncode, 0)
+        conn.execute("DELETE FROM claims")
+        conn.commit()
+        fd = os.open(self.orca, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            self.assertNotEqual(self.run_install(*args).returncode, 0)
+        finally:
+            os.close(fd)
+        self.assertFalse(self.soul.exists())
+        self.assert_installed(self.run_install(*args))
+
+    def test_resume_interrupted_domain_and_reject_manual_drift(self):
+        self.build_domain()
+        module = self.load_installer()
+        publish = module.publish
+        def interrupt(source_fd, source, target_fd, target):
+            publish(source_fd, source, target_fd, target)
+            if str(target) == "SOUL.md":
+                raise SystemExit(99)
+        args = [str(self.package), "--aplicar", self.domain_preview()["hash"]]
+        with redirect_stdout(StringIO()), patch.dict(os.environ, self.env), patch.object(sys, "argv", args):
+            with patch.object(module, "publish", interrupt), self.assertRaises(SystemExit):
+                module.main()
+        self.assertTrue(self.domain_preview()["pending"])
+        original = self.soul.read_bytes()
+        self.soul.write_text("manual")
+        self.assertNotEqual(self.run_install("--aplicar", self.domain_preview()["hash"]).returncode, 0)
+        self.assertEqual(self.soul.read_text(), "manual")
+        self.soul.write_bytes(original)
+        self.assert_installed(self.run_install("--aplicar", self.domain_preview()["hash"]))
+        self.assertTrue(self.domain_preview()["verified"])
+
     def test_domain_preview_is_read_only_and_pins_the_installed_soul(self):
         self.build_domain()
         self.soul.write_bytes(b"# Alma existente")

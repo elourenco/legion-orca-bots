@@ -1,3 +1,5 @@
+import { routeLimits } from './capacity.mjs'
+
 const routeNames = ['Consulta', 'Simples', 'Média', 'Complexa', 'Crítica']
 const routeIds = ['consulta', 'simples', 'media', 'complexa', 'critica']
 export const stages = ['consulta', 'plano', 'entrega']
@@ -130,7 +132,7 @@ function deliveryNodes(level) {
 
 export function defaultRoutes() {
   return routeNames.map((name, level) => ({
-    id: routeIds[level], name, level, maxParallel: level === 0 ? 1 : level < 3 ? 2 : 3,
+    id: routeIds[level], name, level, maxParallel: routeLimits[level],
     version: 1, history: [], draft: null,
     nodes: level === 0 ? consultNodes() : deliveryNodes(level),
     corrections: level === 0 ? [] : [
@@ -178,7 +180,7 @@ function checkShape(route) {
   if (!object(route) || !Array.isArray(route.nodes)) return { issues: new Set(['Rota sem etapas.']), order: [] }
   if (!identifier.test(route.id ?? '') || typeof route.name !== 'string' || !route.name.trim()) issues.add('Informe o identificador e o nome da rota.')
   if (![0, 1, 2, 3, 4].includes(route.level)) issues.add('Escolha um nível de 0 a 4.')
-  const cap = route.level === 0 ? 1 : route.level < 3 ? 2 : 3
+  const cap = routeLimits[route.level]
   if (!Number.isInteger(route.maxParallel) || route.maxParallel < 1 || route.maxParallel > cap) issues.add('Limite de paralelismo inválido para o nível da rota.')
   if (!route.nodes.length || route.nodes.length > 100) issues.add('A rota deve ter entre 1 e 100 etapas.')
   const entries = new Map()

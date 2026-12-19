@@ -13,6 +13,8 @@ orca plugin validate . --json
 orca plugin inspect . --json
 ```
 
+Para uma versão principal, use `bash scripts/versao.sh --preparar origin/main --major`. O comando incrementa a versão principal e zera os demais componentes.
+
 Adicione `releases/<assunto>.md` com nome único, título, resumo e orientação de atualização. Use [a nota de comunicação](../releases/legion-communication.md) como exemplo. Explique o efeito para quem instala, o que precisa revisar na ativação e os limites da validação. Preserve as notas anteriores.
 
 ## Validar o pacote
@@ -37,7 +39,7 @@ Abra o estado que pretende verificar antes de usar `orca plugin shot`. Em **Flux
 
 O [workflow do GitHub Actions](../.github/workflows/orca.yml) testa o ZIP em PRs para a `main` e em pushes nessa branch. Após validar o pacote de um push, confirma se o SHA corresponde ao merge de um PR. Um push direto termina após a validação.
 
-O job **Publicar versão** usa o SHA testado, confere o incremento de patch, cria a tag e envia o ZIP e o SHA-256. Em falha de envio, reexecute o job no mesmo evento. Ele reaproveita o rascunho da mesma revisão. Para corrigir uma versão já publicada, prepare um novo patch.
+O job **Publicar versão** usa o SHA testado, confere o incremento de patch ou de versão principal, cria a tag e envia o ZIP e o SHA-256. Em falha de envio, reexecute o job no mesmo evento. Ele reaproveita o rascunho da mesma revisão. Para corrigir uma versão já publicada, prepare um novo patch.
 
 ## Publicar no catálogo comunitário
 

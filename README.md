@@ -29,18 +29,20 @@ O **Researcher** investiga lacunas, o **Planner** detalha o plano, o **Product D
 
 ## Experimente sem iniciar agentes
 
-1. Em **Equipe**, crie um domínio com a pasta de trabalho e os repositórios. Você pode vincular o bot depois.
+1. Selecione um grupo ou combine projetos, escolha o principal e confirme a equipe sugerida. Você pode vincular o bot depois.
 2. Em **Fluxo → Nova entrega**, informe o pedido e escolha **Planejar** ou **Entregar com aprovação do plano**.
 3. Clique em **Simular estratégia** para ver os especialistas, as dependências e quais etapas podem ocorrer em paralelo. Em **Equipe → Rotas**, simule também uma falha.
 
 ## Instalação
 
 1. No Orca Desktop 1.4.313 ou posterior, instale **Legion** pelo catálogo ou [por pasta ou URL Git](docs/plugin.md#instalação).
-2. Crie um cadastro individual de bot local no Orca, caso ainda não tenha um. Em **Legion → Equipe**, crie ou selecione o domínio e vincule o bot.
-3. Em **Equipe → Ativação**, confira a prévia e salve `legion.pyz`. Feche o Orca e execute `python3 legion.pyz`. Revise as divergências, confirme a aplicação e reabra o Orca em uma conversa nova com o orquestrador. [Ativação e recuperação](docs/instalacao-dominio.md)
+2. Crie um cadastro individual de bot local no Orca, caso ainda não tenha um. Em **Legion → Equipe**, selecione ou crie a equipe e vincule o bot. Antes da primeira seleção com raízes explícitas, confira a [migração do SQLite](docs/compatibilidade.md#seleção-de-projetos-e-banco-v2).
+3. Com o bot ocioso, use **Equipe → Gerenciar → Ativação → Ativar orquestrador**. Confira o resultado em uma conversa nova. Para divergências ou recuperação, use a prévia e o instalador offline. [Ativação e recuperação](docs/instalacao-dominio.md)
 4. Em **Equipe → Diagnóstico**, confira o cadastro e os projetos. Configure os perfis em **Perfis e acessos**, valide os [provedores](docs/provedores.md) e simule uma demanda em **Fluxo**.
 
-O instalador offline requer Python 3.9+ e atende macOS e Linux. O coordenador exige Node.js com `node:sqlite`. A execução isolada dos especialistas tem validação em macOS com instância e respostas sintéticas. Em Linux, o diagnóstico bloqueia o despacho enquanto o transporte isolado ao provedor estiver sem validação. Para executar com uma conta real, valide as credenciais, o modelo e os acessos autorizados. [Compatibilidade e evidências](docs/provedores.md)
+A ativação direta ou offline requer Python 3.9+ e atende macOS e Linux. O coordenador exige Node.js com `node:sqlite`. A execução isolada dos especialistas tem validação em macOS com instância e respostas sintéticas. Em Linux, o diagnóstico bloqueia o despacho enquanto o transporte isolado ao provedor estiver sem validação. Para executar com uma conta real, valide as credenciais, o modelo e os acessos autorizados. [Compatibilidade e evidências](docs/provedores.md)
+
+Comece pelo [chat do orquestrador](docs/plugin.md#começar-no-chat). Em entregas de código, revise o plano, confira as branches e valide o diff final. Commit, push e abertura de PR exigem confirmações separadas. [Revisão e publicação](docs/plugin.md#revisão-humana-e-publicação)
 
 ## Fluxo, Equipe e Configuração
 

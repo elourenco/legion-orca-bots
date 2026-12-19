@@ -42,6 +42,44 @@ export async function readLocal(args, signal) {
   return reply.result
 }
 
+function readRows(result, field, error = 'unavailable') {
+  const rows = result?.[field]
+  if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new Error(error)
+  }
+  return rows
+}
+
+// "active" na CLI resolve o diretório de trabalho do comando. Somente o
+// bridge do painel informa o workspace em foco no host.
+export async function focusedProject(host, signal) {
+  signal?.throwIfAborted()
+  const context = await host.call('workspace.readContext', {})
+  signal?.throwIfAborted()
+  if (!context?.workspaceId) return null
+  if (typeof context.workspaceId !== 'string') throw new Error('unavailable')
+  const [workspaceList, projectList] = await Promise.all([
+    host.call('workspace.list', {}), host.call('project.list', {}),
+  ])
+  signal?.throwIfAborted()
+  if (workspaceList.truncated || projectList.truncated) return null
+  const workspaces = readRows(workspaceList, 'workspaces').filter(row => row.id === context.workspaceId)
+  const [current] = workspaces
+  if (workspaces.length !== 1 || current.hostId !== 'local' || !current.projectId) return null
+  const projects = readRows(projectList, 'projects').filter(row => row.id === current.projectId && row.hostId === 'local' && !row.hidden)
+  return projects.length === 1 ? projects[0] : null
+}
+
+export async function projectInventory(signal, read = readLocal) {
+  signal?.throwIfAborted()
+  const [repoList, projectList] = await Promise.all([
+    read(['repo', 'list'], signal), read(['project', 'list'], signal),
+  ])
+  signal?.throwIfAborted()
+  if (repoList?.truncated || projectList?.truncated) throw new Error('partial')
+  return { repos: readRows(repoList, 'repos'), projects: readRows(projectList, 'projects') }
+}
+
 export function pack(settings, signal) {
   return execute(python, ['-I', '-B', 'plugin/setup.py'], signal, JSON.stringify(settings))
 }
@@ -62,10 +100,9 @@ const directory = async path => (await statIfPresent(path))?.isDirectory() === t
 // servers (entry.server) and a separate clients collection.
 async function localRoster(read, signal) {
   const result = await read(['list'], signal)
-  if (!Array.isArray(result?.bots)) throw new Error('unavailable')
   const local = new Map()
-  for (const row of result.bots) {
-    if (!row || typeof row.id !== 'string' || !row.id.trim()) throw new Error('unavailable')
+  for (const row of readRows(result, 'bots')) {
+    if (typeof row.id !== 'string' || !row.id.trim()) throw new Error('unavailable')
     if ('server' in row || 'client' in row || ('host' in row && row.host !== 'local')) continue
     if (typeof row.name !== 'string' || !row.name.trim() ||
         typeof row.agent !== 'string' || !row.agent.trim()) throw new Error('unavailable')
@@ -177,9 +214,9 @@ export function summary(item, bot) {
       typeof item.uid !== 'string' || !item.uid || !validEvent(item.lastEventId) ||
       typeof item.status !== 'string' || !validDate(item.updatedAt)) throw new Error('context')
   const chat = item.chat
-  const hasChatId = usableChat(chat?.id)
+  const session = nativeSession(chat?.id)
   // Orca uses this session namespace for members of collective rooms, even when kind is "chat".
-  const groupChat = hasChatId && chat.id.replace(/^chat:/, '').startsWith('bot-group-member-')
+  const groupChat = session?.startsWith('bot-group-member-') ?? false
   const decisions = item.question?.decisions
   const questions = Array.isArray(decisions) ? decisions.map(d => text(d?.question, 400)).filter(Boolean) : []
   return {
@@ -188,12 +225,14 @@ export function summary(item, bot) {
     assignee: item.assignee?.kind === 'owner' ? 'Você' : text(item.assignee?.name, 120),
     question: item.status === 'needs_you' ? text(questions.join('\n') || item.question?.gist, 600) : '',
     groupChat,
-    canOpen: !groupChat && hasChatId && chat.kind === 'chat' && !chat.gone,
+    canOpen: !groupChat && session !== null && chat.kind === 'chat' && !chat.gone,
   }
 }
 
-function usableChat(id) {
-  return typeof id === 'string' && /^[a-zA-Z0-9][\w:.-]{0,254}$/.test(id)
+function nativeSession(id) {
+  if (typeof id !== 'string' || id.length > 255) return null
+  const session = id.replace(/^chat:/, '')
+  return /^[a-zA-Z0-9][\w:.-]*$/.test(session) ? session : null
 }
 
 export async function listItems(bot, { closed, cursor }, signal, read = orcaRead) {
@@ -201,8 +240,9 @@ export async function listItems(bot, { closed, cursor }, signal, read = orcaRead
       cursor.length > 2048 || cursor.startsWith('-') || /[\0\r\n]/.test(cursor)))) throw new Error('context')
   const result = await read(['item', 'list', '--bot', bot.id, '--limit', '50',
     ...(closed ? ['--status', 'done,canceled'] : []), ...(cursor ? ['--cursor', cursor] : [])], signal)
-  if (result.botId !== bot.id || !Array.isArray(result.items)) throw new Error('context')
-  return { items: result.items.map(item => summary(item, bot)), next: result.nextCursor ?? null }
+  if (result?.botId !== bot.id) throw new Error('context')
+  const rows = readRows(result, 'items', 'context')
+  return { items: rows.map(item => summary(item, bot)), next: result.nextCursor ?? null }
 }
 
 function activity(result) {
@@ -218,7 +258,7 @@ function activity(result) {
   let since = null
   for (const { id, at, kind, data, actor } of events) {
     if (kind !== 'made' && kind !== 'status') continue
-    const status = kind === 'made' ? data.status : data.to
+    const status = kind === 'made' ? data?.status : data?.to
     if (typeof status !== 'string') throw new Error('history')
     if (status !== changes.at(-1)?.status) since = at
     changes.push({ id, at, status, by: actor?.kind === 'owner' ? 'owner' : actor?.kind === 'bot' ? 'bot' : null })
@@ -242,7 +282,9 @@ async function milestones(result, signal) {
 export async function detail(bot, request, signal, read = orcaRead) {
   const { number, uid, lastEventId } = request
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('context')
+  signal?.throwIfAborted()
   const result = await read(['item', 'show', String(number)], signal)
+  signal?.throwIfAborted()
   const item = summary(result.item, bot)
   if (item.number !== number || item.uid !== uid || item.lastEventId !== lastEventId) throw new Error('changed')
   if (request.open === true) {
@@ -250,6 +292,85 @@ export async function detail(bot, request, signal, read = orcaRead) {
     await read(['chats', 'open', result.item.chat.id, '--bot', bot.id, '--focus'], signal)
     return { opened: true }
   }
-  if (!Array.isArray(result.events)) throw new Error('history')
+  readRows(result, 'events', 'history')
   return { ...activity(result), history: bot.role === 'orchestrator' ? await milestones(result, signal) : null }
+}
+
+// The host lists sidebar entries by checkout. The CLI also exposes durable
+// project IDs, which may own more than one checkout. Never guess an owner.
+function visibleLocal(row) {
+  return (!Object.hasOwn(row, 'hostId') || row.hostId === 'local') &&
+    !row.hidden && !row.connectionId && !row.sshConnectionId && !row.remoteHostId
+}
+
+function uniqueIndex(rows, key) {
+  const index = new Map()
+  for (const row of rows) index.set(row[key], index.has(row[key]) ? null : row)
+  return index
+}
+
+function normalizeProjects({ repos, projects }, sidebar) {
+  const ids = uniqueIndex(projects, 'id')
+  const sources = uniqueIndex(repos, 'id')
+  const paths = uniqueIndex(repos, 'path')
+  const hosts = sidebar && uniqueIndex(sidebar.filter(p => p.hostId === 'local'), 'path')
+  const owners = uniqueIndex(projects.flatMap(p =>
+    Array.isArray(p.sourceRepoIds) ? p.sourceRepoIds.map(id => ({ id, project: p })) : []), 'id')
+  const rows = []
+  const incomplete = new Set()
+  let ambiguous = false, remote = false, partial = false
+  for (const repo of repos) {
+    const project = owners.get(repo.id)?.project
+    const entry = hosts?.get(repo.path)
+    const groupId = repo.projectGroupId || null
+    if (!visibleLocal(repo) || !project || !visibleLocal(project) || !project.id || !repo.id ||
+        sources.get(repo.id) !== repo || ids.get(project.id) !== project || paths.get(repo.path) !== repo ||
+        project.sourceRepoIds.length !== 1 || typeof repo.path !== 'string' || !isAbsolute(repo.path) ||
+        (hosts && (!entry || entry.hidden || entry.kind !== 'git')) || repo.kind !== 'git') {
+      if (groupId) incomplete.add(groupId)
+      if (!visibleLocal(repo) && repo.hostId && repo.hostId !== 'local') remote = true
+      else if (!project || sources.get(repo.id) === null || ids.get(project.id) === null ||
+          project.sourceRepoIds.length !== 1 || paths.get(repo.path) === null || entry === null) ambiguous = true
+      else if (repo.kind !== 'folder' || groupId) partial = true
+      continue
+    }
+    rows.push({ id: project.id, hostId: 'local', path: repo.path, name: entry?.name || repo.displayName ||
+      project.displayName || project.id, groupId, groupName: repo.projectGroupName })
+  }
+  // A partial group cannot be confirmed as a whole. Its visible members
+  // remain individually selectable.
+  for (const row of rows) if (incomplete.has(row.groupId)) row.groupId = null
+  const status = ambiguous ? 'ambiguous' : partial ? 'partial' : remote ? 'remote' : rows.length ? 'ok' : 'empty'
+  return { projects: rows, status }
+}
+
+export async function localProjects(signal, read) {
+  return normalizeProjects(await projectInventory(signal, read)).projects
+}
+
+export async function selectionInventory(host, signal, read) {
+  const [before, sidebar, inventory] = await Promise.all([
+    host.call('workspace.readContext', {}), host.call('project.list', {}), projectInventory(signal, read),
+  ])
+  if (sidebar.truncated) return { projects: [], status: 'partial' }
+  const entries = readRows(sidebar, 'projects')
+  const result = normalizeProjects(inventory, entries)
+  result.unavailableFolders = entries.filter(p => p.hostId === 'local' && !p.hidden && p.kind === 'folder')
+    .map(p => p.name)
+  if (!before?.workspaceId) return result
+  const workspaces = await host.call('workspace.list', {})
+  const after = await host.call('workspace.readContext', {})
+  signal?.throwIfAborted()
+  if (before.workspaceId !== after?.workspaceId) return result
+  if (workspaces.truncated) return { ...result, status: 'partial' }
+  const matches = readRows(workspaces, 'workspaces').filter(w => w.id === before.workspaceId)
+  if (matches.length !== 1) return { ...result, status: 'ambiguous' }
+  const [{ hostId, projectId }] = matches
+  // Folder workspaces in a bot chat may have no host or project association.
+  if (typeof hostId !== 'string' || !hostId.trim()) return result
+  if (hostId !== 'local') return { ...result, status: 'remote' }
+  if (typeof projectId !== 'string' || !projectId.trim()) return result
+  const focused = entries.filter(p => p.id === projectId && p.hostId === 'local')
+  if (focused.length !== 1) return { ...result, status: 'ambiguous' }
+  return { ...result, focusId: result.projects.find(p => p.path === focused[0].path)?.id }
 }

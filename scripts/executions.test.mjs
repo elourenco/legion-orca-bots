@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { newDomain } from '../plugin/domains.mjs'
-import { claimStep, createExecution, strategy, userAction } from '../plugin/executions.mjs'
+import { approvedDocuments, claimStep, createExecution, legacyApproval, strategy, userAction } from '../plugin/executions.mjs'
 import { inJob, leadReport } from '../plugin/runtime.mjs'
 import { Store } from '../plugin/store.mjs'
 
@@ -25,7 +25,7 @@ function setup(store, domain, input) {
     domainId: domain.id, domainRevision: domain.revision, source: 'panel', requestId: requestId(),
     demand: input,
   })
-  return inJob(store, domain.id, id, job => { job.runId = 'run-' + id })
+  return inJob(store, domain.id, id, job => { job.start = {id:randomUUID()}; job.runId = 'run-' + id; job.chatId = randomUUID(); job.item = {number:1,uid:randomUUID()} })
 }
 
 function decide(store, domain, job, override = {}) {
@@ -41,7 +41,7 @@ function decide(store, domain, job, override = {}) {
 function approveSimple(store, domain, input = demand({ local: true })) {
   const start = setup(store, domain, input)
   leadReport(store, domain.id, start.id, {
-    version: start.version, stepId: 'plano', outcome: 'passed', summary: 'Plano revisado',
+    version: start.version, stepId: 'plano', documents:{spec:'Escopo', plan:'Plano'}, outcome: 'passed', summary: 'Plano revisado',
     requestId: requestId(),
   })
   const job = store.job(domain.id, start.id)
@@ -74,7 +74,7 @@ test('escrita aguarda aprovação da pessoa no painel, vinculada à versão e id
   assert.equal(step(start, 'implementar').state, 'pending')
   assert.throws(() => claimStep(store, domain.id, start.id, 'implementar', ['/tmp/wt'], start.version), /conflict/)
   leadReport(store, domain.id, start.id, {
-    version: start.version, stepId: 'plano', outcome: 'passed', summary: 'Plano pronto',
+    version: start.version, stepId: 'plano', documents:{spec:'Escopo', plan:'Plano'}, outcome: 'passed', summary: 'Plano pronto',
     requestId: requestId(),
   })
   const job = store.job(domain.id, start.id)
@@ -90,6 +90,25 @@ test('escrita aguarda aprovação da pessoa no painel, vinculada à versão e id
   assert.equal(accepted.approval, job.decisions.at(-1).scope)
   assert.equal(step(accepted, 'implementar').state, 'ready')
   assert.equal(accepted.decisions.filter(item => item.state === 'approved').length, 1)
+})
+
+test('entrega anterior aos documentos versionados ainda aprova e libera a escrita', async t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const domain = await makeDomain(store)
+  const start = setup(store, domain, demand({ local: true }))
+  leadReport(store, domain.id, start.id, {
+    version: start.version, stepId: 'plano', outcome: 'passed', summary: 'Plano legado', requestId: requestId(),
+  })
+  const job = store.job(domain.id, start.id)
+  assert.equal(legacyApproval(job), true)
+  assert.equal(job.decisions.at(-1).documentRevision, undefined)
+  decide(store, domain, job)
+  const approved = store.job(domain.id, start.id)
+  assert.equal(approved.approval, job.decisions.at(-1).scope)
+  assert.equal(approvedDocuments(store, approved), undefined)
+  const claimed = claimStep(store, domain.id, start.id, 'implementar', ['/tmp/wt'], approved.version)
+  assert.equal(claimed.step.state, 'starting')
 })
 
 test('reservas persistem após reinício e duas sessões disputam o mesmo worktree sem duplicar claims', async t => {
@@ -152,7 +171,7 @@ test('recursos lógicos respeitam leitura e escrita entre execuções e domínio
       step(job, 'plano').profileId = 'orchestrator'
     })
     leadReport(store, domain.id, result.id, {
-      version: result.version, stepId: 'plano', outcome: 'passed', summary: 'Plano revisado', requestId: requestId(),
+      version: result.version, stepId: 'plano', documents:{spec:'Escopo', plan:'Plano'}, outcome: 'passed', summary: 'Plano revisado', requestId: requestId(),
     })
     decide(store, domain, store.job(domain.id, result.id))
     return store.job(domain.id, result.id)

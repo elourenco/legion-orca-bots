@@ -1,4 +1,4 @@
-"""Prepara e verifica a versão patch registrada no manifesto do Orca."""
+"""Prepara e verifica a versão registrada no manifesto do Orca."""
 import argparse
 import json
 from pathlib import Path
@@ -40,9 +40,10 @@ def previous_tag(ref):
     return next((tag for tag in tags if TAG.fullmatch(tag)), None)
 
 
-def next_patch(base):
-    prefix, patch = (previous_tag(base) or "v0.0.0").rsplit(".", 1)
-    return f"{prefix}.{int(patch) + 1}"
+def next_versions(base):
+    current = previous_tag(base) or "v0.0.0"
+    major, minor, patch = map(int, current[1:].split("."))
+    return f"v{major}.{minor}.{patch + 1}", f"v{major + 1}.0.0"
 
 
 def main():
@@ -51,11 +52,15 @@ def main():
     commands.add_argument("--preparar", nargs="?", const="origin/main", metavar="BASE")
     commands.add_argument("--conferir", metavar="BASE")
     commands.add_argument("--anterior", nargs="?", const="HEAD^1", metavar="BASE")
+    cli.add_argument("--major", action="store_true", help="prepara a próxima versão principal")
     args = cli.parse_args()
+    if args.major and not args.preparar:
+        cli.error("--major requer --preparar")
 
     try:
         if args.preparar:
-            version = next_patch(args.preparar)
+            patch, major = next_versions(args.preparar)
+            version = major if args.major else patch
             path = ROOT / MANIFEST
             manifest = read_manifest(path.read_text(encoding="utf-8"))
             if manifest["version"] != version[1:]:
@@ -68,9 +73,9 @@ def main():
         else:
             version = manifest_tag("HEAD")
             if args.conferir:
-                expected = next_patch(args.conferir)
-                if version != expected:
-                    cli.error(f"{MANIFEST} em HEAD deve declarar {expected[1:]}. "
+                patch, major = next_versions(args.conferir)
+                if version not in (patch, major):
+                    cli.error(f"{MANIFEST} em HEAD deve declarar {patch[1:]} ou {major[1:]}. "
                               f"Valor encontrado: {version or 'manifesto ausente'}. "
                               "Atualize a branch e execute bash scripts/versao.sh --preparar.")
                 if (git("tag", "--list", version)

@@ -1,9 +1,9 @@
 import { activeRepository } from './workspace.mjs'
-import { join } from 'node:path'
+import { repositoryTargets } from './targets.mjs'
 import { readLocal } from './orca.mjs'
 
 export function activeDomain(domains, repo) {
-  const matches = repo ? domains.filter(d => d.repos.some(name => join(d.workspace, name) === repo)) : []
+  const matches = repo ? domains.filter(d => repositoryTargets(d).some(target => target.root === repo)) : []
   return matches.length === 1 ? matches[0] : null
 }
 
@@ -24,7 +24,7 @@ export function counts(store, domainId = null) {
     .get(domainId, domainId).n
   return {
     running: data.running || 0,
-    decisions,
+    decisions: decisions + store.db.prepare("SELECT count(*) AS n FROM jobs WHERE (? IS NULL OR domain=?) AND state='decision' AND json_extract(body,'$.gate') IS NOT NULL").get(domainId,domainId).n,
     blocked: (data.blocked || 0) + (data.unknown || 0),
     queued: data.queued || 0,
     paused: data.paused || 0,
@@ -136,8 +136,7 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
   const sub = orca.events.on('workspace.changed', changed)
   // Native worker updates arrive from separate processes, even with no open panel.
   // Only read SQLite on the heartbeat. No CLI, provider or item calls here.
-  let rev = '',
-    initial = true
+  let rev = ''
   async function tick() {
     const store = getStore()
     const stamp = store.flag('latestJob', { at: 0, version: 0 })
@@ -145,10 +144,6 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
     if (next === rev) return
     const previous = rev
     rev = next
-    if (!initial) {
-      await Promise.resolve(orca.panels.post('changed', { at: stamp.at })).catch(() => {})
-    }
-    initial = false
     await update()
     if (!previous) return
     const rows = store.db

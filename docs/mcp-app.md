@@ -7,11 +7,25 @@ O cartão mostra as etapas da execução, plano, decisões, evidências, diagnó
 No painel do domínio, copie o comando de integração para o Orchestrator. Confira o bot e o caminho absoluto da instalação ativa antes de executar. Esta configuração fica no bot selecionado. O usuário decide quando executá-la.
 
 ```sh
-orca bot tools add 'node "/caminho absoluto/plugin/chat.mjs" --stdio' --name legion --bot 'Nome exato do Orchestrator' --json
+orca bot tools add 'node "/caminho absoluto/plugin/chat.mjs" --stdio --bot UUID_DO_BOT' --name legion --bot UUID_DO_BOT --json
 orca bot tools --bot 'Nome exato do Orchestrator' --json
 ```
 
 Conferir o cadastro confirma a configuração. Em uma conversa compatível, peça ao Orchestrator para exibir uma execução do chat e verifique se o Orca apresenta o cartão. Se o cliente oferecer apenas texto, o Orchestrator devolve o resumo e indica **Fluxo** para consultar detalhes. Se o arquivo mudar de caminho após uma atualização, revise o cadastro. Para retirar a ferramenta daquele bot, use `orca bot tools rm legion --bot 'Nome exato do Orchestrator' --json`.
+
+## Documentos publicados
+
+Use o UUID do mesmo bot nos dois argumentos. Cadastros antigos com apenas `--stdio` continuam oferecendo a consulta de execução. Para habilitar documentos, atualize o cadastro com o comando mostrado no domínio.
+
+Ao concluir o planejamento, passe a `legion_documents` os campos `domainId`, `jobId` e `revision` da publicação. O servidor confere o vínculo do bot com a demanda e o Home local aberto. O cartão mostra apenas título, versão e documentos disponíveis. **Visualizar** abre a revisão indicada no painel. Se o painel não abrir, selecione **Fluxo → entrega → Documentos** e escolha a versão. Cada corpo admite até 256 KiB em UTF-8. A aba Fonte exibe o Markdown original. O leitor verifica a integridade internamente. Execuções antigas conservam o resumo.
+
+O comando de navegação é restrito à interface do cartão. O leitor não aprova trabalho, não executa HTML e não baixa imagens ou links. Com instalações local e de catálogo simultaneamente ativas e ambíguas, use a entrada manual.
+
+## Aprovação de implementação
+
+Para uma entrega, publique especificação e plano juntos. Após o cartão, apresente a pergunta nativa de `decision-question`. A resposta do chat registra apenas intenção via `decision-intent`. A transcrição do Orca não comprova autoria humana nem vincula a resposta à geração da pergunta. A confirmação de **Sim, implementar** ocorre em **Fluxo → demanda → Revisar e aprovar**. Pular, fechar, expirar, adiar ou escrever uma resposta ambígua deixa a execução pendente. Planejamento de leitura termina sem autorização.
+
+O painel confere o Home local do responsável, o bot, o item, a Run e a revisão do domínio. Ao aprovar o plano, **Confirmar** também registra as resoluções feitas no chat. Se ainda houver comentários abertos, resolva-os ou marque explicitamente a opção de aprovar sem resolvê-los. A dispensa fica registrada separadamente. Se a lista mudar, abra a decisão novamente. Uma decisão anterior sem os vínculos necessários exige novo planejamento. Alterações nos arquivos têm decisão própria por tentativa, conteúdo proposto e pré-imagem. A autorização não inclui commit, envio externo, merge ou deploy.
 
 ## Contexto e ações
 

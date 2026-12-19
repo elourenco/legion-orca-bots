@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
@@ -9,7 +9,7 @@ import { applyEdits, armWorker, cleanupWorker, diagnoseProfile, guidanceStatus, 
   queueGuidance, readGuidance, readWorkerLifecycle, readWorkerResult, workerState, writeWorkerRecord } from '../plugin/providers.mjs'
 import { decodeWorkerOutput, runWorker } from '../plugin/launch-worker.mjs'
 import { boundedProcess, containment, isolatedCommand, isolatedEnvironment, modelRelay } from '../plugin/launch-isolation.mjs'
-import { permittedPath, workspaceTools } from '../plugin/launch-workspace.mjs'
+import { captureWorkspaceProof, permittedPath, workspaceTools } from '../plugin/launch-workspace.mjs'
 
 const offline = process.env.LEGION_TEST_NATIVE_PROBES === '1' && process.platform === 'darwin'
 const basicProfile = {
@@ -108,6 +108,28 @@ test('duas aplicações da mesma pré-imagem não sobrescrevem a primeira venced
   assert.equal(success.length, 1)
   const current = await readFile(join(workspace, proposal.path), 'utf8')
   assert.equal(success[0].value.files[0].afterHash, hash(current))
+})
+
+test('ferramentas e publicador recusam um diretório recriado com os mesmos caminhos e pré-imagem', async t => {
+  const workspace = await fixture(t)
+  const original = workspace + '-original'
+  t.after(() => rm(original, { recursive: true, force: true }))
+  const permissions = { paths: ['docs'], write: true }
+  const workspaceProof = await captureWorkspaceProof(workspace)
+  const broker = workspaceTools(workspace, permissions, workspaceProof)
+  const edit = { path: 'docs/guide.md', beforeHash: hash('authorized text'), content: 'proposed text' }
+  await assert.rejects(
+    applyEdits(workspace, [edit], permissions, { workspaceProof, async onPrepared(recoveryDir) {
+      t.after(() => rm(recoveryDir, { recursive: true, force: true }))
+      await rename(workspace, original)
+      await mkdir(join(workspace, 'docs'), { recursive: true })
+      await writeFile(join(workspace, edit.path), 'authorized text')
+    } }),
+    /não foi confirmada/
+  )
+  await assert.rejects(broker.call('read_project_text', { path: edit.path }), /changed/)
+  assert.equal(await readFile(join(workspace, edit.path), 'utf8'), 'authorized text')
+  assert.equal(await readFile(join(original, edit.path), 'utf8'), 'authorized text')
 })
 
 test('somente respostas finais confirmadas geram resultado de execução', () => {

@@ -1,6 +1,14 @@
 # Ativação do orquestrador de um domínio
 
-Em **Equipe**, vincule o cadastro individual do Orca ao domínio e abra a prévia de ativação. Confira o cadastro, a identidade proposta e os arquivos que seriam criados ou atualizados. Os especialistas executam como subagentes do domínio. O pacote altera somente o cadastro do orquestrador vinculado.
+Em **Equipe → Gerenciar → Ativação**, vincule o cadastro individual e escolha **Ativar orquestrador**. Mantenha o bot ocioso. O worker confirma o cadastro, as sessões, a revisão e os arquivos. A identidade inicial padrão do Orca só é substituída quando coincide byte a byte com o modelo do cadastro novo. Alterações manuais e transferências exigem revisão. **Ativar depois** mantém o vínculo sem instalar.
+
+Quando aparecer **Ativação verificada**, abra uma conversa nova. O indicador confirma os quatro arquivos e o registro local. Provedor, modelo e MCP de documentos têm diagnóstico separado. A ativação não muda os servidores MCP.
+
+Se a resposta se perder, clique em **Conferir prévia**. Se houver uma operação interrompida, use **Retomar ativação** na mesma revisão. Novas divergências bloqueiam a retomada. Preserve o backup indicado em `~/.orca/legion-activation.pending` e compare os arquivos com `mudancas.json` e `deslocados/aplicacao` antes de qualquer restauração manual. Se o registro for recuperado, confira a prévia novamente. Não remova uma pendência sem reconciliar os arquivos e o registro.
+
+## Instalação offline e revisão manual
+
+Use **Conferir prévia → Preparar instalador** para comparar o conteúdo e decidir sobre conflitos.
 
 1. Baixe `legion.pyz`. Para comparar o conteúdo em uma pasta nova, execute `python3 legion.pyz --extrair ./revisao-legion`.
 2. Feche o Orca e execute `python3 legion.pyz` no macOS ou Linux com Python 3.9 ou superior. Revise as mensagens de conflito e confirme a gravação com `APLICAR`. Se o pacote detectar um vínculo anterior, a transferência exige confirmação explícita.

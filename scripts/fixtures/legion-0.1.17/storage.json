@@ -1,0 +1,32 @@
+{
+  "team-drafts-v1": [
+    {
+      "id": "865cd41e-c57a-4f9a-b34c-493252ca56bd",
+      "revision": 1,
+      "fields": {
+        "scope": "group",
+        "grupo": "Atlas legado",
+        "workspace": "/tmp/legion-compat",
+        "ui": "web",
+        "repos": "api"
+      },
+      "selection": {
+        "orchestrator": "fixture-lead",
+        "reviewer": "fixture-reviewer"
+      }
+    },
+    {
+      "id": "7d9c4364-175f-4679-ad46-c5d312e7ea9f",
+      "revision": 1,
+      "fields": {
+        "scope": "single",
+        "grupo": "Norte",
+        "workspace": "/tmp/legion-compat-norte",
+        "ui": "web"
+      },
+      "selection": {
+        "reviewer": null
+      }
+    }
+  ]
+}

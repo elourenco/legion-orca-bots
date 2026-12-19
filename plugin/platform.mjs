@@ -1,16 +1,19 @@
+import { registerDocuments } from './document-navigation.mjs'
+import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { readLocal, root } from './orca.mjs'
+import { readLocal, root, selectionInventory } from './orca.mjs'
 import { activeRepository } from './workspace.mjs'
-import { Store, requireState, digest } from './store.mjs'
-import { catalog, templates, newDomain, updateDomain, legacyPreview } from './domains.mjs'
-import { validateProfiles } from './profiles.mjs'
-import { bootstrap, previewBootstrap } from './bootstrap.mjs'
-import { activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
+import { home, Store, requireState, digest } from './store.mjs'
+import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
+import { validHostLimit } from './capacity.mjs'
+import { contextualProfile, defaultProfiles, validateProfiles } from './profiles.mjs'
+import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
+import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { activeDomain, counts, registerStatus } from './status.mjs'
 import { probeIntegration } from './mcp-broker.mjs'
-import { resolveWorkspace } from './runtime.mjs'
+import { chatKey, native, resolveWorkspace } from './runtime.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 const owner = (domain, revision) => {
@@ -19,25 +22,189 @@ const owner = (domain, revision) => {
 }
 const jobCommand = job =>
   'node ' + quote(join(root, 'plugin', 'coordinator.mjs')) + ' ' + job.domainId + ' ' + job.id + ' show'
-const sessionKey = id => id?.replace(/^chat:/, '')
-const local = value => /^[\w:.-]+$/.test(value) && !value.startsWith('bot-group-')
+const uuid = value => typeof value === 'string' &&
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+const receiptHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
+const settledWake = new Set(['answered', 'fenced', 'refused', 'failed'])
 
-async function contextChat(read, job) {
-  const result = await read(['bot', 'chats', '--bot', job.botId])
-  const chats = result.chats.filter(
-    c =>
-      !c.closed &&
-      typeof c.id === 'string' &&
-      local(sessionKey(c.id)) &&
-      (job.chatId ? sessionKey(c.id) === job.chatId : c.home && (c.homeOf || 'owner') === 'owner')
-  )
-  requireState(chats.length === 1, 'binding')
-  return chats[0].id
+export function deliveryInvalidations(getStore, post, interval = 5000) {
+  let cursor = 0
+  let latestJob
+  let running = false
+  let pending = false
+  let disposed = false
+  async function changed() {
+    pending = true
+    if (running || disposed) return
+    running = true
+    try {
+      while (pending && !disposed) {
+        pending = false
+        const next = getStore().deliveryChanges(cursor)
+        const legacy = latestJob !== undefined && latestJob !== next.latestJob && !next.domains.length
+        if (legacy || next.domains.length) {
+          await post('changed', {
+            from: cursor,
+            sequence: next.sequence,
+            domains: legacy || next.domains.length > 64 ? null : next.domains,
+          })
+        }
+        cursor = next.sequence
+        latestJob = next.latestJob
+      }
+    } catch {
+      // Keep the missed range until the next heartbeat can publish it.
+    } finally {
+      running = false
+    }
+  }
+  const timer = setInterval(changed, interval)
+  timer.unref?.()
+  return {
+    changed,
+    dispose() {
+      disposed = true
+      clearInterval(timer)
+    },
+  }
 }
 
-export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder }) {
+async function contextChat(read, job, bot, signal) {
+  const result = await read(['bot', 'chats', '--bot', job.botId], signal)
+  requireState((result?.bot === bot.name || result?.bot === bot.id) &&
+    Array.isArray(result.chats) && !result.truncated, 'binding')
+  const bound = chatKey(job.chatId)
+  requireState(!job.chatId || bound, 'binding')
+  const chats = result.chats.filter(chat => {
+    const id = chatKey(chat?.id)
+    return id && !chat.closed && (!chat.hostId || chat.hostId === 'local') &&
+      (bound ? id === bound : chat.home === true && (chat.homeOf ?? 'owner') === 'owner')
+  })
+  requireState(chats.length === 1, 'binding')
+  return chats[0]
+}
+
+function wakeReceipt(result, chatId, requestId) {
+  const receipt = result?.receipt
+  const chat = receipt?.chat
+  if (result?.status !== 'accepted' || receipt?.v !== 1 || receipt.kind !== 'chat' ||
+    chatKey(receipt.orcaSessionId) !== chatId || !uuid(receipt.requestId) ||
+    result.mutation?.requestId !== receipt.requestId || (requestId && requestId !== receipt.requestId) ||
+    !['admitted_queued', 'admitted_submitted'].includes(receipt.delivery) || !chatKey(chat?.sessionId) ||
+    !uuid(chat.epoch) || !Number.isSafeInteger(chat.fence) || chat.fence < 0 ||
+    typeof chat.operationId !== 'string' || !/^[\w.-]{1,160}$/.test(chat.operationId) ||
+    !receiptHash(chat.fingerprint) || !receiptHash(chat.commandFingerprint)) return null
+  return {
+    requestId: receipt.requestId,
+    delivery: receipt.delivery,
+    chat: {
+      sessionId: chat.sessionId, epoch: chat.epoch, fence: chat.fence, operationId: chat.operationId,
+      fingerprint: chat.fingerprint, commandFingerprint: chat.commandFingerprint,
+    },
+  }
+}
+
+function noticeText(job) {
+  return `Reaviso do painel Legion. Consulte o registro ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Siga a seção de reaviso da skill subagentes. Este aviso não autoriza operações.`
+}
+
+function wakeHistory(history, chatId, message) {
+  if (history?.kind !== 'chat' || history.source !== 'chat' || chatKey(history.orcaSessionId) !== chatId ||
+      !Array.isArray(history.entries) || history.entries.length > 32) return 'unverified'
+  if (history.limited !== false || history.entries.some(entry => entry?.shortened)) return 'limited'
+  const matches = history.entries.reduce((indexes, entry, index) => {
+    if (entry?.kind === 'message' && entry.role === 'user' && entry.text === message) indexes.push(index)
+    return indexes
+  }, [])
+  if (matches.length > 1) return 'ambiguous'
+  if (!matches.length) return 'missing'
+  for (const entry of history.entries.slice(matches[0] + 1)) {
+    if (entry?.kind === 'message' && entry.role === 'user') break
+    if (entry?.kind === 'message' && entry.role === 'assistant' && typeof entry.text === 'string' && entry.text.trim())
+      return 'reply'
+  }
+  return 'observed'
+}
+
+function storeWake(db, key, before, updates) {
+  return db.atomic(() => {
+    const current = db.flag(key)
+    let next
+    if (updates.requestId || updates.receipt) {
+      // The sender can receive proof after a concurrent reader saw only the intent.
+      const requestId = updates.requestId ?? updates.receipt.requestId
+      if (current.requestId && current.requestId !== requestId) return current
+      next = { ...current, requestId }
+      if (updates.receipt) {
+        next.receipt = updates.receipt
+        if (['unknown', 'reconciled', 'unproven'].includes(current.status)) next.status = 'accepted'
+      }
+    } else {
+      // An observation based on an older receipt cannot overwrite newer evidence.
+      if (digest(current) !== digest(before)) return current
+      next = { ...current, ...updates }
+    }
+    db.setFlag(key, next)
+    return next
+  })
+}
+
+async function observeWake(call, signal, address, message, row, save, replay) {
+  if (settledWake.has(row.status)) return row
+  async function wait(requestId) {
+    const reply = await call(['agent', 'wait', requestId, '--timeout', '2'], signal).catch(() => null)
+    if (reply?.requestId !== requestId || (reply.orcaSessionId && chatKey(reply.orcaSessionId) !== row.chatId))
+      return null
+    return reply
+  }
+  let waited = row.requestId ? await wait(row.requestId) : null
+  if (waited?.status === 'fenced' || waited?.status === 'refused') return save(row, { status: waited.status })
+  const history = await call(['agent', 'read', address, '--limit', '32'], signal).catch(() => null)
+  const evidence = wakeHistory(history, row.chatId, message)
+  if (replay && !row.receipt && row.requestId && waited?.status !== 'done' && waited?.status !== 'timed_out') {
+    signal?.throwIfAborted()
+    const result = await call(['agent', 'send', address, message, '--retry-request', row.requestId], signal)
+      .catch(() => null)
+    const receipt = wakeReceipt(result, row.chatId, row.requestId)
+    if (receipt) {
+      row = save(row, { receipt, status: 'accepted' })
+      waited = await wait(row.requestId)
+    }
+  }
+  if (settledWake.has(row.status)) return row
+  if (waited?.status === 'fenced' || waited?.status === 'refused') return save(row, { status: waited.status })
+  let status = row.receipt ? 'accepted' : 'unknown'
+  const observed = evidence === 'reply' || evidence === 'observed'
+  if (waited?.status === 'done' && chatKey(waited.orcaSessionId) === row.chatId) {
+    if (['failure', 'cancellation'].includes(waited.outcome)) status = 'failed'
+    else if (waited.outcome === 'success' && waited.turn === 'own' && evidence === 'reply') status = 'answered'
+    else if (waited.outcome === 'success') status = 'unproven'
+  } else if (waited?.status === 'timed_out' && chatKey(waited.orcaSessionId) === row.chatId) {
+    status = 'timed_out'
+  } else if (waited?.status === 'unproven') {
+    status = observed ? 'reconciled' : 'unproven'
+  } else if (status === 'unknown' && observed) status = 'reconciled'
+  return save(row, { status, history: evidence })
+}
+
+const wakeKey = (jobId, version) => 'wake:' + jobId + ':' + version
+const canNotify = state => !['done', 'cancelled'].includes(state)
+
+function wakeSummary(row) {
+  return { status: row.status, requestId: row.requestId ?? null, history: row.history ?? null }
+}
+
+export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder, draftSelection }) {
+  const agent = read === readLocal ? native : read
   let database
   const store = () => (database ??= new Store(folder))
+  const disposeDocuments = registerDocuments(orca, handle, store, folder)
+  const invalidations = typeof orca.panels.post === 'function' ?
+    deliveryInvalidations(store, (name, frame) => orca.panels.post(name, frame)) : null
+  function changed() {
+    void invalidations?.changed()
+    status?.changed()
+  }
   const status =
     orca.commands && orca.events
       ? registerStatus(orca, store, read, JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).id)
@@ -71,17 +238,20 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   }
   const save = async (domain, requestId) => {
     const result = store().saveDomain(domain, requestId)
-    status?.changed()
+    changed()
     await signalStops(result.id).catch(() => {
       throw new Error('unknown')
     })
     return result
   }
+  registerSelection({ handle, host: orca.host, read, store, save, draftSelection })
   handle('overview', async (_, signal) => {
     const db = store()
     const repo = await activeRepository(orca.host, signal).catch(() => null)
+    signal?.throwIfAborted()
     const all = db.list().map(d => db.domain(d.id))
     const navigation = db.flag('navigation', null)
+    const usage = db.sessionUsage()
     return {
       domains: all.map(d => ({
         id: d.id,
@@ -90,34 +260,49 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         workspace: d.workspace,
         botId: d.botId,
         counts: counts(db, d.id),
+        sessionsInUse: usage.byTeam.get(d.id) ?? 0,
       })),
       active: activeDomain(all, repo)?.id ?? null,
-      hostLimit: db.flag('hostLimit', 3),
+      hostLimit: db.hostLimit(),
+      hostSessionsInUse: usage.used,
       navigation: navigation && navigation.at > Date.now() - 30000 ? navigation : null,
     }
   })
   handle('domain', ({ domainId, revision }) => store().domain(domainId, revision))
   handle('createDomain', async (input, signal) => {
+    requireState(!Object.hasOwn(input, 'targets') && !Object.hasOwn(input, 'projectGroupId'), 'setup')
     const bot = input.botId ? await localBot(input.botId, signal) : null
     const domain = await newDomain(input, bot)
     return save(domain, input.requestId)
   })
   handle('saveDomain', async ({ domainId, revision, patch, botId, requestId }, signal) => {
+    requireState(!Object.hasOwn(patch, 'targets') && !Object.hasOwn(patch, 'projectGroupId'), 'setup')
     const domain = store().domain(domainId, revision)
     const bot = botId ? await localBot(botId, signal) : null
     return save(updateDomain(domain, patch, bot), requestId)
+  })
+  handle('saveContextualProfile', ({ domainId, revision, profileId, values, requestId }) => {
+    const current = store().domain(domainId, revision)
+    const profile = current.profiles.find(item => item.id === profileId)
+    requireState(profile, 'profile')
+    const profiles = current.profiles.map(item => item === profile ? contextualProfile(item, values) : item)
+    return save(updateDomain(current, { profiles }), requestId)
   })
   handle('history', ({ domainId, before }) => store().history(domainId, before))
   handle('restoreDomain', ({ domainId, revision, selected, hash, requestId }) => {
     const current = store().domain(domainId, revision)
     const old = store().domain(domainId, selected)
     requireState(digest(old) === hash && selected < revision, 'changed')
+    requireState(validSettings(old.settings), 'setup')
     return save({ ...old, botId: current.botId, botName: current.botName, revision }, requestId)
   })
-  handle('hostLimit', ({ value }) => {
-    requireState(Number.isSafeInteger(value) && value >= 1 && value <= 16, 'setup')
-    store().setFlag('hostLimit', value)
-    return value
+  handle('hostLimit', ({ value, requestId }) => {
+    requireState(validHostLimit(value), 'setup')
+    const update = () => {
+      store().setFlag('hostLimit', value)
+      return value
+    }
+    return requestId === undefined ? update() : store().once({ type: 'hostLimit', requestId, value }, update)
   })
   handle('integrity', () => store().integrity())
   handle('memories', ({ domainId }) => store().memories(domainId))
@@ -157,15 +342,16 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       const ids = (models[p.agente] ??= [])
       if (p.modelo && !ids.includes(p.modelo)) ids.push(p.modelo)
     }
-    const command = domain.botId
+    const command = domain.botId && /^[a-f0-9-]{36}$/i.test(domain.botId)
       ? 'orca bot tools add ' +
-        quote('node ' + JSON.stringify(join(root, 'plugin', 'chat.mjs')) + ' --stdio') +
+        quote('node ' + JSON.stringify(join(root, 'plugin', 'chat.mjs')) + ' --stdio --bot ' + domain.botId) +
         ' --name legion --bot ' +
         quote(domain.botId) +
         ' --json'
       : ''
     return {
       roles,
+      defaults: defaultProfiles(roles).map(({ soul, ...profile }) => profile),
       skills,
       models,
       versions,
@@ -188,6 +374,10 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('skillRead', async ({ domainId, name }) => ({
     content: await (await import('./domains.mjs')).skillRead(name, get(domainId)),
   }))
+  const diagnosticPath = (domain, alias, workspace, write, signal) =>
+    resolveWorkspace(domain, alias, workspace, write, {
+      signal, load: async signal => (await selectionInventory(orca.host, signal, read)).projects,
+    })
   handle('profileDiagnosis', async ({ domainId, revision, profile, repo, workspace }, signal) => {
     const d = owner(get(domainId), revision)
     const issues = validateProfiles([...d.profiles.filter(p => p.id !== profile.id), profile])
@@ -214,8 +404,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const name = repo || d.repos[0]
     requireState(d.repos.includes(name), 'binding')
     const target = workspace
-      ? await resolveWorkspace(d, name, workspace, profile.permissions.write)
-      : join(d.workspace, name)
+      ? await diagnosticPath(d, name, workspace, profile.permissions.write, signal)
+      : d.targets ? await diagnosticPath(d, name, undefined, false, signal) : join(d.workspace, name)
     const result = await diagnoseProfile(profile, { workspace: target, signal, skillOverrides: d.skillOverrides })
     if (!workspace && profile.permissions.write && d.settings.strategy === 'isolated') {
       result.ready = false
@@ -228,11 +418,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         : result.issues.join(' '),
     }
   })
-  handle('probeMcp', ({ domainId, revision, profileId, name }, signal) => {
+  handle('probeMcp', async ({ domainId, revision, profileId, name }, signal) => {
     const d = owner(get(domainId), revision)
     const profile = d.profiles.find(p => p.id === profileId)
     requireState(profile?.mcp.includes(name), 'profile')
-    return probeIntegration(profile, name, join(d.workspace, d.repos[0]), signal)
+    const path = d.targets ? await diagnosticPath(d, d.repos[0], undefined, false, signal) : join(d.workspace, d.repos[0])
+    return probeIntegration(profile, name, path, signal)
   })
   for (const method of ['previewLegacy', 'importLegacy'])
     handle(method, async (input, signal) => {
@@ -248,12 +439,20 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const domain = owner(get(domainId), revision)
     return previewBootstrap(domain, await assigned(domain, signal), signal)
   })
+  handle('activateDomain', async ({ domainId, revision, hash }, signal) => {
+    const domain = owner(get(domainId), revision)
+    const bot = await assigned(domain, signal)
+    const receipt = await applyBootstrap(domain, bot, hash, join(folder ?? home, 'state.sqlite'), read, signal)
+    owner(get(domainId), revision)
+    return receipt
+  })
   handle('prepareBootstrap', async ({ domainId, revision }, signal) => {
     const domain = owner(get(domainId), revision)
     return download(await bootstrap(domain, await assigned(domain, signal), signal))
   })
 
-  handle('plan', ({ domainId, revision, demand }) => strategy(owner(get(domainId), revision), demand))
+  handle('plan', ({ domainId, revision, demand }) =>
+    strategy(owner(get(domainId), revision), demand, store().hostLimit()))
   handle('start', async ({ domainId, revision, demand, requestId }, signal) => {
     const domain = owner(get(domainId), revision)
     await assigned(domain, signal)
@@ -263,21 +462,82 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       demand,
       requestId,
       source: 'panel',
-    })
-    status?.changed()
+    }, { versionedPlanning: true, managedDelivery: true })
+    changed()
     return result
   })
+  async function ownerContext(db, domain, job, signal) {
+    const domainId = domain.id
+    const pinned = db.domain(domainId, job.domainRevision)
+    const bot = await assigned(domain, signal)
+    requireState(bot.id === job.botId && pinned.botId === job.botId && pinned.botName === bot.name, 'binding')
+    const chat = await contextChat(read, job, bot, signal)
+    const chatId = chatKey(chat.id)
+    // Jobs from older releases stay with the chat they were bound to, which could be outside the Home.
+    requireState((job.chatId && !job.versionedPlanning) || (chat.home === true && (chat.homeOf ?? 'owner') === 'owner'), 'binding')
+    const address = 'orca_session_id:' + chatId
+    const [session, itemResult, runResult] = await Promise.all([
+      agent(['agent', 'show', address], signal),
+      job.item ? read(['bot', 'item', 'show', String(job.item.number)], signal) : null,
+      job.runId ? read(['orchestration', 'run-show', '--id', job.runId, '--full'], signal) : null,
+    ])
+    requireState(session?.kind === 'chat' && chatKey(session.orcaSessionId) === chatId &&
+      Array.isArray(session.places) && session.places.length === 1 && session.places[0]?.hostId === 'local' &&
+      session.places[0].kind === 'chat' && chatKey(session.places[0].orcaSessionId) === chatId, 'binding')
+    if (job.item) {
+      const item = itemResult?.item
+      requireState(item?.number === job.item.number && item.uid === job.item.uid && item.owner?.botId === bot.id &&
+        chatKey(item.chat?.id) === chatId && !item.chat.gone &&
+        ['planned', 'in_progress', 'waiting', 'needs_you'].includes(item.status), 'binding')
+    }
+    if (job.runId) {
+      const run = runResult?.run
+      requireState(job.item && run?.id === job.runId && !run.legacy &&
+        run.objective === `Legion ${job.id} · ${job.request.title}` &&
+        (run.coordinator_handle === null || chatKey(run.coordinator_handle) === chatId), 'binding')
+    }
+    signal?.throwIfAborted()
+    return {bot, chatId, address}
+  }
+  handle('approvalReviews', ({domainId, jobId, version}) => {
+    const job = store().job(domainId,jobId)
+    requireState(job.version === version, 'changed')
+    const rows = pendingReviews(store(),job)
+    return { count:rows.length, open:rows.filter(row => !row.resolved).length, snapshot:digest(rows) }
+  })
   handle('action', async (input, signal) => {
+    requireState(!input.source || input.source === 'panel', 'permission')
+    const action = { ...input, source: 'panel' }
+    // Stop and cancel still need their existing signal reconciliation on replay.
+    const receipt = ['stop', 'cancel'].includes(input.type) ? undefined : store().receipt(action)
+    if (receipt !== undefined) {
+      // A replay reads the saved outcome even if the Home has since disappeared.
+      if (input.confirmed !== true || !canNotify(receipt.state) || !get(input.domainId).botId) return receipt
+      const wake = store().flag(wakeKey(receipt.id, receipt.version))
+      return { ...receipt, notice: wake?.status ?? 'unknown' }
+    }
     const d = get(input.domainId)
-    if (!['pause', 'cancel', 'stop'].includes(input.type)) await assigned(d, signal)
-    const result = userAction(store(), { ...input, source: 'panel' })
-    status?.changed()
+    if (input.type === 'approve') {
+      const job = store().job(d.id,input.jobId)
+      requireState(job.item?.uid && job.runId && job.chatId, 'binding')
+      await ownerContext(store(), d, job, signal)
+      if (job.decisions.some(row => row.id === input.decisionId && row.type === 'edits')) {
+        await proposedEditsFor(input)
+      }
+    } else if (!['pause', 'cancel', 'stop'].includes(input.type)) await assigned(d, signal)
+    const result = userAction(store(), action)
+    changed()
     if (['stop', 'cancel'].includes(input.type)) {
       await signalStops(d.id).catch(() => {
         throw new Error('unknown')
       })
     }
-    return result
+    if (input.confirmed !== true || !canNotify(result.state) || !d.botId) return result
+    // The action is already committed. A transport failure must never turn it into a failed action.
+    const notice = await notifyLead({
+      domainId: d.id, jobId: result.id, version: result.version, confirmed: true,
+    }, signal, true).catch(() => ({ status: 'unknown' }))
+    return { ...result, notice: notice.status }
   })
   handle('deliveries', ({ domainId, closed, before }) => {
     const db = store()
@@ -295,29 +555,72 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       next: rows.length > 50 ? { at: last.updatedAt, id: last.id } : null,
     }
   })
+  handle('branchOptions', async ({domainId,jobId,version},signal) => {
+    const job = store().job(domainId,jobId)
+    requireState(job.version === version && job.gate === 'branches','conflict')
+    const {listDeliveryBranches} = await import('./branches.mjs')
+    return listDeliveryBranches(job,get(domainId),{call:agent,signal})
+  })
+  handle('publication', async (input,signal) => {
+    const {domainId,jobId,version,action,payload} = input
+    const db = store()
+    const job = db.job(domainId,jobId)
+    requireState(job.version === version && job.managedDelivery,'conflict')
+    if (action === 'diff') {
+      const target = job.publication?.repos.find(r => r.repo === payload.repo)
+      requireState(target?.files.some(f => f.path === payload.path) && !payload.path.startsWith('-'),'binding')
+      await agent(['file','diff',payload.path,'--worktree','path:'+job.branchBindings[target.repo].workspace,'--focus'],signal)
+      return
+    }
+    if (['prepare','approve','commit','push','pr'].includes(action)) {
+      requireState(input.confirmed === true,'permission')
+      await ownerContext(db,get(domainId),job,signal)
+    }
+    const {publicationCommand} = await import('./publication.mjs')
+    try { await publicationCommand(db,input,{call:agent,signal}) }
+    finally { changed() }
+    const live = db.job(domainId,jobId)
+    if (action === 'pr' && live.state === 'done') {
+      return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
+    }
+    if (['prepare','adjust'].includes(action) && live.state === 'running') {
+      return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
+    }
+  })
   handle('delivery', ({ domainId, jobId }) => {
     const job = store().job(domainId, jobId)
-    return { ...sanitize(job), command: jobCommand(job) }
+    const result = sanitize(job)
+    // Only expose the publication receipts. Orca dispatch receipts remain private.
+    if (job.publication) {
+      result.publication = job.publication
+      result.reviewRounds = job.reviewRounds
+    }
+    return { ...result, command: jobCommand(job) }
   })
   handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
-  handle('proposedEdits', async ({ domainId, jobId, version, decisionId }) => {
+  async function proposedEditsFor({ domainId, jobId, version, decisionId }) {
     const job = store().job(domainId, jobId)
     const decision = job.decisions.find(d => d.id === decisionId && d.type === 'edits' && d.state === 'open')
     requireState(job.version === version && decision, 'changed')
     const task = latest(job.nodes.find(n => n.id === decision.stepId))
     const { readWorkerResult } = await import('./providers.mjs')
-    const { proposedEdits } = await readWorkerResult(task.contextDir)
-    requireState(digest([job.approval, task.id, proposedEdits]) === decision.scope, 'changed')
+    requireState(task && editDecisionBound(job, decision, task.id), 'changed')
+    const report = await readWorkerResult(task.contextDir)
+    requireState(report?.outcome === 'succeeded' && report.proposedEdits?.length, 'changed')
+    const { proposedEdits } = report
+    requireState(editScope(job, task, proposedEdits) === decision.scope, 'changed')
     for (const e of proposedEdits) safeText(e.content, 65536)
     return proposedEdits
-  })
+  }
+  handle('proposedEdits', proposedEditsFor)
   handle('openSession', async ({ domainId, jobId, stepId, version }, signal) => {
     const job = store().job(domainId, jobId)
     requireState(job.version === version, 'changed')
-    await assigned(get(domainId), signal)
+    const bot = await assigned(get(domainId), signal)
+    requireState(bot.id === job.botId, 'binding')
     if (!stepId) {
-      const chat = await contextChat(read, job)
-      await read(['bot', 'chats', 'open', chat, '--bot', job.botId, '--focus'], signal)
+      const chat = await contextChat(read, job, bot, signal)
+      await read(['bot', 'chats', 'open', chatKey(chat.id), '--bot', job.botId, '--focus'], signal)
     } else {
       const step = job.nodes.find(n => n.id === stepId)
       const task = step && latest(step)
@@ -343,31 +646,45 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }
     return true
   })
-  // A wake is only a pointer, never a user approval. The coordinator re-reads
-  // the job inside its own chat and never takes executable text from the frame.
-  handle('notifyLead', async ({ domainId, jobId, version, confirmed }, signal) => {
+  handle('notifyLead', (input, signal) => notifyLead(input, signal, false))
+  async function notifyLead({ domainId, jobId, version, confirmed }, signal, automatic) {
     const db = store()
     const job = db.job(domainId, jobId)
-    requireState(confirmed === true && job.version === version, 'changed')
-    await assigned(get(domainId), signal)
-    const id = sessionKey(await contextChat(read, job))
-    requireState(/^orca_session_id:[a-z0-9-]+$/i.test(id), 'binding')
-    const key = 'wake:' + jobId + ':' + version
-    db.atomic(() => {
-      requireState(!db.flag(key) && db.job(domainId, jobId).version === version, 'conflict')
-      db.setFlag(key, { status: 'unknown', at: Date.now() })
+    requireState(confirmed === true && job.version === version && (canNotify(job.state) || (automatic && job.publication?.phase === 'done' && job.state === 'done')), 'changed')
+    const domain = get(domainId)
+    const {bot, chatId, address} = await ownerContext(db, domain, job, signal)
+    const key = wakeKey(jobId, version)
+    const [record, fresh] = db.atomic(() => {
+      requireState(get(domainId).revision === domain.revision && db.job(domainId, jobId).version === version, 'changed')
+      const prior = db.flag(key)
+      if (prior) return [prior, false]
+      const row = { status: 'unknown', v: 1, chatId, botId: bot.id, at: Date.now() }
+      db.setFlag(key, row)
+      return [row, true]
     })
-    const message = `Consulte o registro Legion ${job.id}, versão ${version}, no domínio ${job.domainId}. Siga a skill subagentes. Este aviso não autoriza operações.`
-    try {
-      await read(['agent', 'send', id, message], signal)
-      db.setFlag(key, { status: 'sent', at: Date.now() })
-      return true
-    } catch {
-      throw new Error('unknown')
+    // Earlier versions only recorded sent/unknown, without any durable request id.
+    if (record.v !== 1) return wakeSummary({ status: 'unknown' })
+    requireState(record.chatId === chatId && record.botId === bot.id, 'binding')
+    const message = noticeText(job)
+    const save = (prior, patch) => storeWake(db, key, prior, patch)
+    let row = record
+    if (fresh) {
+      try {
+        const result = await agent(['agent', 'send', address, message], signal)
+        const receipt = wakeReceipt(result, chatId)
+        if (receipt) row = save(row, { status: 'accepted', requestId: receipt.requestId, receipt })
+      } catch (error) {
+        if (uuid(error.requestId)) row = save(row, { requestId: error.requestId })
+      }
     }
-  })
+    // Keep the action response independent of model latency. Manual follow-up reconciles the receipt.
+    if (automatic) return wakeSummary(row)
+    return wakeSummary(await observeWake(agent, signal, address, message, row, save, !fresh))
+  }
   return {
     dispose() {
+      disposeDocuments()
+      invalidations?.dispose()
       status?.dispose()
       database?.close()
     },

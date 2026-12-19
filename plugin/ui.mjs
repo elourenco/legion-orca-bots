@@ -35,6 +35,13 @@ const statuses = new Map([
 ])
 export const statusOf = key => statuses.get(key) || ['Outro estado', 'quiet']
 const messages = {
+  branch: 'Confira a base e a branch de cada projeto.',
+  provider: 'A publicação requer um remote GitHub compatível.',
+  'publication-commit-hooks': 'Há hooks Git ativos. A publicação automática não pode ignorá-los.',
+  'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',
+  'publication-pr-failed': 'O GitHub CLI não criou o PR. Confira `gh auth status` e a conexão, depois autorize novamente.',
+  'publication-conflict': 'Há um PR diferente para essa branch. Confira o destino e o conteúdo.',
+  reviews: 'Reabra a aprovação para conferir os comentários atuais. Para aprovar com pendências, marque a opção de continuar sem resolvê-las.',
   permission: 'O perfil não concede o acesso exigido. Confira a política e a revisão.',
   integrity: 'Falha na verificação de integridade. Preserve os dados e confira os backups.',
   unknown: 'O Orca ainda não confirmou a operação. Confira a conversa antes de repetir.',
@@ -43,6 +50,9 @@ const messages = {
   skill: 'Skill ausente ou inválida. Confira o conteúdo e o identificador.',
   route: 'Rota incompatível com o risco ou os perfis disponíveis. Confira a simulação.',
   secret: 'Remova credenciais e dados de autenticação antes de salvar.',
+  migrationBusy: 'Há execuções ou reservas pendentes. Reconcilie as tentativas antes de salvar a primeira seleção.',
+  target: 'Confira a identidade, os nomes e as raízes dos projetos selecionados.',
+  partial: 'Inventário incompleto. Atualize os projetos antes de confirmar.',
   budget: 'Limite de consumo observado atingido. Confira a execução.',
   limit: 'Limite de tentativas atingido. Revise o bloqueio com o Legion.',
   revoked: 'As permissões mudaram. Confira a revisão e planeje uma nova execução.',
@@ -58,6 +68,7 @@ const messages = {
   python: 'Instale o Python 3.9 ou superior para usar este recurso.',
   expired: 'O pacote expirou. Prepare um novo instalador.',
   setup: 'Não foi possível preparar os perfis. Confira os campos e o Python 3.9 ou superior.',
+  busySessions: 'A capacidade de sessões ou um recurso da entrega está em uso. Tente novamente quando houver uma vaga.',
   busy: 'Já existe um pacote em preparação. Aguarde a conclusão.',
 }
 export const errorMessage = error => Object.hasOwn(messages, error.message) ? messages[error.message] :
@@ -73,28 +84,99 @@ export function refreshFeedback(state) {
 }
 
 export async function request(name, input = {}, signal) {
-  const send = (method,params) => orca.plugin.request(method,params,signal ? {signal} : {})
+  const send = (method,params) => {
+    signal?.throwIfAborted()
+    return orca.plugin.request(method,params,{...(signal ? {signal} : {}), ...(method === 'publication' ? {timeoutMs:120000} : {})})
+  }
   const serialized = JSON.stringify(input)
-  if (new TextEncoder().encode(serialized).length>240*1024) {
-    let token = null
-    for (let i=0;i<serialized.length;i+=65536) {
-      const part=await send('writeChunk',{method:name,token,index:i/65536,text:serialized.slice(i,i+65536),
-        complete:i+65536>=serialized.length})
-      if (!part.ok) throw new Error(part.error)
-      token=part.data
+  let token = null
+  try {
+    if (new TextEncoder().encode(serialized).length>240*1024) {
+      for (let i=0;i<serialized.length;i+=65536) {
+        const part=await send('writeChunk',{method:name,token,index:i/65536,text:serialized.slice(i,i+65536),
+          complete:i+65536>=serialized.length})
+        if (!part.ok) throw new Error(part.error)
+        token=part.data
+      }
+      input={transferId:token}
     }
-    input={transferId:token}
-  }
-  const result = await send(name,JSON.parse(JSON.stringify(input)))
-  if (!result.ok) throw new Error(result.error)
-  if (result.transfer) {
-    let payload=''
-    for (let index=0;index<result.count;index++) {
-      const part=await send('readChunk',{token:result.transfer,index})
-      if (!part.ok) throw new Error(part.error)
-      payload+=part.data
+    const result = await send(name,JSON.parse(JSON.stringify(input)))
+    if (!result.ok) throw new Error(result.error)
+    token = result.transfer || null
+    signal?.throwIfAborted()
+    if (token) {
+      const parts = []
+      for (let index=0;index<result.count;index++) {
+        const part=await send('readChunk',{token,index})
+        if (!part.ok) throw new Error(part.error)
+        signal?.throwIfAborted()
+        parts.push(part.data)
+      }
+      token = null
+      return JSON.parse(parts.join(''))
     }
-    return JSON.parse(payload)
+    return result.data
+  } finally {
+    // Do not use the obsolete signal to cancel the worker reservation.
+    if (token) void Promise.resolve().then(() => orca.plugin.request('cancelTransfer',{token})).catch(() => {})
   }
-  return result.data
+}
+
+// Reconcile only generated, escaped markup. Keep live controls, user-opened
+// details and selection in place when a different part of the job changes.
+function elementKey(node) {
+  const d = node.dataset
+  return d?.key || node.id || (d?.act && JSON.stringify([d.act, d.value, d.step, d.decision]))
+}
+
+function patchChildren(parent, incoming) {
+  const keyed = new Map()
+  for (const child of parent.children) {
+    const key = elementKey(child)
+    if (key) keyed.set(key, child)
+  }
+  let current = parent.firstChild
+  for (const next of [...incoming.childNodes]) {
+    const key = elementKey(next)
+    const match = key ? keyed.get(key) : current && !elementKey(current) && current
+    if (!match || match.nodeName !== next.nodeName) {
+      parent.insertBefore(next, current)
+      continue
+    }
+    if (current !== match) parent.insertBefore(match, current)
+    if (match.isEqualNode(next)) {
+      current = match.nextSibling
+      continue
+    }
+    if (match.nodeType === Node.TEXT_NODE) {
+      if (match.data !== next.data) match.data = next.data
+    } else {
+      for (const attr of [...match.attributes]) {
+        if (match.tagName === 'DETAILS' && attr.name === 'open') continue
+        if (!next.hasAttribute(attr.name)) match.removeAttribute(attr.name)
+      }
+      for (const attr of next.attributes) {
+        if (match.tagName === 'DETAILS' && attr.name === 'open') continue
+        if (match.getAttribute(attr.name) !== attr.value) match.setAttribute(attr.name, attr.value)
+      }
+      if (!next.hasAttribute('data-owned')) patchChildren(match, next)
+    }
+    current = match.nextSibling
+  }
+  while (current) {
+    const rest = current.nextSibling
+    current.remove()
+    current = rest
+  }
+}
+
+export function patchView(root, html) {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const top = window.scrollY
+  const focused = document.activeElement
+  patchChildren(root, template.content)
+  if (focused !== document.activeElement && focused.isConnected && root.contains(focused))
+    focused.focus({ preventScroll: true })
+  if (window.scrollY !== top) window.scrollTo(0, top)
 }

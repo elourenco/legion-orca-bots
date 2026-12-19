@@ -6,9 +6,12 @@
   <title>Legion</title>
   <link rel="stylesheet" href="./legion.css">
   <link rel="stylesheet" href="./desk.css">
+  <link rel="stylesheet" href="./publication.css">
   <link rel="stylesheet" href="./profiles.css">
   <link rel="stylesheet" href="./routes.css">
   <link rel="stylesheet" href="./domain-editor.css">
+  <link rel="stylesheet" href="./project-picker.css">
+  <link rel="stylesheet" href="./reader.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -25,7 +28,7 @@
     <nav aria-label="Seções">
       <button id="flowTab" aria-pressed="true">Fluxo</button>
       <button id="teamTab" aria-pressed="false" disabled>Equipe</button>
-      <button id="settingsTab" aria-pressed="false">Configuração</button>
+      <button id="settingsTab" aria-pressed="false" aria-label="Configuração" title="Configuração"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M10 2h4l.7 2.6 2 .85 2.4-1.3 2.8 3-1.4 2.2.7 2.1 2 1-.7 3.7-2.6.3-1.4 1.8.4 2.4-3.6 1.6-1.7-1.9h-3.2l-1.7 1.9-3.6-1.6.4-2.4-1.4-1.8-2.6-.3-.7-3.7 2-1 .7-2.1-1.4-2.2 2.8-3 2.4 1.3 2-.85Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
     </nav>
     <button class="icon" id="expanded" aria-label="Visão ampliada" aria-pressed="false" title="Visão ampliada">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M8 20H4v-4m12 4h4v-4"/></svg>
@@ -43,8 +46,7 @@
     <section id="flow" data-state="loading" aria-busy="true" aria-label="Carregando o fluxo">
       <select id="domainPicker" aria-label="Domínio acompanhado" hidden></select>
       <div id="deliveries"><p class="hint" role="status">Lendo domínios…</p></div>
-      <details id="legacy">
-      <summary>Itens dos bots locais</summary>
+      <details id="legacy" hidden>
       <div id="intro"><p class="hint" role="status">Lendo os perfis locais…</p></div>
       <div id="board" hidden>
         <div class="scope">
@@ -64,7 +66,9 @@
     </section>
     <section id="team" aria-label="Configuração da equipe" hidden></section>
     <section id="settings" aria-labelledby="settingsTitle" hidden>
-      <h1 id="settingsTitle">Preferências do painel</h1>
+      <h1 id="settingsTitle">Configuração</h1>
+      <div id="domainSettingsRoot"></div>
+      <details id="panelPrefs"><summary>Preferências do painel</summary>
       <p class="hint">Valem para todos os bots nesta instalação do Legion.</p>
       <fieldset id="preferences" disabled>
         <legend>Itens em aberto</legend>
@@ -95,9 +99,35 @@
         <button id="defaults" class="link" disabled>Restaurar padrões</button>
         <small id="saveFeedback" role="status"></small>
       </div>
-      <div id="domainSettingsRoot"></div>
+      </details>
     </section>
   </main>
+  <section id="documentReader" aria-labelledby="documentDemand" hidden>
+    <header class="readerTop">
+      <button class="link" id="documentExit" type="button">‹ Fluxo</button>
+      <strong id="documentDemand">Documentos</strong>
+      <select id="documentVersion" aria-label="Histórico de versões" hidden></select>
+    </header>
+    <div class="readerTabs" role="tablist" aria-label="Documentos" hidden>
+      <button type="button" role="tab" id="documentSpec" aria-controls="documentPane" aria-selected="false">Especificação</button>
+      <button type="button" role="tab" id="documentPlan" aria-controls="documentPane" aria-selected="false">Plano</button>
+    </div>
+    <div id="documentControls" class="readerControls" hidden>
+      <select id="documentSummary" aria-label="Sumário"></select>
+      <button type="button" id="documentSource" aria-pressed="false">Fonte</button>
+      <button type="button" id="documentSize" aria-pressed="false" aria-label="Leitura ampliada">A+</button>
+    </div>
+    <progress id="documentProgress" max="100" value="0" aria-label="Progresso de leitura" hidden></progress>
+    <div id="documentPane" class="readerPane" tabindex="0">
+      <p class="hint" role="status" id="documentStatus"></p>
+      <button class="link" id="documentRetry" type="button" hidden>Tentar novamente</button>
+      <article id="documentArticle" hidden></article>
+    </div>
+    <footer class="readerBottom" id="documentBottom" hidden>
+      <span id="documentPercent"></span>
+      <button class="link" id="documentNext" type="button"></button>
+    </footer>
+  </section>
   <script type="module" src="./panel.mjs"></script>
 </body>
 </html>

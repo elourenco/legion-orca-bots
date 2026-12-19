@@ -132,6 +132,7 @@
       "avatar": "mascot:H2",
       "skills": [
         "legion-developer",
+        "legion-pull-request",
         "implement",
         "tdd",
         "developer-debugging",

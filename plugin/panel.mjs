@@ -2,6 +2,7 @@ import { $, esc, initials, time, errorMessage, request, refreshFeedback } from '
 import { intro, renderBoard, milestones } from './flow.mjs'
 import { shell } from './shell.mjs'
 import { preferences, refreshDelay, initialActivity } from './preferences.mjs'
+import { mountReader } from './reader.mjs'
 
 let profiles
 let bot = ''
@@ -14,7 +15,8 @@ let retry = 0
 let state
 let saved = Promise.resolve()
 const key = 'view-v1'
-const active = () => !$('flow').hidden && !document.hidden && $('legacy').open && Boolean(profiles && bot)
+const active = () => !reader?.visible && !$('flow').hidden && !document.hidden && $('legacy').open && Boolean(profiles && bot)
+let reader
 const pressed = (id, value) => $(id).setAttribute('aria-pressed', String(value))
 
 function notice(message = '') {
@@ -67,6 +69,7 @@ function changePreferences(next) {
   prefs = next
   showPreferences()
   remember()
+  desk.observe()
   schedule()
 }
 
@@ -81,12 +84,8 @@ function schedule() {
     'Voltar à primeira página para retomar a atualização' : live ?
     `Pausar consultas automáticas a cada ${prefs.interval} segundos` : `Ativar consultas a cada ${prefs.interval} segundos`
   $('live').disabled = closed
-  if (document.hidden || $('flow').hidden || pending) return
-  if (live) timer = setTimeout(() => {
-    desk.update()
-    if ($('legacy').open) void sync({ catalog: true })
-    else schedule()
-  }, delay)
+  if (reader?.visible || document.hidden || $('flow').hidden || !$('legacy').open || pending) return
+  if (live) timer = setTimeout(() => void sync({ catalog: true }), delay)
 }
 
 function readiness(state) {
@@ -272,18 +271,23 @@ function choose(id, archived = false) {
 
 function view(tab) {
   if (!$(tab).hidden) return
-  cancel()
+  // Opening the team before the first roster arrives must not cancel that read.
+  if (tab !== 'team' || !pending?.catalog) cancel()
   notice()
   for (const id of ['flow', 'team', 'settings']) {
     $(id).hidden = id !== tab
     pressed(id + 'Tab', id === tab)
   }
-  if (tab === 'team') desk.showTeam()
-  if (tab === 'flow') {
-    desk.update()
-    if ($('legacy').open || !profiles) void sync({ catalog:true })
-    else schedule()
+  if (tab === 'team') {
+    desk.showTeam()
+    if (!profiles) void sync({ catalog: true })
   }
+  if (tab === 'settings') void $('domainSettingsRoot').refreshCapacity?.().catch(() => notice('Consumo sem atualização.'))
+  if (tab === 'flow') {
+    desk.observe()
+    if (!profiles || (prefs.auto && $('legacy').open)) void sync({ catalog:true })
+    else schedule()
+  } else desk.pause()
   window.scrollTo(0, 0)
 }
 
@@ -345,18 +349,41 @@ $('items').onclick = async event => {
   }
 }
 const restored = restore()
-const desk = shell({view,preferences:()=>prefs,legacy(open) {
+const desk = shell({view,preferences:()=>reader?.visible ? { ...prefs, auto: false } : prefs,legacy(open) {
   if (open) void sync({catalog:true})
   else { cancel(); schedule() }
 }})
-desk.ready.then(()=>{ $('teamTab').disabled=false })
+reader = mountReader({
+  onDecision({domainId,jobId,decisionId}) {
+    void desk.ready.then(() => desk.navigate({at:Date.now(),domainId,view:{jobId,decisionId}}))
+      .catch(error => desk.feedback(errorMessage(error),true))
+  },
+  onOpen() { cancel(); desk.pause() },
+  onClose() {
+    view('flow')
+    desk.observe()
+    if (!$('legacy').hidden && $('legacy').open) void sync({ catalog: true })
+  },
+})
+$('deliveries').addEventListener('legion:documents', event => reader.manual(event.detail))
+void Promise.all([desk.ready, restored]).then(() => {
+  $('teamTab').disabled = false
+  desk.observe()
+})
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) cancel()
+  if (document.hidden) {
+    cancel()
+    desk.pause()
+  }
   else if ($('settings').hidden) {
-    desk.update()
-    void sync({ catalog: true })
+    desk.observe()
+    if (!profiles || (prefs.auto && !$('flow').hidden && $('legacy').open)) void sync({ catalog: true })
   }
 })
-window.addEventListener('pagehide', cancel)
+window.addEventListener('pagehide', () => {
+  cancel()
+  desk.pause()
+})
+window.addEventListener('pageshow', () => desk.observe())
 void sync({ catalog: true })

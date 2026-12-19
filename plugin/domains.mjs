@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { root } from './orca.mjs'
 import { canonicalWorkspacePath } from './workspace.mjs'
+import { repositoryTargets, targetDomainFields } from './targets.mjs'
 import { digest, requireState } from './store.mjs'
 import {
   defaultProfiles,
@@ -13,14 +14,15 @@ import {
   containsCredential,
 } from './profiles.mjs'
 import { defaultRoutes, validateRoute } from './routes.mjs'
+import { defaultTeamLimit, routeLimits, validTeamLimit } from './capacity.mjs'
 
 const safeName = s => typeof s === 'string' && /^[\p{L}\d][\p{L}\d._ -]{0,127}$/u.test(s) && s.trim() === s
 export const defaults = {
   prefix: 'feature/',
   strategy: 'isolated',
   resources: [],
-  parallel: 3,
-  limits: [1, 2, 2, 3, 3],
+  parallel: defaultTeamLimit,
+  limits: [...routeLimits],
   attempts: 2,
   timeout: 30,
   retention: 'release',
@@ -50,7 +52,7 @@ export function validSettings(value) {
     ['write', 'network', 'communication'].every(k => typeof value[k] === 'boolean') &&
     Array.isArray(value.resources) &&
     value.resources.every(safeName) &&
-    number(value.parallel, 1, 3) &&
+    validTeamLimit(value.parallel) &&
     number(value.attempts, 1, 2) &&
     number(value.timeout, 1, 30) &&
     number(value.tokenLimit, 0, Number.MAX_SAFE_INTEGER) &&
@@ -80,6 +82,14 @@ export function validateDomain(data) {
       validSettings(data.settings),
     'setup'
   )
+  if (data.targets !== undefined) {
+    const context = targetDomainFields(data.targets, data.projectGroupId)
+    requireState(
+      data.workspace === context.workspace && data.repos.length === context.repos.length &&
+        data.repos.every((alias, index) => alias === context.repos[index]),
+      'target'
+    )
+  } else requireState(data.projectGroupId === undefined, 'target')
   requireState(!containsCredential(JSON.stringify(data)), 'secret')
   requireState(
     !validateProfiles(data.profiles).length && !validateDraftProfiles(data.draftProfiles, data.profiles).length,
@@ -105,10 +115,14 @@ export function validateDomain(data) {
 }
 
 export function fields(input) {
+  requireState(input && safeName(input.name), 'setup')
+  if (input.targets !== undefined) {
+    return { name: input.name, ...targetDomainFields(input.targets, input.projectGroupId) }
+  }
   const workspace = canonicalWorkspacePath(input.workspace)
   requireState(
     workspace &&
-      safeName(input.name) &&
+      input.projectGroupId === undefined &&
       Array.isArray(input.repos) &&
       input.repos.length &&
       input.repos.every(safeName),
@@ -119,13 +133,15 @@ export function fields(input) {
 
 export async function templates(spec) {
   const ref = JSON.parse(await readFile(join(root, 'config.json'), 'utf8'))
+  const targets = repositoryTargets(spec)
+  const primary = targets.find(target => target.primary)
   const values = {
     ...ref.config,
     grupo: spec.name,
     projeto: spec.name,
-    workspace: spec.workspace,
-    ui: spec.repos[0],
-    automacao: spec.repos[1] || spec.repos[0],
+    workspace: spec.targets ? 'workspace confirmado para a etapa' : spec.workspace,
+    ui: primary.alias,
+    automacao: targets.find(target => !target.primary)?.alias ?? primary.alias,
     prefixo: spec.settings.prefix,
     pessoa: spec.settings.operator,
     organizacao: spec.settings.organization || spec.name,
@@ -134,7 +150,11 @@ export async function templates(spec) {
     ref.bots.map(async role => {
       const raw = await readFile(join(root, 'bots', role.chave, 'SOUL.md'), 'utf8')
       const soul = raw.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key])
-      return { ...role, soul }
+      const context = spec.targets
+        ? '\nProjetos da equipe: ' + targets.map(target => target.alias).join(', ') +
+          '. Use o alvo indicado no contexto da etapa e confirme a raiz Git antes de operar.\n'
+        : ''
+      return { ...role, soul: soul + context }
     })
   )
 }
@@ -177,12 +197,24 @@ export function updateDomain(current, patch, bot) {
     'name',
     'workspace',
     'repos',
+    'targets',
+    'projectGroupId',
   ]
   requireState(
     Object.keys(patch).every(k => allowed.includes(k)),
     'setup'
   )
-  const next = { ...current, ...patch, ...fields({ ...current, ...patch }) }
+  const next = { ...current, ...patch }
+  if (Object.hasOwn(patch, 'targets')) requireState(Array.isArray(patch.targets), 'target')
+  if (current.targets && !Object.hasOwn(patch, 'targets')) {
+    requireState(
+      (!Object.hasOwn(patch, 'workspace') || canonicalWorkspacePath(patch.workspace) === current.workspace) &&
+        (!Object.hasOwn(patch, 'repos') || JSON.stringify(patch.repos) === JSON.stringify(current.repos)),
+      'target'
+    )
+  }
+  if (next.projectGroupId === null) delete next.projectGroupId
+  Object.assign(next, fields(next))
   if (bot) {
     requireState(!current.botId || current.botId === bot.id, 'binding')
     next.botId = bot.id

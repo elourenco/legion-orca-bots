@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import sqlite3
 import sys
 from typing import Optional
 from uuid import uuid4
@@ -183,6 +184,10 @@ def read_state(orca):
     raise InstallError("Registro Legion incompatível. Confira ~/.orca/legion-managed.json antes de reinstalar.")
 
 
+def default_identity(name):
+    return f"# {name}\n\nDescribe {name} here: what it is for, how it talks, and what it must never do.\n".encode()
+
+
 def plan(folders, profiles, state, content):
     changes = []
     for role, profile in profiles.items():
@@ -194,6 +199,9 @@ def plan(folders, profiles, state, content):
                 status = "criar"
             elif before.content == data:
                 status = "igual"
+            elif (name == "SOUL.md" and "legion-domain.json" in profile["files"] and
+                  not known and before.content == default_identity(profile["name"])):
+                status = "atualizar"
             elif digest(before.content) == known.get(name):
                 status = "atualizar"
             else:
@@ -443,14 +451,13 @@ def domain_preview(previous, state, teams, destination, changes, targets, profil
             row["beforeText"] = preview_text(change.before.content) if change.before else ""
             row["afterText"] = preview_text(change.content)
         rows.append(row)
-    edited = [change for change in changes if change.status != "igual"]
-    transfers, legacy = team_changes(edited, profiles, state, teams, destination)
+    transfers, legacy = team_changes(changes, profiles, state, teams, destination)
     return {
         "status": "offline",
         "hash": preview_hash,
         "changes": rows,
         "requiresRebind": bool(transfers or legacy),
-        "requiresReplacements": [change.path.as_posix() for change in edited if change.status == "preservar"],
+        "requiresReplacements": [change.path.as_posix() for change in changes if change.status == "preservar"],
     }
 
 
@@ -465,6 +472,64 @@ def offline_selection(preview, expected_hash, replacements, rebind, changes):
     return [change for change in changes if change.status != "igual"], ()
 
 
+PENDING = Path("legion-activation.pending")
+
+
+def intent(targets, destination, changes, previous):
+    return {
+        "target": {role: [t.directory, list(t.identity), digest(t.registry.content)] for role, t in targets.items()},
+        "destination": destination,
+        "state": digest(previous.content) if previous else None,
+        "files": {str(c.path): [digest(c.before.content) if c.before else None, digest(c.content)]
+                  for c in changes},
+    }
+
+
+def recover(orca, targets, destination, changes, previous, state, teams, profiles):
+    pending = get_file(orca, PENDING)
+    if not pending:
+        return
+    record = json.loads(pending.content)
+    current = intent(targets, destination, changes, previous)
+    if any(current[k] != record[k] for k in ("target", "destination")) or current["files"].keys() != record["files"].keys():
+        raise InstallError("Ativação anterior pendente. Confira o backup antes de continuar.")
+    bot = profiles["orchestrator"]["id"]
+    committed = teams.get(bot) == destination
+    for name, (actual, desired) in current["files"].items():
+        before, after = record["files"][name]
+        if desired == after and actual is None and before:
+            backup = record["backup"]
+            if Path(backup).name != backup or not backup.startswith("legion-backup-"):
+                raise InstallError("Backup incompatível.")
+            moved = Path(backup) / "deslocados/aplicacao/bots" / targets["orchestrator"].directory / name
+            original = get_file(orca, moved)
+            if original and digest(original.content) == before:
+                committed = False
+                continue
+        if desired != after or actual not in (before, after):
+            raise InstallError("Conteúdo divergente. Confira o backup da ativação interrompida.")
+        committed &= actual == after and state.get("orchestrator", {}).get(bot, {}).get(name) == after
+    if not committed and current["state"] is None and record["state"]:
+        # A crash may leave the old registry in the backup between rename and link.
+        backup = record["backup"]
+        if Path(backup).name != backup or not backup.startswith("legion-backup-"):
+            raise InstallError("Backup incompatível.")
+        with directory(orca, Path(backup) / "deslocados/aplicacao") as archive:
+            original = get_file(archive, Path(STATE))
+            if original and digest(original.content) == record["state"]:
+                publish(archive, STATE, orca, STATE)
+                os.fsync(orca)
+                raise InstallError("Registro recuperado. Confira a prévia e retome a ativação.")
+    if not committed and current["state"] != record["state"]:
+        raise InstallError("Registro alterado durante a ativação. Confira o backup.")
+    return record
+
+
+def clear_pending(orca):
+    os.unlink(PENDING, dir_fd=orca)
+    os.fsync(orca)
+
+
 def apply(home, orca, bots, targets, folders, profiles, content, context, *, expected_hash=None,
           replacements=(), rebind=False):
     previous_state, state, teams = read_state(orca)
@@ -476,6 +541,14 @@ def apply(home, orca, bots, targets, folders, profiles, content, context, *, exp
         managed = bool(state.get(role, {}).get(profile["id"]))
         phase = "atualização de cadastro com arquivos gerenciados" if managed else "primeira aplicação gerenciada"
         print(f"{role} → {profile['name']} ({profile['agent']}) | pasta {folder} em ~/.orca/bots | {phase}")
+    if domain and not any(c.status == "preservar" for c in changes):
+        old = next(c for c in changes if str(c.path) == "legion-domain.json")
+        if old.before and old.status == "atualizar":
+            installed = json.loads(old.before.content)
+            proposed = json.loads(old.content)
+            if (installed.get("domainId") == proposed["domainId"] and
+                    installed.get("bootstrapRevision", -1) > proposed["bootstrapRevision"]):
+                raise InstallError("Pacote anterior à revisão instalada.")
     if expected_hash is not None:
         preview = domain_preview(previous_state, state, teams, destination, changes, targets, profiles)
         selection = offline_selection(preview, expected_hash, replacements, rebind, changes)
@@ -488,7 +561,14 @@ def apply(home, orca, bots, targets, folders, profiles, content, context, *, exp
     if domain and preserved:
         report_preserved(preserved)
         raise InstallError("A ativação exige a revisão de todos os arquivos divergentes. Nenhum arquivo foi gravado.")
-    if not selected:
+    pending = recover(orca, targets, destination, changes, previous_state, state, teams, profiles) if domain else None
+    if not selected and domain and pending:
+        # Complete the registry if the process stopped after publishing the last file.
+        bot = profiles["orchestrator"]["id"]
+        if teams.get(bot) == destination and all(state.get("orchestrator", {}).get(bot, {}).get(str(c.path)) == digest(c.content) for c in changes):
+            clear_pending(orca)
+            return
+    elif not selected and not (domain and expected_hash and teams.get(profiles["orchestrator"]["id"]) != destination):
         print("Nenhuma alteração aplicada.")
         report_preserved(preserved)
         return
@@ -514,24 +594,32 @@ def apply(home, orca, bots, targets, folders, profiles, content, context, *, exp
         raise InstallError("A instalação mudou desde a prévia. Abra o instalador novamente.")
     backup = create_backup(orca, targets, selected, previous_state)
     print(f"Backup local em ~/.orca/{backup}", flush=True)
+    if domain and not pending:
+        record = dict(intent(targets, destination, changes, previous_state), backup=backup)
+        put_file(orca, PENDING, None, json.dumps(record).encode(), 0o600, False, None)
     applied = []
     with directory(orca, Path(backup)) as archive:
         try:
             check_registry()
             for change in selected:
-                key = profiles[change.role]["id"]
+                check_registry()
+                if get_file(orca, Path(STATE)) != previous_state:
+                    raise InstallError("O registro mudou.")
                 mode = change.before.mode & 0o777 if change.before else 0o600
                 recovery_path = Path("bots") / targets[change.role].directory / change.path
                 put_file(
                     folders[change.role], change.path, change.before, change.content, mode, True, applied,
                     backup=archive, recovery_path=recovery_path,
                 )
-                state.setdefault(change.role, {}).setdefault(key, {})[change.path.as_posix()] = digest(change.content)
             check_registry()
             for item in applied:
                 if not matches_after_move(get_file(item.parent, item.path), item.installed):
                     raise InstallError(f"Arquivo alterado durante a aplicação em {item.path}.")
-            for change in selected:
+            for change in changes if domain else selected:
+                actual = get_file(folders[change.role], change.path)
+                if not actual or actual.content != change.content:
+                    raise InstallError("Conteúdo alterado antes de confirmar.")
+                state.setdefault(change.role, {}).setdefault(profiles[change.role]["id"], {})[str(change.path)] = digest(change.content)
                 teams[profiles[change.role]["id"]] = destination
             data = json.dumps({"versao": 2, "perfis": state, "equipes": teams}, sort_keys=True).encode()
             put_file(
@@ -539,9 +627,13 @@ def apply(home, orca, bots, targets, folders, profiles, content, context, *, exp
                 backup=archive, recovery_path=Path(STATE),
             )
         except (OSError, InstallError, KeyboardInterrupt) as exc:
-            pending = rollback(applied, archive)
-            status = "Confira o backup e recupere " + ", ".join(pending) if pending else "Alterações revertidas."
+            failures = rollback(applied, archive)
+            if domain and not pending and not failures:
+                clear_pending(orca)
+            status = "Confira o backup e recupere " + ", ".join(failures) if failures else "Alterações revertidas."
             raise InstallError(f"{exc or 'Instalação interrompida.'} {status}") from None
+    if domain:
+        clear_pending(orca)
     print(f"{len(selected)} arquivo(s) gravados e conferidos.")
     report_preserved(preserved)
     print("Abra novas conversas no Orca para conferir os perfis.")
@@ -565,6 +657,7 @@ def main():
     mode.add_argument("--extrair", type=Path, metavar="PASTA", help="extrai a proposta em uma pasta nova")
     mode.add_argument("--previa-json", action="store_true", help="lê a prévia de ativação de domínio")
     mode.add_argument("--aplicar", metavar="HASH", help="confirma a prévia de domínio com o Orca fechado")
+    parser.add_argument("--worker-db", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--substituir", metavar="CAMINHO", action="append", default=[],
                         help="confirma a troca de um arquivo divergente após revisar o conteúdo")
     parser.add_argument("--reatribuir", action="store_true", help="confirma a troca do vínculo anterior do bot")
@@ -611,11 +704,30 @@ def main():
                         if identity(os.fstat(folder)) != target.identity:
                             raise InstallError("O cadastro mudou. Abra o instalador novamente.")
                         folders[role] = folder
+                    if args.worker_db:
+                        if not args.aplicar or args.substituir or args.reatribuir:
+                            raise InstallError("Confirmação inválida.")
+                        meta = json.loads(content["orchestrator", "legion-domain.json"])
+                        db = sqlite3.connect(args.worker_db.as_uri() + "?mode=rw", uri=True, timeout=0)
+                        opened.callback(db.close)
+                        db.execute("BEGIN IMMEDIATE")
+                        row = db.execute("SELECT revision,bot FROM domains WHERE id=?", (meta["domainId"],)).fetchone()
+                        if row != (meta["bootstrapRevision"], profiles["orchestrator"]["id"]) or db.execute(
+                                "SELECT 1 FROM claims WHERE domain=?", (meta["domainId"],)).fetchone():
+                            raise InstallError("Domínio ocupado ou alterado.")
+                    if not args.previa_json and get_file(orca, PENDING) and "dominio" not in context:
+                        raise InstallError("Ativação interrompida. Retome o domínio antes de instalar.")
                     if args.previa_json:
                         previous, state, teams = read_state(orca)
                         changes = plan(folders, profiles, state, content)
-                        print(json.dumps(domain_preview(previous, state, teams, team_identity(context), changes,
-                                                        targets, profiles, text=True), ensure_ascii=False))
+                        dest = team_identity(context)
+                        preview = domain_preview(previous, state, teams, dest, changes, targets, profiles, text=True)
+                        bot = profiles["orchestrator"]["id"]
+                        preview["pending"] = bool(get_file(orca, PENDING))
+                        preview["verified"] = not preview["pending"] and teams.get(bot) == dest and all(
+                            c.status == "igual" and state.get("orchestrator", {}).get(bot, {}).get(str(c.path)) == digest(c.content)
+                            for c in changes)
+                        print(json.dumps(preview, ensure_ascii=False))
                     else:
                         apply(home, orca, bots, targets, folders, profiles, content, context, expected_hash=args.aplicar,
                               replacements=args.substituir, rebind=args.reatribuir)
@@ -629,5 +741,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except (EOFError, KeyboardInterrupt):
         sys.exit("Instalação cancelada.")
-    except (OSError, InstallError) as exc:
+    except (OSError, InstallError, sqlite3.Error) as exc:
         sys.exit(f"Não foi possível concluir. {exc}")

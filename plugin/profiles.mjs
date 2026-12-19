@@ -7,7 +7,7 @@ const idPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/
 const namePattern = /^[\p{L}\p{N}][\p{L}\p{N}_.:/() +@-]*$/u
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype'])
-const credentials = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{18,}|gh[pousr]_[A-Za-z0-9_]{18,}|github_pat_[A-Za-z0-9_]{18,}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b|(?:^|[^\w])(?:authorization\s*:\s*bearer\s+|(?:[\w-]*api[_-]?key|[\w-]*secret|[\w-]*password|[\w-]*_token|token)["']?\s*[:=]\s*["']?)[A-Za-z0-9_+./-]{8,}|[a-z][a-z0-9+.-]*:\/\/[^\/\s@]+:[^\/\s@]+@/im
+const credentials = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{18,}|gh[pousr]_[A-Za-z0-9_]{18,}|github_pat_[A-Za-z0-9_]{18,}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b|(?:^|[^\w])authorization\s*:\s*bearer\s+[A-Za-z0-9_+./-]{8,}|(?:^|[^\w-])(?:[\w-]*(?:api[_-]?key|secret|password|[-_]token)|token)["']?\s*[:=]\s*["']?[A-Za-z0-9_+./-]{8,}|(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^:/\s@]+:[^/\s@]+@/im
 
 export function containsCredential(value) {
   return typeof value === 'string' && credentials.test(value)
@@ -203,4 +203,20 @@ export function validateSkillMarkdown(value) {
     return 'Use Markdown não vazio, com até 64 mil caracteres e sem credenciais.'
   }
   return ''
+}
+
+// Contextual editing may narrow integration access. The full editor owns grants.
+export function contextualProfile(base, values) {
+  if (!plain(values) || Object.keys(values).length !== 5 ||
+      !['agente', 'modelo', 'esforco', 'skills', 'mcp'].every(key => Object.hasOwn(values, key)) ||
+      !selection(values, base.enabled) || !safeList(values.skills, LIMITS.skills, isCatalogName) ||
+      !safeList(values.mcp, LIMITS.mcp, name => base.mcp.includes(name))) throw new Error('profile')
+  return {
+    ...base, ...values,
+    github_toolsets: values.mcp.includes('GitHub') ? base.github_toolsets : '',
+  }
+}
+
+export function contextualValues({ agente, modelo, esforco, skills, mcp }) {
+  return { agente, modelo, esforco, skills, mcp }
 }
