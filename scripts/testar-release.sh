@@ -51,6 +51,17 @@ git add orca-plugin.json
 git commit -qm proxima-versao
 [[ "$(bash scripts/versao.sh --conferir HEAD^)" == v0.1.13 ]]
 git switch -q main
+git switch -qc versao-principal
+[[ "$(bash scripts/versao.sh --preparar HEAD --major)" == v1.0.0 ]]
+git add orca-plugin.json
+git commit -qm versao-principal
+[[ "$(bash scripts/versao.sh --conferir HEAD^)" == v1.0.0 ]]
+[[ "$(bash scripts/versao.sh --preparar HEAD)" == v1.0.1 ]]
+git add orca-plugin.json
+git commit -qm patch
+[[ "$(bash scripts/versao.sh --conferir HEAD^)" == v1.0.1 ]]
+if bash scripts/versao.sh --conferir HEAD^^ 2>/dev/null; then exit 1; fi
+git switch -q main
 git tag v0.1.12 "$BASE_SHA"
 if bash scripts/versao.sh --conferir "$BASE_SHA" 2>/dev/null; then exit 1; fi
 git tag -d v0.1.12 >/dev/null
