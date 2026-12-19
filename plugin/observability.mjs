@@ -42,47 +42,235 @@ export const metrics = {
   inputTokens: 'Entrada',
   outputTokens: 'Saída',
   cacheTokens: 'Cache',
+  totalTokens: 'Total reportado',
   toolCalls: 'Chamadas de ferramentas',
 }
-export function performanceOf(job, now = Date.now()) {
-  const steps = job.nodes.flatMap(step =>
-    step.attempts.map(attempt => ({
-      step: step.label,
-      provider: attempt.provider,
-      status: attempt.state,
-      agent: attempt.profileId,
-      duration: (attempt.end || now) - attempt.start,
-      queue: attempt.queued ?? null,
-      metrics: attempt.metrics || {},
-    }))
-  )
-  const totals = {}
-  for (const key of Object.keys(metrics)) {
-    const observed = steps.filter(t => Number.isSafeInteger(t.metrics[key]))
-    totals[key] = {
-      value: observed.length ? observed.reduce((n, t) => n + t.metrics[key], 0) : null,
-      count: observed.length,
+const metricKeys = Object.keys(metrics)
+const count = value => Number.isSafeInteger(value) && value >= 0
+const isActive = state => ['starting', 'running', 'stopping'].includes(state)
+const applicable = node => !['start', 'finish'].includes(node.type)
+const isDecision = node => ['approval', 'decision'].includes(node.type)
+
+function normalizeMetrics(raw = {}) {
+  return Object.fromEntries(metricKeys.flatMap(key => {
+    const value = raw?.[key] ?? (key === 'cacheTokens' ? raw?.cachedInputTokens : undefined)
+    return count(value) ? [[key, value]] : []
+  }))
+}
+
+function attemptSnapshots(job) {
+  const snapshots = new Map()
+  for (const step of job.nodes) {
+    for (const [index, attempt] of (step.attempts || []).entries()) {
+      const id = attempt.id || JSON.stringify([step.id, index])
+      const observedAt = attempt.end ?? attempt.start ?? 0
+      const previous = snapshots.get(id)
+      // Attempts are persisted in order. A replay of an earlier observation
+      // must not replace a final report for the same attempt.
+      if (!previous || observedAt >= previous.observedAt) snapshots.set(id, { id, step, attempt, observedAt })
     }
   }
-  const first = job.events.find(e => ['completed', 'blocked', 'failed'].includes(e.kind))
-  const end = ['done', 'cancelled'].includes(job.state) ? job.updatedAt : now
+  return [...snapshots.values()]
+}
+
+function uniqueEvents(job) {
+  const events = job.events || []
+  const seen = new Set()
+  return events.filter(event => {
+    if (event.seq == null) return true
+    if (seen.has(event.seq)) return false
+    seen.add(event.seq)
+    return true
+  })
+}
+
+function metricTotals(steps) {
+  const totals = Object.fromEntries(metricKeys.map(key => [key, { value: null, count: 0, expected: steps.length }]))
+  for (const step of steps) {
+    for (const [key, value] of Object.entries(step.metrics)) {
+      const metric = totals[key]
+      metric.count++
+      metric.value = (metric.value ?? 0) + value
+    }
+  }
+  for (const metric of Object.values(totals)) {
+    metric.status = !metric.count ? 'unavailable' : metric.count === metric.expected ? 'complete' : 'partial'
+  }
+  return totals
+}
+
+function durationOfUnion(intervals, start, end) {
+  const ordered = intervals
+    .filter(([from, to]) => Number.isFinite(from) && Number.isFinite(to))
+    .map(([from, to]) => [Math.max(start, from), Math.min(end, to)])
+    .sort((a, b) => a[0] - b[0])
+  let duration = 0
+  let cursor = start
+  for (const [from, to] of ordered) {
+    const uncovered = Math.max(from, cursor)
+    if (to <= uncovered) continue
+    duration += to - uncovered
+    cursor = to
+  }
+  return duration
+}
+
+function pauseIntervals(events, end) {
+  const intervals = []
+  let pausedAt = null
+  for (const event of events) {
+    if (event.kind === 'pause') pausedAt ??= event.at
+    if (pausedAt == null || !['resume', 'cancel'].includes(event.kind)) continue
+    intervals.push([pausedAt, event.at])
+    pausedAt = null
+  }
+  if (pausedAt != null) intervals.push([pausedAt, end])
+  return intervals
+}
+
+export function performanceOf(job, now = Date.now()) {
+  const start = job.createdAt
+  const end = Math.max(start, ['done', 'cancelled'].includes(job.state) ? (job.updatedAt ?? now) : now)
+  const elapsed = end - start
+  const events = uniqueEvents(job)
+  const first = events.find(e => ['completed', 'blocked', 'failed'].includes(e.kind))
+  const workIntervals = []
+  const queueIntervals = []
+  const providers = new Map()
   const failures = new Map()
-  for (const step of steps.filter(t => t.status === 'failed'))
-    failures.set(step.provider || 'Legion', (failures.get(step.provider || 'Legion') || 0) + 1)
+  const attemptCounts = new Map()
+  const steps = attemptSnapshots(job).map(({ id, step, attempt }) => {
+    const agent = attempt.profileId ?? step.profileId
+    // leadReport timestamps its own receipt, which does not measure the chat turn.
+    const specialist = agent !== 'orchestrator'
+    const stop = attempt.end ?? (isActive(attempt.state) ? end : null)
+    const duration = specialist && Number.isFinite(attempt.start) && Number.isFinite(stop)
+      ? Math.max(0, Math.min(end, stop) - Math.max(start, attempt.start))
+      : null
+    const queue = count(attempt.queued) ? attempt.queued : null
+    if (duration != null) workIntervals.push([attempt.start, stop])
+    if (queue != null) queueIntervals.push([attempt.start - queue, attempt.start])
+    const observation = {
+      id,
+      stepId: step.id,
+      step: step.label,
+      provider: attempt.provider,
+      model: attempt.model,
+      status: attempt.state,
+      agent,
+      duration,
+      queue,
+      metrics: specialist ? normalizeMetrics(attempt.metrics) : {},
+    }
+    const provider = observation.provider || 'Legion'
+    if (specialist) {
+      if (!providers.has(provider)) providers.set(provider, [])
+      providers.get(provider).push(observation)
+    }
+    if (observation.status === 'failed') failures.set(provider, (failures.get(provider) || 0) + 1)
+    attemptCounts.set(step.id, (attemptCounts.get(step.id) || 0) + 1)
+    return observation
+  })
+  for (const step of job.nodes) if (step.state === 'ready') queueIntervals.push([step.readyAt, end])
+  const decisionIntervals = (job.decisions || []).map(d => [d.at, d.atResolution ?? (d.state === 'open' ? end : null)])
+  const work = durationOfUnion(workIntervals, start, end)
+  const decisionWaiting = durationOfUnion(decisionIntervals, start, end)
+  const observed = durationOfUnion(
+    [...workIntervals, ...queueIntervals, ...decisionIntervals, ...pauseIntervals(events, end)], start, end
+  )
   return {
-    elapsed: end - job.createdAt,
-    first: first ? first.at - job.createdAt : null,
+    elapsed,
+    first: first ? Math.max(0, first.at - start) : null,
     steps,
-    totals,
+    totals: metricTotals(steps.filter(step => step.agent !== 'orchestrator')),
+    providers: Object.fromEntries([...providers].map(([id, attempts]) => [id, metricTotals(attempts)])),
+    // The current dispatcher records specialist attempts and no chat usage.
+    orchestrator: { status: 'unavailable' },
     failures: Object.fromEntries(failures),
-    waiting: job.decisions.reduce((n, d) => n + (d.atResolution || end) - d.at, 0),
-    retries: job.nodes.reduce((n, s) => n + Math.max(0, s.attempts.length - 1), 0),
-    reopens: job.events.filter(e => e.kind === 'adjust').length,
-    simultaneous: steps.filter(t => ['starting', 'running', 'stopping', 'unknown'].includes(t.status)).length,
+    work,
+    waiting: observed - work,
+    decisionWaiting,
+    unclassified: elapsed - observed,
+    retries: [...attemptCounts.values()].reduce((sum, attempts) => sum + attempts - 1, 0),
+    reopens: events.filter(e => e.kind === 'adjust').length,
+    simultaneous: steps.filter(t => isActive(t.status)).length,
+  }
+}
+
+function projectSteps(job, attempts, events) {
+  const completed = new Set(events.filter(e => e.kind === 'completed').map(e => e.stepId))
+  const approved = new Set(events.filter(e => e.kind === 'approve').map(e => e.stepId))
+  return job.nodes.map(node => {
+    const history = attempts.get(node.id) || []
+    return {
+      id: node.id,
+      label: node.label,
+      type: node.type,
+      profileId: node.profileId,
+      repo: node.repo,
+      state: node.state,
+      applicable: applicable(node),
+      reopened: node.state !== 'done' &&
+        (completed.has(node.id) || (isDecision(node) && approved.has(node.id)) || history.some(t => t.status === 'done')),
+      attempts: history,
+      latestAttemptId: history.at(-1)?.id ?? null,
+    }
+  })
+}
+
+function progressOf(steps) {
+  const progress = { completed: 0, applicable: 0, attempts: 0, retries: 0, reopens: 0 }
+  for (const step of steps) {
+    progress.attempts += step.attempts.length
+    progress.retries += Math.max(0, step.attempts.length - 1)
+    if (!step.applicable) continue
+    progress.applicable++
+    if (step.state === 'done') progress.completed++
+    if (step.reopened) progress.reopens++
+  }
+  return progress
+}
+
+export function executionProjection(job, now = Date.now()) {
+  const performance = performanceOf(job, now)
+  const attempts = new Map()
+  for (const attempt of performance.steps) {
+    if (!attempts.has(attempt.stepId)) attempts.set(attempt.stepId, [])
+    attempts.get(attempt.stepId).push(attempt)
+  }
+  const events = uniqueEvents(job)
+  const steps = projectSteps(job, attempts, events)
+  const roles = new Map()
+  for (const step of steps) {
+    if (!step.applicable || !step.profileId) continue
+    if (!roles.has(step.profileId)) roles.set(step.profileId, [])
+    roles.get(step.profileId).push(step)
+  }
+  return {
+    id: job.id,
+    version: job.version,
+    state: job.state,
+    progress: progressOf(steps),
+    steps,
+    roles: [...roles].map(([id, steps]) => ({
+      id,
+      steps,
+      progress: progressOf(steps),
+      active: steps.filter(step => isActive(step.state)).length,
+    })),
+    events,
+    decisions: job.decisions || [],
+    performance,
   }
 }
 
 export function jobSummary(job) {
+  const attempts = new Map()
+  for (const { id, step, attempt } of attemptSnapshots(job)) {
+    if (!attempts.has(step.id)) attempts.set(step.id, [])
+    attempts.get(step.id).push({ id, status: attempt.state })
+  }
+  const steps = projectSteps(job, attempts, uniqueEvents(job))
   return {
     id: job.id,
     domainId: job.domainId,
@@ -93,15 +281,11 @@ export function jobSummary(job) {
     state: job.state,
     route: job.route,
     revision: job.revision,
-    steps: job.nodes
-      .filter(n => !['start', 'finish'].includes(n.type))
-      .map(n => ({
-        id: n.id,
-        label: n.label,
-        state: n.state,
-        profileId: n.profileId,
-      })),
-    decisions: job.decisions.filter(d => d.state === 'open').map(d => d.question),
+    steps: steps.filter(n => n.applicable).map(({ attempts, latestAttemptId, ...step }) => step),
+    progress: progressOf(steps),
+    decisions: job.state === 'decision' && job.gate ? [job.gate === 'branches' ? 'Confirmar branches' :
+      ({commit:'Autorizar commits',push:'Autorizar push',pr:'Autorizar PRs'})[job.publication?.phase] || 'Revisar código'] :
+      job.decisions.filter(d => d.state === 'open').map(d => d.question),
     blocked: job.nodes.filter(n => ['failed', 'blocked', 'unknown'].includes(n.state)).length,
   }
 }

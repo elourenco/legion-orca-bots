@@ -27,13 +27,21 @@ export async function downloadFile(name, text) {
   })
 }
 
+export function domainForExport(domain) {
+  const snapshot = structuredClone(domain)
+  Object.assign(snapshot, { botId: '', botName: '', revision: 0, id: '', draftProfiles: [] })
+  delete snapshot.updatedAt
+  return snapshot
+}
+
 export function mountSettings(
   host,
-  { domain: d, domains, hostLimit, options: pref, onPreferences, onChange, onProfiles, onImport }
+  { domain: d, domains, hostLimit, usage, refreshUsage, onHost, onNext, verified, options: pref, onPreferences, onChange, onProfiles, onImport }
 ) {
   const s = d?.settings
   const domainId = d?.id
-  const form = `<details open><summary>Geral</summary>
+  let repair
+  const form = `<details><summary>Ao abrir o painel</summary>
     <form class="lg-form" id="landing">
       ${select('defaultDomain', 'Domínio padrão', [['', 'Usar o workspace ativo'], ...domains.map(v => [v.id, v.name])], pref.defaultDomain)}
       ${select(
@@ -51,20 +59,37 @@ export function mountSettings(
   const panel = `<details><summary>Capacidade do computador</summary>
     <form id="hostPolicy" class="lg-form">
       ${input('hostLimit', 'Sessões simultâneas em todos os domínios', hostLimit, 'type="number" min="1" max="16" required')}
-      <button class="lg-secondary">Salvar limite</button>
+      ${d ? "" : '<button class="lg-secondary">Salvar limite</button>'}
     </form></details>`
-  host.innerHTML = `<div class="lg-stack">${form}${panel}</div>`
+  host.innerHTML = `<div class="lg-stack">${d ? "" : form + panel}</div>`
   const stack = host.firstElementChild
   if (d)
     stack.insertAdjacentHTML(
       'beforeend',
       `
-    <div class="lg-heading"><h2>${esc(d.name)}</h2><small>Revisão ${d.revision}</small></div>
+    <div class="capacity">
+      <strong>${esc(d.name)} · ${d.repos.length} ${d.repos.length === 1 ? 'projeto' : 'projetos'}</strong>
+      <svg id="slots" viewBox="0 0 320 116" aria-hidden="true"></svg>
+      <div id="effective" role="status"></div>
+      <small id="usage"></small>
+    </div>
+    <div class="capacityRow"><b>Orquestrador</b><button type="button" class="link" data-control="next">${!d.botId ? 'Ativar' : verified ? 'Ir ao Fluxo' : 'Validar vínculo'} →</button></div>
     <form id="domainSettings" class="lg-form">
+      <div class="capacityRow"><label for="parallel">Sessões simultâneas<small>Limite desta equipe</small></label>
+        <div class="stepper"><button type="button" aria-label="Diminuir" id="less">−</button>
+          <input id="parallel" name="parallel" type="number" min="1" max="10" step="1" required value="${s.parallel}" aria-describedby="impact">
+          <button type="button" aria-label="Aumentar" id="more">+</button></div></div>
+      <div role="status"><p id="impact" hidden>Mais de 3 sessões simultâneas podem reduzir o desempenho do computador.</p></div>
+      <small class="hint">Entre entregas independentes. Cada entrega respeita o nível, a rota, as dependências e os recursos exclusivos.</small>
       <details><summary>Projetos</summary>
         ${input('name', 'Domínio', d.name, 'required maxlength="128"')}
-        ${input('workspace', 'Pasta dos repositórios', d.workspace, 'required')}
-        ${input('repos', 'Repositórios, com o principal primeiro', d.repos.join(', '), 'required')}
+        ${d.targets ? `<ul class="lg-stack">${d.targets.map(target =>
+          `<li><b>${esc(target.alias)}</b>${target.primary ? ' · Principal' : ''}
+            <small class="hint">${esc(target.root)}</small></li>`).join('')}</ul>
+          <button type="button" class="link" data-control="repair">Revisar caminhos dos projetos</button>
+          <div id="targetRepair" class="lg-stack" aria-live="polite"></div>`
+        : input('workspace', 'Pasta dos repositórios', d.workspace, 'required') +
+          input('repos', 'Repositórios, com o principal primeiro', d.repos.join(', '), 'required')}
         <button type="button" class="link" data-control="coverage">Conferir workspaces</button>
         <p class="hint" id="coverageResult"></p>
         ${input('organization', 'Organização', s.organization)}
@@ -82,7 +107,7 @@ export function mountSettings(
         ${input('resources', 'Recursos exclusivos, separados por vírgula', s.resources.join(', '))}
       </details>
       <details><summary>Execução e concorrência</summary>
-        ${input('parallel', 'Sessões por domínio', s.parallel, 'type="number" min="1" max="3" required')}
+
         <div class="lg-limits">${['Consulta', 'Simples', 'Média', 'Complexa', 'Crítica']
           .map((tier, i) =>
             input(
@@ -131,8 +156,10 @@ export function mountSettings(
           .map(([key, label]) => toggle('notice-' + key, label, s.notifications.includes(key)))
           .join('')}
       </details>
-      <button class="primary">Salvar alterações do domínio</button>
+
     </form>
+    ${panel}${form}
+    <button class="primary" form="domainSettings" id="saveSettings">Salvar configurações</button>
     <details id="memoryPanel"><summary>Memória</summary>
       <p class="hint">Só entradas revisadas são compartilhadas com a execução. Remover uma entrada não altera o contexto de um turno já iniciado.</p>
       <div id="memoryRows"></div>
@@ -155,7 +182,8 @@ export function mountSettings(
   const feedback = document.createElement('p')
   feedback.className = 'lg-feedback'
   feedback.role = 'status'
-  host.append(feedback)
+  if (d) host.querySelector('.capacity').after(feedback)
+  else host.append(feedback)
   const $ = id => host.querySelector('#' + id)
   const send = async (target, task) => {
     if (target.disabled) return
@@ -172,9 +200,64 @@ export function mountSettings(
   const activate = async next => {
     onChange(next, true)
   }
-  $('landing').onchange = () => {
-    const values = Object.fromEntries(new FormData($('landing')))
-    onPreferences(values)
+  const values = form => Object.fromEntries(new FormData(form))
+  const signature = form => JSON.stringify(values(form))
+  const landing = $('landing')
+  const policy = $('hostPolicy')
+  const team = $('domainSettings')
+  let navigation = signature(landing)
+  const baseline = team && signature(team)
+  const attempts = new Map()
+  function token(scope, payload) {
+    const key = JSON.stringify(payload)
+    if (attempts.get(scope)?.key !== key) attempts.set(scope, { key, id: crypto.randomUUID() })
+    return attempts.get(scope).id
+  }
+  if (d) {
+    const field = $('parallel')
+    const global = policy.elements.hostLimit
+    const draw = () => {
+      const n = field.valueAsNumber
+      const total = global.valueAsNumber
+      $('less').disabled = n <= 1
+      $('more').disabled = n >= 10
+      $('impact').hidden = !field.validity.valid || n <= 3
+      const valid = field.validity.valid && global.validity.valid
+      const limit = valid ? Math.min(total, n) : 0
+      const used = usage.domains.find(row => row.id === domainId)?.sessionsInUse ?? 0
+      const free = Math.max(0, Math.min(n - used, total - usage.hostSessionsInUse))
+      $('effective').textContent = valid
+        ? `Até ${limit} em paralelo · limite ${n === total ? 'da equipe e do computador' : n < total ? 'da equipe' : 'do computador'}`
+        : 'Informe limites inteiros válidos.'
+      $('usage').textContent = valid
+        ? `Equipe ${used}/${n} · computador ${usage.hostSessionsInUse}/${total} · vagas livres ${free}` : ''
+      const points = [[56,56],[264,56],[94,17],[226,99],[94,99],[226,17],[160,12],[160,104],[14,56],[306,56]]
+      $('slots').innerHTML = points.slice(0, field.validity.valid ? n : 0).map(([x,y], i) =>
+        `<g opacity="${i < limit ? 1 : 0.32}"><path d="M160 58 Q${x} 58 ${x} ${y}" fill="none"/>
+        <rect x="${x-11}" y="${y-11}" width="22" height="22" rx="6" fill="var(--panel)"/>
+        <path d="M${x-5} ${y-4}l4 4-4 4m6 0h5" fill="none"/></g>`).join('') +
+        '<use href="#legion-mark" x="145" y="43" width="30" height="30" stroke="none"/>'
+    }
+    field.oninput = global.oninput = draw
+    team.oninput = () => { feedback.textContent = '' }
+    $('less').onclick = () => { field.stepDown(); field.dispatchEvent(new Event('input', { bubbles: true })) }
+    $('more').onclick = () => { field.stepUp(); field.dispatchEvent(new Event('input', { bubbles: true })) }
+    draw()
+    host.refreshCapacity = async () => {
+      const next = await refreshUsage()
+      if (!team.isConnected) return
+      if (stack.inert) return
+      usage = next
+      if (global.valueAsNumber === hostLimit) global.value = hostLimit = next.hostLimit
+      onHost(next.hostLimit)
+      draw()
+    }
+  } else {
+    host.refreshCapacity = null
+    landing.onchange = () => void send(landing, async () => {
+      await onPreferences(values(landing))
+      return 'Preferências salvas.'
+    })
   }
   const refreshMemory = async () => {
     const rows = await request('memories', { domainId })
@@ -204,7 +287,8 @@ export function mountSettings(
   host.onsubmit = event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.target))
-    const submit = event.submitter || event.target.querySelector('button:not([type=button])')
+    if (team && [policy, landing].includes(event.target)) return team.requestSubmit($('saveSettings'))
+    const submit = event.submitter || (event.target === team ? $('saveSettings') : event.target.querySelector('button:not([type=button])'))
     if (!submit) return
     void send(submit, async () => {
       const requestId = crypto.randomUUID()
@@ -232,28 +316,91 @@ export function mountSettings(
       const patch = {
         settings,
         name: data.name.trim(),
-        workspace: data.workspace.trim(),
-        repos: split(data.repos),
+        ...(!d.targets ? { workspace: data.workspace.trim(), repos: split(data.repos) } : {}),
       }
-      await activate(await request('saveDomain', { domainId, revision: d.revision, requestId, patch }))
+      if (!policy.reportValidity()) return 'Confira o limite do computador.'
+      const saved = []
+      const nav = signature(landing)
+      const limit = Number(values(policy).hostLimit)
+      const revision = signature(team)
+      const changed = revision !== baseline
+      let scope
+      stack.inert = true
+      try {
+        if (nav !== navigation) {
+          scope = 'preferências'
+          await onPreferences(values(landing))
+          navigation = nav
+          saved.push(scope)
+        }
+        if (limit !== hostLimit) {
+          scope = 'computador'
+          await request('hostLimit', { value: limit, requestId: token(scope, limit) })
+          attempts.delete(scope)
+          onHost(limit)
+          hostLimit = limit
+          saved.push(scope)
+        }
+        if (changed) {
+          scope = 'equipe'
+          const next = await request('saveDomain', { domainId, revision: d.revision, requestId: token(scope, patch), patch })
+          if (!team.isConnected) return
+          saved.push('equipe · revisão ' + next.revision)
+          await activate(next)
+        }
+        const message = saved.length ? 'Salvo · ' + saved.join(', ') : 'Nenhuma alteração pendente.'
+        host.querySelector('.lg-feedback').textContent = message
+        return message
+      } catch (error) {
+        return (saved.length ? 'Salvo · ' + saved.join(', ') + '. ' : '') +
+          'Sem confirmação de ' + scope + '. ' + errorMessage(error) + ' Tente salvar novamente.'
+      } finally {
+        stack.inert = false
+      }
     })
   }
   host.onclick = event => {
     const target = event.target.closest('button[data-control],button[data-memory],button[data-backup]')
     if (!target) return
     const { control, memory, id, backup, hash } = target.dataset
+    if (control === 'next') return onNext(verified ? null : 'activation')
     if (control === 'profiles') return onProfiles()
     if (control === 'import') return onImport()
     void send(target, async () => {
       if (control === 'coverage') {
         const data = new FormData($('domainSettings'))
-        const rows = await request('projectCoverage', {
-          workspace: data.get('workspace'),
-          names: split(data.get('repos')),
-        })
-        const names = split(data.get('repos'))
+        const names = d.targets ? d.repos : split(data.get('repos'))
+        const rows = d.targets ? await request('targetCoverage', { domainId, revision: d.revision })
+          : await request('projectCoverage', {
+              workspace: data.get('workspace'),
+              names,
+            })
         $('coverageResult').textContent = rows.map((status, i) => names[i] + ' · ' + status).join(' · ')
         return 'Conferência concluída.'
+      }
+      if (control === 'repair') {
+        repair = undefined
+        $('targetRepair').replaceChildren()
+        const { targets } = await request('previewTargetRepair', { domainId, revision: d.revision })
+        const before = new Map(d.targets.map(target => [target.key, target]))
+        const changed = targets.filter(target => {
+          const saved = before.get(target.key)
+          return saved.root !== target.root || saved.commonDir !== target.commonDir
+        })
+        if (!changed.length) return 'Os caminhos salvos correspondem aos projetos no Orca.'
+        repair = { targets, requestId: crypto.randomUUID() }
+        $('targetRepair').innerHTML = `<ul class="lg-stack">${changed.map(target =>
+          `<li><b>${esc(target.alias)}</b><small class="hint">${esc(
+            before.get(target.key).root !== target.root
+              ? before.get(target.key).root + ' → ' + target.root
+              : 'Diretório Git atualizado em ' + target.root
+          )}</small></li>`).join('')}</ul>
+          <button type="button" class="lg-secondary" data-control="apply-repair">Salvar caminhos revisados</button>`
+        return 'Confira os caminhos antes de salvar a nova revisão.'
+      }
+      if (control === 'apply-repair' && repair) {
+        await activate(await request('saveTargetRepair', { domainId, revision: d.revision, ...repair }))
+        return 'Caminhos atualizados na nova revisão.'
       }
       if (memory) {
         if (memory === 'remove' && target.dataset.confirm !== 'true') {
@@ -274,8 +421,7 @@ export function mountSettings(
           ? 'Banco do Legion íntegro.'
           : 'Falha na verificação. Preserve o banco e os backups.'
       } else if (control === 'export') {
-        const snapshot = { ...d, botId: '', botName: '', revision: 0, id: '', draftProfiles: [] }
-        delete snapshot.updatedAt
+        const snapshot = domainForExport(d)
         const result = await downloadFile('legion-dominio.json', JSON.stringify(snapshot, null, 2))
         return result?.status === 'saved'
           ? 'Configuração exportada. Guarde o arquivo em local privado.'

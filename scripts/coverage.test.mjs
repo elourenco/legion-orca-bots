@@ -30,7 +30,10 @@ async function fixture(t) {
   })
   store.atomic(() => {
     const job = store.job(domain.id, id)
+    job.start = {id:randomUUID()}
     job.runId = 'run-test'
+    job.chatId = randomUUID()
+    job.item = {number:1,uid:randomUUID()}
     store.put(job)
   })
   const get = () => store.job(domain.id, id)
@@ -52,6 +55,7 @@ async function fixture(t) {
         attempt: node.attempts.at(-1).id,
         outcome,
         summary: 'Conferido',
+        ...(node.outputs?.includes('plano') ? {documents:{spec:'Escopo',plan:'Plano'}} : {}),
         revision: job.revision,
         targets: { api: 'a'.repeat(40), app: 'b'.repeat(40) },
         ci: true,

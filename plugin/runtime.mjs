@@ -1,15 +1,19 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { join } from 'node:path'
-import { realpath } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { cli } from './orca.mjs'
 import { digest, requireState } from './store.mjs'
 import { stopAttempt } from './recovery.mjs'
+import { repositoryTargets } from './targets.mjs'
+import { checkWorkspaceProof } from './launch-workspace.mjs'
+import { planningStep } from './documents.mjs'
 import {
   activeStep,
+  approvedDocuments,
   advance,
   claimStep,
+  checkWrite,
+  editScope,
   dependencies,
   event,
   finishStep,
@@ -19,25 +23,34 @@ import {
 } from './executions.mjs'
 import {
   revisions as revisionChecks,
+  repositoryCheckoutProof,
   repositoryWorkspace,
+  resolveRepositoryCheckout,
+  validateRepositoryBindings,
   freezeRepositories,
   verifyRepositories,
+  verifyBranchCheckout,
   applicationIntent,
 } from './revisions.mjs'
 
 const run = promisify(execFile)
 const handle = value => typeof value === 'string' && /^[a-z0-9][a-z0-9:._-]{0,255}$/i.test(value)
-const chatKey = id => id?.replace(/^chat:/, '')
-const localChat = id => handle(id) && !/^bot-group-/.test(chatKey(id))
+export function chatKey(id) {
+  if (!handle(id)) return null
+  const key = id.replace(/^chat:/, '').replace(/^orca_session_id:/, '')
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(key) || /^bot-group-/i.test(key)) return null
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key) ? key.toLowerCase() : key
+}
 
 // Only the coordinator invokes lifecycle commands. A timeout is not a refusal.
-export async function native(args) {
+export async function native(args, signal) {
   let stdout
   try {
     ;({ stdout } = await run(cli, [...args, '--environment', 'local', '--json'], {
       encoding: 'utf8',
       windowsHide: true,
-      timeout: 90000,
+      signal,
+      timeout: args[0] === 'agent' ? 12000 : 90000,
       maxBuffer: 4 * 1024 * 1024,
     }))
   } catch (error) {
@@ -65,13 +78,14 @@ export async function ownChat(call, job) {
   ])
   const current = chats.chats.filter(c => c.self && !c.closed)
   requireState(
-    items.botId === job.botId &&
+    !chats.truncated && items.botId === job.botId &&
       current.length === 1 &&
-      localChat(current[0].id) &&
-      (!job.chatId || job.chatId === chatKey(current[0].id)),
+      chatKey(current[0].id) &&
+      [items, chats, current[0]].every(value => !value.hostId || value.hostId === 'local') &&
+      (!job.chatId || chatKey(job.chatId) === chatKey(current[0].id)),
     'binding'
   )
-  if (!job.chatId && job.domainId) {
+  if (job.domainId || job.requireHome) {
     requireState(current[0].home === true && (current[0].homeOf ?? 'owner') === 'owner', 'binding')
   }
   return chatKey(current[0].id)
@@ -100,13 +114,15 @@ export async function bindItem(store, domainId, id, number, call = native) {
       !item.chat.gone,
     'binding'
   )
+  if (before.item) requireState(before.item.number === number && before.item.uid === item.uid, 'binding')
   if (before.runId) {
-    requireState(before.item.uid === item.uid, 'binding')
+    await verifyRun(call, before)
     return before
   }
   const intent = randomUUID()
   inJob(store, domainId, id, job => {
-    requireState(job.state === 'queued' && !job.start && !job.item && job.version === before.version, 'conflict')
+    requireState(job.state === 'queued' && !job.start && (!job.item || job.item.uid === item.uid) &&
+      job.version === before.version && store.domain(domainId).botId === job.botId, 'conflict')
     job.item = { number, uid: item.uid }
     job.chatId = chatId
     job.start = { id: intent, at: Date.now() }
@@ -138,12 +154,21 @@ export async function bindItem(store, domainId, id, number, call = native) {
   }
 }
 
+export async function verifyRun(call, job, runId = job.runId) {
+  const { run } = await call(['orchestration', 'run-show', '--id', runId, '--full'])
+  requireState(run?.id === runId && !run.legacy &&
+    run.objective === 'Legion ' + job.id + ' · ' + job.request.title &&
+    (!run.coordinator_handle || chatKey(run.coordinator_handle) === chatKey(job.chatId)), 'binding')
+}
+
 export async function recoverBinding(store, domainId, id, runId, call = native) {
   const prior = store.job(domainId, id)
   requireState(!prior.runId && prior.item && prior.start && handle(runId), 'binding')
-  await ownChat(call, prior)
-  const { run } = await call(['orchestration', 'run-show', '--id', runId, '--full'])
-  requireState(run?.id === runId && run.objective === 'Legion ' + id + ' · ' + prior.request.title, 'binding')
+  const chatId = await ownChat(call, prior)
+  const { item } = await call(['bot', 'item', 'show', String(prior.item.number)])
+  requireState(item?.uid === prior.item.uid && item.number === prior.item.number && item.owner?.botId === prior.botId &&
+    !item.chat?.gone && chatKey(item.chat?.id) === chatId, 'binding')
+  await verifyRun(call, prior, runId)
   return inJob(store, domainId, id, job => {
     requireState(!job.runId && job.version === prior.version, 'conflict')
     job.runId = runId
@@ -152,29 +177,31 @@ export async function recoverBinding(store, domainId, id, runId, call = native) 
   })
 }
 
-// Resolve the actual Git root and its object store, not just a user-supplied path prefix.
-export async function resolveWorkspace(snapshot, repo, requested, write) {
-  requireState(snapshot.repos.includes(repo), 'binding')
-  const source = await realpath(join(snapshot.workspace, repo))
-  requireState(source === join(await realpath(snapshot.workspace), repo), 'binding')
-  const workspace = await realpath(requested || source)
-  if (write && snapshot.settings.strategy === 'isolated') requireState(workspace !== source, 'permission')
-  const git = async (cwd, flag) => {
-    const { stdout } = await run('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', flag], {
-      timeout: 5000,
-      maxBuffer: 16384,
-    })
-    return realpath(stdout.trim())
+async function workspaceBinding(snapshot, repo, requested, write, { bindings, load, signal } = {}) {
+  const targets = repositoryTargets(snapshot)
+  const target = (bindings || targets).find(item => item.alias === repo)
+  requireState(target, 'binding')
+  if (bindings) {
+    requireState(bindings.every(bound => targets.some(current =>
+      current.alias === bound.alias && current.key === bound.key && current.root === bound.root &&
+      current.commonDir === bound.commonDir && current.hostId === bound.hostId && current.projectId === bound.projectId
+    )), 'binding')
   }
-  requireState(
-    (await git(workspace, '--show-toplevel')) === workspace &&
-      (await git(workspace, '--git-common-dir')) === (await git(source, '--git-common-dir')),
-    'binding'
-  )
+  const verified = await validateRepositoryBindings(bindings || [target], { load, signal })
+  return resolveRepositoryCheckout(target, requested, {
+    verifiedSource: verified.find(source => source.alias === repo),
+    isolated: write && snapshot.settings.strategy === 'isolated',
+    sourceRoots: targets.map(item => item.root),
+    signal,
+  })
+}
+
+export async function resolveWorkspace(snapshot, repo, requested, write, options) {
+  const { workspace } = await workspaceBinding(snapshot, repo, requested, write, options)
   return workspace
 }
 
-export function brief(job, step, snapshot, memories) {
+export function brief(job, step, snapshot, memories, repo = step.repo, documents) {
   const memo = memories.filter(
     m =>
       m.approved &&
@@ -188,11 +215,17 @@ export function brief(job, step, snapshot, memories) {
     '--- DADOS ---',
     JSON.stringify({
       demand: job.request,
+      humanReview: job.reviewRounds?.map(({revision,note,comments})=>({revision,note,comments})).at(-1),
       inputs: step.inputs,
       outputs: step.outputs,
       dependencies: dependencies(job, step).map(s => ({ id: s.id, result: s.result })),
+      ...(repo ? { checkout: repo } : {}),
+      ...(job.repositoryBindings
+        ? { repositories: job.repositoryBindings.map(({ alias, name, primary }) => ({ alias, name, primary })) }
+        : {}),
       targets: job.targets,
       approval: job.approval || null,
+      approvedDocuments: documents,
       revision: job.revision,
       feedback: job.events.filter(e => ['adjust', 'retry', 'reassign'].includes(e.kind)).slice(-2),
       memory: memo.slice(0, 10).map(m => m.content),
@@ -211,6 +244,7 @@ function mutateAttempt(store, domainId, id, stepId, attemptId, fn) {
 }
 
 function checkPolicy(store, job, step) {
+  checkWrite(store, job, step)
   const snapshot = store.domain(job.domainId, job.domainRevision)
   const current = store.domain(job.domainId)
   const old = snapshot.profiles.find(p => p.id === step.profileId)
@@ -223,20 +257,30 @@ export async function startWorker(
   domainId,
   id,
   input,
-  { call = native, prepare, resolve = resolveWorkspace, revisions } = {}
+  { call = native, prepare, resolve = resolveWorkspace, revisions, loadTargets } = {}
 ) {
   const before = store.job(domainId, id)
   await ownChat(call, before)
   const step = before.nodes.find(n => n.id === input.stepId)
-  const repo = step?.repo || input.repo || before.request.repos[0]
+  const repo = step?.repo || input.repo || before.repositoryBindings?.find(target => target.primary)?.alias || before.request.repos[0]
   requireState(!step?.repo || !input.repo || input.repo === step.repo, 'binding')
   requireState(step && before.request.repos.includes(repo) && before.item?.number, 'binding')
   const domain = store.domain(domainId, before.domainRevision)
   const pinned = repositoryWorkspace(before, repo)
-  const workspace = await resolve(domain, repo, input.workspace || pinned, step.access === 'write')
+  const binding = { bindings: before.repositoryBindings, load: loadTargets }
+  const requested = input.workspace || pinned
+  const write = step.access === 'write'
+  const { workspace, workspaceProof } = resolve === resolveWorkspace
+    ? await workspaceBinding(domain, repo, requested, write, binding)
+    : { workspace: await resolve(domain, repo, requested, write) }
   requireState(!pinned || workspace === pinned, 'changed')
+  await checkWorkspaceProof(workspace, repositoryCheckoutProof(before, repo))
+  if (resolve === resolveWorkspace && before.branchReady) await verifyBranchCheckout(before,repo,workspace)
   if (step.revisionFrom) {
-    await verifyRepositories(before, revisions || revisionChecks)
+    await verifyRepositories(before, revisions || revisionChecks, {
+      inventory: resolve !== resolveWorkspace,
+      load: loadTargets,
+    })
     requireState(before.repositoryRevisions[repo].workspace === workspace, 'changed')
   }
   const { job, task, profile, snapshot } = claimStep(store, domainId, id, step.id, [workspace], input.version)
@@ -258,8 +302,9 @@ export async function startWorker(
     update((j, n, t) => {
       t.repo = repo
       t.workspace = workspace
+      if (workspaceProof) t.workspaceProof = workspaceProof
     })
-    const instructions = brief(job, step, snapshot, store.memories(domainId))
+    const instructions = brief(job, step, snapshot, store.memories(domainId), repo, approvedDocuments(store, job))
     const scoped = structuredClone(profile)
     if (step.access !== 'write') {
       scoped.permissions.write = false
@@ -270,12 +315,15 @@ export async function startWorker(
     prepared = await launch({
       profile: scoped,
       workspace,
+      workspaceProof,
       runId: job.runId,
       task: instructions,
       frozen: step.revisionFrom ? job.repositoryRevisions[repo] : undefined,
       skillOverrides: snapshot.skillOverrides,
       timeoutMs: snapshot.settings.timeout * 60000,
+      planningDocument: planningStep(job, step),
     })
+    await checkWorkspaceProof(workspace, workspaceProof)
     check()
     const contextOnly = prepared.transport === 'context'
     update((j, n, t) => {
@@ -306,6 +354,7 @@ export async function startWorker(
       t.taskId = taskId
       t.phase = 'terminal'
     })
+    await checkWorkspaceProof(workspace, workspaceProof)
     check()
     ambiguous = true
     const terminal = await call([
@@ -375,7 +424,7 @@ export async function startWorker(
       requireState(
         item.uid === job.item.uid &&
           item.owner?.botId === job.botId &&
-          chatKey(item.chat?.id) === job.chatId &&
+          chatKey(item.chat?.id) === chatKey(job.chatId) &&
           item.links?.some(l => l.kind === 'dispatch' && l.ref === dispatchId),
         'binding'
       )
@@ -407,6 +456,7 @@ export async function startWorker(
       })
       requireState(receipt.state === 'ready', 'unknown')
     }
+    await checkWorkspaceProof(workspace, workspaceProof)
     check()
     update((j, n, t) => {
       t.phase = 'arm'
@@ -465,7 +515,8 @@ export function leadReport(store, domainId, id, input) {
       profileId: step.profileId,
     })
     finishStep(store, job, step, { ...input, attempt: input.requestId })
-    return { id, version: job.version }
+    return { id, version: job.version,
+      ...(latest(step).documentRevision ? { domainId, documents: job.documents } : {}) }
   })
 }
 
@@ -474,7 +525,7 @@ export async function observeWorker(
   domainId,
   id,
   input,
-  { call = native, readResult, cleanup, revisions, lifecycle } = {}
+  { call = native, readResult, cleanup, revisions, lifecycle, loadTargets } = {}
 ) {
   const job = store.job(domainId, id)
   await ownChat(call, job)
@@ -544,7 +595,7 @@ export async function observeWorker(
       step.access === 'write' && job.approval && job.state !== 'paused' && job.version === input.version,
       'permission'
     )
-    const scope = digest([job.approval, task.id, report.proposedEdits])
+    const scope = editScope(job, task, report.proposedEdits)
     const decision = job.decisions.find(d => d.scope === scope && d.type === 'edits')
     if (!decision) {
       return update((j, n, t) => {
@@ -552,12 +603,14 @@ export async function observeWorker(
         j.decisions.push({
           id: randomUUID(),
           type: 'edits',
+          attemptId: t.id,
+          parentScope: j.approval,
           stepId: n.id,
           scope,
           question: 'Aplicar a proposta em ' + t.repo + '?',
           state: 'open',
           at: Date.now(),
-          plan: report.proposedEdits.map(e => ({ id: e.path, summary: e.beforeHash || 'Novo arquivo' })),
+          plan: report.proposedEdits.map(e => ({ id: e.path, summary: e.beforeHash ? 'Atualizar arquivo' : 'Novo arquivo' })),
         })
         event(j, 'decision', n, 'Revisar alterações no checkout autorizado.')
         advance(j)
@@ -566,23 +619,34 @@ export async function observeWorker(
     requireState(decision.state !== 'open', 'busy')
     if (decision.state === 'changes') input = { ...input, outcome: 'rejected', summary: decision.note }
     else {
-      requireState(decision.state === 'approved' && input.outcome === 'passed', 'permission')
+      requireState(decision.state === 'approved' && decision.attemptId === task.id &&
+        decision.parentScope === job.approval && input.outcome === 'passed', 'permission')
       if (!task.applied) {
-        const policy = store
-          .domain(domainId, job.domainRevision)
-          .profiles.find(p => p.id === step.profileId).permissions
+        const domain = store.domain(domainId, job.domainRevision)
+        const policy = domain.profiles.find(p => p.id === step.profileId).permissions
+        if (task.workspaceProof || job.repositoryBindings) {
+          const workspace = await resolveWorkspace(domain, task.repo, task.workspace, true, {
+            bindings: job.repositoryBindings,
+            load: loadTargets,
+          })
+          requireState(workspace === task.workspace, 'changed')
+          await checkWorkspaceProof(workspace, task.workspaceProof)
+        }
         update((j, n, t) => {
           requireState(j.version === input.version && n.state === 'running' && !t.applying, 'conflict')
           checkPolicy(store, j, n)
           t.applying = true
-          t.application = applicationIntent(t.workspace, report.proposedEdits, policy, scope)
+          t.application = applicationIntent(t.workspace, report.proposedEdits, policy, scope, t.workspaceProof)
           delete t.applyFinished
         })
         const { applyEdits } = await import('./providers.mjs')
         let receipt
         try {
           receipt = await applyEdits(task.workspace, report.proposedEdits, policy, {
+            workspaceProof: task.workspaceProof,
             onPrepared: async recoveryDir => {
+              await checkWorkspaceProof(task.workspace, task.workspaceProof)
+              await verifyBranchCheckout(job,task.repo,task.workspace)
               update((j, n, t) => {
                 requireState(
                   t.applying &&
@@ -626,7 +690,8 @@ export async function observeWorker(
       repositoryRevisions = await freezeRepositories(
         job,
         store.domain(domainId, job.domainRevision),
-        revisions || revisionChecks
+        revisions || revisionChecks,
+        { load: loadTargets }
       )
       const targets = Object.fromEntries(
         Object.entries(repositoryRevisions).map(([repo, value]) => [repo, value.head])
@@ -637,7 +702,7 @@ export async function observeWorker(
           'changed'
         )
       input = { ...input, targets }
-    } else if (step.revisionFrom) await verifyRepositories(job, revisions || revisionChecks)
+    } else if (step.revisionFrom) await verifyRepositories(job, revisions || revisionChecks, { load: loadTargets })
   }
   const result = store.atomic(() => {
     const live = store.job(domainId, id)
@@ -655,6 +720,7 @@ export async function observeWorker(
           : 'Falha confirmada no Orca.',
       outcome: cancel ? 'cancelled' : !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
       usage: report.usage,
+      documents: cancel ? undefined : report.documents,
     })
     return live
   })

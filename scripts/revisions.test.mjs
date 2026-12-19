@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, mkdir, rm, writeFile, symlink, realpath } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, rename, writeFile, symlink, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   captureRevision,
+  freezeRepositories,
   verifyRevision,
   verifyRepositories,
   applicationIntent,
@@ -16,14 +17,15 @@ import {
 import { createHash } from 'node:crypto'
 import { materializeReview } from '../plugin/immutable.mjs'
 import { readProjectText } from '../plugin/launch-workspace.mjs'
+import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 
 const execute = promisify(execFile)
 const hash = text => createHash('sha256').update(text).digest('hex')
-async function repository(t) {
+async function repository(t, name = 'repo') {
   const temporary = await mkdtemp(join(tmpdir(), 'legion-revision-'))
   const folder = await realpath(temporary)
   t.after(() => rm(folder, { recursive: true, force: true }))
-  const workspace = join(folder, 'repo')
+  const workspace = join(folder, name)
   await mkdir(workspace)
   const git = (...args) =>
     execute('git', ['-C', workspace, ...args], { env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } })
@@ -67,6 +69,50 @@ test('same Git object store does not authorize a different checkout for a frozen
   await assert.rejects(verifyRevision(expected, other), /changed/)
   const second = await captureRevision(other)
   assert.equal(expected.common, second.common)
+})
+
+test('a frozen revision also identifies the original directory and Git worktree metadata', async t => {
+  const { workspace, folder, git } = await repository(t)
+  const worktree = join(folder, 'worktree')
+  await git('worktree', 'add', '--detach', worktree, 'HEAD')
+  const frozen = await captureRevision(worktree)
+  const { gitDir, checkout, metadata, ...legacy } = frozen
+  await verifyRevision(legacy)
+  const moved = join(folder, 'original')
+  await rename(worktree, moved)
+  await assert.rejects(captureRevision(moved), /binding/)
+  await git('worktree', 'prune', '--expire', 'now')
+  await git('worktree', 'add', '--detach', worktree, 'HEAD')
+  const replacement = await captureRevision(worktree)
+  assert.equal(replacement.workspace, frozen.workspace)
+  assert.equal(replacement.common, frozen.common)
+  assert.equal(replacement.fingerprint, frozen.fingerprint)
+  await assert.rejects(verifyRevision(frozen), /changed/)
+})
+
+test('freeze resolves each homonymous project against its own root and pins chosen worktrees', async t => {
+  const [a, b] = await Promise.all([repository(t, 'api'), repository(t, 'api')])
+  const checkout = join(a.folder, 'checkout com espaços')
+  await a.git('worktree', 'add', '--detach', checkout, 'HEAD')
+  const projects = [a, b].map(({ workspace: path }, index) => ({ hostId: 'local', id: 'p-' + index, name: 'api', path }))
+  const targets = await selectedRepositoryTargets(projects)
+  const domain = targetDomainFields(targets)
+  const [aliasA, aliasB] = domain.repos
+  assert.notEqual(aliasA, aliasB)
+  const job = {
+    request: { repos: domain.repos },
+    repositoryBindings: targets,
+    nodes: [{ access: 'write', attempts: [{ repo: aliasA, workspace: checkout, start: 1 }] }],
+  }
+  const options = { load: async () => projects }
+  job.repositoryRevisions = await freezeRepositories(job, domain, undefined, options)
+  assert.equal(job.repositoryRevisions[aliasA].workspace, checkout)
+  assert.equal(job.repositoryRevisions[aliasB].workspace, b.workspace)
+  await verifyRepositories(job, undefined, options)
+  await writeFile(join(b.workspace, 'new.txt'), 'mudou apenas no segundo repositório')
+  await assert.rejects(verifyRepositories(job, undefined, options), /changed/)
+  const relocated = [projects[0], { ...projects[1], path: a.workspace }]
+  await assert.rejects(freezeRepositories(job, domain, undefined, { load: async () => relocated }), /binding/)
 })
 
 test('reviewers only see the approved bytes, including dirty and untracked files, even after a later edit', async t => {

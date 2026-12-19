@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { overlaps } from './routes.mjs'
+import { targetDomainFields } from './targets.mjs'
+import { defaultHostLimit, validTeamLimit } from './capacity.mjs'
 
 export const home = join(homedir(), '.orca', 'legion')
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -11,11 +13,60 @@ export function requireState(condition, message = 'context') {
   if (!condition) throw new Error(message)
 }
 
-const readValue = row => {
+const targetDomainFormat = 'legion-targets-v2'
+const schemaVersion = db => db.prepare('PRAGMA user_version').get().user_version
+const targetSchema = 2
+
+function readValue(row) {
   requireState(row)
   const value = JSON.parse(row.body)
   requireState(digest(value) === row.hash, 'integrity')
   return value
+}
+
+function readDomainValue(row) {
+  requireState(row)
+  const body = JSON.parse(row.body)
+  const wrapped = body?.format === targetDomainFormat
+  const value = wrapped ? body.domain : body
+  requireState(value && (value.targets !== undefined) === wrapped && digest(value) === row.hash, 'integrity')
+  return value
+}
+
+function guardTargetWrites(db) {
+  const unresolved = db.prepare(`
+    SELECT 1 FROM claims
+    UNION ALL
+    SELECT 1 FROM jobs
+    WHERE jobs.state = 'unknown'
+      OR (json_type(jobs.body, '$.start') = 'object'
+        AND coalesce(json_extract(jobs.body, '$.runId'), '') = '')
+      OR EXISTS (
+        SELECT 1 FROM json_each(jobs.body, '$.nodes') AS node
+        WHERE json_extract(node.value, '$.state') IN ('starting', 'running', 'stopping', 'unknown')
+          OR EXISTS (
+            SELECT 1 FROM json_each(node.value, '$.attempts') AS attempt
+            WHERE json_extract(attempt.value, '$.state') IN ('starting', 'running', 'stopping', 'unknown')
+              OR coalesce(json_extract(attempt.value, '$.end'), 0) <= 0
+              OR json_extract(attempt.value, '$.applying') = 1
+          )
+      )
+      OR EXISTS (
+        SELECT 1 FROM json_each(jobs.body, '$.messages') AS message
+        WHERE json_extract(message.value, '$.state') = 'sending'
+      )
+    LIMIT 1
+  `).get()
+  requireState(!unresolved, 'migrationBusy')
+  // Older connections may have opened schema 1 just before the first target
+  // team was saved. SQLite reparses their writes and cannot resolve this gate.
+  for (const table of ['domains', 'versions', 'jobs', 'claims', 'memories', 'flags', 'receipts']) {
+    for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
+      db.exec(`CREATE TRIGGER IF NOT EXISTS legion_targets_${table}_${operation.toLowerCase()}
+        BEFORE ${operation} ON ${table} BEGIN SELECT legion_targets_v2(); END`)
+    }
+  }
+  db.exec('PRAGMA user_version=2')
 }
 
 function collision(existing, next) {
@@ -45,9 +96,28 @@ export class Store {
       }
     }
     const db = (this.db = new DatabaseSync(folder))
-    db.exec('PRAGMA busy_timeout=1500; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL')
-    requireState(db.prepare('PRAGMA user_version').get().user_version <= 1, 'integrity')
-    db.exec(`
+    // Reading user_version can already contend with another connection recovering the WAL.
+    db.exec('PRAGMA busy_timeout=1500')
+    const version = schemaVersion(db)
+    if (version > targetSchema) {
+      db.close()
+      throw new Error('integrity')
+    }
+    db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL')
+    db.function('legion_targets_v2', () => 1)
+    const watermark = db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='delivery_changes_domains_update'"
+    ).get()
+    const documentSchema = db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='document_bodies_no_replace'"
+    ).get()
+    const hasFence = version === 1 && db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='legion_targets_domains_insert'"
+    ).get()
+    if (version === 0 || !watermark || hasFence || !documentSchema) this.atomic(() => {
+      const current = schemaVersion(db)
+      requireState(current <= targetSchema, 'integrity')
+      db.exec(`
       CREATE TABLE IF NOT EXISTS domains (
         id TEXT PRIMARY KEY, revision INTEGER NOT NULL, bot TEXT UNIQUE, name TEXT NOT NULL, workspace TEXT NOT NULL
       );
@@ -71,10 +141,55 @@ export class Store {
         id TEXT PRIMARY KEY, job TEXT REFERENCES jobs(id), domain TEXT NOT NULL, locks TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS flags (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS delivery_changes (
+        domain TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE
+      );
       CREATE UNIQUE INDEX IF NOT EXISTS native_run ON jobs(json_extract(body,'$.runId'));
       CREATE UNIQUE INDEX IF NOT EXISTS native_item ON jobs(json_extract(body,'$.item.uid'));
-      PRAGMA user_version=1;
-    `)
+      CREATE TABLE IF NOT EXISTS document_publications (
+        job TEXT NOT NULL REFERENCES jobs(id), revision INTEGER NOT NULL CHECK (revision > 0),
+        step TEXT NOT NULL, attempt TEXT NOT NULL, manifest TEXT NOT NULL, hash TEXT NOT NULL,
+        PRIMARY KEY(job,revision), UNIQUE(job,step,attempt)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS document_bodies (
+        job TEXT NOT NULL, revision INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('spec','plan')),
+        markdown TEXT NOT NULL, PRIMARY KEY(job,revision,kind),
+        FOREIGN KEY(job,revision) REFERENCES document_publications(job,revision)
+      ) WITHOUT ROWID;
+      `)
+      if (current === 0) db.exec('PRAGMA user_version=1')
+      if (current < targetSchema && hasFence) db.exec('PRAGMA user_version=2')
+      // A watermark per domain bounds storage by the number of teams. Triggers
+      // observe older coordinators too and roll back with the change they signal.
+      for (const [table, domain] of [['jobs', 'NEW.domain'], ['domains', 'NEW.id']]) {
+        for (const operation of ['INSERT', 'UPDATE']) {
+          db.exec(`CREATE TRIGGER IF NOT EXISTS delivery_changes_${table}_${operation}
+            AFTER ${operation} ON ${table} BEGIN
+              INSERT INTO delivery_changes(domain, sequence)
+              VALUES (${domain}, (SELECT coalesce(max(sequence), 0) + 1 FROM delivery_changes))
+              ON CONFLICT(domain) DO UPDATE SET sequence=excluded.sequence;
+            END`)
+        }
+      }
+      for (const table of ['document_publications', 'document_bodies']) {
+        for (const action of ['UPDATE', 'DELETE']) {
+          db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_no_${action.toLowerCase()}
+            BEFORE ${action} ON ${table} BEGIN SELECT raise(ABORT, 'immutable document'); END`)
+        }
+      }
+      db.exec(`CREATE TRIGGER IF NOT EXISTS document_publications_no_replace
+        BEFORE INSERT ON document_publications WHEN EXISTS (
+          SELECT 1 FROM document_publications WHERE job=NEW.job
+            AND (revision=NEW.revision OR (step=NEW.step AND attempt=NEW.attempt))
+        ) BEGIN SELECT raise(ABORT, 'immutable document'); END;
+        CREATE TRIGGER IF NOT EXISTS document_bodies_no_replace
+        BEFORE INSERT ON document_bodies WHEN EXISTS (
+          SELECT 1 FROM document_bodies WHERE job=NEW.job AND revision=NEW.revision AND kind=NEW.kind
+        ) BEGIN SELECT raise(ABORT, 'immutable document'); END`)
+    })
+    this.deliveryChangeRows = db.prepare(`SELECT domain, sequence, stamp.latestJob
+      FROM (SELECT (SELECT value FROM flags WHERE key='latestJob') AS latestJob) AS stamp
+      LEFT JOIN delivery_changes ON sequence > ? ORDER BY sequence`)
   }
   close() {
     this.db.close()
@@ -91,15 +206,18 @@ export class Store {
       throw error
     }
   }
-  once(action, fn) {
+  receipt(action) {
     requireState(typeof action.requestId === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(action.requestId))
-    const fingerprint = digest(action)
+    const prior = this.db.prepare('SELECT * FROM receipts WHERE id=?').get(action.requestId)
+    if (!prior) return
+    requireState(prior.fingerprint === digest(action), 'conflict')
+    return JSON.parse(prior.reply)
+  }
+  once(action, fn) {
     return this.atomic(() => {
-      const prior = this.db.prepare('SELECT * FROM receipts WHERE id=?').get(action.requestId)
-      if (prior) {
-        requireState(prior.fingerprint === fingerprint, 'conflict')
-        return JSON.parse(prior.reply)
-      }
+      const prior = this.receipt(action)
+      if (prior !== undefined) return prior
+      const fingerprint = digest(action)
       const reply = fn()
       requireState(!reply?.then, 'storage')
       this.db
@@ -112,7 +230,7 @@ export class Store {
     return this.db.prepare('SELECT id,revision,bot as botId,name,workspace FROM domains ORDER BY name,id').all()
   }
   domain(id, revision = null) {
-    return readValue(
+    return readDomainValue(
       this.db
         .prepare(
           `SELECT body,hash FROM versions v JOIN domains d ON v.domain=d.id
@@ -129,7 +247,14 @@ export class Store {
       )
       .all(id, before)
   }
+  selectedTeamReceipt(requestId) {
+    const row = this.db.prepare('SELECT reply FROM receipts WHERE id=?').get(requestId)
+    if (!row) return null
+    const { id, revision } = JSON.parse(row.reply)
+    return this.domain(id, revision)
+  }
   saveDomain(value, requestId) {
+    requireState(validTeamLimit(value.settings?.parallel), 'setup')
     const { id, revision } = this.once({ requestId, type: 'domain', value }, () => {
       const id = value.id || randomUUID()
       const prev = this.db.prepare('SELECT revision,bot FROM domains WHERE id=?').get(id)
@@ -144,7 +269,17 @@ export class Store {
           .get(value.name, value.workspace, id),
         'conflict'
       )
+      if (value.targets !== undefined) {
+        const context = targetDomainFields(value.targets, value.projectGroupId)
+        requireState(value.workspace === context.workspace && Array.isArray(value.repos) &&
+          value.repos.length === context.repos.length && value.repos.every((alias, index) => alias === context.repos[index]),
+        'target')
+        if (schemaVersion(this.db) < targetSchema) guardTargetWrites(this.db)
+      } else requireState(value.projectGroupId === undefined, 'target')
       const saved = { ...value, id, revision, updatedAt: Date.now() }
+      // Keep the payload hash used by history and restoration. An old reader
+      // hashes the envelope itself and therefore rejects this revision.
+      const body = saved.targets ? { format: targetDomainFormat, domain: saved } : saved
       this.db
         .prepare(
           `INSERT INTO domains VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -153,13 +288,17 @@ export class Store {
         .run(id, revision, bot, value.name, value.workspace)
       this.db
         .prepare('INSERT INTO versions VALUES(?,?,?,?,?)')
-        .run(id, revision, JSON.stringify(saved), digest(saved), saved.updatedAt)
+        .run(id, revision, JSON.stringify(body), digest(saved), saved.updatedAt)
       return { id, revision }
     })
     return this.domain(id, revision)
   }
   job(domain, id) {
     return readValue(this.db.prepare('SELECT body,hash FROM jobs WHERE id=? AND domain=?').get(id, domain))
+  }
+  jobForItem(uid) {
+    const row = this.db.prepare("SELECT body,hash FROM jobs WHERE json_extract(body,'$.item.uid')=?").get(uid)
+    return row ? readValue(row) : null
   }
   jobs(domain, { before = null, closed = false } = {}) {
     return this.db
@@ -170,6 +309,14 @@ export class Store {
       )
       .all(domain, +closed, before?.at ?? null, before?.at ?? null, before?.id ?? '')
       .map(readValue)
+  }
+  deliveryChanges(after) {
+    const rows = this.deliveryChangeRows.all(after)
+    return {
+      domains: rows[0].domain ? rows.map(row => row.domain) : [],
+      sequence: rows.at(-1).sequence ?? after,
+      latestJob: rows[0].latestJob,
+    }
   }
   put(job) {
     job.version++
@@ -182,11 +329,24 @@ export class Store {
       )
       .run(job.id, job.domainId, job.domainRevision, job.state, job.updatedAt, JSON.stringify(job), digest(job))
   }
+  hostLimit() {
+    return this.flag('hostLimit', defaultHostLimit)
+  }
+  sessionUsage() {
+    const teams = this.db.prepare('SELECT domain, count(*) AS used FROM claims GROUP BY domain').all()
+    return {
+      used: teams.reduce((total, team) => total + team.used, 0),
+      byTeam: new Map(teams.map(team => [team.domain, team.used])),
+    }
+  }
   // Reservations survive a process crash. Release only after evidence of settlement.
+  // The claim and the updated job must commit in the same write transaction.
   reserve(job, attempt, locks, limit) {
-    const slots = this.db.prepare('SELECT * FROM claims').all()
+    requireState(this.db.isTransaction !== false, 'storage')
+    requireState(validTeamLimit(limit), 'setup')
+    const slots = this.db.prepare('SELECT job, domain, locks FROM claims').all()
     if (
-      slots.length >= this.flag('hostLimit', 3) ||
+      slots.length >= this.hostLimit() ||
       slots.filter(s => s.domain === job.domainId).length >= limit ||
       slots.filter(s => s.job === job.id).length >= job.limit ||
       slots.some(s => JSON.parse(s.locks).some(existing => locks.some(next => collision(existing, next))))

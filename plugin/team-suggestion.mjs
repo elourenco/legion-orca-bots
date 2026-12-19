@@ -1,0 +1,315 @@
+import { AGENTS, EFFORTS, contextualValues } from './profiles.mjs'
+import { esc, icon, initials, errorMessage } from './ui.mjs'
+
+const points = {
+  orchestrator: [50, 46, ''],
+  researcher: [15, 28, 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6'],
+  'product-designer': [34, 11, 'M4 4l13 4 3 8-4 4-8-3zm0 0 8 8m4 8-1 2 7-7-2 1'],
+  planner: [66, 11, 'M3 6l2 2 4-4m3 2h9M3 13l2 2 4-4m3 2h9M4 20h17'],
+  developer: [85, 28, 'M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18'],
+  'technical-writer': [16, 72, 'M5 2h9l5 5v15H5zm9 0v6h5M9 13h6m-6 4h5'],
+  'qa-engineer': [50, 85, 'M9 3h6m-5 0v7L4 20q0 1 2 1h12q2 0 2-1l-6-10V3m-6 11h8'],
+  reviewer: [84, 72, 'M12 2l8 3v7q0 6-8 10-8-4-8-10V5zm-4 10 3 3 5-6'],
+}
+const agents = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity' }
+const efforts = ['Mínimo', 'Baixo', 'Médio', 'Alto', 'Muito alto', 'Máximo', 'Ultra']
+const tabs = [['model', 'Modelo'], ['skills', 'Skills'], ['mcp', 'MCP']]
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const options = (values, value) => values.map(([id, label]) =>
+  `<option value="${esc(id)}" ${value === id ? 'selected' : ''}>${esc(label)}</option>`).join('')
+
+export function mountSuggestedTeam(root, { load, save, finish, back, advanced, projects, primary, reloadProjects }) {
+  const scope = new AbortController()
+  const { signal } = scope
+  let team, catalog, revision, receipt
+  let selected = null
+  let tab = 'model'
+  let busy = false
+  const edits = new Map()
+  const defaults = new Map()
+  const query = selector => root.querySelector(selector)
+  const feedback = (message = '', failure = false) => {
+    const status = query(failure ? '[data-st-error]' : '[data-st-status]')
+    status.textContent = message
+    status.hidden = !message
+  }
+  const base = id => team.profiles.find(profile => profile.id === id)
+  const changed = (id, values) => !same(values, contextualValues(base(id)))
+  const pending = id => edits.has(id) && changed(id, edits.get(id))
+  const customized = id => {
+    const original = defaults.get(id)
+    return !original || !same(contextualValues(original), contextualValues(base(id)))
+  }
+  const roleButton = (profile, point) => {
+    const { id, nome, enabled } = profile
+    return `<button type="button" class="st-role" data-st-role="${esc(id)}" aria-pressed="false"
+      ${point ? `style="--x:${point[0]}%;--y:${point[1]}%"` : ''}>
+      <span class="st-avatar" aria-hidden="true">${id === 'orchestrator'
+        ? '<img src="./icone.png" alt="">'
+        : point ? `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${point[2]}"/></svg>` : esc(initials(nome || id))}</span>
+      <b>${esc(nome || id)}</b><small data-st-mark></small>${enabled ? '' : '<small>Desativado</small>'}</button>`
+  }
+
+  function render() {
+    const reference = team.profiles.filter(profile => Object.hasOwn(points, profile.id))
+    const extra = team.profiles.filter(profile => !Object.hasOwn(points, profile.id))
+    const draftOnly = team.draftProfiles.filter(profile => !base(profile.id))
+    query('[data-st-content]').innerHTML = `<div class="st-scene">
+      <p class="st-context"><b>${esc(team.name)}</b><small>Projeto principal · ${esc(primary)}</small></p>
+      <div class="st-diagram" role="group" aria-label="Perfis de referência">
+        <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${reference.map(({ id }) => {
+          const [x, y] = points[id]
+          return id === 'orchestrator' ? '' : `<path d="M50 46 Q${x} 46 ${x} ${y}"/>`
+        }).join('')}</svg>${reference.map(profile => roleButton(profile, points[profile.id])).join('')}
+      </div>
+      ${extra.length || draftOnly.length ? `<section class="st-extra"><h2>Perfis adicionais</h2>
+        ${extra.map(profile => roleButton(profile)).join('')}
+        ${draftOnly.map(profile => `<p>${esc(profile.nome || profile.id)} · Rascunho no editor avançado</p>`).join('')}</section>` : ''}
+      <p class="st-legend" data-st-legend aria-live="polite"></p></div>
+      <section class="st-editor" data-st-editor hidden></section>
+      <p class="st-pending" data-st-pending hidden>Salve ou cancele as edições pendentes para continuar.</p>
+      <div class="lp-bar">
+        <button type="button" class="lp-primary" data-st="finish">Continuar com esta equipe ${icon('arrow')}</button>
+        <button type="button" class="lp-secondary" data-st="advanced">Configuração avançada</button>
+      </div>`
+    marks()
+  }
+
+  function marks() {
+    let customCount = 0
+    let pendingCount = 0
+    for (const row of root.querySelectorAll('[data-st-role]')) {
+      const id = row.dataset.stRole
+      const dirty = pending(id)
+      const saved = customized(id)
+      if (dirty) pendingCount++
+      if (saved) customCount++
+      row.classList.toggle('st-dirty', dirty)
+      row.classList.toggle('st-saved', !dirty && saved)
+      row.setAttribute('aria-pressed', String(selected === id))
+      row.querySelector('[data-st-mark]').textContent = dirty ? 'Pendente' : saved ? '✓ Personalizado' : ''
+    }
+    const legend = query('[data-st-legend]')
+    const summary = pendingCount ? pendingCount + ' com alterações pendentes'
+      : customCount ? '✓ ' + customCount + (customCount === 1 ? ' perfil personalizado' : ' perfis personalizados')
+        : team.profiles.length + ' perfis'
+    if (legend.textContent !== summary) legend.textContent = summary
+    legend.classList.toggle('st-saved', !pendingCount && !!customCount)
+    legend.classList.toggle('st-dirty', !!pendingCount)
+    query('[data-st-pending]').hidden = !pendingCount
+    query('[data-st="finish"]').disabled = !!pendingCount
+  }
+
+  function renderEditor({ focus = false } = {}) {
+    const box = query('[data-st-editor]')
+    query('.st-scene').classList.toggle('st-compact', !!selected)
+    box.hidden = !selected
+    if (!selected) {
+      box.replaceChildren()
+      marks()
+      return
+    }
+    const profile = base(selected)
+    const value = edits.get(selected)
+    const permissions = profile.permissions
+    const access = !profile.enabled ? 'Desativado' : [
+      team.settings.write && permissions.write ? 'Escrita condicionada à aprovação · ' + permissions.paths.join(', ') : 'Somente leitura',
+      team.settings.network && permissions.network ? 'Rede permitida pela política' : 'Rede bloqueada pela política',
+      profile.mcp.length ? 'MCP autorizado · ' + profile.mcp.join(', ') : 'Sem MCP autorizado',
+      permissions.commands.length ? 'Comandos · ' + permissions.commands.join(', ') : '',
+      profile.tools.length ? 'Ferramentas · ' + profile.tools.join(', ') : '',
+    ].filter(Boolean).join(' · ')
+    box.innerHTML = `<header><div><h2 tabindex="-1">${esc(profile.nome || profile.id)}</h2>
+      <p>${esc(profile.id)} · ${esc(agents[profile.agente])}</p></div>
+      <button type="button" class="lp-secondary" data-st="restore" ${defaults.has(profile.id) ? '' : 'disabled'}>Restaurar</button></header>
+      <p>${esc(profile.funcao)}</p><details><summary>Permissões efetivas</summary><p>${esc(access)}</p></details>
+      ${team.draftProfiles.some(item => item.id === profile.id) ? '<p>Este perfil tem um rascunho no editor avançado.</p>' : ''}
+      <div class="st-tabs" role="group" aria-label="Campos do perfil">${tabs.map(([key, label]) =>
+        `<button type="button" data-st-tab="${key}" aria-pressed="${tab === key}">${label}${key === 'model' ? ''
+          : ` <span data-st-count="${key}">${value[key].length}</span>`}</button>`).join('')}</div>
+      <div data-st-fields></div>
+      <div class="st-actions"><button type="button" class="lp-secondary" data-st="cancel">Cancelar</button>
+        <button type="button" class="lp-primary" data-st="save">Salvar</button></div>`
+    fields()
+    marks()
+    if (focus) box.querySelector('h2').focus()
+  }
+
+  function fields() {
+    const values = edits.get(selected)
+    const fields = query('[data-st-fields]')
+    if (tab === 'model') {
+      fields.innerHTML = `<div class="st-model">
+        <label>Agente<select data-st-field="agente">${options(AGENTS.map(id => [id, agents[id]]), values.agente)}</select></label>
+        <label>Esforço<select data-st-field="esforco">${options(EFFORTS.map((id, i) => [id, efforts[i]]), values.esforco)}</select></label>
+        <label>Modelo<input maxlength="100" list="st-models" data-st-field="modelo" value="${esc(values.modelo)}">
+          <datalist id="st-models">${options((catalog.models[values.agente] || []).map(id => [id, id]))}</datalist></label>
+      </div>`
+      return
+    }
+    const label = tabs.find(([key]) => key === tab)[1]
+    const stored = base(selected)[tab]
+    const authorized = team.id ? stored : defaults.get(selected)?.[tab] || stored
+    const entries = new Map((tab === 'skills' ? catalog.skills : catalog.integrations)
+      .map(item => [item.name, item.status]))
+    if (tab === 'skills') for (const name of team.skills) entries.set(name, 'available')
+    for (const name of [...stored, ...values[tab], ...authorized]) if (!entries.has(name)) entries.set(name, 'missing')
+    fields.innerHTML = `<label>Buscar ${label}<input type="search" data-st-search></label>
+      <p data-st-results role="status"></p>
+      <div class="st-checks">${[...entries].sort(([a], [b]) => Number(values[tab].includes(b)) -
+        Number(values[tab].includes(a)) || a.localeCompare(b, 'pt-BR')).map(([name, status]) =>
+        `<label data-st-option="${esc(name)}"><input type="checkbox" value="${esc(name)}" data-st-check
+          ${values[tab].includes(name) ? 'checked' : ''}
+          ${tab === 'mcp' && !authorized.includes(name) ? 'disabled' : ''}>
+          <span>${esc(name)}<small>${tab === 'mcp' && !authorized.includes(name) ? 'Sem autorização neste perfil'
+            : status === 'available' ? (tab === 'mcp' ? 'Catalogado' : 'Disponível') : 'Indisponível no catálogo'}</small></span></label>`).join('')}</div>`
+    filter('')
+  }
+
+  function filter(value) {
+    const normalized = text => text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{M}/gu, '')
+    const term = normalized(value.trim())
+    let count = 0
+    for (const row of root.querySelectorAll('[data-st-option]')) {
+      row.hidden = !normalized(row.dataset.stOption).includes(term)
+      if (!row.hidden) count++
+    }
+    query('[data-st-results]').textContent = count === 1 ? '1 resultado' : count + ' resultados'
+  }
+
+  function close(id) {
+    edits.delete(id)
+    selected = null
+    renderEditor()
+    const button = [...root.querySelectorAll('[data-st-role]')].find(item => item.dataset.stRole === id)
+    button?.focus()
+  }
+
+  async function perform(operation) {
+    if (busy) return
+    busy = true
+    root.inert = true
+    root.setAttribute('aria-busy', 'true')
+    feedback('', true)
+    const focus = root.ownerDocument.activeElement
+    try {
+      await operation()
+    } catch (error) {
+      if (!signal.aborted) {
+        const failure = error instanceof Error ? error : new Error(String(error))
+        feedback(errorMessage(failure), true)
+        if (['changed', 'conflict', 'partial', 'binding'].includes(failure.message)) {
+          const button = root.ownerDocument.createElement('button')
+          button.type = 'button'
+          button.className = 'lp-secondary'
+          button.dataset.st = 'inventory'
+          button.textContent = 'Atualizar projetos e revisar'
+          query('[data-st-error]').append(' ', button)
+        }
+        root.inert = false
+        focus?.focus()
+      }
+    } finally {
+      busy = false
+      root.inert = false
+      root.removeAttribute('aria-busy')
+    }
+  }
+
+  async function refresh() {
+    await perform(async () => {
+      const data = await load(signal)
+      signal.throwIfAborted()
+      team = data.team
+      catalog = data.catalog
+      revision = data.draftRevision
+      defaults.clear()
+      for (const profile of catalog.defaults) defaults.set(profile.id, profile)
+      render()
+      root.inert = false
+      query('h1').focus()
+    })
+  }
+
+  async function persist() {
+    const id = selected
+    const values = edits.get(id)
+    if (!pending(id)) return close(id)
+    await perform(async () => {
+      const key = JSON.stringify([id, revision, team.revision, values])
+      if (receipt?.key !== key) receipt = { key, id: crypto.randomUUID() }
+      const result = await save({ team, draftRevision: revision, profileId: id, values, requestId: receipt.id }, signal)
+      signal.throwIfAborted()
+      if (result.team) team = result.team
+      else {
+        team.profiles = team.profiles.map(profile => profile.id === id ? result.profile : profile)
+        revision = result.draftRevision
+      }
+      root.inert = false
+      close(id)
+      feedback(team.id ? 'Perfil salvo.' : 'Perfil salvo no rascunho da equipe.')
+    })
+  }
+
+  root.innerHTML = `<div class="st-nav"><button type="button" class="lp-secondary" data-st="back">← Projetos</button>
+    <small>${projects.map(esc).join(' · ')}</small></div>
+    <h1 tabindex="-1">Equipe sugerida</h1><p class="lp-help">Selecione um perfil para personalizar.</p>
+    <p role="alert" class="lp-warning" data-st-error hidden></p><p role="status" data-st-status hidden></p>
+    <div data-st-content><button type="button" class="lp-secondary" data-st="reload">Carregar equipe</button></div>`
+
+  root.addEventListener('click', event => {
+    const button = event.target.closest('button')
+    if (!button || busy) return
+    const id = button.dataset.stRole
+    if (id) {
+      selected = id
+      tab = 'model'
+      if (!edits.has(id)) edits.set(id, structuredClone(contextualValues(base(id))))
+      renderEditor({ focus: true })
+      return
+    }
+    if (button.dataset.stTab) {
+      tab = button.dataset.stTab
+      for (const item of root.querySelectorAll('[data-st-tab]')) item.setAttribute('aria-pressed', String(item === button))
+      fields()
+      return
+    }
+    switch (button.dataset.st) {
+      case 'back': back(); break
+      case 'reload': void refresh(); break
+      case 'inventory': reloadProjects(); break
+      case 'advanced': advanced(team); break
+      case 'cancel': close(selected); break
+      case 'save': void persist(); break
+      case 'restore': {
+        const original = structuredClone(contextualValues(defaults.get(selected)))
+        if (team.id) original.mcp = original.mcp.filter(name => base(selected).mcp.includes(name))
+        edits.set(selected, original)
+        renderEditor({ focus: true })
+        break
+      }
+      case 'finish': void perform(() => finish({ team, draftRevision: revision }, signal)); break
+    }
+  }, { signal })
+  root.addEventListener('input', ({ target }) => {
+    if (target.hasAttribute('data-st-search')) return filter(target.value)
+    const name = target.dataset.stField
+    if (!name || busy) return
+    const values = edits.get(selected)
+    values[name] = target.value
+    if (name === 'agente') {
+      query('#st-models').innerHTML = options((catalog.models[values.agente] || []).map(id => [id, id]))
+    }
+    marks()
+  }, { signal })
+  root.addEventListener('change', ({ target }) => {
+    if (!target.hasAttribute('data-st-check') || busy) return
+    const values = edits.get(selected)
+    values[tab] = target.checked ? [...values[tab], target.value] : values[tab].filter(name => name !== target.value)
+    query(`[data-st-count="${tab}"]`).textContent = values[tab].length
+    marks()
+  }, { signal })
+
+  void refresh()
+  return () => scope.abort()
+}

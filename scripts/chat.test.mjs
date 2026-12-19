@@ -107,3 +107,17 @@ test('stdio responde em JSON-RPC, ignora notificações e recupera após protoco
   assert.deepEqual(results[5].result, {})
   assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 1)
 })
+
+test('MCP vinculado mantém consulta, separa cartão compacto e restringe abertura à UI', async () => {
+  const {result:{tools}} = await respond(request(1,'tools/list'), 'bot')
+  assert.deepEqual(tools.map(t => t.name), ['legion_execution','legion_documents','legion_open_document'])
+  assert.deepEqual(tools[2]._meta.ui.visibility, ['app'])
+  assert.ok(tools.every(t => t.annotations.readOnlyHint))
+  const uri = tools[1]._meta.ui.resourceUri
+  const {result:{contents:[card]}} = await respond(request(2,'resources/read',{uri}), 'bot')
+  assert.equal(card.text.match(/>Visualizar</g).length,2)
+  assert.doesNotMatch(card.text,/innerHTML|fetch\(|<details|ui\/message|fullscreen|<img/)
+  assert.match(card.text,/isTrusted/)
+  assert.match(card.text,/connect-src 'none'/)
+  assert.equal((await respond(request(3,'resources/read',{uri}))).error.code,-32002)
+})

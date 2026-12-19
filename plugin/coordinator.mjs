@@ -1,7 +1,10 @@
 import { fileURLToPath } from 'node:url'
-import { Store, requireState } from './store.mjs'
-import { activeStep, createExecution, event, latest, safeText } from './executions.mjs'
+import { Store, digest, requireState } from './store.mjs'
+import { approvalScope, activeStep, createExecution, event, latest, safeText, strategy } from './executions.mjs'
+import { documentPublication, maxPlanReportBytes } from './documents.mjs'
 import {
+  chatKey,
+  verifyRun,
   ownChat,
   bindItem,
   recoverBinding,
@@ -53,6 +56,81 @@ function question(store, domainId, jobId, input) {
   })
 }
 
+function exactInput(input, required, optional = []) {
+  requireState(input && Object.getPrototypeOf(input) === Object.prototype &&
+    required.every(key => Object.hasOwn(input, key)) &&
+    Object.keys(input).every(key => required.includes(key) || optional.includes(key)), 'setup')
+}
+
+function pendingImplementation(store, observed, { version, revision }) {
+  const job = store.job(observed.domainId, observed.id)
+  const domain = store.domain(job.domainId)
+  requireState(domain.botId === job.botId && job.botId === observed.botId &&
+    job.runId === observed.runId && chatKey(job.chatId) === chatKey(observed.chatId) &&
+    job.item?.uid === observed.item?.uid && job.item?.number === observed.item?.number, 'binding')
+  requireState(job.version === observed.version && job.version === version &&
+    domain.revision === job.domainRevision && job.documents?.revision === revision, 'changed')
+  requireState(job.start?.id && job.request.stage === 'entrega' && job.state === 'decision' && job.documents, 'permission')
+  const pending = job.decisions.filter(decision => decision.state === 'open' && decision.type !== 'edits' &&
+    job.nodes.some(step => step.id === decision.stepId && step.type === 'approval' && step.state === 'decision'))
+  requireState(pending.length === 1 && pending[0].documentRevision === revision && pending[0].scope, 'changed')
+  const [decision] = pending
+  requireState(decision.scope === approvalScope(job,decision), 'changed')
+  const publication = documentPublication(store, { domainId: job.domainId, jobId: job.id, revision })
+  const hashes = Object.fromEntries(publication.documents.map(({ kind, hash }) => [kind, hash]))
+  requireState(hashes.spec && hashes.plan && digest(publication) === digest(job.documents) &&
+    digest(hashes) === digest(decision.documentHashes), 'integrity')
+  return { job, decision }
+}
+
+async function approvalQuestion(store, observed, input) {
+  exactInput(input, ['version', 'revision'])
+  const { implementationQuestion } = await import('./chat.mjs')
+  return store.atomic(() => {
+    const { job, decision } = pendingImplementation(store, observed, input)
+    return implementationQuestion({
+      version: job.version, revision: decision.documentRevision,
+      questionId: decision.id, scope: decision.scope,
+    })
+  })
+}
+
+async function recordApprovalIntent(store, observed, input, options) {
+  exactInput(input, ['version', 'revision', 'questionId', 'scope', 'requestId', 'choice'], ['note'])
+  const { questionId, scope, requestId, choice } = input
+  requireState(['implement', 'changes', 'defer'].includes(choice), 'setup')
+  const note = safeText(input.note ?? '', 2000)
+  requireState(choice === 'changes' || !note, 'setup')
+  const identity = { type: 'implementation-intent', domainId: observed.domainId, jobId: observed.id,
+    botId: observed.botId, chatId: observed.chatId, item: observed.item, runId: observed.runId,
+    requestId, questionId, scope, version: input.version, revision: input.revision, choice, note }
+  const confirmation = choice === 'implement' ? 'panel' : 'none'
+  let recordedNow = false
+  const receipt = store.once(identity, () => {
+    const { job, decision } = pendingImplementation(store, observed, input)
+    requireState(decision.id === questionId && decision.scope === scope, 'changed')
+    // Transcripts and provider tool output are untrusted. This record must
+    // never satisfy an approval, a write prerequisite or a panel action.
+    store.setFlag('implementation-intent:' + job.id + ':' + decision.id, {
+      ...identity, source: 'unverified-chat', at: Date.now(),
+    })
+    recordedNow = true
+    return { recorded: true, choice, questionId, confirmation }
+  })
+  if (confirmation !== 'panel' || !recordedNow) return { ...receipt, opened: false }
+  let opened = false
+  try {
+    const { job, decision } = store.atomic(() => pendingImplementation(store, observed, input))
+    requireState(decision.id === questionId && decision.scope === scope, 'changed')
+    const open = options.openDecision ?? (await import('./document-navigation.mjs')).openDecision
+    opened = (await open(job, decision))?.opened === true
+  } catch {
+    // A lost host response can be recovered by manually opening the exact
+    // decision in the Flow. The intent has already been recorded.
+  }
+  return { ...receipt, opened }
+}
+
 export function summary(job) {
   return {
     id: job.id,
@@ -60,11 +138,19 @@ export function summary(job) {
     domainId: job.domainId,
     domainRevision: job.domainRevision,
     runId: job.runId,
+    intake: job.intake,
+    bindingReceipt: job.start?.receipt,
     item: job.item,
     state: job.state,
     revision: job.revision,
     targets: job.targets,
+    managedDelivery: job.managedDelivery,
+    gate: job.gate,
+    publicationPhase: job.publication?.phase,
+    pullRequests: job.publication?.repos.filter(r=>r.receipt).map(r=>({repo:r.repo,...r.receipt})),
+    branches: job.branchBindings && Object.entries(job.branchBindings).map(([repo, b]) => ({repo, branch:b.branch, base:b.base, workspace:b.workspace})),
     request: job.request,
+    ...(job.documents ? { documents: job.documents } : {}),
     route: job.route,
     limit: job.limit,
     decisions: job.decisions.filter(d => d.state === 'open'),
@@ -91,6 +177,73 @@ export function summary(job) {
   }
 }
 
+// The transcript only fences duplicate item creation. It is never authority.
+// Orca exposes no message id in agent read. Identical text is ambiguous after
+// /clear, so never issue another add for that fingerprint.
+async function newItem(store, domain, chatId, demand, call) {
+  const plan = strategy(domain, demand, store.hostLimit())
+  const history = await call(['agent', 'read', 'orca_session_id:' + chatId, '--limit', '12'])
+  requireState(history?.kind === 'chat' && history.source === 'chat' &&
+    chatKey(history.orcaSessionId) === chatId && Array.isArray(history.entries) &&
+    history.entries.length <= 12, 'binding')
+  const message = history.entries.findLast(entry => entry?.kind === 'message' && entry.role === 'user')
+  requireState(!message?.shortened && typeof message?.text === 'string' && message.text.trim() &&
+    !message.text.startsWith('Reaviso do painel Legion.'), 'history')
+  const key = 'inbox:' + digest([domain.id, domain.botId, chatId, message.text])
+  const previous = store.atomic(() => {
+    requireState(store.domain(domain.id).revision === domain.revision, 'changed')
+    const prior = store.flag(key)
+    if (!prior) store.setFlag(key, { at: Date.now(), status: 'unknown' })
+    return prior
+  })
+  if (previous) {
+    requireState(previous.number && previous.title === plan.request.title, 'unknown')
+    return previous.number
+  }
+  // item add has no retry-request. After an uncertain reply reconcile by
+  // explicit item number, even if the host no longer retains the message.
+  const { item } = await call(['bot', 'item', 'add', '--title', plan.request.title])
+  requireState(Number.isSafeInteger(item?.number) && item.number > 0, 'unknown')
+  store.setFlag(key, { number: item.number, title: plan.request.title, status: 'created' })
+  return item.number
+}
+
+// The host item is the stable request identity across turns and lost replies.
+// Reserve it in the same transaction as the job, before creating a native Run.
+async function intake(store, domain, chatId, input, call) {
+  const { demand = {} } = input
+  const repos = demand.repos ?? (domain.repos.length === 1 ? domain.repos : [])
+  const gaps = []
+  if (!['consulta', 'plano', 'entrega'].includes(demand.stage)) gaps.push('etapa')
+  if (typeof demand.title !== 'string' || !demand.title.trim()) gaps.push('objetivo')
+  if (!Array.isArray(repos) || !repos.length || repos.some(repo => !domain.repos.includes(repo))) gaps.push('projetos')
+  if (gaps.length) return { gaps, projects: domain.repos }
+  const number = input.newItem === true && input.number == null
+    ? await newItem(store, domain, chatId, { ...demand, repos }, call) : input.number
+  requireState(Number.isSafeInteger(number) && number > 0, 'binding')
+  const { item } = await call(['bot', 'item', 'show', String(number)])
+  requireState(item?.number === number && item.uid && item.owner?.botId === domain.botId &&
+    !item.chat?.gone && chatKey(item.chat?.id) === chatId, 'binding')
+  const existing = store.jobForItem(item.uid)
+  if (existing) {
+    requireState(existing.domainId === domain.id && existing.botId === domain.botId &&
+      chatKey(existing.chatId) === chatId && existing.item.number === number, 'binding')
+    if (existing.start || existing.runId) {
+      if (existing.runId) await verifyRun(call, existing)
+      return summary(existing)
+    }
+  }
+  requireState(['planned', 'in_progress', 'waiting', 'needs_you'].includes(item.status), 'changed')
+  const requestId = digest(['intake', domain.id, domain.botId, chatId, item.uid])
+  const { id } = existing || createExecution(store, {
+    domainId: domain.id, domainRevision: domain.revision, source: 'chat', chatId, requestId,
+    demand: { ...demand, repos },
+    intake: { kind: demand.stage === 'plano' ? 'planejamento' : demand.stage,
+      gaps: demand.gap ? ['investigação'] : [], item: { number, uid: item.uid }, requestId },
+  }, { versionedPlanning: true, managedDelivery: true })
+  return summary(await bindItem(store, domain.id, id, number, call))
+}
+
 // This entrypoint runs inside the bot's turn. Never infer the owner from a
 // workspace name, terminal handle, status-bar selection or a model message.
 export async function coordinate(store, domainId, id, operation, input = {}, options = {}) {
@@ -98,16 +251,19 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
   const domain = store.domain(domainId)
   requireState(domain.botId, 'binding')
   const job = id === '-' ? null : store.job(domainId, id)
-  const chatId = await ownChat(call, job || domain)
+  requireState(!job || domain.botId === job.botId, 'binding')
+  const chatId = await ownChat(call, job || { ...domain, requireHome: operation !== 'queue' })
+  if (job) job.chatId = chatKey(job.chatId)
   if (!job) {
     if (operation === 'queue') {
       const { chats } = await call(['bot', 'chats'])
-      const ownerHome = chats.some(c => c.self && c.home && (c.homeOf ?? 'owner') === 'owner')
+      const ownerHome = chats.some(c => c.self && !c.closed && chatKey(c.id) === chatId && c.home && (c.homeOf ?? 'owner') === 'owner')
       return store
         .jobs(domainId)
-        .filter(j => (!j.chatId && ownerHome) || j.chatId === chatId)
+        .filter(j => (!j.chatId && ownerHome) || chatKey(j.chatId) === chatId)
         .map(j => ({ id: j.id, title: j.request.title, state: j.state, version: j.version }))
     }
+    if (operation === 'intake') return intake(store, domain, chatId, input, call)
     requireState(operation === 'create')
     return createExecution(store, {
       domainId,
@@ -116,7 +272,7 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
       requestId: input.requestId,
       source: 'chat',
       chatId,
-    })
+    }, { versionedPlanning: true, managedDelivery: true })
   }
   if (operation === 'show') return summary(job)
   if (operation === 'card') {
@@ -132,9 +288,14 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     item.uid === job.item.uid &&
       item.owner?.botId === job.botId &&
       !item.chat?.gone &&
-      item.chat?.id?.replace(/^chat:/, '') === job.chatId,
+      item.number === job.item.number && chatKey(item.chat?.id) === job.chatId,
     'binding'
   )
+  await verifyRun(call, job)
+  if (operation === 'review') {
+    const { reviewCommand } = await import('./reviews.mjs')
+    return reviewCommand(store, job, input, call)
+  }
   if (operation === 'observe') return summary(await observeWorker(store, domainId, id, input, options))
   if (operation === 'recover-attempt') {
     const { recoverAttempt } = await import('./recovery.mjs')
@@ -145,10 +306,12 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     return reconcileEdits(store, domainId, id, input)
   }
   requireState(!['done', 'canceled'].includes(item.status), 'changed')
+  if (operation === 'decision-question') return approvalQuestion(store, job, input)
+  if (operation === 'decision-intent') return recordApprovalIntent(store, job, input, options)
   if (operation === 'report') {
     if (job.nodes.some(n => n.id === input.stepId && n.revisionFrom)) {
       const { verifyRepositories } = await import('./revisions.mjs')
-      await verifyRepositories(job, options.revisions)
+      await verifyRepositories(job, options.revisions, { load: options.loadTargets })
     }
     return leadReport(store, domainId, id, input)
   }
@@ -182,17 +345,23 @@ async function main() {
     requireState(domain && id && operation)
     let raw = ''
     if (!['queue', 'show', 'card', 'status'].includes(operation)) {
-      process.stdin.setEncoding('utf8')
+      const parts = []
+      const limit = ['report','review'].includes(operation) ? maxPlanReportBytes : 64000
+      let bytes = 0
       for await (const part of process.stdin) {
-        raw += part
-        requireState(raw.length <= 64000, 'capacity')
+        bytes += part.length
+        requireState(bytes <= limit, 'capacity')
+        parts.push(part)
       }
+      raw = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts, bytes))
     }
     store = new Store()
     console.log(JSON.stringify(await coordinate(store, domain, id, operation, raw ? JSON.parse(raw) : {})))
   } catch (error) {
     const codes = [
       'context',
+      'capacity',
+      'history',
       'permission',
       'conflict',
       'changed',

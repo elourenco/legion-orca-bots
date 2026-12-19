@@ -5,8 +5,9 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { boundedProcess, cliCommand, configureLocalMcp, containment, findProgram, findProvider, isolatedCommand, isolatedEnvironment,
   modelRelay, nativeProgram, providerKey, providers } from './launch-isolation.mjs'
-import { editInScope, permittedPath, readProjectText, verifyEdits } from './launch-workspace.mjs'
+import { checkWorkspaceProof, editInScope, permittedPath, readProjectText, verifyEdits } from './launch-workspace.mjs'
 import { containsCredential } from './profiles.mjs'
+import { maxPlanReportBytes, validateDocumentInput } from './documents.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const launcher = fileURLToPath(new URL('./launch-worker.mjs', import.meta.url))
@@ -62,7 +63,8 @@ async function readPrivate(context, name) {
   const file = await open(join(context, name), constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const info = await file.stat()
-    if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077) !== 0 || info.size > maxPrompt * 4) {
+    const limit = name === 'result.json' ? maxPlanReportBytes : maxPrompt * 4
+    if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077) !== 0 || info.size > limit) {
       throw new Error('Registro do worker inválido.')
     }
     return JSON.parse(await file.readFile('utf8'))
@@ -239,6 +241,12 @@ export async function readWorkerResult(path) {
   const matches = record => ['taskId', 'dispatchId', 'runId', 'resultToken'].every(field => record[field] === binding[field])
   if (!matches(result) || !['succeeded', 'failed'].includes(result.outcome) || typeof result.summary !== 'string' || containsCredential(result.summary)) {
     throw new Error('Resultado de worker inválido.')
+  }
+  if (result.documents !== undefined) {
+    if (!contract.planningDocument || result.outcome !== 'succeeded') throw new Error('Resultado de planejamento inválido.')
+    validateDocumentInput(result.documents)
+  } else if (contract.planningDocument && result.outcome === 'succeeded') {
+    throw new Error('O resultado do planejamento não contém o plano integral.')
   }
   const report = await optionalRecord(contextDir, 'report.json')
   if (report && (!matches(report) || !['accepted', 'unconfirmed'].includes(report.status))) {
@@ -484,11 +492,12 @@ export async function diagnoseProfile(profile, options = {}) {
 
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`
 
-export async function prepareWorker({ profile, workspace, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000 } = {}) {
+export async function prepareWorker({ profile, workspace, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false } = {}) {
   if (typeof task !== 'string' || !task.trim() || Buffer.byteLength(task) > maxFile || task.includes('\0') || containsCredential(task) ||
       typeof runId !== 'string' || !validId.test(runId) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000) {
     throw new Error('Briefing, Run ou tempo máximo inválido.')
   }
+  await checkWorkspaceProof(workspace, workspaceProof)
   const { diagnosis, context, probe, grants } = await inspect(profile, { workspace, packageRoot, env, signal, skillOverrides })
   if (!diagnosis.ready) throw Object.assign(new Error('O perfil não pode ser iniciado com as garantias pedidas.'), { diagnosis })
   const prompt = JSON.stringify({ task, soul: profile.soul, skills: context.skills, documents: context.documents })
@@ -513,10 +522,12 @@ export async function prepareWorker({ profile, workspace, task, runId, packageRo
       }
     }
     await mkdir(join(contextDir, 'session'), { mode: 0o700 })
+    await checkWorkspaceProof(context.workspace, workspaceProof)
     await writeWorkerRecord(contextDir, 'contract.json', { version: 1, runId, resultToken, workspace: context.workspace,
       provider: profile.agente, modelo: profile.modelo, esforco: profile.esforco, binary: probe.binary,
       sandbox: probe.sandbox, binaryProof: probe.binaryProof, sandboxProof: probe.sandboxProof,
-      armDeadline: Date.now() + 120000, timeoutMs, prompt, grants, permissions: context.permissions, frozen: Boolean(frozen) })
+      armDeadline: Date.now() + 120000, timeoutMs, prompt, grants, permissions: context.permissions, frozen: Boolean(frozen),
+      workspaceProof, ...(planningDocument ? { planningDocument: true } : {}) })
     const args = [launcher, contextDir]
     return { executable, args, command: `exec ${[executable, ...args].map(quote).join(' ')}`, contextDir, resultToken, diagnosis, transport: 'context',
       arm: ids => armWorker(contextDir, ids), cancel: () => cancelPreparedWorker(contextDir), cleanup: () => cleanupWorker(contextDir) }
@@ -528,13 +539,14 @@ export async function prepareWorker({ profile, workspace, task, runId, packageRo
 
 // Invoke only after the caller has matched the approved patch hash to these exact edits.
 // The helper shares the installer's fd-based publish/recovery primitives.
-export async function applyEdits(workspace, proposedEdits, permissions, { env = process.env, signal, onPrepared } = {}) {
+export async function applyEdits(workspace, proposedEdits, permissions, { env = process.env, signal, onPrepared, workspaceProof } = {}) {
   signal?.throwIfAborted()
   if (typeof workspace !== 'string' || !isAbsolute(workspace) || permissions?.write !== true ||
       !Array.isArray(permissions.paths) || permissions.paths.some(path => !permittedPath(path, { root: true }))) {
     throw new Error('Autorização de escrita inválida.')
   }
   workspace = await realpath(workspace)
+  await checkWorkspaceProof(workspace, workspaceProof)
   const verified = await verifyEdits(workspace, permissions, proposedEdits)
   signal?.throwIfAborted()
   const python = await findProgram('python3', env.PATH)
@@ -548,7 +560,7 @@ export async function applyEdits(workspace, proposedEdits, permissions, { env = 
   }
   const result = await boundedProcess(python, ['-I', '-B', editLauncher, workspace, recoveryDir],
     { cwd: workspace, env: { PATH: '/usr/bin:/bin', LANG: 'C', HOME: recoveryDir },
-      stdin: JSON.stringify(verified), timeout: 30000 })
+      stdin: JSON.stringify(workspaceProof ? { proof: workspaceProof, proposal: verified } : verified), timeout: 30000 })
   let receipt
   try { receipt = JSON.parse(result.stdout) } catch {}
   if (result.code === 0 && !result.reason && !result.signal && receipt?.ok === true && Array.isArray(receipt.files)) {

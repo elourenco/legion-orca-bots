@@ -44,6 +44,8 @@ def arquivos_skill(skill, config):
         nomes.extend(Path(nome) for nome in ("rota.py", "diagnostico.md", "painel.md", "painel.py", "painel.html"))
     if (pasta / "agents/openai.yaml").is_file():
         nomes.append(Path("agents/openai.yaml"))
+    if skill == "legion-pull-request":
+        nomes.extend(Path(nome) for nome in ("assets/alteracao.md", "assets/correcao.md", "scripts/templates.py"))
     if skill == "diagram-design":
         nomes.append(Path("LICENSE"))
         for padrao in ("references/**/*.md", "assets/*.html", "scripts/*.py"):

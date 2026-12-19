@@ -1,0 +1,203 @@
+import { randomUUID } from 'node:crypto'
+import { digest, requireState } from './store.mjs'
+import { advance, publicationBusy, checkWrite, event, invalidate, safeText } from './executions.mjs'
+import { verifyRepositories } from './revisions.mjs'
+import { prepareDeliveryBranches } from './branches.mjs'
+import { validatePR } from './publication-pr.mjs'
+import * as git from './publication-git.mjs'
+
+const phases = { commit: 'push', push: 'pr', pr: 'done' }
+const keys = { commit: 'committed', push: 'pushed', pr: 'receipt' }
+function context(job, repo) {
+  const b = job.branchBindings[repo]
+  return {
+    repo, workspace:b.workspace, branch:b.branch, base:b.base, baseSha:b.baseCommit, initialHead:b.head,
+    revision:job.repositoryRevisions[repo], remote:'origin', title:job.request.title, demand:job.request,
+    validation:job.nodes.filter(n => n.type === 'qa' && (!n.repo || n.repo === repo)).map(n=>n.result?.summary).join(' ').slice(0,2000),
+    summary:job.nodes.find(n => n.type === 'task' && n.profileId === 'developer' && n.access === 'write' &&
+      (!n.repo || n.repo === repo) && !n.localFreeze)?.result?.summary,
+  }
+}
+
+export function humanReview(job, action, data) {
+  const p = job.publication
+  requireState(p?.phase === 'review' && job.revision && p.revision === job.revision, 'changed')
+  const {repo, path} = data
+  if (action === 'seen' || action === 'comment') {
+    const file = p.repos.find(r => r.repo === repo)?.files.find(f => f.path === path)
+    requireState(file, 'changed')
+    if (action === 'seen') {
+      requireState(typeof data.seen === 'boolean')
+      p.seen = p.seen.filter(f => f.repo !== repo || f.path !== path)
+      if (data.seen) p.seen.push({repo,path})
+    } else {
+      const text = safeText(data.text,2000)
+      requireState(text && Number.isSafeInteger(data.line) && data.line >= 0 && p.comments.length < 100,'setup')
+      p.comments.push({repo,path,line:data.line,text})
+    }
+  } else if (action === 'adjust') {
+    const note = safeText(data.note,2000)
+    requireState(note || p.comments.length, 'setup')
+    const steps = job.nodes.filter(n => n.profileId === 'developer' && n.type === 'task' && n.access === 'write' && !n.localFreeze)
+    requireState(steps.length, 'route')
+    ;(job.reviewRounds ??= []).push({ revision:job.revision,note,comments:p.comments,files:p.repos.flatMap(r=>r.files.map(f=>({...f,repo:r.repo}))) })
+    for (const step of steps) invalidate(job, step)
+    delete job.publication
+    delete job.gate
+    advance(job)
+  } else {
+    requireState(action === 'approve' && p.repos.some(r => r.files.length) &&
+      p.repos.every(r => r.files.every(f => p.seen.some(s => s.repo === r.repo && s.path === f.path))), 'reviews')
+    p.approved = { revision:job.revision, at:Date.now() }
+    p.phase = 'commit'
+  }
+}
+
+// A worker can disappear after an external write. Each saved receipt fences its
+// repository. A new request must reconcile the remaining operation first.
+export async function publicationCommand(db, input, {call, signal, ops=git, verify=verifyRepositories, prepare=prepareDeliveryBranches, policy=checkWrite}) {
+  const {domainId,jobId,action,payload={},version} = input
+  const id = randomUUID()
+  const read = () => db.job(domainId, jobId)
+  const occupied = (_,workspace) => Boolean(db.db.prepare(
+    "SELECT 1 FROM jobs j, json_each(j.body,'$.branchBindings') b WHERE j.id<>? AND j.state NOT IN ('done','cancelled') AND json_extract(b.value,'$.workspace')=? LIMIT 1"
+  ).get(jobId, workspace))
+  const job = db.atomic(() => {
+    const j = read()
+    requireState(j.version === version && j.managedDelivery && j.state === 'decision' && j.gate, 'conflict')
+    requireState(!publicationBusy(j.publicationLock),'busy')
+    policy(db,j,{access:'write'})
+    j.publicationLock = {id,pid:process.pid,action}
+    db.put(j)
+    return j
+  })
+  function save(final=false) {
+    db.atomic(() => {
+      const current = read()
+      requireState(current.publicationLock?.id === id && current.version === job.version,'conflict')
+      if (final) delete job.publicationLock
+      db.put(job)
+    })
+  }
+  try {
+    signal?.throwIfAborted()
+    const domain = db.domain(domainId)
+    if (job.gate === 'branches') {
+      requireState(action === 'prepare','permission')
+      job.branchBindings = await prepare(job,domain,payload.choices,{call,signal,isOccupied:occupied,
+        persistIntent(repo,intent) {
+          job.branchIntents = {...job.branchIntents,[repo]:intent}
+          save()
+        },
+        persist(repo,receipt) {
+          db.atomic(() => {
+            const j = read()
+            requireState(j.publicationLock?.id === id && j.version === job.version && !occupied(repo,receipt.workspace),'busy')
+            if (job.branchIntents) delete job.branchIntents[repo]
+            job.branchBindings = {...job.branchBindings,[repo]:receipt}
+            db.put(job)
+          })
+        }})
+      job.branchReady = true
+      delete job.gate
+      advance(job)
+    } else if (!job.publication) {
+      requireState(action === 'inspect' && job.gate === 'publication' && job.branchReady && job.revision,'permission')
+      await verify(job)
+      const repos = []
+      for (const repo of job.request.repos) {
+        const ctx = context(job,repo)
+        const snapshot = await ops.inspectRepo(ctx)
+        if (snapshot.files.length) repos.push({repo,branch:ctx.branch,base:ctx.base,...snapshot})
+      }
+      requireState(repos.length,'changed')
+      requireState(Buffer.byteLength(JSON.stringify([repos,job.reviewRounds])) < 10*1024*1024,'capacity')
+      job.publication = {phase:'review',revision:job.revision,repos,seen:[],comments:[]}
+    } else if (action === 'draft') {
+      const target = job.publication.repos.find(r => r.repo === payload.repo)
+      requireState(job.publication.phase === 'pr' && target && !target.receipt && !target.pendingIntent,'permission')
+      validatePR(payload.pr)
+      const {title,summary,body,draft} = payload.pr
+      requireState(safeText(title,240) && safeText(summary,4000) && safeText(body,65536),'setup')
+      const template = payload.pr.template ?? target.pr.template
+      requireState(!target.variants || target.variants.some(row=>row.template===template),'changed')
+      target.pr = {...target.pr,title,summary,body,draft,template}
+    } else if (job.publication.phase === 'review') {
+      if (action === 'approve') await verify(job)
+      humanReview(job,action,payload)
+    } else {
+      const p = job.publication
+      requireState(Object.hasOwn(phases,action) && p.phase === action && p.approved?.revision === job.revision,'permission')
+      const key = keys[action]
+      const planned = p.repos.filter(r => !r[key]).map(r => {
+        const item = payload.repos?.find(row => row.repo === r.repo)
+        const proposal = action === 'commit' ? item?.groups : action === 'pr' ? item?.pr : {head:r.head}
+        requireState(proposal,'setup')
+        if (action === 'pr') requireState(safeText(proposal.title,256) && safeText(proposal.body,65536) &&
+          safeText(proposal.summary,4000) && typeof proposal.draft === 'boolean','setup')
+        if (action === 'pr') validatePR(proposal)
+        if (action === 'commit') git.validateGroups(proposal,r.pending)
+        return {r,proposal}
+      })
+      for (const {r,proposal} of planned) {
+        signal?.throwIfAborted()
+        policy(db,job,{access:'write'})
+        const ctx = {...context(job,r.repo),head:r.head,tree:r.tree,snapshot:r}
+        const fingerprint = digest([action,r.repo,proposal])
+        requireState(!r.pendingIntent || r.pendingIntent === fingerprint,'conflict')
+        if (action === 'commit') r.groups = proposal
+        if (action === 'pr') r.pr = proposal
+        if (action === 'pr') {
+          ctx.reconcileOnly = Boolean(r.pendingIntent)
+          ctx.beforeCreate = () => {
+            signal?.throwIfAborted()
+            policy(db,job,{access:'write'})
+            r.pendingIntent = fingerprint
+            save()
+          }
+        } else {
+          r.pendingIntent = fingerprint
+          save()
+        }
+        const result = action === 'commit' ? await ops.commitRepo(ctx,proposal)
+          : action === 'push' ? await ops.pushRepo(ctx) : await ops.createPR(ctx,proposal)
+        if (action === 'commit') {
+          requireState(result.tree === r.tree && result.head,'changed')
+          r.head = result.head
+          r.groups = proposal
+        } else requireState(result.head === r.head,'changed')
+        if (action === 'pr') {
+          requireState(result.number && result.url,'unknown')
+          r.pr = proposal
+          job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
+        }
+        r[key] = result
+        delete r.pendingIntent
+        event(job,'publication',null,r.repo+' · '+action+' · '+result.head)
+        save()
+        const binding = job.branchBindings[r.repo]
+        if (action === 'pr' && binding.worktreeId && call && !signal?.aborted) {
+          // The PR receipt, not sidebar decoration, determines completion.
+          try { await call(['reference','add',result.url,'--worktree','id:'+binding.worktreeId],signal) }
+          catch { event(job,'publication',null,r.repo+' · Não foi possível vincular a referência no Orca.') }
+        }
+      }
+      p.phase = phases[action]
+      if (p.phase === 'done') {
+        delete job.gate
+        advance(job)
+      }
+    }
+    if (job.state !== 'done') event(job,'publication',null,action)
+    save(true)
+  } catch (error) {
+    db.atomic(() => {
+      const j = read()
+      if (j.publicationLock?.id !== id) return
+      delete j.publicationLock
+      event(j,'publication',null,'Ação interrompida · '+action)
+      db.put(j)
+    })
+    throw error
+  }
+}

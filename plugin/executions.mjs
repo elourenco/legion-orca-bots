@@ -3,6 +3,9 @@ import { simulate, classifyRoute, stages } from './routes.mjs'
 import { containsCredential } from './profiles.mjs'
 import { digest, requireState } from './store.mjs'
 import { expandCoverage, assertCoverage } from './coverage.mjs'
+import { repositoryTargets } from './targets.mjs'
+import { defaultHostLimit, executionCapacity } from './capacity.mjs'
+import { documentBody, documentPublication, planningStep, publishDocuments } from './documents.mjs'
 
 const completed = step => step.state === 'done'
 const terminal = ['done', 'cancelled']
@@ -15,7 +18,7 @@ export const safeText = (text, size = 4000) => {
   return text.trim()
 }
 
-export function strategy(domain, input) {
+export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const stage = input.stage
   const title = safeText(input.title, 160)
   const repos = input.repos
@@ -46,10 +49,16 @@ export function strategy(domain, input) {
     selected?.version >= 1 && selected.level >= level && (stage !== 'consulta' || selected.level === 0),
     'route'
   )
-  const capacity = Math.min(domain.settings.parallel, domain.settings.limits[selected.level])
-  const plan = simulate(selected, { ...facts, capacity, profiles: domain.profiles })
+  const reclassify = facts.gap && stage !== 'consulta'
+  const route = reclassify ? domain.routes.find(r => r.level === 0) : selected
+  const capacity = executionCapacity({
+    teamLimit: domain.settings.parallel,
+    hostLimit,
+    levelLimit: domain.settings.limits[route.level],
+    routeLimit: route.maxParallel,
+  })
+  const plan = simulate(selected, { ...facts, capacity: capacity.limit, profiles: domain.profiles })
   requireState(plan.valid, 'route')
-  const route = plan.reclassify ? domain.routes.find(r => r.level === 0) : selected
   const request = { ...facts, title, repos, routeId: route.id }
   for (const field of ['description', 'source', 'base', 'criteria', 'constraints', 'evidence']) {
     request[field] = safeText(input[field] ?? '')
@@ -82,13 +91,17 @@ export function strategy(domain, input) {
     plan.waves.splice(1, 0, ...waves)
   }
   requireState(!plan.nodes.some(n => n.access === 'write' && !domain.settings.write), 'permission')
-  const covered = expandCoverage(plan, repos, route.corrections || [])
+  const primary = domain.targets?.length
+    ? repositoryTargets(domain).find(target => target.primary && repos.includes(target.alias))?.alias || repos[0]
+    : undefined
+  const covered = expandCoverage(plan, repos, route.corrections || [], primary)
   return {
     request,
     level: plan.level,
     route: route.name,
     routeVersion: route.version,
     limit: plan.limit,
+    limitFactors: capacity.factors,
     reclassify: plan.reclassify,
     nodes: covered.nodes,
     waves: covered.waves,
@@ -113,6 +126,98 @@ export function dependencies(job, step) {
   return step.deps.map(id => job.nodes.find(n => n.id === id))
 }
 
+function decisionDocuments(job, step) {
+  if (!job.documents) return null
+  const pending = [...step.deps]
+  const visited = new Set()
+  while (pending.length) {
+    const id = pending.pop()
+    if (id === job.documentStep) return {
+      documentRevision: job.documents.revision,
+      documentHashes: Object.fromEntries(job.documents.documents.map(({ kind, hash }) => [kind, hash])),
+    }
+    if (visited.has(id)) continue
+    visited.add(id)
+    pending.push(...(job.nodes.find(node => node.id === id)?.deps ?? []))
+  }
+  return null
+}
+
+// Bind the immutable route and the owner Home to this particular question.
+// Runtime state, retries and later results are not part of the planning summary.
+export function approvalScope(job, decision) {
+  return digest(['local', 'owner', job.botId, job.chatId, job.start?.id, job.item, job.runId,
+    job.id, job.domainId, job.domainRevision, job.request, job.routeVersion, job.repositoryBindings,
+    job.nodes.map(({id,type,access,deps,repo,writes}) => [id,type,access,deps,repo,writes]),
+    decision.id, decision.stepId, decision.question, decision.plan, job.documents])
+}
+
+// Chat resolutions are useful for review, but their author is not proven.
+// The panel confirms resolved threads and explicitly waives the open ones.
+export function pendingReviews(store, job) {
+  if (!store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_comments'").get()) return []
+  return store.db.prepare(`SELECT c.id,c.kind,c.revision,c.resolved,e.origin FROM review_comments c
+    JOIN review_events e ON e.comment=c.id WHERE c.job=?
+    AND e.rowid=(SELECT max(rowid) FROM review_events WHERE comment=c.id) ORDER BY c.id`).all(job.id)
+}
+
+export function editScope(job, task, edits) {
+  return digest([job.approval, task.id, task.repo, task.workspace, task.workspaceProof, edits])
+}
+
+function checkApproval(store, job, decision, action) {
+  const current = store.domain(job.domainId)
+  requireState(current.revision === job.domainRevision && current.botId === job.botId && current.settings.write, 'revoked')
+  requireState(job.request.stage === 'entrega' && job.item?.uid && Number.isSafeInteger(job.item.number) &&
+    job.item.number > 0 && job.runId && job.chatId && job.start?.id && job.botId &&
+    decision && decision.scope === approvalScope(job, decision), 'binding')
+  const step = job.nodes.find(n => n.id === decision.stepId)
+  requireState(step, 'binding')
+  const docs = decisionDocuments(job, step)
+  requireState(step.type === 'approval' && step.label === decision.question && docs?.documentHashes.spec &&
+    docs.documentHashes.plan && docs.documentRevision === decision.documentRevision &&
+    digest(docs.documentHashes) === digest(decision.documentHashes), 'changed')
+  const key = {domainId:job.domainId, jobId:job.id, revision:docs.documentRevision}
+  const latestRevision = store.db.prepare('SELECT max(revision) AS revision FROM document_publications WHERE job=?').get(job.id)
+  requireState(latestRevision.revision === key.revision, 'changed')
+  requireState(digest(documentPublication(store,key)) === digest(job.documents), 'changed')
+  if (action) {
+    for (const kind of ['spec','plan']) documentBody(store,{...key,kind})
+    const reviews = pendingReviews(store,job)
+    if (reviews.length || action.reviewSnapshot !== undefined) {
+      requireState(action.reviewSnapshot === digest(reviews), 'reviews')
+    }
+    if (reviews.length) {
+      const open = reviews.filter(row => !row.resolved)
+      requireState(!open.length || action.waive === 'on', 'reviews')
+      decision.waived = open
+      decision.confirmedResolutions = reviews.filter(row => row.resolved)
+    }
+  } else {
+    // A comment added after consumption is feedback for a future review.
+    // It cannot retroactively rewrite a receipt or strand an active worker.
+    requireState(decision.state === 'approved' && decision.resolutionSource === 'panel', 'permission')
+  }
+}
+
+// Build the handoff outside the reservation transaction. Never persist bodies in the job.
+export function approvedDocuments(store, job) {
+  if (!job.approval) return
+  checkApproval(store, job, job.decisions.find(d => d.scope === job.approval))
+  const key = { domainId: job.domainId, jobId: job.id, revision: job.documents.revision }
+  return {
+    revision: key.revision,
+    spec: documentBody(store, { ...key, kind: 'spec' }),
+    plan: documentBody(store, { ...key, kind: 'plan' }),
+  }
+}
+
+export function checkWrite(store, job, step) {
+  if (step.access !== 'write') return
+  requireState(job.request.stage === 'entrega' && job.approval, 'permission')
+  checkApproval(store,job,job.decisions.find(d => d.scope === job.approval))
+}
+
 export function advance(job) {
   if (job.state === 'cancelling') {
     if (!job.nodes.some(activeStep)) {
@@ -125,6 +230,16 @@ export function advance(job) {
   for (const id of job.waves.flat()) {
     const step = job.nodes.find(n => n.id === id)
     if (step.state !== 'pending' || !dependencies(job, step).every(completed)) continue
+    if (job.managedDelivery && job.approval && !job.branchReady) {
+      if (!job.gate) event(job,'decision',step,'Confirme as branches antes de implementar.')
+      job.gate = 'branches'
+      continue
+    }
+    if (job.managedDelivery && step.type === 'finish' && job.publication?.phase !== 'done') {
+      if (!job.gate) event(job,'decision',step,'Revise os arquivos da entrega.')
+      job.gate = 'publication'
+      continue
+    }
     step.readyAt = Date.now()
     if (['start', 'finish'].includes(step.type)) {
       step.state = 'done'
@@ -132,7 +247,9 @@ export function advance(job) {
     }
     if (step.type === 'approval' || step.type === 'decision') {
       const plan = job.nodes.filter(n => n.result).map(n => ({ id: n.id, summary: n.result.summary }))
-      const scope = digest([job.domainId, job.domainRevision, job.request, job.routeVersion, plan])
+      const documents = decisionDocuments(job, step)
+      const scope = digest([job.domainId, job.domainRevision, job.request, job.routeVersion, plan,
+        ...(documents ? [documents] : [])])
       step.state = 'decision'
       job.decisions.push({
         id: randomUUID(),
@@ -142,7 +259,12 @@ export function advance(job) {
         plan,
         at: Date.now(),
         state: 'open',
+        ...documents,
       })
+      if (step.type === 'approval' && (documents || job.versionedPlanning)) {
+        const decision = job.decisions.at(-1)
+        decision.scope = approvalScope(job, decision)
+      }
       event(job, 'decision', step)
     } else step.state = 'ready'
   }
@@ -150,17 +272,18 @@ export function advance(job) {
     job.state = 'done'
     event(job, 'done')
   } else if (job.nodes.some(n => n.state === 'unknown')) job.state = 'unknown'
-  else if (job.decisions.some(d => d.state === 'open')) job.state = 'decision'
+  else if (job.gate || job.decisions.some(d => d.state === 'open')) job.state = 'decision'
   else if (job.nodes.some(n => ['failed', 'blocked', 'cancelled'].includes(n.state))) job.state = 'blocked'
   else job.state = job.runId ? 'running' : 'queued'
 }
 
-export function createExecution(store, input) {
+export function createExecution(store, input, { versionedPlanning = false, managedDelivery = false } = {}) {
   return store.once({ ...input, type: 'create' }, () => {
     const domain = store.domain(input.domainId)
     requireState(domain.revision === input.domainRevision, 'conflict')
     requireState(domain.botId, 'binding')
-    const plan = strategy(domain, input.demand)
+    const plan = strategy(domain, input.demand, store.hostLimit())
+    const bindings = domain.targets?.length ? repositoryTargets(domain) : null
     const job = {
       ...plan,
       id: randomUUID(),
@@ -175,9 +298,15 @@ export function createExecution(store, input) {
       messages: [],
       artifacts: [],
       runId: null,
-      item: null,
+      item: input.intake?.item ?? null,
+      ...(input.intake ? { intake: input.intake } : {}),
+      ...(managedDelivery && !plan.reclassify && plan.request.stage === "entrega" ? { managedDelivery: true } : {}),
+      ...(versionedPlanning ? { versionedPlanning: true } : {}),
       chatId: input.chatId || null,
       revision: '',
+      ...(bindings
+        ? { repositoryBindings: plan.request.repos.map(alias => bindings.find(target => target.alias === alias)) }
+        : {}),
       nodes: plan.nodes.map(n => ({ ...n, state: 'pending', attempts: [] })),
     }
     event(job, 'requested', null, job.request.title)
@@ -187,7 +316,7 @@ export function createExecution(store, input) {
   })
 }
 
-function invalidate(job, step) {
+export function invalidate(job, step) {
   const affected = new Set([step.id])
   for (const id of job.waves.flat()) {
     const node = job.nodes.find(n => n.id === id)
@@ -206,6 +335,15 @@ function invalidate(job, step) {
     delete node.readyAt
   }
   for (const d of job.decisions) if (d.state === 'open' && affected.has(d.stepId)) d.state = 'obsolete'
+  if (affected.has(job.documentStep)) {
+    delete job.documents
+    delete job.documentStep
+  }
+}
+
+export function publicationBusy(lock) {
+  if (!lock) return false
+  try { process.kill(lock.pid, 0); return true } catch (error) { return error.code !== 'ESRCH' }
 }
 
 export function userAction(store, action) {
@@ -215,7 +353,8 @@ export function userAction(store, action) {
     const domain = store.domain(job.domainId, job.domainRevision)
     const step = job.nodes.find(n => n.id === action.stepId)
     const note = safeText(action.note ?? '', 2000)
-    requireState(job.state !== 'cancelling', 'busy')
+    requireState(job.state !== 'cancelling' && !publicationBusy(job.publicationLock), 'busy')
+    if (job.publicationLock) delete job.publicationLock
     switch (action.type) {
       case 'pause':
         requireState(job.state !== 'paused', 'conflict')
@@ -238,9 +377,20 @@ export function userAction(store, action) {
           'conflict'
         )
         requireState(action.source === 'panel' && job.state !== 'paused', 'permission')
+        if (action.type === 'approve') {
+          if (step.type === 'approval') {
+            requireState(job.request.stage === 'entrega', 'permission')
+            checkApproval(store, job, decision, action)
+          } else if (decision.type === 'edits') {
+            checkWrite(store, job, step)
+            requireState(step.access === 'write' && latest(step)?.id === decision.attemptId &&
+              decision.parentScope === job.approval, 'changed')
+          }
+        }
         decision.state = action.type === 'approve' ? 'approved' : 'changes'
         decision.atResolution = Date.now()
         decision.note = note
+        if (decision.documentRevision) decision.resolutionSource = action.source
         if (decision.type === 'edits') {
           requireState(!step.attempts.at(-1).applying && (action.type === 'approve' || note), 'conflict')
           break
@@ -368,6 +518,7 @@ export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
       step.access !== 'write' || (profile.permissions.write && job.approval && snapshot.settings.write),
       'permission'
     )
+    checkWrite(store, job, step)
     requireState(!step.revisionFrom || job.revision, 'changed')
     const used = job.nodes
       .flatMap(n => n.attempts)
@@ -400,7 +551,7 @@ export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
       provider: profile.agente,
       profileId: profile.id,
     }
-    requireState(store.reserve(job, task.id, locks, current.settings.parallel), 'busy')
+    requireState(store.reserve(job, task.id, locks, current.settings.parallel), 'busySessions')
     step.state = 'starting'
     step.attempts.push(task)
     event(job, 'starting', step)
@@ -412,6 +563,10 @@ export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
 export function policyHash(profile, domain) {
   const { permissions, mcp, tools, github_toolsets, communication, memory } = profile
   const { workspace, repos, settings } = domain
+  const bindings = domain.targets?.length
+    ? repositoryTargets(domain).map(({ key, hostId, projectId, root, commonDir, alias, primary }) =>
+      [key, hostId, projectId, root, commonDir, alias, primary])
+    : null
   return digest([
     permissions,
     mcp,
@@ -424,6 +579,8 @@ export function policyHash(profile, domain) {
     settings.network,
     settings.write,
     settings.communication,
+    settings.strategy,
+    ...(bindings ? [bindings] : []),
   ])
 }
 
@@ -446,9 +603,12 @@ export function finishStep(store, job, step, report) {
         job.request.repos.every(name => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(report.targets[name])),
       'changed'
     )
-    job.revision = digest(
-      job.request.repos.map(name => [name, report.targets[name], job.repositoryRevisions?.[name]?.fingerprint])
-    )
+    const revisions = job.request.repos.map(name => [name, report.targets[name], job.repositoryRevisions?.[name]?.fingerprint])
+    if (job.repositoryBindings) {
+      requireState(job.repositoryBindings.every(target =>
+        job.repositoryRevisions?.[target.alias]?.common === target.commonDir), 'changed')
+      job.revision = digest([job.repositoryBindings, job.repositoryRevisions])
+    } else job.revision = digest(revisions)
     job.targets = Object.fromEntries(job.request.repos.map(name => [name, report.targets[name]]))
   }
   if (accepted && step.revisionFrom) {
@@ -456,13 +616,26 @@ export function finishStep(store, job, step, report) {
   }
   if (accepted && step.type === 'verify') {
     requireState(
-      report.ci === true &&
+      (job.managedDelivery ? report.ci !== false : report.ci === true) &&
         report.documentation === true &&
         job.nodes
           .filter(n => ['qa', 'review', 'design-review'].includes(n.type))
           .every(n => n.result?.revision === job.revision && n.result.outcome === 'passed'),
       'changed'
     )
+  }
+  if (report.documents !== undefined) requireState(planningStep(job, step), 'setup')
+  if (accepted && planningStep(job, step)) {
+    if (report.documents !== undefined) {
+      if (job.versionedPlanning && job.request.stage === 'entrega') requireState(report.documents?.spec, 'setup')
+      job.documents = publishDocuments(store, job, step, attempt, report.documents)
+      job.documentStep = step.id
+      attempt.documentRevision = job.documents.revision
+    } else {
+      // Existing clients can still finish legacy jobs with only a summary.
+      // An already versioned planning step cannot silently lose its revision.
+      requireState(!job.versionedPlanning && !step.attempts.some(entry => entry.documentRevision), 'setup')
+    }
   }
   const result = {
     summary,
@@ -483,7 +656,7 @@ export function finishStep(store, job, step, report) {
     })
   }
   const metrics = {}
-  for (const k of ['inputTokens', 'outputTokens', 'cacheTokens', 'toolCalls']) {
+  for (const k of ['inputTokens', 'outputTokens', 'cacheTokens', 'totalTokens', 'toolCalls']) {
     const n = report.usage?.[k] ?? (k === 'cacheTokens' ? report.usage?.cachedInputTokens : undefined)
     if (Number.isSafeInteger(n) && n >= 0) metrics[k] = n
   }

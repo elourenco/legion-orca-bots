@@ -22,6 +22,8 @@ FILES = (
     "docs/assets/legion-subagentes.svg", "skills/NOTICE.md", "scripts/sentry-leitura.mjs",
     "scripts/mcp-leitura.mjs", "scripts/researcher-leitura.mjs", "scripts/testar-painel.py",
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
+    "skills/legion-pull-request/assets/alteracao.md", "skills/legion-pull-request/assets/correcao.md",
+    "skills/legion-pull-request/scripts/templates.py",
     "skills/legion-orchestrator/rota.py", "skills/legion-orchestrator/diagnostico.md",
     "skills/legion-orchestrator/painel.md", "skills/legion-orchestrator/painel.py",
     "skills/legion-orchestrator/painel.html", "skills/legion-orchestrator/subagentes.md",
@@ -34,7 +36,7 @@ FILES = (
 def plugin_files(sha):
     files = [MANIFEST, "LICENSE", "docs/plugin.md"]
     # As versões anteriores ao README modular não têm esses guias.
-    guides = ("docs/equipe.md", "docs/orquestracao.md", "docs/publicacao.md",
+    guides = ("docs/compatibilidade.md", "docs/equipe.md", "docs/orquestracao.md", "docs/publicacao.md",
               "docs/painel.html", "docs/assets/painel.svg", "docs/subagentes.md", "docs/perfis.md",
               "docs/rotas.md", "docs/provedores.md", "docs/instalacao-dominio.md", "docs/mcp-app.md",
               "docs/politica-mcp.md", "docs/orca-isolado.md")
@@ -209,7 +211,7 @@ def validate(archive, folder, plugin_tag=None):
             raise ValueError("Estados de entrega incompletos no Planner.")
 
         developer, _ = check_profile("developer", "Developer", (
-            "legion-developer", "implement", "tdd", "developer-debugging", "verification-before-completion",
+            "legion-developer", "legion-pull-request", "implement", "tdd", "developer-debugging", "verification-before-completion",
             "figma-design-context", "frontend-design", "impeccable",
         ))
         writer, _ = check_profile("technical-writer", "Technical Writer", (

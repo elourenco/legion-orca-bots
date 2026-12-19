@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 /** Passe PLAYWRIGHT_MODULE e PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH para usar uma instalação local. */
 import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
@@ -13,15 +14,38 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
 const tmp = await mkdtemp(join(tmpdir(), 'legion-integrated-'))
 const folder = join(tmp, 'db'),
-  base = join(tmp, 'bots'),
+  base = join(tmp, '.orca', 'bots'),
   output = process.env.LEGION_PREVIEWS
 const bot = { id: 'demo-legion', name: 'Legion Atlas', agent: 'claude' }
+const chatId = randomUUID()
+const wakeRequest = randomUUID()
 const once = async (host, key, input) => host.get(key)(input, { signal: AbortSignal.timeout(10000) })
 const handlers = new Map(),
   errors = []
+const repos = ['a/api', 'b/api', 'c/web'].map((name, i) => ({
+  path: join(tmp, name), id: 'repo-' + i, kind: 'git', hostId: 'local',
+  name: name.split('/')[1], projectGroupId: i < 2 ? 'grupo-' + i : null,
+}))
+let persistedDrafts = null
+let occupied = true
+let failNextDraftWrite = false
+let sentNotices = 0
+let reviewPreview
 const orca = {
   panels: { handle: (key, fn) => handlers.set(key, fn) },
-  host: { call: async name => (name === 'storage.get' ? { value: null } : null) },
+  host: { call: async (name, input) => {
+    if (name === 'project.list') return { projects: repos }
+    if (name === 'storage.get') return { value: structuredClone(persistedDrafts) }
+    if (name === 'storage.set') {
+      if (failNextDraftWrite) {
+        failNextDraftWrite = false
+        return { ok: false }
+      }
+      persistedDrafts = structuredClone(input.value)
+      return { ok: true }
+    }
+    return null
+  } },
 }
 const app = registerHandlers(orca, {
   folder,
@@ -32,11 +56,37 @@ const app = registerHandlers(orca, {
     throw Error('Operação real proibida no teste.')
   },
   local: async args => {
+    if (args.join(' ') === 'bot item show 52') return {item:{number:52,uid:'fixture-interface-plan',
+      owner:{botId:bot.id},chat:{id:chatId},status:'in_progress'}}
+    if (args[0] === 'orchestration') {
+      const db = new Store(folder)
+      const job = db.jobs(db.list()[0].id)[0]
+      db.close()
+      return {run:{id:'demo', objective:'Legion '+job.id+' · '+job.request.title, coordinator_handle:chatId}}
+    }
+    if (args[0] === 'repo') return { repos }
+    if (args[0] === 'project') return { projects: repos.map(r => ({ id: r.id, sourceRepoIds: [r.id] })) }
     if (args[0] === 'mcp') return { servers: [{ name: 'GitHub' }] }
+    if (args.join(' ') === 'bot list') return { bots: [{ ...bot, paused: false, chats: { count: 1 } }] }
+    if (args.join(' ') === 'agent list') return { truncated: false, agents: [
+      { orcaSessionId: chatId, state: occupied ? 'working' : 'done' },
+    ] }
     if (args[0] === 'bot' && args[1] === 'chats')
-      return { chats: [{ id: 'orca_session_id:demo-chat', home: true }] }
-    if (args[0] === 'agent' && args[1] === 'send' && args[2] === 'orca_session_id:demo-chat')
-      return { accepted: true }
+      return { bot: bot.name, chats: [{ id: 'orca_session_id:' + chatId, home: true }] }
+    const address = 'orca_session_id:' + chatId
+    if (args[0] === 'agent' && args[1] === 'show' && args[2] === address)
+      return { kind: 'chat', orcaSessionId: chatId, places: [{ hostId: 'local', kind: 'chat', orcaSessionId: chatId }] }
+    if (args[0] === 'agent' && args[1] === 'read' && args[2] === address)
+      return { kind: 'chat', source: 'chat', orcaSessionId: chatId, limited: false, entries: [] }
+    if (args[0] === 'agent' && args[1] === 'wait' && args[2] === wakeRequest)
+      return { status: 'pending', requestId: wakeRequest, orcaSessionId: chatId }
+    if (args[0] === 'agent' && args[1] === 'send' && args[2] === address) {
+      sentNotices++
+      return { status: 'accepted', mutation: { requestId: wakeRequest }, receipt: {
+        v: 1, kind: 'chat', orcaSessionId: chatId, requestId: wakeRequest, delivery: 'admitted_queued',
+        chat: { sessionId: chatId, epoch: chatId, fence: 0, operationId: 'test', fingerprint: '0'.repeat(64), commandFingerprint: '0'.repeat(64) },
+      } }
+    }
     throw Error('Operação real proibida no teste.')
   },
 })
@@ -44,50 +94,57 @@ try {
   if (output) await mkdir(output, { recursive: true })
   await mkdir(join(base, 'atlas'), { recursive: true })
   await writeFile(join(base, 'atlas', 'bot.json'), JSON.stringify(bot))
-  const page = await browser.newPage({ viewport: { width: 410, height: 780 }, reducedMotion: 'reduce' })
-  page.setDefaultTimeout(5000)
-  page.on('pageerror', error => {
-    errors.push(error)
-    console.error(error.message)
-  })
-  page.on('console', m => {
-    if (m.type() === 'error') console.error(m.text())
-  })
-  await page.exposeFunction('invoke', async (key, input) => {
-    const result = await once(handlers, key, input)
-    if (!result.ok) console.error('RPC', key, result.error)
-    return result
-  })
-  await page.route('**/*', route => {
-    const file = new URL(route.request().url()).pathname.slice(1)
-    if (!/^[\w-]+\.(html|mjs|css)$/.test(file)) return route.abort()
-    return route.fulfill({
-      path: join(process.cwd(), 'plugin', file),
-      contentType: file.endsWith('mjs')
-        ? 'application/javascript'
-        : file.endsWith('css')
-          ? 'text/css'
-          : 'text/html',
+  async function configurePage(page) {
+    page.setDefaultTimeout(5000)
+    page.on('pageerror', error => {
+      errors.push(error)
+      console.error(error.message)
     })
-  })
-  await page.addInitScript(() => {
-    window.orca = {
-      plugin: { request: (name, input) => window.invoke(name, input) },
-      storage: {
-        get: async key => JSON.parse(localStorage.getItem(key) || 'null'),
-        set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)),
-      },
-      files: {
-        saveAs: async ({ data, suggestedName }) => {
-          const file = new TextDecoder().decode(data)
-          if (suggestedName.endsWith('.json')) JSON.parse(file)
-          window.saved = [...(window.saved || []), suggestedName]
-          return { status: 'saved' }
+    page.on('console', m => {
+      if (m.type() === 'error') console.error(m.text())
+    })
+    await page.exposeFunction('invoke', async (key, input) => {
+      if (key === 'approvalReviews' && reviewPreview) return { ok: true, data: reviewPreview }
+      const result = await once(handlers, key, input)
+      if (!result.ok) console.error('RPC', key, result.error)
+      return result
+    })
+    await page.route('**/*', route => {
+      const file = new URL(route.request().url()).pathname.slice(1)
+      if (!/^[\w-]+\.(html|mjs|css|png)$/.test(file)) return route.abort()
+      return route.fulfill({
+        path: join(process.cwd(), 'plugin', file),
+        contentType: file.endsWith('mjs')
+          ? 'application/javascript'
+          : file.endsWith('css')
+            ? 'text/css'
+            : file.endsWith('.png') ? 'image/png' : 'text/html',
+      })
+    })
+    await page.addInitScript(() => {
+      window.orca = {
+        plugin: {
+          request: (name, input) => window.invoke(name, input),
+          on: (key, fn) => window.addEventListener('plugin-' + key, e => fn(e.detail)),
         },
-      },
-    }
-    document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark'))
-  })
+        storage: {
+          get: async key => JSON.parse(localStorage.getItem(key) || 'null'),
+          set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)),
+        },
+        files: {
+          saveAs: async ({ data, suggestedName }) => {
+            const file = new TextDecoder().decode(data)
+            if (suggestedName.endsWith('.json')) JSON.parse(file)
+            window.saved = [...(window.saved || []), suggestedName]
+            return { status: 'saved' }
+          },
+        },
+      }
+      document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark'))
+    })
+  }
+  const page = await browser.newPage({ viewport: { width: 410, height: 780 }, reducedMotion: 'reduce' })
+  await configurePage(page)
   const loc = selector => page.locator(selector)
   const click = selector => loc(selector).click()
   const fill = (selector, text) => loc(selector).fill(text)
@@ -100,8 +157,109 @@ try {
     assert.ok(overflow <= 1, name + ' · overflow ' + overflow + ' px')
   }
   try {
+    for (const repo of repos) execFileSync('git', ['init', '-q', repo.path])
     await page.goto('http://localhost/index.html')
-    await loc('.lg-welcome').waitFor()
+    await loc('.lp-picker [data-mode=group]').waitFor()
+    assert.equal(await loc('[data-choice]:checked').count(), 0)
+    await click('[data-choice="group:grupo-0"]')
+    assert.equal(await loc('[data-choice]:checked').count(), 1)
+    await shot('grupo', 320)
+    await click('[data-mode=multi]')
+    for (const i of [0, 1]) {
+      await click('[data-section="' + i + '"] summary')
+      await click('[data-project="repo-' + i + '"]')
+    }
+    await shot('cruzada', 410)
+    await click('[data-mode=group]')
+    assert.equal(await loc('[data-choice="group:grupo-0"]').isChecked(), true)
+    await click('[data-mode=multi]')
+    assert.equal(await loc('[data-project]:checked').count(), 2)
+    await click('[data-action=review]')
+    await shot('revisao-projetos', 1100)
+    await click('[data-action=back]')
+    assert.equal(await loc('[data-project]:checked').count(), 2)
+    await click('[data-action=review]')
+    // A rename between review and confirmation must force a new review.
+    repos[0].name = 'api-renomeada'
+    await fill('[data-name]', 'Zeta')
+    await loc('[data-primary]').selectOption('repo-1')
+    await click('[data-action=confirm]')
+    await click('[data-st=inventory]')
+    await loc('[data-project]:checked').first().waitFor({ state: 'attached' })
+    assert.equal(await loc('[data-project]:checked').count(), 2)
+    await click('[data-action=review]')
+    await fill('[data-name]', 'Zeta')
+    await loc('[data-primary]').selectOption('repo-1')
+    await click('[data-action=confirm]')
+    await loc('[data-st-role=developer]').waitFor()
+    assert.equal(await loc('[data-st-role]').count(), 8)
+    assert.equal(await loc('.st-team input').count(), 0)
+    assert.equal((await once(handlers, 'overview', {})).data.domains.length, 0)
+    const second = await browser.newPage({ viewport: { width: 1100, height: 760 } })
+    await configurePage(second)
+    await second.goto('http://localhost/index.html')
+    const other = selector => second.locator(selector)
+    await other('#expanded').click()
+    assert.equal(await other('#expanded').getAttribute('aria-pressed'), 'true')
+    await other('[data-mode=multi]').click()
+    for (const i of [0, 1]) {
+      await other('[data-section="' + i + '"] summary').click()
+      await other('[data-project="repo-' + i + '"]').click()
+    }
+    await other('[data-action=review]').click()
+    await other('[data-name]').fill('Zeta')
+    await other('[data-primary]').selectOption('repo-1')
+    await other('[data-action=confirm]').click()
+    await other('[data-st-role=developer]').click()
+    await other('[data-st-field=modelo]').fill('edicao-de-outra-superficie')
+    await shot('equipe-escuro-320', 320)
+    await loc('[data-st-role=developer]').focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Developer')
+    await fill('[data-st-field=modelo]', 'modelo-ficticio-03')
+    assert.ok(await loc('[data-st-role=developer]').evaluate(button => button.classList.contains('st-dirty')))
+    assert.ok(await loc('[data-st=finish]').isDisabled())
+    await click('[data-st-tab=skills]')
+    await fill('[data-st-search]', 'legion-developer')
+    assert.equal(await loc('[data-st-option]:visible').count(), 1)
+    await click('[data-st-tab=mcp]')
+    assert.equal(await loc('[data-st-search]').count(), 1)
+    await click('[data-st-tab=model]')
+    failNextDraftWrite = true
+    await click('[data-st=save]')
+    await loc('[data-st-error]:visible').waitFor()
+    assert.equal(await loc('[data-st-field=modelo]').inputValue(), 'modelo-ficticio-03')
+    await click('[data-st=save]')
+    await loc('[data-st-role=developer].st-saved').waitFor()
+    assert.equal(await loc('[data-st-editor]').isVisible(), false)
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.stRole), 'developer')
+    await other('[data-st=save]').click()
+    await other('[data-st-error]:visible').waitFor()
+    assert.match(await other('[data-st-error]').innerText(), /outra sessão/)
+    assert.equal(await other('[data-st-field=modelo]').inputValue(), 'edicao-de-outra-superficie')
+    await second.close()
+    assert.equal((await once(handlers, 'overview', {})).data.domains.length, 0)
+    await click('[data-st=back]')
+    await click('[data-action=confirm]')
+    await loc('[data-st-role=developer].st-saved').waitFor()
+    await click('[data-st-role=developer]')
+    await click('[data-st=restore]')
+    assert.ok(await loc('[data-st-role=developer].st-dirty').isVisible())
+    await click('[data-st=cancel]')
+    await click('[data-st-role=developer]')
+    assert.equal(await loc('[data-st-field=modelo]').inputValue(), 'modelo-ficticio-03')
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await shot('equipe-editor-claro-ampliado', 1100)
+    await click('[data-st=cancel]')
+    await click('[data-st=finish]')
+    await loc('.legion-profiles').waitFor()
+    const created = (await once(handlers, 'overview', {})).data.domains[0]
+    const applied = (await once(handlers, 'domain', { domainId: created.id })).data
+    assert.equal(applied.profiles.find(profile => profile.id === 'developer').modelo, 'modelo-ficticio-03')
+    assert.equal(applied.targets[0].projectId, 'repo-1')
+    assert.equal(persistedDrafts.length, 0)
+    await click('[data-de-action=projects]')
+    await loc('.lp-picker [data-mode=group]').waitFor()
     await loc('#flow[data-state=ready]').waitFor()
     await shot('inicio')
     await click('[data-setup]')
@@ -112,15 +270,149 @@ try {
     await click('dialog button[type=submit]')
     await loc('.legion-profiles').waitFor()
     await shot('equipe')
+    const originalHome = process.env.HOME
+    try {
+      process.env.HOME = tmp
+      await loc('[name=de-pane]').selectOption('activation')
+      await loc('[data-de-action=activate]').waitFor()
+      await shot('ativar', 320)
+      assert.ok((await loc('.de-orbit > svg').boundingBox()).height > 100)
+      await click('[data-de-action=activate]')
+      await loc('.de-activation h2').filter({ hasText: 'Ativação pendente' }).waitFor()
+      await shot('pendente')
+      occupied = false
+      await click('[data-de-action=activate]')
+      await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor()
+      await shot('ativado', 320)
+      await writeFile(join(base, 'atlas', 'SOUL.md'), 'Edição manual')
+      await click('.de-details:has([data-de-action=activation-preview]) > summary')
+      await click('[data-de-action=activation-preview]')
+      await loc('.de-activation h2').filter({ hasText: 'Revisão necessária' }).waitFor()
+      await shot('conflito')
+      assert.equal(await loc('[data-de-action=activate]').count(), 0)
+    } finally {
+      process.env.HOME = originalHome
+    }
     await loc('[name=de-pane]').selectOption('routes')
     await loc('.route-graph').first().waitFor()
     await shot('rotas', 1100)
     await click('#settingsTab')
-    await loc('#landing').waitFor()
+    await loc('#parallel').waitFor()
+    assert.equal(await loc('#settingsTab').getAttribute('aria-label'), 'Configuração')
+    assert.equal(await loc('#parallel').inputValue(), '3')
+    for (const n of [0, 11, 1.5, 1, 3, 4, 10, 3]) {
+      await fill('#parallel', String(n))
+      const valid = Number.isInteger(n) && n >= 1 && n <= 10
+      assert.equal(await loc('#parallel').evaluate(input => input.checkValidity()), valid)
+      assert.equal(await loc('#impact').isVisible(), valid && n > 3)
+      assert.equal(await loc('#slots g').count(), valid ? n : 0)
+      if (n === 4) await shot('limite-4', 320)
+      if (n === 10) {
+        assert.match(await loc('#effective').textContent(), /3 em paralelo · limite do computador/)
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        assert.equal(await loc('#slots g').first().evaluate(g => getComputedStyle(g).animationName), 'none')
+        await shot('limite-10', 720)
+      }
+    }
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await shot('capacidade-claro', 360)
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await click('details:has(> #landing) > summary')
+    await loc('#landing [name=landing]').selectOption('decisions')
+    await click('#saveSettings')
+    await loc('#domainSettingsRoot .lg-feedback').getByText('Salvo · preferências', { exact: true }).waitFor()
+    await loc('#landing [name=landing]').selectOption('last')
+    await click('#more')
+    await click('details:has(> #hostPolicy) > summary')
+    await fill('[name=hostLimit]', '16')
+    await page.evaluate(() => {
+      const original = orca.plugin.request
+      window.writes = []
+      orca.plugin.request = async (name, input) => {
+        const result = await original(name, input)
+        if (['hostLimit', 'saveDomain'].includes(name)) {
+          window.writes.push([name, input.requestId])
+          if (name === 'saveDomain' && window.writes.length === 2) throw new Error('unknown')
+        }
+        return result
+      }
+    })
+    await click('#saveSettings')
+    await loc('#domainSettingsRoot .lg-feedback').getByText(/Salvo · preferências, computador.*Sem confirmação de equipe/).waitFor()
+    await click('#saveSettings')
+    await loc('#domainSettingsRoot .lg-feedback').getByText(/equipe · revisão/).waitFor()
+    const writes = await page.evaluate(() => window.writes)
+    assert.deepEqual(writes.map(w => w[0]), ['hostLimit', 'saveDomain', 'saveDomain'])
+    assert.equal(writes[1][1], writes[2][1])
+    await page.reload()
+    await click('#settingsTab')
+    await loc('#parallel').waitFor()
+    assert.equal(await loc('#parallel').inputValue(), '4')
+    assert.equal(await loc('[name=hostLimit]').inputValue(), '16')
+    await click('#less')
+    await click('#saveSettings')
+    await loc('#domainSettingsRoot .lg-feedback').getByText(/equipe · revisão/).waitFor()
+    await click('#panelPrefs summary')
     await loc('#interval').selectOption('60')
     await loc('#activity').selectOption('closed')
     await shot('configuracao')
     await click('#flowTab')
+    await loc('#lg-chat-entry-title').getByText('Inicie no chat do Legion', { exact: true }).waitFor()
+    await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
+    assert.equal(await loc('#lg-create').count(), 0)
+    await shot('06-aguardando-chat', 320)
+
+    // Model the records handed to the panel by the coordinator in the local SQLite fixture.
+    const store = new Store(folder)
+    const domain = store.domain(await loc('#domainPicker').inputValue())
+    const notifyFlow = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('plugin-changed')))
+    const chatTitle = 'Consultar a documentação do laboratório'
+    const { data: chat } = await once(handlers, 'start', {
+      domainId: domain.id, revision: domain.revision, requestId: randomUUID(),
+      demand: { stage: 'consulta', title: chatTitle, repos: [domain.repos[0]] },
+    })
+    const gap = 'Qual arquivo <README> devo consultar?'
+    inJob(store, domain.id, chat.id, row => {
+      row.intake = { kind: 'consulta', gaps: [gap] }
+    })
+    await notifyFlow()
+    const chatRow = loc('[data-act=open]').filter({ hasText: chatTitle })
+    await chatRow.waitFor()
+    assert.equal(await chatRow.count(), 1)
+    assert.equal(await loc('.lg-empty').count(), 0)
+    await chatRow.click()
+    await loc('[data-intake-kind]').getByText('Consulta pelo chat').waitFor()
+    await loc('[data-key=intake-gaps] li').getByText(gap, { exact: true }).waitFor()
+    await shot('06-triagem-chat', 410)
+    const activeChat = inJob(store, domain.id, chat.id, row => {
+      row.intake.gaps = []
+      row.runId = 'demo-consulta'
+      row.state = 'running'
+    })
+    const done = leadReport(store, domain.id, chat.id, {
+      stepId: activeChat.nodes.find(step => step.profileId === 'orchestrator').id,
+      requestId: randomUUID(),
+      version: activeChat.version,
+      outcome: 'passed',
+      summary: 'O arquivo README apresenta o projeto de laboratório.',
+    })
+    await notifyFlow()
+    await loc('.lg-title [data-status=done]').waitFor()
+    assert.match(await loc('.lg-title').innerText(), new RegExp('v' + done.version + '$'))
+    assert.equal(await loc('[data-key=intake-gaps]').count(), 0)
+    await click('[data-act=back]')
+    await click('[data-act=filter][data-value=closed]')
+    await chatRow.waitFor()
+    assert.equal(await chatRow.count(), 1)
+    await shot('06-historico-chat', 1100)
+    await click('[data-act=filter][data-value=all]')
+    await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
+    await page.setViewportSize({ width: 410, height: 760 })
+    await fill('#lg-query', 'busca anterior')
+    await loc('[data-act=filter][data-value=decisions]').first().click()
+    await loc('[data-act=filter][data-value=decisions][aria-pressed=true]').first().waitFor()
+    assert.equal(await loc('#lg-query').inputValue(), '')
+    await click('[data-act=filter][data-value=all]')
     await click('[data-act=create]')
     await fill('#lg-create [name=title]', 'Sincronização offline dos convites')
     await fill('[name=criteria]', 'Não duplicar convites após reconexão.')
@@ -132,12 +424,18 @@ try {
     await shot('simulacao')
     await click('[data-act=start]')
     await loc('.lg-title').waitFor()
-    const store = new Store(folder)
-    const [domain] = store.list()
+    await loc('#platformFeedback').getByText(/O Orca aceitou o aviso\. Aguarde a resposta do Legion\./).waitFor()
+    await click('[data-act=wake]')
+    await click('#lg-confirm [type=submit]')
+    await loc('#platformFeedback').getByText('O Orca aceitou o aviso. Aguarde a resposta do Legion.', { exact: true }).waitFor()
+    assert.equal(sentNotices, 1)
     const [job] = store.jobs(domain.id)
     const live = inJob(store, domain.id, job.id, row => {
+      row.start = {id:randomUUID()}
       row.runId = 'demo'
       row.state = 'running'
+      row.chatId = chatId
+      row.item = { number: 52, uid: 'fixture-interface-plan' }
     })
     leadReport(store, domain.id, job.id, {
       stepId: 'plano',
@@ -145,19 +443,232 @@ try {
       version: live.version,
       outcome: 'passed',
       summary: 'Persistir a fila localmente, usar uma chave por convite e validar a reconexão.',
+      documents: { spec: '# Convites', plan: '# Plano\n\nPersistir a fila localmente, usar uma chave por convite e validar a reconexão.' },
     })
     await click('#refresh')
     await loc('.lg-decision').waitFor()
     await shot('fluxo')
+    const reviewer = loc('.lg-role[data-value=reviewer]')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await reviewer.focus()
+    await page.keyboard.press('Enter')
+    const extra = loc('.lg-extra')
+    await extra.locator('.lg-role-title').waitFor()
+    assert.equal(await extra.locator('.lg-box .lg-box').count(), 0)
+    assert.equal(await extra.locator('dt').count(), 3)
+    const sliding = el => el.getAnimations().some(a => a.transitionProperty === 'grid-template-rows')
+    assert.ok(await extra.evaluate(sliding))
+    await extra.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+    await shot('revisor', 575)
+    await shot('revisor-estreito', 320)
+    await page.keyboard.press('Enter')
+    assert.ok(await extra.evaluate(sliding))
+    await extra.locator('h3').first().waitFor({ state: 'detached' })
+    assert.ok(await reviewer.evaluate(el => el === document.activeElement))
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({width:410,height:760})
+    const role = loc('.lg-role[data-value=developer]')
+    assert.equal(await role.locator('span').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+    await role.focus()
+    await page.keyboard.press('Enter')
+    await loc('[data-key=extra] h3').first().waitFor()
+    await page.evaluate(() => {
+      window.role = document.activeElement
+      window.scrollTo(0, 200)
+      window.topBefore = window.scrollY
+    })
+    const changed = inJob(store, domain.id, job.id, row => { row.messages.push({ state: 'sent', note: 'Teste' }) })
+    await page.evaluate(id => {
+      for (let sequence = 1; sequence <= 4; sequence++)
+        window.dispatchEvent(new CustomEvent('plugin-changed', {detail:{from:sequence-1,sequence,domains:[id]}}))
+    }, domain.id)
+    await loc('.lg-title').getByText(new RegExp('v' + changed.version + '$')).waitFor()
+    assert.ok(await page.evaluate(() => window.role === document.activeElement &&
+      window.role.isConnected && window.scrollY === window.topBefore))
+    await page.keyboard.press('Space')
+    assert.equal(await loc('[data-key=extra] h3').count(), 0)
+    assert.equal(await loc('#legacy:visible').count(), 0)
+    assert.equal(await loc('[data-value=history]').count(), 0)
+    assert.equal(await loc('.lg-ratio:is(button, [data-act], [tabindex])').count(), 0)
+    await click('.lg-ratio')
+    assert.equal(await loc('[data-act=view][data-value=monitor]').getAttribute('aria-pressed'), 'true')
+    await click('[data-act=view][data-value=activity]')
+    await loc('[data-act=view][data-value=activity][aria-pressed=true]').waitFor()
+    await page.emulateMedia({ reducedMotion:'no-preference' })
+    await loc('.lg-performance summary').first().click()
+    const events = loc('.lg-event')
+    const oldCount = await events.count()
+    assert.equal(await events.first().evaluate(el => el.getAnimations().length), 0)
+    await events.first().evaluate(el => { window.oldEvent = el })
+    const withEvent = inJob(store, domain.id, job.id, row => {
+      row.events.push({ seq: row.events.length + 1, kind: 'decision', at: Date.now(), message: 'Conferir a decisão de teste.' })
+    })
+    await click('#refresh')
+    await loc('.lg-title').getByText(new RegExp('v' + withEvent.version + '$')).waitFor()
+    assert.equal(await events.count(), oldCount + 1)
+    assert.ok(await events.first().evaluate(el => el.getAnimations().length > 0))
+    assert.ok(await events.nth(1).evaluate(el => el === window.oldEvent && !el.getAnimations().length))
+    assert.ok(await loc('.lg-performance').first().evaluate(el => el.open))
+    await page.emulateMedia({ reducedMotion:'reduce' })
+    await click('[data-act=view][data-value=monitor]')
+    const task = loc('.lg-task').first()
+    await task.click()
+    assert.equal(await task.getAttribute('aria-pressed'), 'true')
+    await task.click()
+    assert.equal(await task.getAttribute('aria-pressed'), 'false')
+    await click('[data-value=tokens]')
+    await loc('[data-key=extra]').getByText('Consumo observado').waitFor()
+    await click('[data-value=tokens]')
+    await click('[data-act=view][data-value=evidence]')
+    await loc('.lg-proof-empty').waitFor()
+    await shot('evidencias-vazio', 575)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const addEvidence = async (label, reference) => {
+      const next = inJob(store, domain.id, job.id, row => {
+        row.artifacts.push({ label, reference, at: Date.now(), revision: '', stepId: 'plano', attempt: row.nodes.find(n => n.id === 'plano').attempts[0].id })
+      })
+      await click('#refresh')
+      await loc('.lg-title').getByText(new RegExp('v' + next.version + '$')).waitFor()
+    }
+    await addEvidence('Plano de validação', '<img src=x> Conteúdo de teste')
+    const latestProof = loc('.lg-proof').first()
+    assert.ok(await latestProof.evaluate(el => el.getAnimations().length === 1))
+    assert.equal(await latestProof.locator('img').count(), 0)
+    await latestProof.evaluate(async el => {
+      await Promise.all(el.getAnimations().map(a => a.finished))
+      window.firstProof = el
+    })
+    await addEvidence('Critérios de aceite', 'Verificar a operação sem conexão.')
+    assert.ok(await latestProof.evaluate(el => el.getAnimations().length === 1))
+    assert.ok(await loc('.lg-proof').nth(1).evaluate(el => el === window.firstProof && !el.getAnimations().length))
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await addEvidence('Checklist', 'docs/validacao.md')
+    assert.equal(await latestProof.evaluate(el => el.getAnimations().length), 0)
+    await shot('evidencias', 320)
+    await page.setViewportSize({width:410,height:760})
+    await click('[data-act=view][data-value=summary]')
+    await loc('.lg-info summary').click()
+    await loc('.lg-info[open]').waitFor()
+    await click('.lg-scope summary')
+    await click('.lg-step[data-value=plano]')
+    const detail = loc('.lg-summary-row .lg-detail-step')
+    await detail.waitFor()
+    assert.equal(await detail.locator('h3, .lg-box').count(), 0)
+    assert.equal(await detail.locator('.lg-attempts').count(), 1)
+    await click('.lg-attempts summary')
+    assert.doesNotMatch(await detail.innerText(), /Entrada —/)
+    await shot('resumo', 575)
+    await shot('resumo-estreito', 320)
+    await click('.lg-step[data-value=plano]')
+    assert.equal(await detail.count(), 0)
+    await page.setViewportSize({width:410,height:760})
+    await click('[data-act=view][data-value=monitor]')
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await shot('fluxo-claro', 320)
+    await click('#expanded')
+    await shot('fluxo-ampliado', 1100)
+    await click('#expanded')
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await page.setViewportSize({width:410,height:760})
+    // A legacy observation can have usage without a provider total and a decision without a plan.
+    const legacy = inJob(store, domain.id, job.id, row => {
+      delete row.decisions[0].plan
+      for (const profileId of ['developer', 'qa-engineer']) {
+        const step = row.nodes.find(n => n.profileId === profileId)
+        step.state = 'running'
+        step.attempts.push({id: randomUUID(), profileId, start: Date.now(), state:'running',
+          provider: 'codex', metrics: {inputTokens: 0, outputTokens: 9}})
+      }
+    })
+    await click('#refresh')
+    await loc('.lg-title').getByText(new RegExp('v' + legacy.version + '$')).waitFor()
+    assert.match(await loc('.lg-readings [data-value=tokens]').innerText(), /Entrada\s*0\s+Saída\s*18/)
+    assert.equal(await loc('.lg-travel').count(), 2)
+    assert.equal(await loc('.lg-travel').first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    await page.emulateMedia({reducedMotion: 'no-preference'})
+    assert.equal(await loc('.lg-travel').first().evaluate(el => getComputedStyle(el).animationName), 'lg-travel')
+    await role.click()
+    assert.match(await loc('[data-key=extra]').innerText(), /Entrada 0 · Saída 9 · Cache — · Total —/)
+    const executing = loc('.lg-task[data-state=running]').first()
+    assert.equal(await loc('.lg-task[data-state=running]').count(), 2)
+    await executing.evaluate(el => {
+      window.linkMotion = document.querySelector('.lg-travel').getAnimations()[0]
+      window.stageMotion = el.getAnimations({ subtree: true }).find(a => a.animationName === 'lg-orbit')
+    })
+    assert.ok(await executing.evaluate(el => !!window.stageMotion))
+    assert.equal(await loc('.lg-bars [data-state=running]').count(), 2)
+    assert.equal(await loc('.lg-bars [data-state=running]').first().evaluate(el => getComputedStyle(el, '::after').animationName), 'lg-glint')
+    await shot('paralelo', 410)
+    await role.click()
+    assert.ok(await executing.evaluate(el => el.getAnimations({ subtree: true }).includes(window.stageMotion)))
+    assert.ok(await page.evaluate(() => window.linkMotion && document.querySelector('.lg-travel').getAnimations().includes(window.linkMotion)))
+    await click('[data-act=view][data-value=graph]')
+    const graphRoot = loc('[data-execution-graph]')
+    await graphRoot.locator('[data-graph-node="implementar"]').waitFor()
+    assert.equal(await graphRoot.locator('[data-edge=live]').count(), 2)
+    await graphRoot.locator('[data-graph-zoom=in]').click()
+    const savedZoom = await graphRoot.locator('output').textContent()
+    await graphRoot.locator('[data-graph-node="implementar"]').click()
+    const graphTop = await graphRoot.locator('.eg-viewport').evaluate(el => el.scrollTop)
+    const transition = inJob(store, domain.id, job.id, row => { row.nodes.find(n => n.id === 'implementar').state = 'done' })
+    await click('#refresh')
+    await loc('.lg-title').getByText(new RegExp('v' + transition.version + '$')).waitFor()
+    assert.equal(await graphRoot.locator('output').textContent(), savedZoom)
+    assert.equal(await graphRoot.locator('.eg-viewport').evaluate(el => el.scrollTop), graphTop)
+    assert.equal(await graphRoot.locator('[data-graph-node="implementar"]').getAttribute('aria-pressed'), 'true')
+    assert.equal(await graphRoot.locator('[data-edge=live]').count(), 1)
+    await graphRoot.locator('[data-graph-node="implementar"]').click()
+    await click('[data-act=view][data-value=monitor]')
+    await page.emulateMedia({reducedMotion: 'reduce'})
+    assert.equal(await executing.evaluate(el => getComputedStyle(el, '::after').animationName), 'none')
+    assert.equal(await loc('.lg-bars [data-state=running]').first().evaluate(el => getComputedStyle(el, '::after').animationName), 'none')
+    const restored = inJob(store, domain.id, job.id, row => {
+      row.nodes = changed.nodes
+      row.decisions = changed.decisions
+    })
+    await click('#refresh')
+    await loc('.lg-title').getByText(new RegExp('v' + restored.version + '$')).waitFor()
+    for (const [count, open] of [[0, 0], [4, 0], [1, 1], [3, 3], [4, 2]]) {
+      reviewPreview = count ? { count, open, snapshot: 'preview-only' } : undefined
+      await click('[data-act=approve]')
+      const form = loc('#lg-confirm')
+      await form.waitFor()
+      assert.equal(await form.locator('[name=notify]').count(), 0)
+      const waiver = form.locator('[name=waive]')
+      assert.equal(await waiver.count(), open ? 1 : 0)
+      assert.equal(await form.getByText(/Ao aprovar, você confirma a resolução/).count(), count > open ? 1 : 0)
+      if (open) {
+        const label = open === 1 ? 'Aprovar sem resolver 1 comentário aberto' : `Aprovar sem resolver ${open} comentários abertos`
+        assert.equal(await form.getByRole('checkbox', { name: label, exact: true }).count(), 1)
+        assert.equal(await waiver.isChecked(), false)
+        assert.equal(await waiver.evaluate(el => el.required && !el.validity.valid), true)
+      }
+      await shot(`aprovacao-${count}-total-${open}-abertos`, 410)
+      if (open) await waiver.check()
+      await click('#lg-confirm [data-act=dismiss]')
+      assert.equal(sentNotices, 1)
+      assert.deepEqual(store.job(domain.id, job.id), restored)
+    }
+    reviewPreview = undefined
     await click('[data-act=approve]')
     await click('#lg-confirm [type=submit]')
     await loc('.lg-decision').waitFor({ state: 'detached' })
     assert.ok(store.job(domain.id, job.id).approval)
+    assert.equal(sentNotices, 2)
+    await loc('#platformFeedback').getByText(/Ação registrada. O Orca aceitou o aviso/).waitFor()
     await click('[data-act=view][data-value=graph]')
     await loc('[data-execution-graph] [data-graph-node]:visible').first().waitFor()
     await loc('[data-execution-graph] [data-graph-node="implementar"]:visible').click()
     await loc('[data-inspection] h3').waitFor()
     await shot('grafo', 1100)
+    await click('[data-graph-zoom=in]:visible')
+    const zoom = await loc('[data-execution-graph] output').textContent()
+    const updated = inJob(store, domain.id, job.id, row => { row.messages.push({ state: 'sent', note: 'Grafo' }) })
+    await click('#refresh')
+    await loc('.lg-title').getByText(new RegExp('v' + updated.version + '$')).waitFor()
+    assert.equal(await loc('[data-execution-graph] output').textContent(), zoom)
+    await loc('[data-execution-graph] [data-graph-node="implementar"]:visible').click()
+    assert.equal(await loc('[data-inspection] h3').count(), 0)
     await click('[data-act=view][data-value=evidence]')
     await click('[data-act=markdown]')
     await click('[data-act=json]')
@@ -190,7 +701,7 @@ try {
     await loc('.lg-title [data-status=cancelled]').waitFor()
     await click('[data-act=back]')
     await click('[data-act=filter][data-value=closed]')
-    await loc('[data-act=open]').waitFor()
+    await loc(`[data-act=open][data-value="${job.id}"]`).waitFor()
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
     await shot('historico-claro', 360)
     for (const width of [260, 320, 390, 480, 720, 1024]) {
@@ -205,7 +716,7 @@ try {
     }
     assert.deepEqual(errors, [])
     store.close()
-    console.log('OK · criação, rotas, Fluxo, aprovação, grafo, retomada, memória, recuperação, histórico e temas')
+    console.log('OK · espera pelo chat, triagem, transição no Fluxo, histórico, criação avançada, aprovação, grafo, retomada, memória, recuperação e temas')
   } catch (error) {
     console.error((await loc('body').innerText()).slice(-1000))
     if (output) await page.screenshot({ path: join(output, 'legion-erro.png'), fullPage: true })

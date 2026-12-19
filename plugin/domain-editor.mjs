@@ -22,7 +22,8 @@ const domainErrors = new Map([
   ['skill', 'Não foi possível confirmar a skill. Confira o identificador e o conteúdo.'],
   ['secret', 'A gravação foi bloqueada porque o conteúdo contém uma credencial reconhecível.'],
   ['integrity', 'A leitura encontrou um arquivo incompatível. Revise os arquivos do cadastro antes de continuar.'],
-  ['bootstrap', 'Não foi possível ler a prévia do cadastro. Confira o vínculo e os arquivos locais do bot.'],
+  ['busy', 'O bot está ocupado ou há sessões sem confirmação. Aguarde a conclusão e confira novamente.'],
+  ['bootstrap', 'Ativação sem confirmação. Confira a prévia antes de retomar. Em caso de divergência, verifique o backup local.'],
   ['capacity', 'O conteúdo excedeu o limite de armazenamento ou de transferência do painel.'],
 ])
 const problem = error => domainErrors.get(error?.message) || errorMessage(error instanceof Error ? error : new Error())
@@ -119,7 +120,27 @@ function registrationHelp() {
     '</details>'
 }
 
-export function mountTeam(host, { domain, bots = [], domains = [], onChange, onSelect, onExpand } = {}) {
+function activationDiagram(done) {
+  const points = [[51,101],[369,101],[143,36],[277,36],[143,166],[277,166]]
+  const icons = [
+    'M5 7h14v12H5zM12 3v4M9 12v2m6-2v2',
+    'M3 20v-3q0-4 5-4h4q5 0 5 4v3M7 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M17 5q5 2 0 6m2 3q3 1 3 5',
+    'M6 3h9l4 4v14H6zM9 11h7m-7 4h5', 'M8 7l-5 5 5 5m8-10 5 5-5 5',
+    'M12 3l8 3v6q0 6-8 9-8-3-8-9V6zM9 12l2 2 4-4', 'M4 5h16v14H4zM7 9l3 3-3 3m6 0h4',
+  ]
+  const lines = points.map(([x,y]) => {
+    const d = 'M210 101 Q' + x + ' 101 ' + x + ' ' + y
+    return '<path d="' + d + '"/><path class="de-spark" pathLength="100" d="' + d + '"/>'
+  }).join('')
+  const nodes = points.map(([x,y],i) =>
+    '<g transform="translate(' + x + ' ' + y + ')"><circle r="22"/><path transform="translate(-12 -12)" d="' +
+    (done ? 'M4 12l5 5L20 6' : icons[i]) + '"/>' +
+    (i < 2 ? '<text y="42">' + (i ? 'Equipe' : 'Bot Orca') + '</text>' : '') + '</g>').join('')
+  return '<div class="de-orbit" aria-hidden="true"><svg viewBox="0 0 420 202"><g class="de-links">' +
+    lines + '</g>' + nodes + '</svg><img alt="" src="icone.png"></div>'
+}
+
+export function mountTeam(host, { domain, bots = [], domains = [], onChange, onSelect, onProjects, onExpand, getHostLimit, onVerified } = {}) {
   let current = domain
   let inventory = bots
   let roster = domains
@@ -138,6 +159,8 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
   let legacySelection = {}
   let legacyPreview
   let legacyDraftId = ''
+  let activationSequence = 0
+  let activationPhase = 0
   let activationPreview
   let archive
   let coverage
@@ -186,7 +209,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
       'Cadastro vinculado fora do inventário' : 'Domínio sem bot vinculado')
     header.innerHTML = '<div class="de-heading"><div><h1>' + (current ? esc(current.name) : 'Equipe') + '</h1>' +
       (binding ? '<p class="de-meta">' + esc(binding) + '</p>' : '') + '</div>' +
-      (current ? action('create', 'Novo domínio') : '') + '</div>' +
+      (onProjects ? action('projects', 'Selecionar projetos') : current ? action('create', 'Novo domínio') : '') + '</div>' +
       (selector ? '<div class="de-selector de-grid">' + selector + menu + '</div>' : menu)
   }
 
@@ -238,6 +261,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
       resetPanels()
     }
     if (changed || previous?.revision !== next?.revision) {
+      activationPhase = 0
       activationPreview = undefined
       archive = undefined
       legacyPreview = undefined
@@ -333,7 +357,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
   }
 
   function drawRoutes() {
-    if (!routes) routes = mountRoutes(panels.get('routes'), { domain: current, onExpand,
+    if (!routes) routes = mountRoutes(panels.get('routes'), { domain: current, onExpand, getHostLimit,
       onSave: routes => patchDomain({ routes }, { origin: 'routes' }) })
   }
 
@@ -377,11 +401,36 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
     const reviewed = hashPattern.test(preview?.hash) ? 'python3 legion.pyz --aplicar ' + preview.hash +
       (preview.requiresReplacements ?? []).map(path => ' --substituir ' + quote(path)).join('') +
       (preview.requiresRebind ? ' --reatribuir' : '') : ''
-    panel.innerHTML = '<div class="de-card"><h2>Ativar orquestrador</h2>' +
-      help(live ? 'Cadastro confirmado · ' + live.name + ' · ' + knownAgents.get(live.agent) :
-        'Atualize o inventário para reconfirmar o cadastro vinculado.') +
-      help('A prévia confere os arquivos no cadastro. A instalação requer o Orca fechado.') +
-      action('activation-preview', preview ? 'Atualizar prévia' : 'Conferir prévia', !preview, !live) +
+    const done = preview?.verified
+    const conflict = preview?.requiresRebind || preview?.requiresReplacements?.length
+    const title = done ? 'Orquestrador configurado' : conflict ? 'Revisão necessária' :
+      activationPhase === -1 || preview?.pending ? 'Ativação pendente' : 'Ative o orquestrador'
+    const steps = ['Conferir cadastro e vínculo', 'Aplicar perfil e skill com backup', 'Verificar os quatro arquivos']
+    const phase = activationPhase > 0 ? steps[activationPhase - 1] : done ? '4 arquivos conferidos' :
+      conflict ? 'Alterações preservadas' : preview?.pending || activationPhase === -1 ? 'Confira antes de retomar' :
+      live ? 'Bot local selecionado' : 'Cadastro indisponível'
+    panel.innerHTML = '<section class="de-activation"><h2>' + title + '</h2>' + activationDiagram(done) +
+      '<div class="de-phase" role="status">' + phase + '</div>' +
+      (activationPhase > 0 ? '<ol class="de-card de-steps">' + steps.map((label,i) =>
+        '<li class="' + (i + 1 === activationPhase ? 'current' : '') + '">' +
+        (i + 1 < activationPhase ? '✓' : i + 1) + ' · ' + label + '</li>').join('') + '</ol>' :
+      '<div class="de-card"><b>' + esc(live?.name ?? current.botName) + '</b>' +
+      help(live ? 'Bot local do Orca · ' + knownAgents.get(live.agent) : 'Atualize o inventário do Orca.') +
+      (done ? '<strong>Confira em uma nova conversa</strong>' +
+        help('Os arquivos e o vínculo foram verificados. Abra um novo chat para confirmar a identidade e a skill carregadas.') :
+        help(conflict ? 'O vínculo anterior ou as edições locais precisam de revisão no instalador offline.' :
+          preview?.coordinatorChanged ? 'O coordenador mudou de pasta. Reative para atualizar o caminho.' :
+          preview?.pending ? 'Retome com a mesma revisão. Em caso de divergência, confira o backup local.' :
+          'O Legion cria um backup e aplica a identidade e a skill. Conversas abertas mantêm o contexto atual.') +
+        '<details class="de-details"><summary>O que será alterado?</summary>' +
+        help('SOUL.md, legion-domain.json, SKILL.md e subagentes.md da skill legion-domain. Servidores MCP e outras skills são preservados.') +
+        '</details>') + '</div>' +
+      (done || conflict ? '' : action('activate', preview?.pending || activationPhase === -1 ?
+        'Retomar ativação' : 'Ativar orquestrador', true, !live)) +
+      (done ? '' : action('later', 'Ativar depois'))) + '</section>' +
+      '<details class="de-details de-card"' + (conflict || archive || (preview && !done) ? ' open' : '') +
+      '><summary>Prévia e instalador offline</summary>' +
+      action('activation-preview', preview ? 'Atualizar prévia' : 'Conferir prévia', false, !live) +
       (preview ? '<ul class="de-list">' + items + '</ul>' +
         (soul ? '<details class="de-details" open><summary>Comparar SOUL.md</summary>' +
           (compare(soul.beforeText, soul.afterText) || help('A comparação de conteúdo está disponível no pacote.')) +
@@ -393,7 +442,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
         (archive ? help('Depois de salvar, feche o Orca e execute o comando na pasta do arquivo.') +
           '<code class="de-code">python3 legion.pyz</code>' +
           (reviewed ? '<details class="de-details"><summary>Comando para esta prévia</summary>' +
-            '<code class="de-code">' + esc(reviewed) + '</code></details>' : '') : '') : '') + '</div>' +
+            '<code class="de-code">' + esc(reviewed) + '</code></details>' : '') : '') : '') + '</details>' +
       (safeText(command) ? '<details class="de-details de-card"><summary>Integração MCP opcional</summary>' +
         help('Use o comando no ambiente local do orquestrador caso queira exibir o acompanhamento no chat.') +
         '<code class="de-code" tabindex="0">' + esc(command) + '</code></details>' : '')
@@ -456,6 +505,25 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
     feedback()
     draw()
     const signal = scope.signal
+    if (pane === 'activation' && current.botId && !activationPhase) {
+      const snapshot = envelope()
+      const sequence = ++activationSequence
+      void request('bootstrapPreview', snapshot, signal).then(value => {
+        if (signal.aborted || sequence !== activationSequence || activePane !== pane ||
+            snapshot.revision !== current.revision) return
+        onVerified?.(current.id, value.verified ? current.revision : null)
+        activationPreview = value.verified || value.pending || value.coordinatorChanged ||
+          value.requiresRebind || value.requiresReplacements.length ? { revision: snapshot.revision, value } : undefined
+        drawActivation()
+      }).catch(error => {
+        if (!signal.aborted && sequence === activationSequence && activePane === pane) {
+          activationPreview = undefined
+          onVerified?.(current.id, null)
+          feedback(problem(error), true)
+          drawActivation()
+        }
+      })
+    }
     if (pane === 'migration') {
       void Promise.all([teamCatalog(), legacyDrafts ?? request('drafts', {}, signal)]).then(([, drafts]) => {
         if (signal.aborted) return
@@ -553,6 +621,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
     const control = event.target.closest('[data-de-action]')
     if (!control || control.disabled) return
     const { deAction } = control.dataset
+    if (deAction === 'projects') { onProjects(); return }
     if (deAction === 'create') { showCreate(); return }
     if (deAction === 'close') { dialog.close(); return }
     if (!current) return
@@ -600,6 +669,10 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
       case 'coverage': {
         const snapshot = current
         void scoped(async signal => {
+          if (snapshot.targets) {
+            const rows = await request('targetCoverage', { domainId: snapshot.id, revision: snapshot.revision }, signal)
+            return snapshot.repos.map((name, index) => [name, rows[index]])
+          }
           const results = []
           for (let start = 0; start < snapshot.repos.length; start += 130) {
             const names = snapshot.repos.slice(start, start + 130)
@@ -615,13 +688,41 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
         })
         return
       }
+      case 'later': selectPane('profiles'); feedback('Você pode voltar à aba Ativação quando quiser.'); return
+      case 'activate':
       case 'activation-preview': {
+        if (inFlight.has('activate') || inFlight.has('activation-preview')) return
+        activationSequence++
+        const activate = control.dataset.deAction === 'activate'
         const snapshot = envelope()
         activationPreview = undefined
+        onVerified?.(current.id, null)
         archive = undefined
-        void scoped(signal => request('bootstrapPreview', snapshot, signal), control, 'Conferindo arquivos…', preview => {
+        void scoped(async signal => {
+          const progress = phase => {
+            if (signal.aborted) return
+            activationPhase = phase
+            if (activePane === 'activation') drawActivation()
+          }
+          progress(1)
+          try {
+            const preview = await request('bootstrapPreview', snapshot, signal)
+            if (!activate || preview.verified || preview.requiresRebind || preview.requiresReplacements.length) return preview
+            progress(2)
+            await request('activateDomain', { ...snapshot, hash: preview.hash }, signal)
+            progress(3)
+            const receipt = await request('bootstrapPreview', snapshot, signal)
+            if (!receipt.verified) throw new Error('bootstrap')
+            return receipt
+          } catch (error) {
+            progress(-1)
+            throw error
+          }
+        }, control, '', preview => {
+          activationPhase = 0
           if (snapshot.revision !== current.revision) return feedback('A revisão mudou. Atualize a prévia.', true)
           activationPreview = { revision: snapshot.revision, value: preview }
+          onVerified?.(current.id, preview.verified ? current.revision : null)
           feedback()
           if (activePane === 'activation') drawActivation()
         })
@@ -681,6 +782,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
 
   draw()
   return {
+    showCreate,
     selectPane,
     update(next = {}) {
       if (disposed) return

@@ -172,6 +172,19 @@ export function chatSnapshot(job, domain) {
   })
 }
 
+export function implementationQuestion(binding) {
+  return {
+    binding,
+    title: 'Implementação',
+    question: 'Como você quer seguir com esta versão?',
+    options: [
+      { id: 'implement', label: 'Sim, implementar', description: 'Abrir a confirmação no painel Legion.' },
+      { id: 'changes', label: 'Pedir ajustes', description: 'Indicar o que precisa mudar na especificação ou no plano.' },
+      { id: 'defer', label: 'Agora não', description: 'Deixar a decisão pendente.' },
+    ],
+  }
+}
+
 export function render(input) {
   const data = validate(input)
   const { execution, steps, decisions, evidence, diagnostics, usage } = data
@@ -195,9 +208,24 @@ export function render(input) {
 const unavailable = { isError: true, content: [{ type: 'text', text: 'Dados indisponíveis. Consulte a execução no chat atual ou no painel Legion.' }] }
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const replyError = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } })
+const documentUri = 'ui://legion/documents.html'
+const documentResource = {name:'Documentos Legion', uri:documentUri, mimeType,
+  _meta:{ui:{csp:{},prefersBorder:false}}}
+const properties = {domainId:text(100,1),jobId:text(100,1),revision:{type:'integer',minimum:1}}
+function documentTool(open) {
+  const fields = open ? {...properties,kind:values(['spec','plan'])} : properties
+  return {
+    name:open ? 'legion_open_document' : 'legion_documents',
+    description:open ? 'Abrir o documento no painel Legion.' : 'Exibir o cartão da versão publicada de uma demanda Legion.',
+    inputSchema:{type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false},
+    annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},
+    _meta:open ? {ui:{visibility:['app']}} : {ui:{resourceUri:documentUri},'ui/resourceUri':documentUri}
+  }
+}
+const documentTools = [documentTool(false),documentTool(true)]
 let html
 
-export async function respond(request) {
+export async function respond(request, botId) {
   const { id, method, params } = request ?? {}
   if (!plain(request) || request.jsonrpc !== '2.0' || typeof method !== 'string' ||
     (id !== undefined && typeof id !== 'string' && !Number.isSafeInteger(id))) {
@@ -213,14 +241,28 @@ export async function respond(request) {
         serverInfo: { name: 'legion', version: '1.0.0' },
       })
     case 'ping': return reply({})
-    case 'tools/list': return reply({ tools: [tool] })
-    case 'resources/list': return reply({ resources: [resource] })
+    case 'tools/list': return reply({ tools: botId ? [tool,...documentTools] : [tool] })
+    case 'resources/list': return reply({ resources: botId ? [resource,documentResource] : [resource] })
     case 'resources/templates/list': return reply({ resourceTemplates: [] })
     case 'resources/read':
+      if (botId && params?.uri === documentUri) {
+        const text = await readFile(new URL('./document-card.html',import.meta.url),'utf8')
+        return reply({contents:[{...documentResource,text}]})
+      }
       if (params?.uri !== uri) return replyError(id, -32002, 'Unknown resource')
       html ??= await readFile(new URL('./chat.html', import.meta.url), 'utf8')
       return reply({ contents: [{ uri, mimeType, text: html, _meta: resourceMeta }] })
     case 'tools/call':
+      if (botId && documentTools.some(t => t.name === params?.name)) {
+        try {
+          const {documentCard} = await import('./document-navigation.mjs')
+          const open = params.name === documentTools[1].name
+          const data = await documentCard(botId,params.arguments,open)
+          const text = open ? 'Painel Legion' : data.title + ' · Versão ' + data.revision +
+            ' · Fluxo → entrega → Documentos → versão ' + data.revision
+          return reply({content:[{type:'text',text}],structuredContent:data})
+        } catch { return reply(unavailable) }
+      }
       if (params?.name !== tool.name) return replyError(id, -32602, 'Unknown tool')
       try { return reply(render(params.arguments)) }
       catch { return reply(unavailable) }
@@ -228,7 +270,7 @@ export async function respond(request) {
   }
 }
 
-export async function serveStdio(input = process.stdin, output = process.stdout) {
+export async function serveStdio(input = process.stdin, output = process.stdout, botId) {
   let buffer = Buffer.alloc(0)
   let overflow = false
   const send = async reply => {
@@ -249,7 +291,7 @@ export async function serveStdio(input = process.stdin, output = process.stdout)
         try { request = JSON.parse(buffer.toString('utf8')) }
         catch { await send(replyError(null, -32700, 'Parse error')) }
         if (request !== undefined) {
-          try { await send(await respond(request)) }
+          try { await send(await respond(request, botId)) }
           catch { await send(replyError(request?.id ?? null, -32603, 'Internal error')) }
         }
       }
@@ -262,6 +304,8 @@ export async function serveStdio(input = process.stdin, output = process.stdout)
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.length === 3 && process.argv[2] === '--stdio') await serveStdio()
+  else if (process.argv.length === 5 && process.argv[2] === '--stdio' && process.argv[3] === '--bot' &&
+    /^[a-f0-9-]{36}$/i.test(process.argv[4])) await serveStdio(process.stdin,process.stdout,process.argv[4])
   else {
     process.stderr.write('Uso: node plugin/chat.mjs --stdio\n')
     process.exitCode = 1

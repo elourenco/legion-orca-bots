@@ -2,11 +2,18 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdir, writeFile, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { permittedPath, readProjectText } from './launch-workspace.mjs'
+import { checkWorkspaceProof, permittedPath, readProjectText } from './launch-workspace.mjs'
 import { digest, requireState } from './store.mjs'
 
 const execute = promisify(execFile)
 const authorized = (paths, name) => paths.some(p => p === '.' || p === name || name.startsWith(p + '/'))
+
+export function gitReadEnvironment() {
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+    GIT_OPTIONAL_LOCKS: '0',
+  }
+}
 
 // Commit to the bytes eligible for the local tools. An ignored file or a
 // credential rejected at freeze cannot silently appear in a later review.
@@ -30,7 +37,7 @@ export async function reviewIndex(workspace, destination, paths = []) {
       timeout: 10000,
       encoding: 'buffer',
       maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      env: gitReadEnvironment(),
     }
   )
   const names = [...new Set(new TextDecoder('utf-8', { fatal: true }).decode(stdout).split('\0'))]
@@ -59,9 +66,11 @@ export async function reviewIndex(workspace, destination, paths = []) {
 
 export async function materializeReview(expected, permissions, destination) {
   requireState(expected?.reviewHash && permissions?.write === false, 'permission')
+  await checkWorkspaceProof(expected.workspace, expected.checkout)
   await mkdir(destination, { mode: 0o700 })
   requireState((await realpath(destination)) === destination, 'changed')
   const actual = await reviewIndex(expected.workspace, destination, permissions.paths)
   requireState(actual === expected.reviewHash, 'changed')
+  await checkWorkspaceProof(expected.workspace, expected.checkout)
   return destination
 }

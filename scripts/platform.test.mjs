@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { newProfile } from '../plugin/profiles.mjs'
+import { Store } from '../plugin/store.mjs'
+import { advance, claimStep, createExecution } from '../plugin/executions.mjs'
+import { inJob, leadReport } from '../plugin/runtime.mjs'
 import { registerHandlers } from '../plugin/worker.mjs'
 
-async function fixture(t) {
+async function fixture(t, local) {
   const folder = await mkdtemp(join(tmpdir(), 'legion-platform-test-'))
   const botsFolder = join(folder, 'bots')
   const workspace = join(folder, 'workspace')
@@ -64,6 +67,7 @@ async function fixture(t) {
       if (args.join(' ') === 'plugin list') return { plugins }
       if (args.join(' ') === 'mcp list') return { servers: [{ name: 'Local Fixture' }] }
       if (args.join(' ') === 'plugin open local.legion --panel legion') return {}
+      if (local) return local(args, bot)
       assert.fail('Unexpected CLI call ' + args.join(' '))
     },
   })
@@ -85,7 +89,7 @@ async function fixture(t) {
     pendingProjects = { started, released }
     return { requested, release }
   }
-  return { bot, old, botsFolder, workspace, ask, call, create, commands, cli, posts, deferProjectList,
+  return { bot, old, botsFolder, workspace, folder: join(folder, 'state'), ask, call, create, commands, cli, posts, deferProjectList,
     projects: value => { projects = value }, plugins: value => { plugins = value } }
 }
 
@@ -112,6 +116,81 @@ test('domínio, rascunho isolado, versões, restauração e idempotência do rec
   assert.equal(restored.revision, saved.revision + 1)
   assert.deepEqual(restored.draftProfiles, [])
   assert.equal(await ask('integrity'), true)
+})
+
+test('tetos de sessões são independentes, inteiros e idempotentes no escopo certo', async t => {
+  const { ask, call, create } = await fixture(t)
+  const original = await create('Capacidade')
+  assert.equal(original.settings.parallel, 3)
+  assert.equal((await ask('overview')).hostLimit, 3)
+  const save = (domain, parallel) => ({
+    domainId: domain.id, revision: domain.revision, requestId: randomUUID(),
+    patch: { settings: { ...domain.settings, parallel } },
+  })
+  for (const value of [0, 11, 1.5, '4']) {
+    assert.equal((await call('saveDomain', save(original, value))).error, 'setup')
+  }
+  let domain = original
+  for (const value of [1, 3, 4, 10]) {
+    const request = save(domain, value)
+    domain = await ask('saveDomain', request)
+    assert.equal(domain.settings.parallel, value)
+    assert.deepEqual(await ask('saveDomain', request), domain)
+  }
+  assert.equal((await ask('overview')).hostLimit, 3)
+  for (const value of [0, 17, 4.5, '16']) assert.equal((await call('hostLimit', { value })).error, 'setup')
+  const host = { value: 16, requestId: randomUUID() }
+  assert.equal(await ask('hostLimit', host), 16)
+  assert.equal(await ask('hostLimit', { value: 1, requestId: randomUUID() }), 1)
+  assert.equal(await ask('hostLimit', host), 16)
+  assert.equal((await call('hostLimit', { ...host, value: 4 })).error, 'conflict')
+  assert.equal((await ask('overview')).hostLimit, 1)
+
+  const demand = { title: 'Integração', stage: 'entrega', repos: ['repo'], integration: true, docs: true }
+  const plan = await ask('plan', { domainId: domain.id, revision: domain.revision, demand })
+  assert.equal(plan.limit, 1)
+  assert.deepEqual(plan.limitFactors, ['host'])
+  assert.ok(!plan.nodes.some(node => node.id === 'planejar-qa'))
+
+  const revisions = await ask('history', { domainId: domain.id })
+  const [restore10, restore3] = [revisions[0], revisions.find(row => row.revision === original.revision)]
+  for (const [selected, limit] of [[restore3, 3], [restore10, 10]]) {
+    const restore = {
+      domainId: domain.id, selected: selected.revision, revision: domain.revision,
+      hash: selected.hash, requestId: randomUUID(),
+    }
+    domain = await ask('restoreDomain', restore)
+    assert.equal(domain.settings.parallel, limit)
+    assert.deepEqual(await ask('restoreDomain', restore), domain)
+    assert.equal((await ask('overview')).hostLimit, 1)
+  }
+})
+
+test('overview conta reservas persistidas por equipe e no host', async t => {
+  const { ask, create, bot, folder } = await fixture(t)
+  const team = await create('Capacidade', { botId: bot.id, settings: { parallel: 10 } })
+  const other = await create('Outra equipe')
+  const store = new Store(folder)
+  t.after(() => store.close())
+  const { id } = createExecution(store, {
+    domainId: team.id, domainRevision: team.revision, requestId: randomUUID(),
+    demand: { title: 'Integração', stage: 'entrega', repos: ['repo'] },
+  })
+  const job = inJob(store, team.id, id, row => {
+    row.runId = 'fixture-run'
+    advance(row)
+  })
+  const held = claimStep(store, team.id, job.id, 'plano', ['/tmp/legion-overview'], job.version)
+  inJob(store, team.id, job.id, row => {
+    const step = row.nodes.find(node => node.id === held.step.id)
+    step.state = 'unknown'
+    step.attempts.at(-1).state = 'unknown'
+    row.state = 'unknown'
+  })
+  const overview = await ask('overview')
+  assert.equal(overview.hostSessionsInUse, 1)
+  assert.equal(overview.domains.find(item => item.id === team.id).sessionsInUse, 1)
+  assert.equal(overview.domains.find(item => item.id === other.id).sessionsInUse, 0)
 })
 
 test('navegação relê o workspace mesmo com atualização do status anterior em andamento', async t => {
@@ -153,7 +232,7 @@ test('memória usa confirmação por domínio, recusa credenciais e deduplica pr
 
 test('migração prende o hash à origem local e recusa symlinks, bots remotos e bootstrap sem vínculo', async t => {
   const { ask, call, create, old, botsFolder, workspace } = await fixture(t)
-  const domain = await create('Atlas')
+  const domain = await create('Atlas', { settings: { parallel: 10 } })
   const draft = { id: '', revision: 0, fields: { scope: 'single', grupo: 'Legado', workspace, ui: 'repo' },
     selection: { reviewer: old.id } }
   const savedDraft = await ask('saveDraft', draft)
@@ -178,6 +257,7 @@ test('migração prende o hash à origem local e recusa symlinks, bots remotos e
   const updatedPreview = await ask('previewLegacy', selected)
   const updated = await ask('importLegacy', { ...importRequest, hash: updatedPreview.hash })
   assert.equal(updated.profiles.find(profile => profile.id === 'reviewer').soul, '# Origem legada')
+  assert.equal(updated.settings.parallel, 10)
   assert.equal(await readFile(soul, 'utf8'), '# Origem legada')
 })
 
@@ -211,4 +291,268 @@ test('execuções não cruzam domínios e o status só abre a instalação local
   const delivery = await ask('deliveries', { domainId: domain.id })
   assert.equal(delivery.totals.paused, 1)
   assert.equal(delivery.totals.queued, 0)
+})
+
+async function wakeFixture(t, stage = 'consulta') {
+  const chatId = randomUUID(), requestId = randomUUID(), epoch = randomUUID()
+  const address = 'orca_session_id:' + chatId
+  const history = { kind: 'chat', source: 'chat', orcaSessionId: chatId, limited: false, entries: [] }
+  const shadowConversation = randomUUID()
+  const receipt = {
+    status: 'accepted', mutation: { requestId, replayed: false },
+    receipt: { v: 1, kind: 'chat', orcaSessionId: chatId, requestId, delivery: 'admitted_submitted', chat: {
+      sessionId: shadowConversation, epoch, operationId: '1797650965442-bd59c', fence: 2,
+      fingerprint: 'a'.repeat(64), commandFingerprint: 'b'.repeat(64),
+    } },
+  }
+  const live = {
+    chats: [{ id: 'chat:' + chatId, home: true, homeOf: 'owner', closed: false }],
+    session: { kind: 'chat', orcaSessionId: chatId, places: [{ kind: 'chat', orcaSessionId: address, hostId: 'local' }] },
+    nativeWait: { requestId, orcaSessionId: chatId, status: 'timed_out', stage: 'turn_running' },
+    item: { number: 41, uid: 'item-fixture', status: 'in_progress', chat: { id: 'chat:' + address, gone: false } },
+    run: { id: 'run-fixture', coordinator_handle: null },
+    send: async () => receipt,
+    beforeShow: async () => {},
+    history,
+  }
+  const f = await fixture(t, async (args, bot) => {
+    switch (args.slice(0, 2).join(' ')) {
+      case 'bot chats': return { bot: bot.name, chats: live.chats }
+      case 'bot item': return { item: live.item }
+      case 'orchestration run-show': return { run: live.run }
+      case 'agent show':
+        assert.equal(args[2], address)
+        await live.beforeShow()
+        return live.session
+      case 'agent send':
+        assert.equal(args[2], address)
+        return live.send(args)
+      case 'agent wait':
+        assert.deepEqual(args, ['agent', 'wait', requestId, '--timeout', '2'])
+        return live.nativeWait
+      case 'agent read':
+        assert.deepEqual(args, ['agent', 'read', address, '--limit', '32'])
+        return live.history
+      default: assert.fail('Unexpected local command ' + args.join(' '))
+    }
+  })
+  const domain = await f.create('Atlas', { botId: f.bot.id })
+  const db = new Store(f.folder)
+  t.after(() => db.close())
+  const job = await f.ask('start', { domainId: domain.id, revision: domain.revision, requestId: randomUUID(),
+    demand: { title: 'Conferir o escopo', stage, local:true, repos: ['repo'] } })
+  live.item.owner = { botId: f.bot.id }
+  live.run.objective = `Legion ${job.id} · Conferir o escopo`
+  const bind = () => inJob(db, domain.id, job.id, row => {
+    row.start = {id:randomUUID()}
+    row.chatId = address
+    row.item = { number: live.item.number, uid: live.item.uid }
+    row.runId = live.run.id
+  })
+  const input = { domainId: domain.id, jobId: job.id, version: job.version, confirmed: true }
+  return { ...f, live, input, job, domain, bind, requestId, receipt, db, address,
+    wakes: () => f.cli.filter(args => args[0] === 'agent' && args[1] === 'send') }
+}
+
+test('reaviso concorrente admite um envio e reconcilia a resposta sem persistir a transcrição', async t => {
+  const { ask, call, live, input, requestId, receipt, db, wakes } = await wakeFixture(t)
+  assert.equal((await call('notifyLead', { ...input, confirmed: false })).error, 'changed')
+  let release, started
+  const sending = new Promise(resolve => { started = resolve })
+  live.send = async () => {
+    await new Promise(resolve => { release = resolve; started() })
+    return receipt
+  }
+  const first = ask('notifyLead', input)
+  await sending
+  assert.equal((await ask('notifyLead', input)).status, 'unknown')
+  release()
+  assert.equal((await first).status, 'timed_out')
+  assert.equal(wakes().length, 1)
+  const [[, , , notice]] = wakes()
+  live.nativeWait = { ...live.nativeWait, status: 'done', outcome: 'success', turn: 'own' }
+  live.history.entries = [
+    { kind: 'message', role: 'user', text: notice },
+    { kind: 'message', role: 'assistant', text: 'Resposta de laboratório, fica somente no chat.' },
+  ]
+  assert.deepEqual(await ask('notifyLead', input), { status: 'answered', requestId, history: 'reply' })
+  const persisted = db.flag(`wake:${input.jobId}:${input.version}`)
+  assert.equal(persisted.receipt.requestId, requestId)
+  assert.equal(JSON.stringify(persisted).includes('Resposta de laboratório'), false)
+  assert.equal(wakes().length, 1)
+})
+
+test('recepção perdida repete apenas a requisição nativa original e /clear impede nova tentativa', async t => {
+  const { ask, live, receipt, requestId, input, wakes } = await wakeFixture(t)
+  live.nativeWait = { ...live.nativeWait, status: 'unproven', reason: 'admission_unknown' }
+  live.send = async args => {
+    if (args[4] === '--retry-request') return receipt
+    throw Object.assign(new Error('unknown'), { requestId })
+  }
+  const first = await ask('notifyLead', input)
+  assert.equal(first.status, 'unproven')
+  assert.equal(first.requestId, requestId)
+  assert.equal(wakes().length, 1)
+  assert.equal((await ask('notifyLead', input)).status, 'unproven')
+  assert.deepEqual(wakes()[1], [...wakes()[0], '--retry-request', requestId])
+  live.nativeWait = { ...live.nativeWait, status: 'fenced', reason: 'context_replaced' }
+  assert.equal((await ask('notifyLead', input)).status, 'fenced')
+  assert.equal((await ask('notifyLead', input)).status, 'fenced')
+  assert.equal(wakes().length, 2)
+})
+
+test('histórico truncado, resposta adjacente ambígua e envio sem requisição não viram confirmação', async t => {
+  const { ask, live, input, wakes } = await wakeFixture(t)
+  live.send = async () => { throw new Error('unknown') }
+  assert.equal((await ask('notifyLead', input)).status, 'unknown')
+  const [[, , , notice]] = wakes()
+  const entry = { kind: 'message', role: 'user', text: notice }
+  const response = { kind: 'message', role: 'assistant', text: 'A demanda está em análise.' }
+  live.history.entries = [entry, response]
+  live.history.limited = true
+  assert.deepEqual(await ask('notifyLead', input), { status: 'unknown', requestId: null, history: 'limited' })
+  live.history.limited = false
+  live.history.entries = [entry, response, entry]
+  assert.deepEqual(await ask('notifyLead', input), { status: 'unknown', requestId: null, history: 'ambiguous' })
+  live.history.entries = [entry, { kind: 'message', role: 'user', text: 'Outra demanda.' }, response]
+  assert.deepEqual(await ask('notifyLead', input), { status: 'reconciled', requestId: null, history: 'observed' })
+  assert.equal(wakes().length, 1)
+})
+
+test('reaviso rejeita host, Home, item, Run e revisão divergentes antes do envio', async t => {
+  const { ask, call, live, input, domain, bind, address, wakes } = await wakeFixture(t)
+  assert.equal((await call('notifyLead', { ...input, version: input.version + 1 })).error, 'changed')
+  live.session.places[0].hostId = 'remote'
+  assert.equal((await call('notifyLead', input)).error, 'binding')
+  live.session.places[0].hostId = 'local'
+  live.chats[0].homeOf = 'other'
+  assert.equal((await call('notifyLead', input)).error, 'binding')
+  live.chats[0].homeOf = 'owner'
+  input.version = bind().version
+  live.item.owner = { botId: 'other-bot' }
+  assert.equal((await call('notifyLead', input)).error, 'binding')
+  live.item.owner = { botId: domain.botId }
+  live.run.coordinator_handle = 'orca_session_id:' + randomUUID()
+  assert.equal((await call('notifyLead', input)).error, 'binding')
+  live.run.coordinator_handle = address
+  live.chats[0].home = false
+  assert.equal((await call('notifyLead', input)).error, 'binding')
+  live.chats[0].home = true
+  live.beforeShow = async () => {
+    live.beforeShow = async () => {}
+    await ask('saveDomain', { domainId: domain.id, revision: domain.revision, patch: { name: 'Revisado' }, requestId: randomUUID() })
+  }
+  assert.equal((await call('notifyLead', input)).error, 'changed')
+  assert.equal(wakes().length, 0)
+  assert.equal((await ask('notifyLead', input)).status, 'timed_out')
+  assert.equal(wakes().length, 1)
+})
+
+test('o painel valida Home, item e Run antes de aprovar e recupera recibo mesmo se o Home desaparecer', async t => {
+  const {live, db, input, bind, ask, call, wakes} = await wakeFixture(t,'entrega')
+  const job = bind()
+  leadReport(db,input.domainId,input.jobId,{version:job.version,stepId:'plano',outcome:'passed',
+    requestId:randomUUID(),summary:'Plano',documents:{spec:'Objetivo',plan:'Passos'}})
+  const current = db.job(input.domainId,input.jobId)
+  const decision = current.decisions.at(-1)
+  const action = {...input,version:current.version,stepId:decision.stepId,decisionId:decision.id,
+    type:'approve',scope:decision.scope,requestId:randomUUID()}
+  for (const [record,key,value] of [[live.chats[0],'homeOf','guest'],[live.session.places[0],'hostId','other'],
+    [live.item.owner,'botId',null],[live.item,'uid','other'],[live.run,'objective','outra demanda']]) {
+    const prior = record[key]
+    record[key] = value
+    assert.equal((await call('action',action)).error,'binding')
+    record[key] = prior
+  }
+  assert.equal((await call('action',{...action,source:'chat'})).error,'permission')
+  assert.equal(wakes().length, 0)
+  const reply = await ask('action',action)
+  assert.equal(reply.notice, 'accepted')
+  assert.equal(wakes().length, 1)
+  assert.match(wakes()[0][3], new RegExp('versão ' + reply.version + ','))
+  live.chats = []
+  assert.deepEqual(await ask('action',action),reply)
+  assert.equal((await call('action',{...action,note:'outro'})).error,'conflict')
+  assert.equal(wakes().length, 1)
+})
+
+test('ação confirmada grava antes de avisar e compartilha o recibo com o reaviso manual', async t => {
+  const { ask, input, db, wakes, live, receipt, requestId } = await wakeFixture(t)
+  let saved
+  live.send = async () => {
+    saved = db.job(input.domainId, input.jobId)
+    return receipt
+  }
+  const action = { ...input, type: 'pause', requestId: randomUUID() }
+  const result = await ask('action', action)
+  assert.equal(saved.state, 'paused')
+  assert.equal(saved.version, result.version)
+  assert.equal(result.notice, 'accepted')
+  assert.equal(wakes().length, 1)
+  const manual = await ask('notifyLead', { ...input, version: result.version })
+  assert.equal(manual.requestId, requestId)
+  assert.equal(manual.status, 'timed_out')
+  assert.equal(wakes().length, 1)
+  assert.deepEqual(db.job(input.domainId, input.jobId), saved)
+})
+
+test('falha de envio preserva a ação e a versão, sem nova mensagem no replay', async t => {
+  const { ask, input, db, live, wakes } = await wakeFixture(t)
+  live.send = async () => { throw new Error('timeout') }
+  const action = { ...input, type: 'pause', requestId: randomUUID() }
+  const result = await ask('action', action)
+  assert.equal(result.notice, 'unknown')
+  assert.equal(result.version, input.version + 1)
+  assert.deepEqual(await ask('action', action), result)
+  assert.equal((await ask('notifyLead', { ...input, version: result.version })).status, 'unknown')
+  assert.equal(wakes().length, 1)
+  assert.equal(db.job(input.domainId, input.jobId).version, result.version)
+})
+
+test('não avisa em ação sem confirmação, conflito ou entrega encerrada', async t => {
+  const { ask, call, input, wakes } = await wakeFixture(t)
+  const paused = await ask('action', { ...input, type: 'pause', confirmed: false, requestId: randomUUID() })
+  assert.equal(paused.notice, undefined)
+  assert.equal((await call('action', { ...input, type: 'resume', requestId: randomUUID() })).error, 'conflict')
+  const end = await ask('action', { ...input, version: paused.version, type: 'cancel', requestId: randomUUID() })
+  assert.equal(end.state, 'cancelled')
+  assert.equal(end.notice, undefined)
+  assert.equal((await call('notifyLead', { ...input, version: end.version })).error, 'changed')
+  assert.equal(wakes().length, 0)
+})
+
+test('Home indisponível após a gravação exige reaviso explícito e nunca refaz a ação', async t => {
+  const { ask, input, db, live, wakes } = await wakeFixture(t)
+  const chats = live.chats
+  live.chats = []
+  const action = { ...input, type: 'pause', requestId: randomUUID() }
+  const saved = await ask('action', action)
+  assert.equal(saved.notice, 'unknown')
+  live.chats = chats
+  assert.deepEqual(await ask('action', action), saved)
+  assert.equal(wakes().length, 0)
+  assert.equal((await ask('notifyLead', { ...input, version: saved.version })).status, 'timed_out')
+  assert.equal(wakes().length, 1)
+  assert.equal(db.job(input.domainId, input.jobId).version, saved.version)
+})
+
+test('reaviso manual em corrida com aviso automático não dispara outro envio', async t => {
+  const { ask, input, db, live, wakes, receipt } = await wakeFixture(t)
+  let started, release
+  const sending = new Promise(resolve => { started = resolve })
+  live.send = async () => {
+    await new Promise(resolve => { release = resolve; started() })
+    return receipt
+  }
+  const action = ask('action', { ...input, type: 'pause', requestId: randomUUID() })
+  await sending
+  const version = db.job(input.domainId, input.jobId).version
+  try {
+    assert.equal((await ask('notifyLead', { ...input, version })).status, 'unknown')
+    assert.equal(wakes().length, 1)
+  } finally {
+    release()
+  }
+  assert.equal((await action).notice, 'accepted')
+  assert.equal(wakes().length, 1)
 })

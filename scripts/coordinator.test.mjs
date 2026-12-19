@@ -1,10 +1,19 @@
+import { publicationCommand } from '../plugin/publication.mjs'
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { mkdtemp, mkdir, readFile, rm, realpath, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
 import { createExecution, userAction } from '../plugin/executions.mjs'
+import { resolveWorkspace } from '../plugin/runtime.mjs'
 import { Store } from '../plugin/store.mjs'
+import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
+import { documentBody, documentHistory } from '../plugin/documents.mjs'
 
 const sha = '0a'.repeat(20)
 const altSha = '1b'.repeat(20)
@@ -12,6 +21,22 @@ const option = (args, key) => args[args.indexOf(key) + 1]
 const task = (job, id) => job.nodes.find(step => step.id === id)
 const attempt = (job, id) => task(job, id).attempts.at(-1)
 const demand = patch => ({ title: 'Processar eventos', stage: 'entrega', repos: ['api'], ...patch })
+const exec = promisify(execFile)
+
+async function gitProject(t, id) {
+  const folder = await realpath(await mkdtemp(join(tmpdir(), 'legion-dual-root-')))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const path = join(folder, 'api')
+  const checkout = join(folder, 'branch isolada')
+  await mkdir(path)
+  const git = (...args) => exec('git', ['-C', path, '-c', 'core.hooksPath=/dev/null', ...args])
+  await git('init', '-q')
+  await writeFile(join(path, 'code.txt'), 'Original\n')
+  await git('add', 'code.txt')
+  await git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture')
+  await git('worktree', 'add', '-b', 'feature/fixture', checkout, 'HEAD')
+  return { project: { id, path, hostId: 'local', name: 'api' }, checkout }
+}
 
 async function fixture(t, configure) {
   const store = new Store(':memory:')
@@ -89,8 +114,13 @@ async function fixture(t, configure) {
   const perform = (id, operation, input) => coordinate(store, domain.id, id, operation, input, options)
   const fresh = id => store.job(domain.id, id)
   const create = (patch = {}) => perform('-', 'create', { demand: demand(patch), requestId: randomUUID() })
-  const begin = async (patch = {}) => {
+  const begin = async (patch = {}, {legacy = false} = {}) => {
     const { id } = await create(patch)
+    if (legacy) {
+      const old = fresh(id)
+      delete old.managedDelivery
+      store.put(old)
+    }
     await perform(id, 'bind', { number: item().number })
     return id
   }
@@ -105,6 +135,7 @@ async function fixture(t, configure) {
     const { row, dispatch } = identify(id, stepId, patch.status ?? 'completed')
     host.reports.set(row.contextDir, {
       taskId: dispatch.taskId, dispatchId: dispatch.id, summary: 'Evidência verificada',
+      ...(stepId === 'plano' ? { documents: { spec: '# Escopo', plan: '# Plano da fixture' } } : {}),
       usage: { inputTokens: 8, outputTokens: 1, toolCalls: 0 }, ...patch.report,
     })
     return perform(id, 'observe', {
@@ -117,7 +148,8 @@ async function fixture(t, configure) {
     return observe(id, stepId, patch)
   }
   const report = (id, stepId, patch = {}) => perform(id, 'report', {
-    stepId, version: fresh(id).version, requestId: randomUUID(), outcome: 'passed', summary: 'Conferido', ...patch,
+    stepId, version: fresh(id).version, requestId: randomUUID(), outcome: 'passed', summary: 'Conferido',
+    ...(stepId === 'plano' ? { documents: { spec: '# Escopo', plan: '# Plano da fixture' } } : {}), ...patch,
   })
   const action = (id, type, patch = {}) => userAction(store, {
     type, source: 'panel', jobId: id, domainId: domain.id, version: fresh(id).version,
@@ -127,13 +159,22 @@ async function fixture(t, configure) {
     const decision = fresh(id).decisions.at(-1)
     return action(id, 'approve', { stepId: decision.stepId, decisionId: decision.id, scope: decision.scope, ...patch })
   }
+  const publication = (id,action,payload={},overrides={}) => publicationCommand(store,
+    {domainId:domain.id,jobId:id,version:fresh(id).version,action,payload},overrides)
+  const prepare = async (id,paths={})=>{
+    assert.equal(fresh(id).gate,'branches')
+    await publication(id,'prepare',{}, {prepare:async j=>Object.fromEntries(await Promise.all(j.request.repos.map(async repo=>[repo,{
+      workspace:paths[repo]??'/tmp/worker-api',branch:'feature/fixture',base:'main',baseCommit:sha,
+      head:paths[repo]?(await exec('git',['-C',paths[repo],'rev-parse','HEAD'])).stdout.trim():sha
+    }])))})
+  }
   const throughFreeze = async (id, target = sha) => {
     host.revision=target
     await complete(id, 'implementar')
     await complete(id, 'impacto-docs')
     await complete(id, 'fixar-revisao', { input: { targets: { api: target } } })
   }
-  return { store, domain, host, options, perform, fresh, create, begin, start, observe, complete, report, action, approve, throughFreeze }
+  return { store, domain, host, options, perform, fresh, create, begin, start, observe, complete, report, action, approve, throughFreeze, publication, prepare }
 }
 
 test('consulta trivial fica com o Lead e investigação usa somente um Researcher em leitura', async t => {
@@ -153,9 +194,127 @@ test('consulta trivial fica com o Lead e investigação usa somente um Researche
   assert.equal(investigation.host.preparations.length, 1)
 })
 
-test('entrega aguarda decisão humana, encerra com QA e Reviewer independentes e verifica CI da mesma revisão', async t => {
+test('planejamento do especialista publica somente os documentos do resultado vinculado', async t => {
   const f = await fixture(t)
-  const id = await f.begin({ local: true })
+  const id = await f.begin({ stage: 'plano' })
+  await f.start(id, 'plano')
+  assert.equal(f.host.preparations.at(-1).planningDocument, true)
+  const identity = { domainId: f.domain.id, jobId: id }
+  const plan = '# Plano do especialista\n\n' + 'Medir duração do lote.\n'.repeat(3000)
+  const oldVersion = f.fresh(id).version
+  await assert.rejects(f.observe(id, 'plano', { input: { version: oldVersion - 1 },
+    report: { documents: { plan } } }), /conflict/)
+  assert.deepEqual(documentHistory(f.store, identity).publications, [])
+  const result = await f.observe(id, 'plano', {
+    input: { documents: { plan: '# Corpo distinto enviado pelo coordenador' } },
+    report: { documents: { plan } },
+  })
+  assert.equal(result.state, 'done')
+  assert.equal(result.documents.revision, 1)
+  assert.equal(documentBody(f.store, { ...identity, revision: 1, kind: 'plan' }), plan)
+  assert.equal(documentHistory(f.store, identity).publications.length, 1)
+})
+
+test('nova demanda pelo Home exige o plano integral no fechamento do Orchestrator', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ stage: 'plano', local: true })
+  const before = f.fresh(id)
+  await assert.rejects(f.report(id, 'plano', { documents: undefined }), /setup/)
+  assert.deepEqual(f.fresh(id), before)
+  const receipt = await f.report(id, 'plano')
+  assert.equal(receipt.documents.revision, 1)
+  assert.equal(f.fresh(id).state, 'done')
+})
+
+test('despacha raízes homônimas em worktrees separadas e exige QA e revisão nos dois checkouts congelados', async t => {
+  const [a, b] = await Promise.all([gitProject(t, 'project-a'), gitProject(t, 'project-b')])
+  const projects = [a.project, b.project]
+  const refs = await selectedRepositoryTargets(projects, { primaryProjectId: b.project.id })
+  const fields = targetDomainFields(refs)
+  const f = await fixture(t, domain => Object.assign(domain, fields))
+  Object.assign(f.options, { resolve: resolveWorkspace, revisions: undefined, loadTargets: async () => projects })
+  const [primary, other] = fields.repos
+  const id = await f.begin({ repos: [other, primary] })
+  const run = (stepId, workspace) => f.perform(id, 'start', { stepId, version: f.fresh(id).version, workspace })
+  const settle = (stepId, input) => f.observe(id, stepId, { input: { revision: f.fresh(id).revision, ...input } })
+  const aliasToCheckout = { [primary]: b.checkout, [other]: a.checkout }
+  const immutableSteps = f.fresh(id).nodes.filter(step => step.revisionFrom && step.repo)
+  assert.deepEqual(f.fresh(id).repositoryBindings.map(target => target.alias), [other, primary])
+  assert.equal(f.fresh(id).nodes.find(step => step.globalFreeze).repo, primary)
+
+  // A cached project ID pointing to a different root must not create a Task or terminal.
+  f.options.loadTargets = async () => [projects[0], { ...projects[1], path: a.project.path }]
+  await assert.rejects(run('plano'), /binding/)
+  assert.equal(f.host.preparations.length, 0)
+  assert.equal(f.host.calls.some(args => args[1] === 'task-create' || args[0] === 'terminal'), false)
+  f.options.loadTargets = async () => projects
+  await run('plano')
+  assert.equal(f.host.preparations.at(-1).workspace, b.project.path)
+  await settle('plano')
+  f.approve(id)
+  await f.prepare(id,aliasToCheckout)
+
+  const implementation = f.fresh(id).nodes.find(step => step.originId === 'implementar' && step.repo === other)
+  await assert.rejects(run(implementation.id, b.checkout), /binding/)
+  await assert.rejects(run(implementation.id, a.project.path), /permission/)
+  while (!f.fresh(id).revision) {
+    const step = f.fresh(id).nodes.find(node => node.state === 'ready')
+    assert.ok(step)
+    await run(step.id, step.access === 'write' ? aliasToCheckout[step.repo] : undefined)
+    await settle(step.id)
+  }
+  const frozen = f.fresh(id)
+  for (const step of immutableSteps) {
+    await run(step.id)
+    const active = f.host.preparations.at(-1)
+    assert.equal(active.workspace, aliasToCheckout[step.repo])
+    assert.equal(active.frozen.fingerprint, frozen.repositoryRevisions[step.repo].fingerprint)
+    assert.equal(active.profile.permissions.write, false)
+    await settle(step.id)
+  }
+  await f.report(id, 'verificar', { revision: frozen.revision, ci: true, documentation: true })
+  assert.equal(f.fresh(id).gate,'publication')
+  assert.equal(f.fresh(id).state,'decision')
+  const attempts = []
+  const ops = {
+    inspectRepo: async ({repo}) => ({tree:sha,head:sha,pending:['a.js'],files:[{path:'a.js',diff:'+x'}],
+      groups:[{paths:['a.js'],message:'Atualizar '+repo}],pr:{title:repo,summary:'Resumo',body:'Resumo',draft:true}}),
+    commitRepo: async () => ({tree:sha,head:altSha}),
+    pushRepo: async ({head}) => ({head}),
+    createPR: async ({repo,head},pr) => {
+      assert.equal(pr.title,repo)
+      attempts.push(repo)
+      if (attempts.length === 2) throw Error('publication-uncertain')
+      return {url:'https://github.com/example/test/pull/'+attempts.length,number:attempts.length,head}
+    },
+  }
+  const send = (action,payload)=>f.publication(id,action,payload,{ops,verify:async()=>{}})
+  await send('inspect')
+  const repos = f.fresh(id).publication.repos.map(({repo,groups,pr})=>({repo,groups,pr}))
+  for (const {repo} of repos) await send('seen',{repo,path:'a.js',seen:true})
+  await send('approve')
+  await assert.rejects(send('commit',{repos:repos.map(r=>({...r,groups:[]}))}),/changed/)
+  await send('commit',{repos})
+  await send('push')
+  repos[0].pr.body = 'Resumo atualizado e testes'
+  await send('draft',repos[0])
+  assert.equal(f.fresh(id).publication.repos[0].pr.body,repos[0].pr.body)
+  assert.equal(f.fresh(id).publication.repos[1].pr.body,'Resumo')
+  await assert.rejects(send('pr',{repos}),/publication-uncertain/)
+  const partial = f.fresh(id)
+  assert.equal(partial.state,'decision')
+  assert.equal(partial.publication.repos[0].receipt.number,1)
+  assert.equal(partial.publication.repos[1].receipt,undefined)
+  await send('pr',{repos:repos.slice(1)})
+  assert.deepEqual(attempts,[other,primary,primary])
+  assert.equal(f.fresh(id).state,'done')
+  assert.equal(f.fresh(id).publication.phase,'done')
+  await assert.rejects(send('pr',{repos}),/conflict/)
+})
+
+test('entrega legada aguarda decisão humana, encerra com QA e Reviewer independentes e verifica CI da mesma revisão', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true }, {legacy:true})
   await assert.rejects(f.start(id, 'implementar'), /conflict/)
   await f.report(id, 'plano')
   assert.equal(f.fresh(id).state, 'decision')
@@ -169,11 +328,21 @@ test('entrega aguarda decisão humana, encerra com QA e Reviewer independentes e
   assert.equal(task(base, 'revisao').state, 'ready')
   await f.start(id, 'aceite')
   await f.start(id, 'revisao')
+  for (const { task: prompt } of f.host.preparations) {
+    const payload = JSON.parse(prompt.split('--- DADOS ---\n')[1].split('\n--- FIM ---')[0])
+    assert.deepEqual(payload.approvedDocuments, { revision: 1, spec: '# Escopo', plan: '# Plano da fixture' })
+  }
   assert.equal(task(f.fresh(id), 'aceite').state, 'running')
   assert.equal(task(f.fresh(id), 'revisao').state, 'running')
   assert.notEqual(attempt(f.fresh(id), 'aceite').dispatchId, attempt(f.fresh(id), 'revisao').dispatchId)
   await assert.rejects(f.observe(id, 'revisao', { input: { revision: altSha } }), /changed/)
-  await f.observe(id, 'aceite', { input: { revision: base.revision } })
+  await f.observe(id, 'aceite', {
+    input: { revision: base.revision },
+    report: { usage: { inputTokens: 8, outputTokens: 1, cachedInputTokens: 4, totalTokens: 9, toolCalls: 0 } },
+  })
+  assert.deepEqual(attempt(f.fresh(id), 'aceite').metrics, {
+    inputTokens: 8, outputTokens: 1, cacheTokens: 4, totalTokens: 9, toolCalls: 0,
+  })
   assert.equal(task(f.fresh(id), 'verificar').state, 'pending')
   await f.observe(id, 'revisao', { input: { revision: base.revision } })
   await assert.rejects(f.report(id, 'verificar', { revision: base.revision, ci: false, documentation: true }), /changed/)
@@ -192,6 +361,7 @@ test('parecer negativo só permite correção após o par estabilizar e invalida
   const id = await f.begin({ local: true })
   await f.report(id, 'plano')
   f.approve(id)
+  await f.prepare(id)
   await f.throughFreeze(id)
   await f.start(id, 'aceite')
   await f.start(id, 'revisao')
@@ -276,6 +446,7 @@ test('perguntas entre especialistas respeitam concessão e limite; envio incerto
   const id = await f.begin({ local: true })
   await f.report(id, 'plano')
   f.approve(id)
+  await f.prepare(id)
   await f.throughFreeze(id)
   await f.start(id, 'aceite')
   await f.start(id, 'revisao')
@@ -303,7 +474,7 @@ test('perguntas entre especialistas respeitam concessão e limite; envio incerto
 test('revogar comunicação da origem invalida pergunta já enfileirada', async t => {
   const f=await fixture(t,d=>{d.profiles.find(p=>p.id==='qa-engineer').communication=['reviewer']})
   const id=await f.begin({local:true})
-  await f.report(id,'plano'); f.approve(id); await f.throughFreeze(id)
+  await f.report(id,'plano'); f.approve(id); await f.prepare(id); await f.throughFreeze(id)
   await f.start(id,'aceite'); await f.start(id,'revisao')
   const message=await f.perform(id,'ask',{fromStep:'aceite',stepId:'revisao',version:f.fresh(id).version,
     requestId:randomUUID(),note:'Confira o contrato.'})
@@ -317,7 +488,7 @@ test('revogar comunicação da origem invalida pergunta já enfileirada', async 
 test('parecer usa checkout fixado e mudança posterior impede aceitar seu resultado',async t=>{
   const f=await fixture(t)
   const id=await f.begin({local:true})
-  await f.report(id,'plano'); f.approve(id); await f.throughFreeze(id)
+  await f.report(id,'plano'); f.approve(id); await f.prepare(id); await f.throughFreeze(id)
   await assert.rejects(f.perform(id,'start',{stepId:'revisao',version:f.fresh(id).version,workspace:'/tmp/outro-checkout'}),/changed/)
   await f.perform(id,'start',{stepId:'revisao',version:f.fresh(id).version})
   assert.equal(attempt(f.fresh(id),'revisao').workspace,'/tmp/worker-api')
@@ -327,4 +498,196 @@ test('parecer usa checkout fixado e mudança posterior impede aceitar seu result
   f.host.revision=sha
   await f.observe(id,'revisao',{input:{revision:f.fresh(id).revision}})
   assert.equal(task(f.fresh(id),'revisao').state,'done')
+})
+
+test('Home recebe consulta, plano e entrega sem duplicar item, execução ou Run', async t => {
+  for (const stage of ['consulta', 'plano', 'entrega']) {
+    const f = await fixture(t)
+    const input = { number: 41, demand: { stage, title: 'Conferir Atlas' } }
+    const receive = () => f.perform('-', 'intake', input)
+    const attempts = await Promise.allSettled([receive(), receive()])
+    assert.ok(attempts.some(a => a.status === 'fulfilled'))
+    for (const a of attempts) if (a.status === 'rejected') assert.match(a.reason.message, /conflict/)
+    const job = await receive()
+    assert.equal(job.item.uid, 'item-fixture')
+    assert.equal(job.intake.kind, stage === 'plano' ? 'planejamento' : stage)
+    assert.deepEqual(job.request.repos, ['api'])
+    assert.equal(f.host.runs.size, 1)
+    assert.equal(f.host.dispatches.length, 0)
+    assert.equal(f.store.jobs(f.domain.id).length, 1)
+    assert.equal(f.fresh(job.id).version, job.version)
+    if (stage === 'consulta') {
+      await f.report(job.id, 'responder')
+      assert.equal((await receive()).state, 'done')
+      assert.equal(f.host.runs.size, 1)
+    }
+  }
+})
+
+test('triagem, Home lateral e identidade da Run impedem avanço indevido', async t => {
+  const f = await fixture(t)
+  assert.deepEqual((await f.perform('-', 'intake', { demand: { repos: ['fora'] } })).gaps,
+    ['etapa', 'objetivo', 'projetos'])
+  const input = { number: 41, demand: demand({ stage: 'consulta' }) }
+  f.host.home = false
+  await assert.rejects(f.perform('-', 'intake', input), /binding/)
+  await assert.rejects(f.create(), /binding/)
+  f.host.home = true
+  await assert.rejects(f.perform('-', 'intake', { ...input, number: 40 }), /binding/)
+  assert.equal(f.store.jobs(f.domain.id).length, 0)
+  const job = await f.perform('-', 'intake', input)
+  f.host.runs.get(job.runId).objective = 'Outra demanda'
+  await assert.rejects(f.report(job.id, 'responder'), /binding/)
+  assert.equal(f.fresh(job.id).version, job.version)
+})
+
+test('perda do recibo no intake preserva a reserva e exige reconciliação exata', async t => {
+  const f = await fixture(t)
+  f.host.failRun = true
+  const input = { number: 41, demand: demand({ stage: 'consulta' }) }
+  await assert.rejects(f.perform('-', 'intake', input), /unknown/)
+  const job = await f.perform('-', 'intake', input)
+  assert.equal(job.bindingReceipt, 'run-receipt')
+  assert.equal(job.state, 'unknown')
+  const [runId] = f.host.runs.keys()
+  await f.perform(job.id, 'recover', { runId })
+  assert.equal((await f.perform('-', 'intake', input)).runId, runId)
+  assert.equal(f.host.runs.size, 1)
+})
+
+test('sessão local normalizada exige exatamente um Home próprio e aberto', async () => {
+  const { ownChat } = await import('../plugin/runtime.mjs')
+  const id = randomUUID()
+  const current = { self: true, home: true, homeOf: 'owner', id }
+  const resolve = chats => ownChat(async args => args[1] === 'chats' ? { chats } : { botId: 'lead' },
+    { botId: 'lead', domainId: 'team', chatId: 'chat:' + id })
+  for (const key of [id, 'chat:' + id, 'orca_session_id:' + id.toUpperCase(), 'chat:orca_session_id:' + id]) {
+    assert.equal(await resolve([{ ...current, id: key }]), id)
+  }
+  for (const patch of [{ hostId: 'remote' }, { closed: true }, { homeOf: 'bot' }, { id: 'chat:chat:' + id }]) {
+    await assert.rejects(resolve([{ ...current, ...patch }]), /binding/)
+  }
+  await assert.rejects(resolve([current, current]), /binding/)
+})
+
+test('criação concorrente reserva uma vez sem persistir o texto do chat e reconcilia item sem reenvio', async t => {
+  for (const lost of [true, false]) {
+    const f = await fixture(t)
+    const original = f.options.call
+    let added = 0
+    let shortened = false
+    f.options.call = async args => {
+      if (args[0] === 'agent') return {
+        orcaSessionId: f.host.chatId, kind: 'chat', source: 'chat', limited: true,
+        entries: [{ kind: 'message', role: 'user', text: 'Texto particular da conversa', shortened }],
+      }
+      if (args[2] !== 'add') return original(args)
+      added++
+      if (lost) throw new Error('unknown')
+      return { item: { number: 41 } }
+    }
+    const input = { newItem: true, demand: demand({ stage: 'consulta' }) }
+    const receive = () => f.perform('-', 'intake', input)
+    await Promise.allSettled([receive(), receive()])
+    if (lost) await assert.rejects(receive(), /unknown/)
+    else assert.equal((await receive()).item.number, 41)
+    const job = await f.perform('-', 'intake', { number: 41, demand: input.demand })
+    assert.equal(added, 1)
+    assert.equal(f.host.runs.size, 1)
+    assert.doesNotMatch(JSON.stringify([job, f.store.db.prepare('SELECT * FROM flags').all()]), /Texto particular/)
+    shortened = true
+    await assert.rejects(receive(), /history/)
+  }
+})
+
+test('revisão documental exige o Home, a Run e a versão da execução', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ stage: 'plano', local: true })
+  await f.report(id, 'plano')
+  const read = revision => f.perform(id, 'review', { action: 'read', revision, kind: 'plan' })
+  assert.equal(await read(1), '# Plano da fixture')
+  await assert.rejects(read(2), /changed/)
+  await assert.rejects(f.perform(id, 'review', { action: 'approve', source: 'Sim' }), /setup/)
+  f.host.home = false
+  await assert.rejects(read(1), /binding/)
+  f.host.home = true
+  f.host.runs.clear()
+  await assert.rejects(read(1), /binding/)
+})
+
+test('o coordenador exige outra decisão para aplicar bytes e congela o resultado para QA e revisão', async t => {
+  const { project, checkout } = await gitProject(t, 'guest-search')
+  const f = await fixture(t, domain => { domain.workspace = join(project.path, '..') })
+  Object.assign(f.options, { resolve: resolveWorkspace, revisions: undefined })
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id,{api:checkout})
+  const start = stepId => f.perform(id, 'start', { stepId, version: f.fresh(id).version, workspace: checkout })
+  await start('implementar')
+  const edit = { path: 'search.mjs', beforeHash: null, content: 'export const matches = (a, b) => a === b\n' }
+  const result = { report: { outcome: 'succeeded', proposedEdits: [edit] } }
+  await f.observe(id, 'implementar', result)
+  const proposal = f.fresh(id).decisions.at(-1)
+  assert.equal(proposal.type, 'edits')
+  assert.equal(proposal.state, 'open')
+  await assert.rejects(f.observe(id, 'implementar', result), /busy/)
+  await assert.rejects(readFile(join(checkout, edit.path)), { code: 'ENOENT' })
+  f.approve(id)
+  await f.observe(id, 'implementar', result)
+  const applied = attempt(f.fresh(id), 'implementar')
+  t.after(() => rm(applied.recoveryDir, { recursive: true, force: true }))
+  assert.equal(await readFile(join(checkout, edit.path), 'utf8'), edit.content)
+  await assert.rejects(readFile(join(project.path, edit.path)), { code: 'ENOENT' })
+  await assert.rejects(f.observe(id, 'implementar', result), /conflict/)
+  for (const step of ['impacto-docs', 'fixar-revisao']) {
+    await start(step)
+    await f.observe(id, step)
+  }
+  const { revision, repositoryRevisions } = f.fresh(id)
+  assert.ok(revision)
+  for (const step of ['aceite', 'revisao']) {
+    await start(step)
+    assert.equal(f.host.preparations.at(-1).frozen.fingerprint, repositoryRevisions.api.fingerprint)
+  }
+  for (const step of ['aceite', 'revisao']) await f.observe(id, step, { input: { revision } })
+  await f.report(id, 'verificar', { revision, documentation: true, ci: true })
+  assert.equal(f.fresh(id).gate, 'publication')
+  assert.equal(f.fresh(id).state, 'decision')
+})
+
+test('entrega gerenciada exige branches e revisão humana da versão atual antes de publicar', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({local:true})
+  await f.report(id,'plano')
+  f.approve(id)
+  await assert.rejects(f.start(id,'implementar'),/conflict/)
+  await f.prepare(id)
+  const file = {repo:'api',path:'src/app.ts'}
+  const ops = {inspectRepo: async () => ({head:sha,tree:sha,files:[{path:file.path,diff:'+x'}]})}
+  const send = (action,payload)=>f.publication(id,action,payload,{ops,verify:async j=>assert.ok(j.revision)})
+  async function round(hash) {
+    await f.throughFreeze(id,hash)
+    const {revision} = f.fresh(id)
+    for (const step of ['aceite','revisao']) await f.complete(id,step,{input:{revision}})
+    await f.report(id,'verificar',{revision,ci:true,documentation:true})
+    assert.equal(f.fresh(id).gate,'publication')
+    await send('inspect')
+    assert.equal(f.fresh(id).publication.seen.length,0)
+    await assert.rejects(send('approve'),/reviews/)
+    await send('seen',{...file,seen:true})
+  }
+  await round(sha)
+  await send('comment',{...file,line:1,text:'Ajustar limite'})
+  await send('adjust',{note:'Rever o limite'})
+  assert.equal(f.fresh(id).revision,'')
+  assert.equal(f.fresh(id).reviewRounds[0].comments[0].text,'Ajustar limite')
+  await round(altSha)
+  await send('seen',{...file,seen:false})
+  await assert.rejects(send('approve'),/reviews/)
+  await send('seen',{...file,seen:true})
+  await assert.rejects(f.publication(id,'approve',{}, {verify:async()=>{throw Error('changed')}}),/changed/)
+  await send('approve')
+  assert.equal(f.fresh(id).publication.phase,'commit')
+  await assert.rejects(send('push'),/permission/)
 })

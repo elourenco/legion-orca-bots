@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { contextualProfile } from './profiles.mjs'
 import { canonicalWorkspacePath } from './workspace.mjs'
 
 const key = 'team-drafts-v1'
@@ -44,7 +45,12 @@ function checkList(list) {
   }
   const ids = new Set()
   for (const draft of list) {
-    validate(draft)
+    if (draft?.type === 'contextual-team') {
+      if (!/^[a-f0-9]{64}$/.test(draft.id) || !Number.isSafeInteger(draft.revision) ||
+          draft.revision < 1 || !record(draft.profiles) || Object.keys(draft.profiles).length > 64) {
+        throw new Error('setup')
+      }
+    } else validate(draft)
     if (!draft.id || ids.has(draft.id)) throw new Error('conflict')
     ids.add(draft.id)
   }
@@ -62,7 +68,7 @@ export function registerDrafts(orca, handle) {
 
   async function currentDrafts() {
     await writes
-    return read()
+    return (await read()).filter(row => !row.type)
   }
   async function write(value, signal) {
     signal?.throwIfAborted()
@@ -97,7 +103,7 @@ export function registerDrafts(orca, handle) {
       const team = teamKey(draft.fields)
       // Old aliases can coexist until their owners resolve them by ID.
       if ((!existing || teamKey(existing.fields) !== team) &&
-          list.some(row => teamKey(row.fields) === team)) throw new Error('conflict')
+          list.some(row => !row.type && teamKey(row.fields) === team)) throw new Error('conflict')
 
       const saved = { ...draft, id: draft.id || randomUUID(), revision: draft.revision + 1 }
       const value = list.slice()
@@ -123,6 +129,25 @@ export function registerDrafts(orca, handle) {
       await write(value, signal)
       return { deleted: true }
     })
+  })
+  currentDrafts.selection = (id, signal, operation) => changeDrafts(signal, async list => {
+    const index = list.findIndex(row => row.id === id)
+    const current = list[index] ?? { type: 'contextual-team', id, revision: 0, profiles: {} }
+    async function saveProfile(revision, base, values) {
+      contextualProfile(base, values)
+      if (current.revision === revision + 1 && isDeepStrictEqual(current.profiles[base.id], values)) return current
+      if (current.revision !== revision) throw new Error('conflict')
+      const saved = { ...current, revision: revision + 1, profiles: { ...current.profiles, [base.id]: values } }
+      const next = list.slice()
+      next[index < 0 ? list.length : index] = saved
+      checkList(next)
+      await write(next, signal)
+      return saved
+    }
+    async function consume() {
+      if (index >= 0) await write(list.filter(row => row.id !== id), signal)
+    }
+    return operation(current, saveProfile, consume)
   })
   return currentDrafts
 }

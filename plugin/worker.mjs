@@ -7,9 +7,9 @@ import { root, registry, listItems, detail, pack } from './orca.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
-const exposed = new Set(['python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'setup',
+const exposed = new Set(['branch','provider','publication-commit-hooks','publication-uncertain','publication-conflict','migrationBusy', 'target', 'partial', 'python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'busySessions', 'setup',
   'conflict', 'capacity', 'permission', 'integrity', 'unknown', 'binding', 'profile', 'skill', 'route', 'secret',
-  'budget', 'limit', 'revoked', 'storage', 'bootstrap'])
+  'reviews', 'budget', 'limit', 'revoked', 'storage', 'bootstrap'])
 
 export function bindingsFor(roles, bots, selection) {
   const bindings = {}
@@ -69,6 +69,7 @@ export function registerHandlers(orca, { base, read, folder, local } = {}) {
     })
   }
 
+  handle('cancelTransfer', ({token}) => transfers.delete(token))
   handle('readChunk',({token,index})=>{
     const row = transfers.get(token)
     if (!row?.output || !Number.isSafeInteger(index) || index<0 || index*65536>=row.output.length) throw new Error('expired')
@@ -78,7 +79,7 @@ export function registerHandlers(orca, { base, read, folder, local } = {}) {
   })
   handle('writeChunk',({token,method,index,text,complete})=>{
     if (!Number.isSafeInteger(index) || index<0 || typeof text!=='string' || text.length>65536 ||
-        !['saveDomain','createDomain','importLegacy','start','plan','profileDiagnosis'].includes(method)) throw new Error('capacity')
+        !['saveDomain','createDomain','importLegacy','start','plan','profileDiagnosis','publication'].includes(method)) throw new Error('capacity')
     const id = index===0 ? reserve({method,index:0,text:''}) : token
     const row = transfers.get(id)
     if (row?.method!==method || row.complete || row.index!==index) throw new Error('expired')
@@ -171,6 +172,6 @@ export function registerHandlers(orca, { base, read, folder, local } = {}) {
     }
     return slice.toString('base64')
   })
-  return platform(orca, {handle,localBot,base,folder,download:offer,read:local,
+  return platform(orca, {handle,localBot,base,folder, draftSelection: drafts.selection,download:offer,read:local,
     inventory:async signal => registry((await reference).bots,{base,read,signal})})
 }

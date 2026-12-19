@@ -1,3 +1,4 @@
+import { executionGraph } from './execution-graph.mjs'
 import { esc } from './ui.mjs'
 import { conditionFields, defaultRoutes, nodeTypes, simulate, validateRoute } from './routes.mjs'
 
@@ -45,6 +46,7 @@ function graphWaves(nodes, provided) {
 
 export function renderGraph(host, { nodes = [], waves, onSelect, selectedId, label = 'Grafo da rota' } = {}) {
   const groups = graphWaves(nodes, waves)
+  if (nodes.length && host.hasAttribute("data-execution-graph")) return executionGraph(host, groups, selectedId, onSelect)
   const cardWidth = 184
   const cardHeight = 72
   const spacingX = 42
@@ -138,7 +140,17 @@ export function renderGraph(host, { nodes = [], waves, onSelect, selectedId, lab
   }
   host.addEventListener('click', handle)
   zoom(1)
-  return { fit, zoom, select, destroy: () => host.removeEventListener('click', handle) }
+  // During execution the graph is frozen. Keep the existing viewport and zoom.
+  const updateStates = next => {
+    nodes = next
+    const byId = new Map(next.map(node => [node.id, node]))
+    for (const target of host.querySelectorAll('[data-graph-node]')) {
+      const node = byId.get(target.dataset.graphNode)
+      const label = target.querySelector('small')
+      if (node && label && label.innerHTML !== meta(node)) label.innerHTML = meta(node)
+    }
+  }
+  return { fit, zoom, select, updateStates, destroy: () => host.removeEventListener('click', handle) }
 }
 
 const snapshot = ({ id, name, level, maxParallel, nodes, corrections }) =>
@@ -256,7 +268,7 @@ function corrections(route) {
   </details>`
 }
 
-export function mountRoutes(host, { domain, onSave, onExpand } = {}) {
+export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {}) {
   let saved = domain?.routes?.length ? domain.routes : defaultRoutes()
   let profiles = domain?.profiles ?? []
   let routeId = saved[0].id
@@ -293,7 +305,9 @@ export function mountRoutes(host, { domain, onSave, onExpand } = {}) {
   }
   const runSimulation = () => {
     const route = editor().value
-    result = simulate(route, { ...scenario, stage: route.level === 0 ? 'consulta' : scenario.stage, profiles })
+    const capacity = Math.min(scenario.capacity, getHostLimit?.() ?? 3, domain?.settings?.parallel ?? 3,
+      domain?.settings?.limits?.[route.level] ?? 3, route.maxParallel)
+    result = simulate(route, { ...scenario, capacity, stage: route.level === 0 ? 'consulta' : scenario.stage, profiles })
     if (!result.failures.some(failure => failure.nodeId === failedId)) failedId = ''
   }
   const validationHTML = validation => validation.valid ? '' :

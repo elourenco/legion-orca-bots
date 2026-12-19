@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<style>[hidden]{display:none!important}
+strong{overflow-wrap:anywhere}
+small{white-space:nowrap}
+
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:#eef1f6;font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{margin:1px;border:1px solid #3b404a;border-radius:14px;background:#22262d;overflow:hidden}
+header,button.open{display:flex;align-items:center;gap:11px;padding:14px 16px}
+header{background:#292e36;font-weight:600}
+small{margin-left:auto;color:#acb6c6;font-size:12px;font-weight:400}
+svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;fill:none;flex:none}
+header svg{color:#72e0c6}
+button.open{border:0;cursor:pointer;font-weight:550;list-style:none;border-top:1px solid #383e47}
+button.open::-webkit-details-marker{display:none}
+button.open:hover{background:#2b3039}
+button.open:focus-visible{outline:2px solid #77dec9;outline-offset:-3px}
+button.open svg{color:#88e3d1}
+button.open span{margin-left:auto;display:flex;align-items:center;gap:6px;color:#88e3d1;font-size:13px;font-weight:500}
+@media(prefers-color-scheme:light){main{background:#fff;color:#182332;border-color:#cbd2db}
+header,button.open:hover{background:#f2f5f8}
+button.open{border-color:#e1e5eb}
+button.open span,button,svg,button.open svg,header svg{color:#006959}
+small{color:#354454}
+}
+
+button.open{width:100%;margin:0;background:transparent;color:inherit;font:inherit;font-weight:550;text-align:left}
+button.open:last-of-type svg{color:#b9afff}
+
+@media(prefers-color-scheme:light){button.open:last-of-type svg{color:#5146ad}
+}
+
+@media(max-width:420px){header,button.open{padding:12px;gap:8px}
+small{font-size:11px}
+}
+</style>
+<main hidden>
+<header>
+<svg viewBox="0 0 24 24">
+<path d="M3 14v4l6 4v-8L2 9l2-5 4-2 4 4 4-4 4 2 2 5-7 5v8l6-4v-4"/>
+</svg>
+<strong>
+</strong>
+<small>
+</small>
+</header>
+<button class="open">
+<svg viewBox="0 0 24 24">
+<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h5"/>
+</svg>Especificação<span>Visualizar</span>
+</button>
+<button class="open">
+<svg viewBox="0 0 24 24">
+<path d="M3 6l2 2 4-4m3 2h9M3 13l2 2 4-4m3 2h9M4 20h17"/>
+</svg>Plano de implementação<span>Visualizar</span>
+</button>
+</main>
+
+<script>
+const send=o=>parent.postMessage({jsonrpc:'2.0',...o},'*');let ready=false
+function size(){if(ready)send({method:'ui/notifications/size-changed',params:{height:document.querySelector('main').offsetHeight+4}})}
+window.addEventListener('message',e=>{if(parent!==window&&e.source===parent&&e.data?.id===1&&e.data.result&&!ready){ready=true;send({method:'ui/notifications/initialized',params:{}});size()}})
+new ResizeObserver(size).observe(document.querySelector('main'))
+let seq=10, target
+const main=document.querySelector('main')
+window.addEventListener('message',event=>{
+ if(!ready||event.source!==parent||event.data?.jsonrpc!=='2.0')return
+ const message=event.data
+ if(message.id===seq && (message.error||message.result?.isError)){
+   main.querySelector('small').textContent='Abra no Fluxo · Versão '+target.revision
+ }
+ if(message.method!=='ui/notifications/tool-result'||target)return
+ const data=message.params?.structuredContent
+ if(!Array.isArray(data?.kinds)||!Number.isSafeInteger(data.revision))return
+ const {domainId,jobId,revision}=data
+ target={domainId,jobId,revision}
+ main.querySelector('strong').textContent=data.title
+ main.querySelector('small').textContent='Versão '+revision
+ main.querySelector('button').hidden=!data.kinds.includes('spec')
+ main.hidden=false
+ size()
+})
+document.querySelectorAll('.open').forEach((el,i)=>el.onclick=e=>{
+ if(!e.isTrusted||!ready||!target)return
+ send({id:++seq,method:'tools/call',params:{name:'legion_open_document',arguments:{...target,kind:i?'plan':'spec'}}})
+})
+if(parent!==window)send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26',appInfo:{name:'Legion',version:'1.0.0'},appCapabilities:{availableDisplayModes:['inline']}}})
+</script></html>

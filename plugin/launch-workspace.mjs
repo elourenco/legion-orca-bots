@@ -15,6 +15,18 @@ const secretSuffix = /\.(?:pem|key|p12|pfx|kdbx|jks|env|keystore)(?:\.|$)/i
 const digest = content => createHash('sha256').update(content).digest('hex')
 const scoped = (grants, path) => grants.some(grant => grant === '.' || path === grant || path.startsWith(grant + '/'))
 
+export async function captureWorkspaceProof(workspace) {
+  const [info, canonical] = await Promise.all([lstat(workspace, { bigint: true }), realpath(workspace)])
+  if (!info.isDirectory() || canonical !== workspace) throw new Error('changed')
+  return { device: String(info.dev), inode: String(info.ino) }
+}
+
+export async function checkWorkspaceProof(workspace, proof) {
+  if (!proof) return
+  const actual = await captureWorkspaceProof(workspace).catch(() => { throw new Error('changed') })
+  if (proof.device !== actual.device || proof.inode !== actual.inode) throw new Error('changed')
+}
+
 export function permittedPath(path, { root = false, file = false } = {}) {
   if (root && path === '.') return true
   if (typeof path !== 'string' || !path || path.length > 240 || path !== path.trim() || isAbsolute(path) ||
@@ -122,7 +134,7 @@ export async function verifyEdits(project, permissions, proposed) {
 const inputSchema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false })
 const string = { type: 'string' }
 
-export function workspaceTools(project, permissions) {
+export function workspaceTools(project, permissions, proof) {
   const grants = permissions.paths
   const tools = []
   const edits = new Map()
@@ -139,6 +151,7 @@ export function workspaceTools(project, permissions) {
   async function call(name, args, { signal } = {}) {
     signal?.throwIfAborted()
     if (!tools.some(tool => tool.name === name) || !args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Ferramenta fora do perfil.')
+    await checkWorkspaceProof(project, proof)
     let result
     if (name === 'list_project_text') {
       const limit = args.limit ?? 25
@@ -155,6 +168,7 @@ export function workspaceTools(project, permissions) {
       edits.set(edit.path, edit)
       result = { path: edit.path, beforeHash: edit.beforeHash, proposedHash: digest(edit.content), status: 'pending_approval' }
     }
+    await checkWorkspaceProof(project, proof)
     return { content: [{ type: 'text', text: JSON.stringify(result) }] }
   }
   return { tools, call, proposedEdits: () => [...edits.values()] }

@@ -6,8 +6,10 @@ import { constants } from 'node:fs'
 import { join, relative, isAbsolute } from 'node:path'
 import { digest, requireState } from './store.mjs'
 import { event, latest, advance } from './executions.mjs'
-import { editInScope, readProjectText } from './launch-workspace.mjs'
-import { reviewIndex } from './immutable.mjs'
+import { editInScope, readProjectText, checkWorkspaceProof, captureWorkspaceProof } from './launch-workspace.mjs'
+import { gitReadEnvironment, reviewIndex } from './immutable.mjs'
+import { localProjects } from './orca.mjs'
+import { repositoryIdentity, repositoryTargets, verifiedRepositoryTarget, verifyTargetInventory } from './targets.mjs'
 
 const run = promisify(execFile)
 const sha = value => createHash('sha256').update(value).digest('hex')
@@ -17,7 +19,7 @@ const git = async (workspace, args) =>
       timeout: 10000,
       maxBuffer: 16 * 1024 * 1024,
       encoding: 'buffer',
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      env: gitReadEnvironment(),
     })
   ).stdout
 
@@ -61,12 +63,8 @@ async function untracked(workspace) {
 }
 
 export async function captureRevision(requested) {
-  const workspace = await realpath(requested)
-  const root = (await git(workspace, ['rev-parse', '--show-toplevel'])).toString().trim()
-  requireState((await realpath(root)) === workspace, 'binding')
-  const common = await realpath(
-    (await git(workspace, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).toString().trim()
-  )
+  const { root: workspace, commonDir: common, gitDir } = await repositoryIdentity(requested)
+  const [checkout, metadata] = await Promise.all([captureWorkspaceProof(workspace), captureWorkspaceProof(gitDir)])
   const sample = async () => {
     const head = (await git(workspace, ['rev-parse', 'HEAD'])).toString().trim()
     requireState(/^[a-f0-9]{40}([a-f0-9]{24})?$/.test(head), 'changed')
@@ -88,64 +86,150 @@ export async function captureRevision(requested) {
   const reviewHash = await reviewIndex(workspace)
   const second = await sample()
   requireState(digest(first) === digest(second), 'changed')
-  return { workspace, common, head: first.head, reviewHash, fingerprint: digest([first, reviewHash]) }
+  await Promise.all([checkWorkspaceProof(workspace, checkout), checkWorkspaceProof(gitDir, metadata)])
+  return { workspace, common, gitDir, checkout, metadata, head: first.head, reviewHash, fingerprint: digest([first, reviewHash]) }
 }
 
 export async function verifyRevision(expected, workspace = expected?.workspace) {
   requireState(expected?.fingerprint && expected.workspace === workspace, 'changed')
-  const observed = await captureRevision(workspace)
-  requireState(digest(observed) === digest(expected), 'changed')
+  const observed = await captureRevision(workspace).catch(() => { throw new Error('changed') })
+  const { gitDir, checkout, metadata, ...legacy } = observed
+  requireState(digest(expected.gitDir ? observed : legacy) === digest(expected), 'changed')
   return observed
 }
 
 export const revisions = { capture: captureRevision, verify: verifyRevision }
 
+export async function verifyBranchCheckout(job,repo,workspace) {
+  const binding = job.branchBindings?.[repo]
+  if (!binding) return
+  requireState(workspace === binding.workspace,'changed')
+  await checkWorkspaceProof(workspace,binding.workspaceProof)
+  const [ref,head] = await Promise.all([
+    git(workspace,['symbolic-ref','-q','HEAD']),
+    git(workspace,['rev-parse','HEAD']),
+  ]).catch(()=>{throw new Error('changed')})
+  requireState(ref.toString().trim() === 'refs/heads/'+binding.branch && head.toString().trim() === binding.head,'changed')
+}
+
 export function repositoryWorkspace(job, repo) {
+  return repositoryCheckout(job, repo)?.workspace
+}
+
+export function repositoryCheckoutProof(job, repo) {
+  const binding = repositoryCheckout(job, repo)
+  return binding?.checkout || binding?.workspaceProof
+}
+
+function repositoryCheckout(job, repo) {
   const frozen = job.repositoryRevisions?.[repo]?.workspace
-  if (frozen) return frozen
+  if (frozen) return job.repositoryRevisions[repo]
   // Once a write attempt has selected a checkout, later stages cannot silently
   // switch back to the source checkout or to a different branch of the repo.
   return job.nodes
     .filter(n => n.access === 'write')
     .flatMap(n => n.attempts)
     .filter(a => a.repo === repo && a.workspace)
-    .sort((a, b) => a.start - b.start)[0]?.workspace
+    .sort((a, b) => a.start - b.start)[0] || job.branchBindings?.[repo]
 }
 
-export async function freezeRepositories(job, domain, ops = revisions) {
-  const result = {}
-  for (const repo of job.request.repos) {
-    result[repo] = await ops.capture(repositoryWorkspace(job, repo) || join(domain.workspace, repo))
+export async function validateRepositoryBindings(targets, { load = localProjects, signal } = {}) {
+  const registered = targets.filter(target => target.projectId)
+  if (!registered.length) return []
+  let projects
+  try {
+    projects = await load(signal)
+  } catch (error) {
+    throw new Error('binding', { cause: error })
   }
-  return result
+  return verifyTargetInventory(registered, projects, { signal })
 }
 
-export async function verifyRepositories(job, ops = revisions) {
+export async function resolveRepositoryCheckout(target, requested, {
+  verifiedSource, isolated = false, sourceRoots = [], signal,
+} = {}) {
+  try {
+    const source = verifiedSource || await verifiedRepositoryTarget(target, { signal })
+    const path = requested || source.root
+    const canonical = await realpath(path)
+    const workspaceProof = await captureWorkspaceProof(canonical)
+    const checkout = await repositoryIdentity(canonical, { signal })
+    requireState(checkout.root === canonical && checkout.commonDir === source.commonDir, 'binding')
+    requireState(
+      !isolated || (checkout.gitDir !== checkout.commonDir && canonical !== source.root && !sourceRoots.includes(canonical)),
+      'permission'
+    )
+    await checkWorkspaceProof(canonical, workspaceProof)
+    return { workspace: canonical, workspaceProof }
+  } catch (error) {
+    if (error.message === 'permission') throw error
+    throw new Error('binding', { cause: error })
+  }
+}
+
+export async function freezeRepositories(job, domain, ops = revisions, options) {
+  const targets = job.repositoryBindings || repositoryTargets(domain).filter(target => job.request.repos.includes(target.alias))
+  const verified = await validateRepositoryBindings(targets, options)
+  const entries = []
+  for (const repo of job.request.repos) {
+    const target = targets.find(item => item.alias === repo)
+    requireState(target, 'binding')
+    const selected = repositoryWorkspace(job, repo)
+    const workspace = ops === revisions
+      ? (await resolveRepositoryCheckout(target, selected, {
+        verifiedSource: verified.find(source => source.alias === repo),
+        signal: options?.signal,
+      })).workspace
+      : selected || target.root
+    requireState(!selected || workspace === selected, 'changed')
+    const previous = repositoryCheckoutProof(job, repo)
+    await checkWorkspaceProof(workspace, previous)
+    const revision = await ops.capture(workspace)
+    requireState(revision.workspace === workspace && (!target.commonDir || target.commonDir === revision.common), 'changed')
+    if (previous) requireState(digest(revision.checkout) === digest(previous), 'changed')
+    entries.push([repo, revision])
+  }
+  return Object.fromEntries(entries)
+}
+
+export async function verifyRepositories(job, ops = revisions, { inventory = true, ...options } = {}) {
   requireState(
     job.repositoryRevisions && job.request.repos.every(repo => job.repositoryRevisions[repo]),
     'changed'
   )
+  if (job.repositoryBindings) {
+    if (inventory) await validateRepositoryBindings(job.repositoryBindings, options)
+    requireState(job.repositoryBindings.length === job.request.repos.length, 'changed')
+    for (const target of job.repositoryBindings) {
+      requireState(
+        job.request.repos.includes(target.alias) && job.repositoryRevisions[target.alias]?.common === target.commonDir,
+        'changed'
+      )
+    }
+  }
   for (const repo of job.request.repos) await ops.verify(job.repositoryRevisions[repo])
 }
 
-export function applicationIntent(workspace, edits, permissions, scope) {
+export function applicationIntent(workspace, edits, permissions, scope, workspaceProof) {
   requireState(Array.isArray(edits) && edits.length > 0 && edits.length <= 16, 'permission')
   const files = edits.map(edit => {
     const verified = editInScope(permissions, edit)
     return { path: verified.path, beforeHash: verified.beforeHash, afterHash: sha(verified.content) }
   })
   requireState(new Set(files.map(f => f.path)).size === files.length, 'permission')
-  return { workspace, scope, files }
+  return { workspace, scope, files, ...(workspaceProof ? { workspaceProof } : {}) }
 }
 
 export async function inspectApplication(intent) {
   requireState(intent?.workspace && intent.files?.length, 'unknown')
+  await checkWorkspaceProof(intent.workspace, intent.workspaceProof)
   const states = []
   for (const file of intent.files) {
     const value = await readProjectText(intent.workspace, [file.path], file.path, true)
     const actual = value?.beforeHash ?? null
     states.push({ path: file.path, before: actual === file.beforeHash, after: actual === file.afterHash })
   }
+  await checkWorkspaceProof(intent.workspace, intent.workspaceProof)
   return {
     state: states.every(f => f.after) ? 'applied' : states.every(f => f.before) ? 'unchanged' : 'partial',
     files: states,
