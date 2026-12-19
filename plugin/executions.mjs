@@ -161,8 +161,19 @@ export function pendingReviews(store, job) {
     AND e.rowid=(SELECT max(rowid) FROM review_events WHERE comment=c.id) ORDER BY c.id`).all(job.id)
 }
 
+// Jobs created before versioned planning keep the approval rules they were created with.
+export const legacyApproval = job => !job.versionedPlanning && !job.documents &&
+  !job.decisions?.some(decision => decision.documentRevision)
+
 export function editScope(job, task, edits) {
+  if (legacyApproval(job)) return digest([job.approval, task.id, edits])
   return digest([job.approval, task.id, task.repo, task.workspace, task.workspaceProof, edits])
+}
+
+// Legacy edit decisions predate attemptId and parentScope.
+export function editDecisionBound(job, decision, attemptId) {
+  return (legacyApproval(job) && decision.attemptId === undefined) ||
+    (decision.attemptId === attemptId && decision.parentScope === job.approval)
 }
 
 function checkApproval(store, job, decision, action) {
@@ -202,7 +213,7 @@ function checkApproval(store, job, decision, action) {
 
 // Build the handoff outside the reservation transaction. Never persist bodies in the job.
 export function approvedDocuments(store, job) {
-  if (!job.approval) return
+  if (!job.approval || legacyApproval(job)) return
   checkApproval(store, job, job.decisions.find(d => d.scope === job.approval))
   const key = { domainId: job.domainId, jobId: job.id, revision: job.documents.revision }
   return {
@@ -214,6 +225,7 @@ export function approvedDocuments(store, job) {
 
 export function checkWrite(store, job, step) {
   if (step.access !== 'write') return
+  if (legacyApproval(job)) return
   requireState(job.request.stage === 'entrega' && job.approval, 'permission')
   checkApproval(store,job,job.decisions.find(d => d.scope === job.approval))
 }
@@ -377,7 +389,7 @@ export function userAction(store, action) {
           'conflict'
         )
         requireState(action.source === 'panel' && job.state !== 'paused', 'permission')
-        if (action.type === 'approve') {
+        if (action.type === 'approve' && !legacyApproval(job)) {
           if (step.type === 'approval') {
             requireState(job.request.stage === 'entrega', 'permission')
             checkApproval(store, job, decision, action)

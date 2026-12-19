@@ -91,17 +91,19 @@ export async function openGitHubPR(ctx, pr, binding, check) {
   }
   const existing = await find()
   if (existing) return existing
-  requireState(!ctx.reconcileOnly,'publication-uncertain')
+  // No PR exists for this branch, so an earlier failed attempt can be retried.
   await check()
   const temporary = await mkdtemp(join(tmpdir(), 'legion-pr-'))
   try {
     const file = join(temporary, 'body.md')
     await writeFile(file, pr.body, { flag: 'wx', mode: 0o600 })
     ctx.beforeCreate?.()
+    let failure
     await gh(ctx.workspace, ['pr', 'create', '--repo=github.com/' + repo, '--base=' + ctx.base,
-      '--head=' + ctx.branch, '--title=' + pr.title, '--body-file=' + file, ...(pr.draft ? ['--draft'] : [])]).catch(() => {})
+      '--head=' + ctx.branch, '--title=' + pr.title, '--body-file=' + file, ...(pr.draft ? ['--draft'] : [])])
+      .catch(error => { failure = error })
     const result = await find()
-    if (!result) throw new Error('publication-uncertain')
+    if (!result) throw new Error(failure ? 'publication-pr-failed' : 'publication-uncertain', { cause: failure })
     return result
   } finally {
     await rm(temporary, { recursive: true, force: true })

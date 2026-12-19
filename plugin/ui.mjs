@@ -39,6 +39,7 @@ const messages = {
   provider: 'A publicação requer um remote GitHub compatível.',
   'publication-commit-hooks': 'Há hooks Git ativos. A publicação automática não pode ignorá-los.',
   'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',
+  'publication-pr-failed': 'O GitHub CLI não criou o PR. Confira `gh auth status` e a conexão, depois autorize novamente.',
   'publication-conflict': 'Há um PR diferente para essa branch. Confira o destino e o conteúdo.',
   reviews: 'Reabra a aprovação para conferir os comentários atuais. Para aprovar com pendências, marque a opção de continuar sem resolvê-las.',
   permission: 'O perfil não concede o acesso exigido. Confira a política e a revisão.',

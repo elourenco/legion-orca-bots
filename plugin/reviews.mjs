@@ -203,11 +203,23 @@ export async function reviewCommand(store,job,input,call) {
   requireState(['comment','reply','resolve','reopen','freeze'].includes(action) &&
     typeof source === 'string' && source.trim() && source.length <= 4000 && source.isWellFormed() &&
     !source.includes('Apenas citação para comentário.') && !containsCredential(source),'setup')
-  const history = await call(['agent','read','orca_session_id:'+chat,'--limit','100'])
-  requireState(history.kind === 'chat' && history.source === 'chat' && chatKey(history.orcaSessionId) === chat &&
-    history.entries.filter(e => e.kind === 'message' && e.role === 'user' && !e.shortened && e.text === source).length === 1,'history')
   const origin = {botId:job.botId,chatId:chat,role:'user',message:digest([job.botId,chat,source])}
-  return store.once({type:'review',job:job.id,action,quoteId,commentId,revision,requestId:origin.message},()=>{
+  // One receipt per message, job, action and target, so repeated wording never collides.
+  // A message still creates at most one comment, whatever quote it names.
+  const key = digest([origin.message,job.id,action,action === 'comment' ? null : commentId ?? null,revision ?? null])
+  const identity = {type:'review',job:job.id,action,quoteId,commentId,revision,requestId:key}
+  const replay = store.receipt(identity)
+  if (replay !== undefined) return replay
+  // A new command quotes a unique owner message. Wording already used by an earlier command
+  // is accepted again only as the owner's latest message.
+  const history = await call(['agent','read','orca_session_id:'+chat,'--limit','100'])
+  const messages = Array.isArray(history.entries) ? history.entries.filter(e => e?.kind === 'message' && e.role === 'user') : []
+  const matches = messages.filter(e => !e.shortened && e.text === source)
+  const latest = messages.at(-1)
+  const reused = Boolean(store.db.prepare("SELECT 1 FROM review_events WHERE json_extract(body,'$.origin.message')=? LIMIT 1").get(origin.message))
+  requireState(history.kind === 'chat' && history.source === 'chat' && chatKey(history.orcaSessionId) === chat &&
+    (matches.length === 1 || (reused && latest && !latest.shortened && latest.text === source)),'history')
+  return store.once(identity,()=>{
     const current = bound(store,job)
     if (action === 'freeze') return freeze(store,current,revision,origin)
     let id = commentId
@@ -226,7 +238,7 @@ export async function reviewCommand(store,job,input,call) {
         store.db.prepare('UPDATE review_comments SET resolved=? WHERE id=?').run(resolved,id)
       }
     }
-    store.db.prepare('INSERT INTO review_events VALUES(?,?,?)').run(origin.message,id,
+    store.db.prepare('INSERT INTO review_events VALUES(?,?,?)').run(key,id,
       JSON.stringify({action,at:Date.now(),text:source,origin}))
     return {id,action}
   })

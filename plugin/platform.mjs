@@ -9,7 +9,7 @@ import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettin
 import { validHostLimit } from './capacity.mjs'
 import { contextualProfile, defaultProfiles, validateProfiles } from './profiles.mjs'
 import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
-import { editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
+import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { activeDomain, counts, registerStatus } from './status.mjs'
 import { probeIntegration } from './mcp-broker.mjs'
@@ -473,7 +473,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(bot.id === job.botId && pinned.botId === job.botId && pinned.botName === bot.name, 'binding')
     const chat = await contextChat(read, job, bot, signal)
     const chatId = chatKey(chat.id)
-    requireState(chat.home === true && (chat.homeOf ?? 'owner') === 'owner', 'binding')
+    // Jobs from older releases stay with the chat they were bound to, which could be outside the Home.
+    requireState((job.chatId && !job.versionedPlanning) || (chat.home === true && (chat.homeOf ?? 'owner') === 'owner'), 'binding')
     const address = 'orca_session_id:' + chatId
     const [session, itemResult, runResult] = await Promise.all([
       agent(['agent', 'show', address], signal),
@@ -603,7 +604,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(job.version === version && decision, 'changed')
     const task = latest(job.nodes.find(n => n.id === decision.stepId))
     const { readWorkerResult } = await import('./providers.mjs')
-    requireState(task?.id === decision.attemptId && decision.parentScope === job.approval, 'changed')
+    requireState(task && editDecisionBound(job, decision, task.id), 'changed')
     const report = await readWorkerResult(task.contextDir)
     requireState(report?.outcome === 'succeeded' && report.proposedEdits?.length, 'changed')
     const { proposedEdits } = report

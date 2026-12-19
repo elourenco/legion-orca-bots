@@ -215,6 +215,16 @@ test('planejamento do especialista publica somente os documentos do resultado vi
   assert.equal(documentHistory(f.store, identity).publications.length, 1)
 })
 
+test('plano de entrega sem especificação vira tentativa falha em vez de travar a observação', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ stage: 'entrega' })
+  await f.start(id, 'plano')
+  await f.observe(id, 'plano', { report: { documents: { plan: '# Só o plano' } } })
+  assert.notEqual(f.fresh(id).nodes.find(node => node.id === 'plano').state, 'running')
+  assert.equal(f.fresh(id).nodes.find(node => node.id === 'plano').attempts.at(-1).state, 'failed')
+  assert.equal(f.fresh(id).documents, undefined)
+})
+
 test('nova demanda pelo Home exige o plano integral no fechamento do Orchestrator', async t => {
   const f = await fixture(t)
   const id = await f.begin({ stage: 'plano', local: true })
@@ -560,7 +570,7 @@ test('sessão local normalizada exige exatamente um Home próprio e aberto', asy
   const id = randomUUID()
   const current = { self: true, home: true, homeOf: 'owner', id }
   const resolve = chats => ownChat(async args => args[1] === 'chats' ? { chats } : { botId: 'lead' },
-    { botId: 'lead', domainId: 'team', chatId: 'chat:' + id })
+    { botId: 'lead', domainId: 'team', chatId: 'chat:' + id, versionedPlanning: true })
   for (const key of [id, 'chat:' + id, 'orca_session_id:' + id.toUpperCase(), 'chat:orca_session_id:' + id]) {
     assert.equal(await resolve([{ ...current, id: key }]), id)
   }
@@ -568,6 +578,10 @@ test('sessão local normalizada exige exatamente um Home próprio e aberto', asy
     await assert.rejects(resolve([{ ...current, ...patch }]), /binding/)
   }
   await assert.rejects(resolve([current, current]), /binding/)
+  // A job bound by an older release keeps working from its own non-Home chat.
+  const legacy = ownChat(async args => args[1] === 'chats' ? { chats: [{ ...current, home: false }] } : { botId: 'lead' },
+    { botId: 'lead', domainId: 'team', chatId: 'chat:' + id })
+  assert.equal(await legacy, id)
 })
 
 test('criação concorrente reserva uma vez sem persistir o texto do chat e reconcilia item sem reenvio', async t => {
@@ -598,6 +612,37 @@ test('criação concorrente reserva uma vez sem persistir o texto do chat e reco
     shortened = true
     await assert.rejects(receive(), /history/)
   }
+})
+
+test('intake repete a criação após recusa definida e abre outro item quando o anterior foi concluído', async t => {
+  const f = await fixture(t)
+  const original = f.options.call
+  let added = 0
+  let refuse = true
+  let closed = false
+  f.options.call = async args => {
+    if (args[0] === 'agent') return {
+      orcaSessionId: f.host.chatId, kind: 'chat', source: 'chat', limited: true,
+      entries: [{ kind: 'message', role: 'user', text: 'Corrigir o login' }],
+    }
+    if (args[2] === 'show' && args[3] === '40' && closed) return { item: { number: 40, status: 'done' } }
+    if (args[2] !== 'add') return original(args)
+    added++
+    if (refuse) {
+      refuse = false
+      throw Object.assign(new Error('unknown'), { refused: true })
+    }
+    return { item: { number: added === 2 ? 40 : 41 } }
+  }
+  const input = { newItem: true, demand: demand({ stage: 'consulta' }) }
+  await assert.rejects(f.perform('-', 'intake', input), /unknown/)
+  // The refused add left nothing behind, so the next intake adds again. Item 40 is not the fixture's.
+  await assert.rejects(f.perform('-', 'intake', input), /binding/)
+  assert.equal(added, 2)
+  closed = true
+  const job = await f.perform('-', 'intake', input)
+  assert.equal(job.item.number, 41)
+  assert.equal(added, 3)
 })
 
 test('revisão documental exige o Home, a Run e a versão da execução', async t => {

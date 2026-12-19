@@ -25,10 +25,10 @@ export function branchPreparationView(job, inventory) {
         </select></label>
         ${binding ? `<p class="hint"><strong>Worktree preparada</strong> · ${esc(binding.branch)}</p>` :
         intent ? `<p class="hint">${intent.requestId ? 'Solicitação pendente de confirmação pelo Orca.' :
-          'O Orca não confirmou a criação. A preparação aguarda reconciliação.'}</p>` : ''}
+          'O Orca não confirmou a criação. Confirmar de novo cria a branch se ela ainda não existir.'}</p>` : ''}
       </fieldset>`
     }).join('')}
-    <div class="lg-actions"><button type="submit" class="lg-accent"${inventory.some(row => !job.branchBindings?.[row.repo] && job.branchIntents?.[row.repo] && !job.branchIntents[row.repo].requestId) ? ' disabled' : ''}>Confirmar e preparar</button></div>
+    <div class="lg-actions"><button type="submit" class="lg-accent">Confirmar e preparar</button></div>
   </form>`
 }
 

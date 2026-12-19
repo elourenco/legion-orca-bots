@@ -148,7 +148,6 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
         if (action === 'commit') r.groups = proposal
         if (action === 'pr') r.pr = proposal
         if (action === 'pr') {
-          ctx.reconcileOnly = Boolean(r.pendingIntent)
           ctx.beforeCreate = () => {
             signal?.throwIfAborted()
             policy(db,job,{access:'write'})

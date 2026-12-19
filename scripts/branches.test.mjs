@@ -126,3 +126,25 @@ test('leaves a creation with no request ID pending instead of adopting or retryi
   await assert.rejects(prepareDeliveryBranches(job, domain, choices, options), /unknown/)
   assert.equal(launches(), 1)
 })
+
+test('retries a creation with no request ID when it left no branch or worktree', async t => {
+  const { domain, job, call, launches } = await fixture(t)
+  job.branchIntents = {}
+  const choices = [{ repo: 'repo', mode: 'new', base: 'refs/heads/main', branch: 'feature/refused' }]
+  let refuse = true
+  const options = {
+    call: async args => {
+      if (args[1] === 'create' && refuse) {
+        refuse = false
+        throw new Error('unknown')
+      }
+      return call(args)
+    },
+    persistIntent: async (repo, value) => { job.branchIntents[repo] = value },
+  }
+  await assert.rejects(prepareDeliveryBranches(job, domain, choices, options), /unknown/)
+  assert.equal(job.branchIntents.repo.requestId, undefined)
+  const result = await prepareDeliveryBranches(job, domain, choices, options)
+  assert.equal(result.repo.branch, 'feature/refused')
+  assert.equal(launches(), 1)
+})

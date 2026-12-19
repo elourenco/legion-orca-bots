@@ -218,6 +218,20 @@ test('origem ambígua, sintética ou de outra conversa não muda o estado nem co
   assert.equal(f.job().documents.revision, 1)
 })
 
+test('a mesma frase pode resolver outro comentário quando é a mensagem mais recente', async t => {
+  const f = await fixture(t)
+  const a = await f.anchor('spec', 'fila durável')
+  const b = await f.anchor('plan', 'a latência')
+  await f.cite(a)
+  await f.cite(b)
+  const c1 = await f.comment(a, 'Explique a ordenação.')
+  const c2 = await f.comment(b, 'Defina o percentil.')
+  await f.user('resolve', 'resolvido', { commentId: c1.id })
+  await f.user('resolve', 'resolvido', { commentId: c2.id })
+  const spec = await f.reviews('spec')
+  assert.deepEqual(spec.counts, { spec: { total: 1, open: 0 }, plan: { total: 1, open: 0 } })
+})
+
 test('crash antes de gravar o recibo da citação não dispara um novo envio após reinício', async t => {
   const f = await fixture(t)
   const input = await f.anchor('spec', 'fila durável')

@@ -84,6 +84,10 @@ const args=process.argv.slice(2);
 const file='receipt.json';
 if(args[0]==='api') {
   process.stdout.write(fs.existsSync(file)?fs.readFileSync(file):'[]');
+} else if(fs.existsSync('fail')) {
+  fs.unlinkSync('fail');
+  fs.appendFileSync('calls','failed'+String.fromCharCode(10));
+  process.exit(1);
 } else {
   const arg=(key)=>args.find(x=>x.startsWith(key+'=')).slice(key.length+1);
   const headRef=arg('--head'), baseRef=arg('--base'), full_name='acme/repo';
@@ -99,11 +103,13 @@ if(args[0]==='api') {
     const ctx = { workspace: dir, branch: 'feature/test', base: 'main', head: fixtureHead }
     const pr = { title: 'Corrigir teste', body: '## Resumo\nRecebi o resultado.\n', draft: true }
     const remote = { push: 'https://github.com/acme/repo.git' }
-    await assert.rejects(openGitHubPR({...ctx,reconcileOnly:true},pr,remote,async()=>assert.fail()),/publication-uncertain/)
+    // A create that fails before GitHub records anything can be retried.
+    await writeFile(join(dir, 'fail'), '')
+    await assert.rejects(openGitHubPR(ctx, pr, remote, async () => {}), /publication-pr-failed/)
     const first = await openGitHubPR(ctx, pr, remote, async () => {})
     assert.deepEqual(first, { head: fixtureHead, url, number: 42 })
     assert.deepEqual(await openGitHubPR(ctx, pr, remote, async () => assert.fail('unexpected replay')), first)
-    assert.equal(await readFile(join(dir, 'calls'), 'utf8'), 'create\n')
+    assert.equal(await readFile(join(dir, 'calls'), 'utf8'), 'failed\ncreate\n')
     await assert.rejects(openGitHubPR(ctx, { ...pr, body: 'Outro texto' }, remote, async () => assert.fail()), /publication-conflict/)
   } finally {
     process.env.PATH = previousPath

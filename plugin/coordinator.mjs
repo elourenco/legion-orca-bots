@@ -179,7 +179,8 @@ export function summary(job) {
 
 // The transcript only fences duplicate item creation. It is never authority.
 // Orca exposes no message id in agent read. Identical text is ambiguous after
-// /clear, so never issue another add for that fingerprint.
+// /clear, so never issue another add for that fingerprint while its outcome is
+// uncertain or its item is still open.
 async function newItem(store, domain, chatId, demand, call) {
   const plan = strategy(domain, demand, store.hostLimit())
   const history = await call(['agent', 'read', 'orca_session_id:' + chatId, '--limit', '12'])
@@ -193,16 +194,32 @@ async function newItem(store, domain, chatId, demand, call) {
   const previous = store.atomic(() => {
     requireState(store.domain(domain.id).revision === domain.revision, 'changed')
     const prior = store.flag(key)
-    if (!prior) store.setFlag(key, { at: Date.now(), status: 'unknown' })
-    return prior
+    // A refused add created nothing, so the same message may try again.
+    if (prior && prior.status !== 'refused') return prior
+    store.setFlag(key, { at: Date.now(), status: 'unknown' })
+    return null
   })
   if (previous) {
     requireState(previous.number && previous.title === plan.request.title, 'unknown')
-    return previous.number
+    const { item: earlier } = await call(['bot', 'item', 'show', String(previous.number)])
+    if (!['done', 'canceled'].includes(earlier?.status)) return previous.number
+    // The earlier request is closed, so the same wording now starts a new one.
+    const restarted = store.atomic(() => {
+      if (store.flag(key)?.number !== previous.number) return false
+      store.setFlag(key, { at: Date.now(), status: 'unknown' })
+      return true
+    })
+    requireState(restarted, 'changed')
   }
   // item add has no retry-request. After an uncertain reply reconcile by
   // explicit item number, even if the host no longer retains the message.
-  const { item } = await call(['bot', 'item', 'add', '--title', plan.request.title])
+  let item
+  try {
+    ({ item } = await call(['bot', 'item', 'add', '--title', plan.request.title]))
+  } catch (error) {
+    if (error.refused) store.setFlag(key, { at: Date.now(), status: 'refused' })
+    throw error
+  }
   requireState(Number.isSafeInteger(item?.number) && item.number > 0, 'unknown')
   store.setFlag(key, { number: item.number, title: plan.request.title, status: 'created' })
   return item.number

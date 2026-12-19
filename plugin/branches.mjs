@@ -132,10 +132,14 @@ export async function prepareDeliveryBranches(job, domain, choices, {
     const baseCommit = refs[base]
     check(baseCommit && base.replace(/^refs\/(heads|remotes\/origin)\//, '') !== branch, 'branch')
     const receipt = job.branchBindings?.[target.alias]
-    const intent = job.branchIntents?.[target.alias]
+    let intent = job.branchIntents?.[target.alias]
     if (intent && !receipt) {
       check(mode === 'new' && intent.baseRef === base && intent.branch === branch && intent.baseCommit === baseCommit, 'changed')
-      check(requestId(intent.requestId), 'unknown')
+      if (!requestId(intent.requestId)) {
+        // Without a request id the create cannot be replayed. Retry only if it left nothing behind.
+        check(!Object.hasOwn(refs, 'refs/heads/' + branch) && !existing.some(row => row.branch === branch), 'unknown')
+        intent = undefined
+      }
     }
     if (receipt) check(receipt.mode === mode && receipt.baseRef === base && receipt.branch === branch &&
       receipt.baseCommit === baseCommit && receipt.workspace, 'changed')

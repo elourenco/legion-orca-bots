@@ -128,7 +128,7 @@ function pr(publication, drafts) {
     if (target.receipt) return receipt(target)
     const draft = drafts.get(target.repo)
     if (target.pendingIntent) return `<section class="lg-pub-card">${identity(target)}
-      <strong>${esc(target.pr.title)}</strong><p>Criação sem recibo. A próxima autorização apenas consulta o PR existente.</p></section>`
+      <strong>${esc(target.pr.title)}</strong><p>Criação sem recibo. A próxima autorização consulta o PR existente e só tenta criá-lo de novo se nenhum for encontrado.</p></section>`
     return `<section class="lg-pub-card">${identity(target)}
       <label>Título<input data-field="title" data-repo="${index}" value="${esc(draft.title)}"></label>
       <div class="lg-pub-template">

@@ -13,6 +13,7 @@ import {
   advance,
   claimStep,
   checkWrite,
+  editDecisionBound,
   editScope,
   dependencies,
   event,
@@ -66,6 +67,8 @@ export async function native(args, signal) {
     const error = new Error('unknown')
     const request = response.error?.data?.orchestrationRequestId || response.error?.data?.requestId
     if (handle(request)) error.requestId = request
+    // The host answered and declined without a request to replay. Nothing was created.
+    else if (response.ok === false) error.refused = true
     throw error
   }
   return response.result
@@ -85,7 +88,8 @@ export async function ownChat(call, job) {
       (!job.chatId || chatKey(job.chatId) === chatKey(current[0].id)),
     'binding'
   )
-  if (job.domainId || job.requireHome) {
+  // Jobs from older releases stay with the chat they were bound to, which could be outside the Home.
+  if (job.requireHome || (job.domainId && (!job.chatId || job.versionedPlanning))) {
     requireState(current[0].home === true && (current[0].homeOf ?? 'owner') === 'owner', 'binding')
   }
   return chatKey(current[0].id)
@@ -619,8 +623,8 @@ export async function observeWorker(
     requireState(decision.state !== 'open', 'busy')
     if (decision.state === 'changes') input = { ...input, outcome: 'rejected', summary: decision.note }
     else {
-      requireState(decision.state === 'approved' && decision.attemptId === task.id &&
-        decision.parentScope === job.approval && input.outcome === 'passed', 'permission')
+      requireState(decision.state === 'approved' && editDecisionBound(job, decision, task.id) &&
+        input.outcome === 'passed', 'permission')
       if (!task.applied) {
         const domain = store.domain(domainId, job.domainRevision)
         const policy = domain.profiles.find(p => p.id === step.profileId).permissions
@@ -710,17 +714,22 @@ export async function observeWorker(
     if (!cancel) checkPolicy(store, live, node)
     requireState(live.version === input.version, 'conflict')
     if (repositoryRevisions) live.repositoryRevisions = repositoryRevisions
+    // A delivery plan without its spec cannot be accepted. Record a failed attempt so the step can be retried.
+    const missingSpec = !cancel && passed && report.outcome !== 'failed' && live.versionedPlanning &&
+      live.request.stage === 'entrega' && planningStep(live, node) && !report.documents?.spec
     finishStep(store, live, node, {
       ...input,
       attempt: task.id,
       summary: cancel
         ? 'Cancelada pelo coordenador.'
-        : passed
-          ? input.summary || report.summary
-          : 'Falha confirmada no Orca.',
-      outcome: cancel ? 'cancelled' : !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
+        : missingSpec
+          ? 'O planejamento não produziu a especificação integral.'
+          : passed
+            ? input.summary || report.summary
+            : 'Falha confirmada no Orca.',
+      outcome: cancel ? 'cancelled' : missingSpec || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
       usage: report.usage,
-      documents: cancel ? undefined : report.documents,
+      documents: cancel || missingSpec ? undefined : report.documents,
     })
     return live
   })
