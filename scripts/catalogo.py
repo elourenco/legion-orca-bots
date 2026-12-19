@@ -5,7 +5,8 @@ import os
 import re
 import subprocess
 import sys
-import time
+
+from versao import TAG, git, latest_tag, manifest_tag
 
 CATALOG = "stablyai/orca-community-plugins"
 PLUGIN = "elourenco.legion"
@@ -45,61 +46,74 @@ def confirmed(tag, sha, repo_id):
     return True
 
 
-def wait_for(tag, sha, seconds):
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or not re.fullmatch("[a-f0-9]{40}", sha):
+def check(tag, sha, previous=False):
+    if not TAG.fullmatch(tag) or not re.fullmatch("[a-f0-9]{40}", sha):
         raise Conflict("Tag ou SHA inválido.")
-    start = time.monotonic()
-    deadline = start + seconds
-    repo_id = None
-    while True:
-        try:
-            repo_id = repo_id or check_project()
-            if confirmed(tag, sha, repo_id):
-                message = f"Orca confirmou {PLUGIN} {tag} no commit {sha}."
-                print(message)
-                if os.getenv("GITHUB_STEP_SUMMARY"):
-                    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
-                        print(message, f"[Ver catálogo](https://orca.dev/plugins/{REPO})", file=file)
-                return
-            reason = "versão ainda sem registro"
-        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, TypeError):
-            reason = "consulta ao GitHub indisponível ou resposta inválida"
-        now = time.monotonic()
-        remaining = deadline - now
-        if remaining <= 0:
-            raise Conflict(f"{tag} sem confirmação no Orca ({reason}). Confira https://orca.dev/plugins/{REPO} "
-                           "e reexecute o job no mesmo SHA quando a pendência estiver resolvida.")
-        delay = min(120 if now - start < 900 else 300, remaining)
-        print(f"{tag} · {reason}. Espera de {int(now - start)} s. Nova consulta em {delay:.0f} s.", flush=True)
-        time.sleep(delay)
+    if confirmed(tag, sha, check_project()):
+        print(f"Orca confirmou {PLUGIN} {tag} no commit {sha}.")
+        return True
+    status = api(f"{CATALOG}/contents/status.json", f'.repos["{REPO}"]')
+    if status and status.get("state") == "rejected" and status.get("ref") == tag:
+        reasons = json.dumps(status.get("reasons"), ensure_ascii=False)
+        message = f"Orca rejeitou {tag}: {reasons}"
+        if not previous:
+            raise Conflict(message)
+        print(f"::warning::{message}. Prosseguindo com a versão corretiva.")
+        return True
+    return False
+
+
+def previous_release(base, tag):
+    # Os merges 20 e 21 ficaram sem tag após a rejeição da 1.0.0.
+    # Limite a recuperação à base exata, sem pular outros merges em andamento.
+    if base == "c88433d42c466128c76028bbfb3d059782eb869e":
+        tag = latest_tag(base)
+        if tag not in {"v1.0.0", "v1.0.1", "v1.0.2"}:
+            raise Conflict("Tag de recuperação ausente ou inesperada.")
+    if not tag:
+        raise Conflict("Versão anterior ausente no manifesto.")
+    if not git("tag", "--list", tag):
+        return tag, None
+    target = git("rev-parse", f"refs/tags/{tag}^{{commit}}")
+    if git("merge-base", target, base) != target:
+        raise Conflict("A tag não pertence à história da base.")
+    return tag, target
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("revision", help="Commit local da versão a conferir")
-    parser.add_argument("--previous", action="store_true", help="Aceitar a tag ancestral da base")
-    parser.add_argument("--wait", type=int, default=0, help="Espera máxima em segundos")
+    parser.add_argument("--previous", action="store_true", help="Verificar a base antes de publicar")
     args = parser.parse_args()
-    sha = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options",
-                                   args.revision + "^{commit}"], text=True).strip()
-    manifest = json.loads(subprocess.check_output(["git", "show", sha + ":orca-plugin.json"]))
+    sha = git("rev-parse", "--verify", "--end-of-options", args.revision + "^{commit}")
+    manifest = json.loads(git("show", sha + ":orca-plugin.json"))
     if manifest["id"] != "legion" or manifest["manifestVersion"] != 2:
         raise Conflict("Identidade do plugin incompatível com o catálogo.")
     tag = "v" + manifest["version"]
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-        raise Conflict("Versão inválida no manifesto.")
-    # A base pode conter pushes sem publicação desde a última tag.
-    ref = "refs/tags/" + tag
-    if args.previous and subprocess.run(["git", "show-ref", "--verify", "--quiet", ref]).returncode == 0:
-        target = subprocess.check_output(["git", "rev-parse", ref + "^{commit}"], text=True).strip()
-        if subprocess.run(["git", "merge-base", "--is-ancestor", target, sha]).returncode != 0:
-            raise Conflict("A tag não pertence à história da base.")
-        sha = target
-    wait_for(tag, sha, args.wait)
+    # Uma tag já criada neste SHA pode ter substituído a rejeição anterior.
+    # publicar.sh ainda valida a referência remota antes de retomar o rascunho.
+    resume = args.previous and manifest_tag("HEAD") in git("tag", "--points-at", "HEAD").splitlines()
+    if args.previous and not resume:
+        tag, sha = previous_release(sha, tag)
+    ready = resume or (bool(sha) and check(tag, sha, args.previous))
+    if not ready:
+        reason = "aguarda indexação no Orca" if sha else "ainda não tem tag"
+        action = ("Publicação adiada. Após a confirmação, reexecute todos os jobs deste push."
+                  if args.previous else "Release publicada no GitHub. Confira o catálogo mais tarde.")
+        message = f"{tag} {reason}. {action}"
+        if not os.getenv("GITHUB_OUTPUT"):
+            raise Conflict(message)
+        print(f"::warning::{message}")
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
+                print(message, file=file)
+    if os.getenv("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+            print(f"ready={str(ready).lower()}", file=file)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except Conflict as error:
+    except (Conflict, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
         sys.exit(str(error))

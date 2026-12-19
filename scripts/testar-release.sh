@@ -161,6 +161,18 @@ bash scripts/publicar.sh v0.1.12
 printf 'commit %s\n' "$BASE_SHA" > remote-tag
 if bash scripts/publicar.sh v0.1.12 2>/dev/null; then exit 1; fi
 [[ "$(cat calls)" == $'tag\ncreate\nupload\nupload\npublish' ]]
+printf '\037\213\000fixture' > scripts/state.sqlite.gz
+git add scripts/state.sqlite.gz
+git commit -qm binario
+python3 - <<'CHECK'
+from pacote import check_binaries
+try:
+    check_binaries("HEAD")
+except ValueError as error:
+    assert "scripts/state.sqlite.gz" in str(error)
+else:
+    raise AssertionError("Binário fora do ZIP passou na validação")
+CHECK
 echo "Manifesto, ZIP, notas, colisão, falhas de consulta e upload e reexecução verificados."
 
 printf '## Sem orientação\n\nResumo.\n' > releases/incompleta.md
@@ -169,7 +181,7 @@ git commit -qm incompleta
 python3 - <<'PY'
 from pacote import release_notes
 
-for base, expected in [("HEAD^", "Como atualizar"), ("HEAD^^", "única nota")]:
+for base, expected in [("HEAD^", "Como atualizar"), ("HEAD^^^", "única nota")]:
     try:
         release_notes("HEAD", base, "v0.1.12", "0" * 64)
     except ValueError as error:

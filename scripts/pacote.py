@@ -33,6 +33,17 @@ FILES = (
 )
 
 
+def check_binaries(sha):
+    # O catálogo inspeciona a árvore da tag inteira, inclusive fora do ZIP.
+    empty = git("hash-object", "-t", "tree", os.devnull)
+    for entry in git("diff", "--numstat", "-z", empty, sha).split("\0"):
+        if not entry.startswith("-\t-\t"):
+            continue
+        path = PurePosixPath(entry.split("\t", 2)[2])
+        if path.suffix != ".png" or str(path.parent) not in {"plugin", "docs/assets"}:
+            raise ValueError(f"Binário incompatível com o catálogo do Orca: {path}")
+
+
 def plugin_files(sha):
     files = [MANIFEST, "LICENSE", "docs/plugin.md"]
     # As versões anteriores ao README modular não têm esses guias.
@@ -417,6 +428,8 @@ def build(version, ref, output, base=None):
         raise ValueError("Use uma versão no formato vX.Y.Z.")
     if plugin_tag and version not in (plugin_tag, "v0.0.0"):
         raise ValueError(f"A versão {version} diverge de {MANIFEST} em {sha} ({plugin_tag}).")
+    if plugin_tag:
+        check_binaries(sha)
     files = (*FILES, *plugin_files(sha)) if plugin_tag else FILES
     folder = f"legion-orca-bots-{version}"
     output.mkdir(parents=True, exist_ok=True)

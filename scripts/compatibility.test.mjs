@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { gunzipSync } from 'node:zlib'
+import { DatabaseSync } from 'node:sqlite'
 import { userAction } from '../plugin/executions.mjs'
 import { detail, focusedProject, summary } from '../plugin/orca.mjs'
 import { recoverAttempt } from '../plugin/recovery.mjs'
@@ -93,8 +93,14 @@ async function worker(t, legacy) {
   t.after(() => rm(folder, { recursive: true, force: true }))
   const storage = legacy ? JSON.parse(await readFile(new URL('storage.json', fixtures), 'utf8')) : {}
   if (legacy) {
-    const database = gunzipSync(await readFile(new URL('state.sqlite.gz', fixtures)))
-    await writeFile(join(folder, 'state.sqlite'), database, { mode: 0o600 })
+    // O dump pode inserir as reservas antes de criar a tabela jobs.
+    const database = new DatabaseSync(join(folder, 'state.sqlite'), { enableForeignKeyConstraints: false })
+    try {
+      database.exec(await readFile(new URL('state.sql', fixtures), 'utf8'))
+      assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(), [])
+    } finally {
+      database.close()
+    }
   }
   const handlers = new Map()
   const { host, calls } = bridge(storage)
