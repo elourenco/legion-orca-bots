@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "license": "MIT",
   "description": "Coordene entregas com um Legion por domínio. Configure subagentes, edite rotas e acompanhe decisões, sessões e evidências no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
@@ -33,35 +33,86 @@
       "caption": "Escolha como retomar entregas e ajuste os limites de execução. Dados fictícios."
     }
   ],
-  "engines": { "orca": ">=1.4.313" },
+  "engines": {
+    "orca": ">=1.4.313"
+  },
   "execution": "trusted-worker",
   "main": "plugin/worker.mjs",
   "pluginApi": 1,
-  "capabilities": [{ "kind": "storage:own" }, { "kind": "workspace:read" }, { "kind": "notifications:show" }],
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ],
   "contributes": {
-    "events": [{ "on": "workspace.changed" }],
-    "commands": [
-      { "id": "flow", "title": "Legion · Abrir fluxo" },
-      { "id": "new", "title": "Legion · Nova entrega" },
-      { "id": "decisions", "title": "Legion · Abrir decisões" },
-      { "id": "status", "title": "Legion · Consultar estado" }
+    "events": [
+      {
+        "on": "workspace.changed"
+      }
     ],
-    "statusBarItems": [{ "id": "flow", "text": "Legion", "command": "decisions", "icon": "activity", "tooltip": "Abrir decisões do Legion" }],
-    "customEditors": [{
-      "id": "legion-desk", "title": "Legion", "extensions": [".legion"],
-      "entry": "plugin/index.html", "frame": "isolated"
-    }],
-    "newFiles": [{ "id": "legion-desk", "title": "Legion · Visão ampliada", "extension": ".legion" }],
-    "panels": [{
-      "id": "legion",
-      "title": "Legion",
-      "icon": {
-        "viewBox": "0 0 24 24",
-        "mode": "stroke",
-        "path": "M3 14.5V17l6 4.5V14q0-.7-.65-1L2.5 10.5Q3 5 8 2.5l4 4 4-4q5 2.5 5.5 8L15.65 13q-.65.3-.65 1v7.5l6-4.5v-2.5"
+    "commands": [
+      {
+        "id": "flow",
+        "title": "Legion · Abrir fluxo"
       },
-      "entry": "plugin/index.html",
-      "ui": "html"
-    }]
+      {
+        "id": "new",
+        "title": "Legion · Nova entrega"
+      },
+      {
+        "id": "decisions",
+        "title": "Legion · Abrir decisões"
+      },
+      {
+        "id": "status",
+        "title": "Legion · Consultar estado"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "flow",
+        "text": "Legion",
+        "command": "decisions",
+        "icon": "activity",
+        "tooltip": "Abrir decisões do Legion"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "legion-desk",
+        "title": "Legion",
+        "extensions": [
+          ".legion"
+        ],
+        "entry": "plugin/index.html",
+        "frame": "isolated"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "legion-desk",
+        "title": "Legion · Visão ampliada",
+        "extension": ".legion"
+      }
+    ],
+    "panels": [
+      {
+        "id": "legion",
+        "title": "Legion",
+        "icon": {
+          "viewBox": "0 0 24 24",
+          "mode": "stroke",
+          "path": "M3 14.5V17l6 4.5V14q0-.7-.65-1L2.5 10.5Q3 5 8 2.5l4 4 4-4q5 2.5 5.5 8L15.65 13q-.65.3-.65 1v7.5l6-4.5v-2.5"
+        },
+        "entry": "plugin/index.html",
+        "ui": "html"
+      }
+    ]
   }
 }

@@ -26,7 +26,7 @@ const domainErrors = new Map([
   ['bootstrap', 'Ativação sem confirmação. Confira a prévia antes de retomar. Em caso de divergência, verifique o backup local.'],
   ['capacity', 'O conteúdo excedeu o limite de armazenamento ou de transferência do painel.'],
 ])
-const problem = error => domainErrors.get(error?.message) || errorMessage(error instanceof Error ? error : new Error())
+export const problem = error => domainErrors.get(error?.message) || errorMessage(error instanceof Error ? error : new Error())
 const option = (value, label, selected, disabled) => '<option value="' + esc(value) + '"' +
   (value === selected ? ' selected' : '') + (disabled ? ' disabled' : '') + '>' + esc(label) + '</option>'
 const action = (name, title, primary = false, disabled = false) =>
@@ -39,6 +39,51 @@ const safeName = value => /^[\p{L}\d][\p{L}\d._ -]{0,127}$/u.test(value)
 const operationId = () => crypto.randomUUID?.() ??
   Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
+
+const reasonText = {
+  remote: () => 'está em outro computador; o Legion só usa bots locais',
+  agent: bot => 'usa o agente ' + (bot.agent || 'desconhecido') + ', sem suporte no Legion',
+  metadata: () => 'o bot.json não confere com o cadastro do Orca',
+  duplicate: () => 'aparece mais de uma vez no Orca',
+}
+const fold = value => String(value ?? '').trim().toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{M}/gu, '')
+
+// Explains every bot the orchestrator picker leaves out. A bot already bound
+// to another team stays out: store.saveDomain refuses a second binding.
+export function botChoices({ bots = [], skipped = [], domains = [], ownId = null } = {}) {
+  const owners = new Map(domains.filter(item => item.botId && item.id !== ownId).map(item => [item.botId, item.name]))
+  const available = []
+  const ignored = []
+  for (const bot of bots) {
+    if (owners.has(bot.id)) ignored.push({ id: bot.id, name: bot.label || bot.name, agent: bot.agent, reason: 'bound', team: owners.get(bot.id) })
+    else if (!knownAgents.has(bot.agent)) ignored.push({ id: bot.id, name: bot.label || bot.name, agent: bot.agent, reason: 'agent' })
+    else available.push(bot)
+  }
+  for (const row of skipped) {
+    if (row && Object.hasOwn(reasonText, row.reason)) ignored.push({ id: row.id, name: row.name || row.id, agent: row.agent, reason: row.reason })
+  }
+  return { available, ignored }
+}
+
+export function ignoredReason(row) {
+  if (row.reason === 'bound') return 'já coordena a equipe ' + row.team
+  return Object.hasOwn(reasonText, row.reason) ? reasonText[row.reason](row) : 'indisponível para o Legion'
+}
+
+// Same name as the team first, then a bot that already carries a Legion skill.
+export function recommendBot(available, teamName = '') {
+  const name = fold(teamName)
+  const same = name ? available.filter(bot => fold(bot.name) === name) : []
+  if (same.length === 1) return { bot: same[0], why: 'Mesmo nome' }
+  const legion = available.filter(bot => bot.legion || bot.role === 'orchestrator')
+  if (legion.length === 1) return { bot: legion[0], why: 'Já tem a skill Legion' }
+  if (available.length === 1) return { bot: available[0], why: '' }
+  return { bot: null, why: '' }
+}
+
+export function agentLabel(agent) {
+  return knownAgents.get(agent) ?? agent ?? ''
+}
 
 export function parseDomainFields({ name = '', workspace = '', repos = '', botId = '' }) {
   const parsed = {
@@ -140,9 +185,10 @@ function activationDiagram(done) {
     lines + '</g>' + nodes + '</svg><img alt="" src="icone.png"></div>'
 }
 
-export function mountTeam(host, { domain, bots = [], domains = [], onChange, onSelect, onProjects, onExpand, getHostLimit, onVerified } = {}) {
+export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], domains = [], onChange, onSelect, onProjects, onExpand, getHostLimit, onVerified } = {}) {
   let current = domain
   let inventory = bots
+  let skipped = ignoredBots
   let roster = domains
   let activePane = 'profiles'
   let scope = new AbortController()
@@ -190,8 +236,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
   }
 
   function availableBots(ownId) {
-    const bound = new Set(roster.filter(item => item.id !== ownId && item.botId).map(item => item.botId))
-    return inventory.filter(bot => knownAgents.has(bot.agent) && !bound.has(bot.id))
+    return botChoices({ bots: inventory, domains: roster, ownId }).available
   }
 
   function drawHeader() {
@@ -209,7 +254,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
       'Cadastro vinculado fora do inventário' : 'Domínio sem bot vinculado')
     header.innerHTML = '<div class="de-heading"><div><h1>' + (current ? esc(current.name) : 'Equipe') + '</h1>' +
       (binding ? '<p class="de-meta">' + esc(binding) + '</p>' : '') + '</div>' +
-      (onProjects ? action('projects', 'Selecionar projetos') : current ? action('create', 'Novo domínio') : '') + '</div>' +
+      (onProjects ? action('projects', 'Nova equipe') : current ? action('create', 'Novo domínio') : '') + '</div>' +
       (selector ? '<div class="de-selector de-grid">' + selector + menu + '</div>' : menu)
   }
 
@@ -383,11 +428,15 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
   function drawActivation() {
     const panel = panels.get('activation')
     if (!current.botId) {
-      const available = availableBots(current.id)
+      const { available, ignored } = botChoices({ bots: inventory, skipped, domains: roster, ownId: current.id })
       panel.innerHTML = '<div class="de-card"><h2>Vincular orquestrador</h2>' +
         help('Escolha o cadastro individual que receberá a identidade Legion. O domínio já pode ser simulado.') +
         field('Cadastro no Orca', '<select name="de-bind-bot"' + (available.length ? '' : ' disabled') + '>' +
           botOptions(available, '') + '</select>') + action('bind', 'Vincular bot', true, !available.length) +
+        (ignored.length ? '<details class="de-details"' + (available.length ? '' : ' open') + '><summary>' +
+          (ignored.length === 1 ? '1 bot não aparece na lista' : ignored.length + ' bots não aparecem na lista') +
+          '</summary><ul class="de-list">' + ignored.map(row => '<li><b>' + esc(row.name) + '</b><span>' +
+          esc(ignoredReason(row)) + '</span></li>').join('') + '</ul></details>' : '') +
         registrationHelp() + '</div>'
       return
     }
@@ -787,6 +836,7 @@ export function mountTeam(host, { domain, bots = [], domains = [], onChange, onS
     update(next = {}) {
       if (disposed) return
       if (Array.isArray(next.bots)) inventory = next.bots
+      if (Array.isArray(next.skipped)) skipped = next.skipped
       if (Array.isArray(next.domains)) roster = next.domains
       if (Object.hasOwn(next, 'domain')) assign(next.domain)
       else draw()

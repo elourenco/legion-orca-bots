@@ -4,7 +4,7 @@ import { errorMessage, esc, icon } from './ui.mjs'
 const projectIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19V5q0-2 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6"/></svg>'
 const groupIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v12H3z"/></svg>'
 const points = [[28, 105], [66, 48], [139, 26], [210, 24], [281, 26], [354, 48], [392, 105], [333, 164], [255, 182], [165, 182], [87, 164]]
-const messages = {
+export const messages = {
   partial: 'O Orca retornou um inventário parcial. Confira os projetos disponíveis e a composição abaixo.',
   empty: 'O Orca não encontrou projetos locais neste contexto.',
   remote: 'O projeto em foco está em outro host. Confira os projetos deste host.',
@@ -78,7 +78,7 @@ export function createProjectSelection({ projects = [], focusId, status = 'ok', 
   }
 
   return {
-    byId, options, sections, names, groups, suggested,
+    byId, options, sections, names, groups, suggested, teams,
     get mode() { return mode },
     get single() { return single },
     get multiple() { return [...multiple] },
@@ -94,6 +94,45 @@ export function createProjectSelection({ projects = [], focusId, status = 'ok', 
       return true
     },
   }
+}
+
+export const optionKey = project => project.groupId ? groupKey(project.groupId) : projectKey(project.id)
+
+// Setup v2: decides what the first step can resolve alone.
+// none · nothing to select; single · the only project; group · the focused
+// project's group (or the only option); choice · the person must choose.
+export function suggestProjects(model) {
+  const all = [...model.byId.values()]
+  if (!all.length) return { kind: 'none', key: null, primaryId: '' }
+  if (all.length === 1) return { kind: 'single', key: optionKey(all[0]), primaryId: all[0].id }
+  if (model.suggested) return { kind: 'group', key: optionKey(model.suggested), primaryId: model.suggested.id }
+  if (model.options.size === 1) {
+    const [[key, option]] = model.options
+    return { kind: 'group', key, primaryId: option.projects[0].id }
+  }
+  return { kind: 'choice', key: null, primaryId: '' }
+}
+
+export function teamName(selection, teams = []) {
+  const raw = selection.name || (selection.projects.length === 1 ? selection.projects[0].name : '') || 'Equipe Legion'
+  let base = raw.replace(/[^\p{L}\d._ -]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+  if (!validName(base)) base = 'Equipe Legion'
+  const taken = new Set(teams.map(team => team.name.toLocaleLowerCase('pt-BR')))
+  let name = base
+  for (let n = 2; taken.has(name.toLocaleLowerCase('pt-BR')); n++) name = base + ' ' + n
+  return name
+}
+
+// An exact match is reused without asking. A saved team of the same group
+// whose composition changed is updated by default, keeping its profiles.
+export function planTeam(model, selection = model.selection()) {
+  const { exact, changed } = model.matchingTeams(selection)
+  const name = teamName(selection, model.teams)
+  if (exact.length === 1) return { kind: 'reuse', team: exact[0], exact, changed, name }
+  if (exact.length > 1) return { kind: 'choose', team: null, exact, changed, name }
+  if (changed.length === 1) return { kind: 'update', team: changed[0], exact, changed, name }
+  if (changed.length > 1) return { kind: 'choose', team: null, exact, changed, name }
+  return { kind: 'new', team: null, exact, changed, name }
 }
 
 function diagram(projects, page) {
@@ -113,7 +152,7 @@ function diagram(projects, page) {
       : '<p data-legend aria-live="polite"></p>'}`
 }
 
-export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam }) {
+export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam, initialMode, onBack }) {
   const document = host.ownerDocument
   const root = document.createElement('section')
   root.className = 'lp-picker'
@@ -131,6 +170,7 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam 
   const all = selector => root.querySelectorAll(selector)
   const advanced = '<button type="button" class="lp-secondary" data-action="advanced" data-setup>Configuração avançada</button>'
   const submitError = '<p class="lp-warning" role="alert" data-error hidden></p>'
+  const back = onBack ? '<button type="button" class="lp-secondary" data-action="leave">← Voltar à sugestão</button>' : ''
 
   const projectLabel = project => {
     if (model.names.get(project.name) > 1) return project.name + ' · ' + project.root
@@ -254,8 +294,8 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam 
         <button type="button" data-action="mode" data-mode="multi">Vários projetos</button>
       </div>
       <div class="lp-list" data-list></div>
-      <div class="lp-bar"><button class="lp-primary" data-action="review" type="button"><span>Continuar</span>${icon('arrow')}</button>${advanced}</div>`
-        : `<div class="lp-bar"><button type="button" class="lp-secondary" data-action="retry">Atualizar projetos</button>${advanced}</div>`}`
+      <div class="lp-bar"><button class="lp-primary" data-action="review" type="button"><span>Continuar</span>${icon('arrow')}</button>${back}${advanced}</div>`
+        : `<div class="lp-bar"><button type="button" class="lp-secondary" data-action="retry">Atualizar projetos</button>${back}${advanced}</div>`}`
     if (model.byId.size) {
       renderDiagram()
       renderMode()
@@ -429,6 +469,7 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam 
     if (disposed) return
     const previous = model
     model = createProjectSelection(previous?.byId.size ? { ...inventory, focusId: null } : inventory)
+    if (!previous && initialMode === 'multi') model.setMode('multi')
     if (previous?.byId.size) {
       model.selectGroup(previous.single)
       model.setMode('multi')
@@ -445,6 +486,7 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam 
     if (!button || busy || button.getAttribute('aria-disabled') === 'true') return
     switch (button.dataset.action) {
       case 'advanced': onAdvanced(); break
+      case 'leave': onBack?.(); break
       case 'retry': void read(); break
       case 'mode':
         if (model.mode !== button.dataset.mode) {

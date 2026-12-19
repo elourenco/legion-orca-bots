@@ -43,9 +43,9 @@ export function registration(role, fields) {
   return [context, role.funcao, 'Aguarde um pedido explícito para iniciar tarefas.'].filter(Boolean).join('\n')
 }
 
-export function creationRequest(role, fields) {
+export function creationRequest(role, fields, { name } = {}) {
   const bot = {
-    name: fields.grupo + ' ' + role.nome,
+    name: name || fields.grupo + ' ' + role.nome,
     purpose: registration(role, fields).replaceAll('\n', ' ') + ' Na primeira conversa, apenas se apresente.',
     agent: role.agente, model: role.modelo, effort: role.esforco,
   }

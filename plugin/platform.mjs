@@ -446,6 +446,31 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     owner(get(domainId), revision)
     return receipt
   })
+  // Opens the orchestrator Home after the setup. Only the owner Home of the
+  // bound bot qualifies, the same rule used by the delivery notices.
+  handle('openLeadChat', async ({ domainId }, signal) => {
+    const domain = get(domainId)
+    requireState(domain.botId, 'binding')
+    const bot = await assigned(domain, signal)
+    const chat = await contextChat(read, { botId: bot.id }, bot, signal)
+    await read(['bot', 'chats', 'open', chatKey(chat.id), '--bot', bot.id, '--focus'], signal)
+    return true
+  })
+  // A hint only: workers read the reference from the Orca terminal, which
+  // usually inherits this environment. Never returns a value.
+  handle('providerReadiness', async ({ domainId, revision }) => {
+    const domain = owner(get(domainId), revision)
+    const { providers, providerKey } = await import('./launch-isolation.mjs')
+    const byAgent = new Map()
+    for (const profile of domain.profiles) {
+      if (!profile.enabled || profile.id === 'orchestrator' || !Object.hasOwn(providers, profile.agente)) continue
+      if (!byAgent.has(profile.agente)) byAgent.set(profile.agente, [])
+      byAgent.get(profile.agente).push(profile.nome || profile.id)
+    }
+    return [...byAgent].map(([agent, profiles]) => ({
+      agent, variable: providers[agent].key, profiles, configured: Boolean(providerKey(agent, process.env)),
+    }))
+  })
   handle('prepareBootstrap', async ({ domainId, revision }, signal) => {
     const domain = owner(get(domainId), revision)
     return download(await bootstrap(domain, await assigned(domain, signal), signal))

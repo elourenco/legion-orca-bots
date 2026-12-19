@@ -14,6 +14,7 @@ function teamEntry(domain, projects) {
   return {
     id: domain.id, revision: domain.revision, name: domain.name, projectIds: ids,
     primaryId: ids[targets.findIndex(t => t.primary)] || ids[0], groupId: domain.projectGroupId || null,
+    botId: domain.botId || null,
   }
 }
 

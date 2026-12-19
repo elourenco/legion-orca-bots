@@ -150,7 +150,7 @@ function reconcile(data) {
       $('initials').textContent = initials(current.name)
     }
   }
-  desk.setBots(profiles.bots)
+  desk.setBots(profiles.bots, profiles.skipped)
 }
 
 async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
