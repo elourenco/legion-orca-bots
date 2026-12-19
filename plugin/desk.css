@@ -95,21 +95,7 @@ body.expanded main { max-width: none; }
 .lg-limits { display:grid; gap:8px; grid-template-columns: repeat(auto-fit,minmax(74px,1fr)); margin:12px 0; }
 .lg-feedback:not(:empty) { bottom:8px; top:auto; }
 .lg-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:10px; }
-@media(max-width:471px) {
-  .bar { gap:4px; justify-content:space-between; padding:0 10px; }
-  .brand span { display:none; }
-  .brand { margin:0; }
-  .bar nav button { padding-inline:6px; }
-}
-@media(max-width:365px) {
-  .bar .brand { display:none; }
-  .bar { gap:2px; padding:0 5px; }
-  .bar nav button { padding-inline:4px; }
-  .bar .icon { padding:4px; }
-}
 @media(max-width:290px) {
-  .bar { font-size:12px; padding-inline:4px; }
-  #expanded { display:none; }
   .lg-totals { gap:3px; }
   .lg-totals span { font-size:11px; }
   .lg-totals button { padding-inline:4px; }
@@ -342,7 +328,7 @@ body.expanded main { max-width: none; }
 
 #settingsTitle, .capacity { text-align:center; }
 #settingsTab svg { display:block; }
-#settingsTab[aria-pressed=true], .capacity { color:var(--sea); }
+.capacity { color:var(--sea); }
 #domainSettingsRoot > .lg-stack { padding:14px; background:var(--panel); border:1px solid var(--border); border-radius:14px; }
 .capacity { margin-bottom:18px; overflow-wrap:anywhere; }
 .capacity small, .capacityRow small { display:block; color:var(--muted); font-weight:400; }
