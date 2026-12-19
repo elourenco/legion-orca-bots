@@ -31,13 +31,17 @@ def manifest_tag(ref):
     return None
 
 
+def latest_tag(sha):
+    tags = git("tag", "--sort=-version:refname", "--merged", sha).splitlines()
+    return next((tag for tag in tags if TAG.fullmatch(tag)), None)
+
+
 def previous_tag(ref):
     sha = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
     current = manifest_tag(sha)
     if current:
         return current
-    tags = git("tag", "--sort=-version:refname", "--merged", sha).splitlines()
-    return next((tag for tag in tags if TAG.fullmatch(tag)), None)
+    return latest_tag(sha)
 
 
 def next_versions(base):
@@ -69,7 +73,7 @@ def main():
                                 encoding="utf-8")
             print(version)
         elif args.anterior:
-            print(previous_tag(args.anterior) or "")
+            print(latest_tag(args.anterior) or "")
         else:
             version = manifest_tag("HEAD")
             if args.conferir:

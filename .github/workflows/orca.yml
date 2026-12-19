@@ -47,31 +47,10 @@ jobs:
           pr=$(bash scripts/pr-integrado.sh)
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
-  previous-catalog:
-    name: Confirmar versão anterior no Orca
-    needs: validate
-    if: github.event_name == 'push' && needs.validate.outputs.pr != '' && github.repository == 'elourenco/legion-orca-bots'
-    runs-on: ubuntu-latest
-    timeout-minutes: 65
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      # Fora da fila de publicação para não bloquear um merge anterior.
-      - name: Evitar que o índice pule uma tag entre duas varreduras
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.before }}
-        run: python3 scripts/catalogo.py "$BASE_SHA" --previous --wait 3600
-
   release:
     name: Publicar versão
-    needs: [validate, previous-catalog]
-    if: always() && !cancelled() && github.event_name == 'push' && needs.validate.result == 'success' && needs.validate.outputs.pr != '' && (needs.previous-catalog.result == 'success' || github.repository != 'elourenco/legion-orca-bots')
+    needs: validate
+    if: github.event_name == 'push' && needs.validate.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -94,26 +73,22 @@ jobs:
           version=$(bash scripts/versao.sh --conferir "$BASE_SHA")
           python3 scripts/pacote.py "$version" --base "$BASE_SHA"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Conferir versão anterior dentro da fila de publicação
+        id: previous
+        if: github.repository == 'elourenco/legion-orca-bots'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/catalogo.py "$BASE_SHA" --previous
       - name: Publicar tag, ZIP e checksum
+        id: publish
+        if: github.repository != 'elourenco/legion-orca-bots' || steps.previous.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.validate.outputs.pr }}
         run: bash scripts/publicar.sh "$VERSION"
 
-  catalog:
-    name: Confirmar nova versão no Orca
-    needs: release
-    if: github.repository == 'elourenco/legion-orca-bots' && needs.release.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 65
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Conferir versão, repositório e commit no registro comunitário
+      - name: Consultar nova versão no Orca sem aguardar a indexação
+        if: github.repository == 'elourenco/legion-orca-bots' && steps.publish.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/catalogo.py "$GITHUB_SHA" --wait 3600
+        run: python3 scripts/catalogo.py "$GITHUB_SHA"

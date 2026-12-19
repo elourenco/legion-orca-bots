@@ -43,9 +43,14 @@ O job **Publicar versão** usa o SHA testado, confere o incremento de patch ou d
 
 ## Publicar no catálogo comunitário
 
-O Orca busca a tag estável mais recente. Para que duas entregas próximas não pulem uma versão, a pipeline do Legion consulta o [registro imutável do catálogo](https://github.com/stablyai/orca-community-plugins/blob/main/releases.lock.json) antes de criar outra tag. A espera ocorre fora da fila de publicação. O workflow confere também a visibilidade pública, a licença, o tópico e a identidade do repositório.
+O Orca busca a tag estável mais recente e inspeciona a árvore inteira. A validação do pacote recusa binários detectados pelo Git fora dos PNGs em `plugin/` e `docs/assets/`. Guarde fixtures em texto e reconstrua o SQLite durante os testes.
 
-Depois da release, um job de leitura confirma a versão nova contra o SHA exato do merge. Cada conferência aguarda até uma hora. O intervalo começa em dois minutos e passa a cinco minutos após os primeiros 15 minutos. A espera ocupa um runner do GitHub Actions. Uma colisão de identidade ou SHA interrompe a conferência. Se a versão anterior estiver pendente, a publicação no GitHub aguarda. Se o tempo esgotar depois de publicar, a release continua disponível no GitHub. Confira o status no Orca e reexecute os jobs com falha no mesmo evento, sem mover tags.
+A fila **Publicar versão** serializa a consulta e a criação da tag. A cada execução, a pipeline consulta uma vez o [registro imutável](https://github.com/stablyai/orca-community-plugins/blob/main/releases.lock.json) e, se necessário, o [status do repositório](https://github.com/stablyai/orca-community-plugins/blob/main/status.json). Não há espera em loop nem agendamento.
+
+- **Sem tag anterior ou com indexação pendente**. A execução termina com aviso e pula a publicação. Resolva primeiro o push mais antigo pendente. Quando o Orca confirmar a tag anterior, use **Re-run all jobs** no push seguinte. Repita na ordem dos merges. O aviso pode acompanhar uma execução verde.
+- **Rejeição explícita da tag anterior**. Corrija a causa em um novo PR. A rejeição correspondente libera o patch corretivo. Um status de outra tag não libera a fila. Para a base do PR #21, a recuperação consulta a última tag real porque os PRs #20 e #21 terminaram sem publicação. Não reexecute os workflows antigos desses PRs.
+- **Depois de publicar**. Uma consulta imediata pode indicar que a nova tag ainda aguarda indexação. A release já está no GitHub. A próxima publicação verifica a confirmação novamente. A reexecução no mesmo SHA preserva a tag e retoma um rascunho, se houver.
+- **Erro de API, conflito de identidade, SHA ou hash inválido**. A execução falha. Verifique a causa antes de reexecutar. Preserve as tags existentes.
 
 Use `python3 scripts/catalogo.py v0.1.15` para verificar uma tag local com a CLI do GitHub autenticada. A confirmação registra a inclusão daquela versão, sem garantir atualização simultânea de todos os clientes. A automação vale para releases do fluxo de merge na main. Tags manuais fora desse processo podem ser puladas.
 

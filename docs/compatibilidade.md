@@ -21,7 +21,7 @@ Em 1.4.314, tanto o campo nativo quanto a CLI produziram entradas `role: user` n
 
 ## Referência reproduzível
 
-`scripts/fixtures/legion-0.1.17/` contém uma cópia SQLite compactada e os valores de `storage:own`, ambos sintéticos e gravados pelo código da revisão de referência. Os casos verificam instalação limpa, domínio personalizado, revisão anterior, seleção e rascunhos criados em paralelo, decisão aberta, histórico nativo e tentativa incerta com reserva. A regressão reabre uma cópia temporária, consulta o worker e verifica o estado e os efeitos. Uma tentativa sem recibo reconciliado mantém a reserva e nenhuma chamada de despacho é executada.
+`scripts/fixtures/legion-0.1.17/` contém uma exportação SQL do SQLite e os valores de `storage:own`, ambos sintéticos e gravados pelo código da revisão de referência. Os casos verificam instalação limpa, domínio personalizado, revisão anterior, seleção e rascunhos criados em paralelo, decisão aberta, histórico nativo e tentativa incerta com reserva. A regressão reconstrói o banco em diretório temporário, consulta o worker e verifica o estado e os efeitos. Uma tentativa sem recibo reconciliado mantém a reserva e nenhuma chamada de despacho é executada.
 
 ```sh
 node --test scripts/compatibility.test.mjs scripts/plugin.test.mjs scripts/drafts.test.mjs scripts/recovery.test.mjs

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { gzipSync } from 'node:zlib'
+import { execFileSync } from 'node:child_process'
 
 // Executar com uma árvore extraída da revisão bb2f5d07, nunca com a instalação ativa.
 assert.equal(process.argv.length, 3, 'Informe o diretório da árvore de referência')
@@ -66,7 +66,14 @@ try {
     id: '', revision: 0, fields: { scope: 'single', grupo: 'Norte', workspace: '/tmp/legion-compat-norte', ui: 'web' },
     selection: { reviewer: null },
   })])
-  await writeFile(new URL('state.sqlite.gz', import.meta.url), gzipSync(await readFile(join(folder, 'state.sqlite'))))
+  const sql = execFileSync('python3', ['-c', `
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+for line in db.iterdump():
+    print(line)
+print("PRAGMA user_version = %d;" % db.execute("PRAGMA user_version").fetchone()[0])
+`, join(folder, 'state.sqlite')])
+  await writeFile(new URL('state.sql', import.meta.url), sql)
   await writeFile(new URL('storage.json', import.meta.url), JSON.stringify(Object.fromEntries(stored), null, 2) + '\n')
 } finally {
   await rm(folder, { recursive: true, force: true })
