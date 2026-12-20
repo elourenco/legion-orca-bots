@@ -355,7 +355,7 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
   throw new Error('context')
 }
 
-async function main() {
+export async function main() {
   const [domain, id, operation] = process.argv.slice(2)
   let store
   try {

@@ -13,6 +13,7 @@ import { editDecisionBound, editScope, pendingReviews, activeStep, createExecuti
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { activeDomain, counts, registerStatus } from './status.mjs'
 import { probeIntegration } from './mcp-broker.mjs'
+import { launcherPath } from './launcher.mjs'
 import { chatKey, native, resolveWorkspace } from './runtime.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
@@ -21,7 +22,7 @@ const owner = (domain, revision) => {
   return domain
 }
 const jobCommand = job =>
-  'node ' + quote(join(root, 'plugin', 'coordinator.mjs')) + ' ' + job.domainId + ' ' + job.id + ' show'
+  'node ' + quote(launcherPath()) + ' ' + job.domainId + ' ' + job.id + ' show'
 const uuid = value => typeof value === 'string' &&
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const receiptHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
