@@ -44,8 +44,10 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
     panels: { handle: (key, fn) => handlers.set(key, fn) },
     host: { call: async method => {
       if (method === 'project.list') return { projects: entries() }
-      if (method === 'workspace.readContext') return state.focus ? { workspaceId: 'active' } : {}
-      if (method === 'workspace.list') return { workspaces: [{ id: 'active', hostId: 'local', projectId: state.focus }] }
+      // botFocus simula o chat de um bot aberto: o workspace ativo é a pasta da casa dele.
+      if (method === 'workspace.readContext') return state.botFocus ? { workspaceId: 'bot-home' } : state.focus ? { workspaceId: 'active' } : {}
+      if (method === 'workspace.list') return { workspaces: [{ id: 'active', hostId: 'local', projectId: state.focus },
+        ...state.botFocus ? [{ id: 'bot-home', kind: 'folder', hostId: null, path: join(base, state.botFocus) }] : []] }
       if (method === 'storage.get') return { value: null }
       if (method === 'storage.set') return { ok: true }
       return null
@@ -95,7 +97,7 @@ async function open(fixture, { width = 410, dark = true, welcome = false } = {})
   })
   await page.addInitScript(dark => {
     window.orca = {
-      plugin: { request: (name, input) => window.invoke(name, input), on: () => {} },
+      plugin: { request: (name, input) => window.invoke(name, input), on: (name, fn) => { (window.events ??= {})[name] = fn } },
       storage: { get: async key => JSON.parse(localStorage.getItem(key) || 'null'),
         set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)) },
       files: { saveAs: async () => ({ status: 'saved' }) },
@@ -255,9 +257,11 @@ try {
     await page.close()
 
     // Equipe existente com os mesmos projetos e bot já vinculado: reaproveita sem perguntar.
+    // Sem chat de bot em foco, o Fluxo abre na tela de espera e a equipe fica a um toque.
     const again = await open(f)
+    await again.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
+    await again.locator('.nb-team').first().click()
     await again.locator('.lg-heading h1').getByText('Entregas').waitFor()
-    await again.getByRole('button', { name: 'Configurar outra equipe' }).count()
     await again.close()
     f.app.dispose()
   }
@@ -277,6 +281,8 @@ try {
       teamId: null, projectIds: ['r-app', 'r-bff'], tokens: ['r-app', 'r-bff'].map(token) },
     { signal: AbortSignal.timeout(5000) })).ok, true)
     const page = await open(f)
+    // A equipe sem orquestrador não tem chat de bot em foco: abre pela tela de espera.
+    await page.locator('.nb-team small').getByText('sem orquestrador').click()
     await page.locator('[data-setup-notice]').getByText('Falta 1 passo para usar a equipe').waitFor()
     await shot(page, 'aviso-fluxo')
     await page.getByRole('button', { name: 'Escolher o orquestrador' }).click()
@@ -301,6 +307,8 @@ try {
     const team = await rpc('confirmProjects', { requestId: randomUUID(), name: 'Dona', groupId: 'dona', primaryId: 'r-app',
       teamId: null, projectIds: ['r-app', 'r-bff'], tokens: ['r-app', 'r-bff'].map(id => projects.find(p => p.id === id).token) })
     await rpc('saveDomain', { domainId: team.id, revision: team.revision, patch: {}, botId: botDona.id, requestId: randomUUID() })
+    // Com o chat da Dona em foco, o Fluxo abre direto na equipe dela.
+    f.state.botFocus = botDona.id
     const page = await open(f)
     await page.locator('[data-setup-notice]').getByText('Ative o orquestrador Dona', { exact: false }).waitFor({ timeout: 20000 })
     await shot(page, 'aviso-ativar')
@@ -319,6 +327,24 @@ try {
     await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
     assert.equal(await page.locator('.sv-setup').count(), 0)
     assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
+    // O Fluxo acompanha o foco: sem bot, a tela de espera; bot sem equipe, o convite; de volta, a equipe.
+    const focus = frame => page.evaluate(frame => window.events.focus({ ...frame, at: Date.now() }), frame)
+    await focus({ domainId: null, bot: null })
+    await page.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
+    await shot(page, 'sem-bot-320')
+    await page.setViewportSize({ width: 410, height: 820 })
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await shot(page, 'sem-bot-claro')
+    await focus({ domainId: null, bot: { id: 'bot-ecobra', name: 'Ecobra' } })
+    await page.locator('.nb-screen h1').getByText('Ecobra ainda não tem equipe').waitFor()
+    await shot(page, 'bot-sem-equipe')
+    await page.locator('#teamTab').click()
+    await focus({ domainId: team.id, bot: { id: botDona.id, name: 'Dona' } })
+    assert.equal(await page.locator('#flow').isHidden(), true)
+    await page.locator('#flowTab').click()
+    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    // O Fluxo não tem voltar para a lista de equipes.
+    assert.equal(await page.locator('#domainBack').count(), 0)
     await page.close()
     f.app.dispose()
   }

@@ -1,10 +1,24 @@
 import { activeRepository } from './workspace.mjs'
 import { repositoryTargets } from './targets.mjs'
-import { readLocal } from './orca.mjs'
+import { focusedBot, readLocal } from './orca.mjs'
 
 export function activeDomain(domains, repo) {
   const matches = repo ? domains.filter(d => repositoryTargets(d).some(target => target.root === repo)) : []
   return matches.length === 1 ? matches[0] : null
+}
+
+// O chat de bot em foco decide a equipe; sem bot, vale o projeto do workspace ativo.
+export async function focusedTeam(host, domains, signal, base) {
+  const [bot, repo] = await Promise.all([
+    focusedBot(host, signal, base).catch(() => null),
+    activeRepository(host, signal).catch(() => null),
+  ])
+  signal?.throwIfAborted()
+  if (bot) {
+    const owned = domains.filter(d => d.botId === bot.id)
+    return { domain: owned.length === 1 ? owned[0] : null, bot }
+  }
+  return { domain: activeDomain(domains, repo), bot: null }
 }
 
 export function counts(store, domainId = null) {
@@ -43,18 +57,25 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
   let pending,
     generation = 0,
     navigation = 0,
-    last = ''
+    last = '',
+    focus
   const host = orca.host
+  // Avisa os painéis abertos quando o foco passa para outra equipe ou bot.
+  function postFocus(team) {
+    const frame = { domainId: team.domain?.id ?? null, bot: team.bot }
+    const key = JSON.stringify(frame)
+    if (key === focus || typeof orca.panels?.post !== 'function') return
+    focus = key
+    void Promise.resolve(orca.panels.post('focus', { ...frame, at: Date.now() })).catch(() => {})
+  }
   async function refresh() {
     const seq = generation
     try {
       const store = getStore()
-      const repo = await activeRepository(host).catch(() => null)
+      const team = await focusedTeam(host, store.list().map(d => store.domain(d.id)))
       if (seq !== generation) return
-      const active = activeDomain(
-        store.list().map(d => store.domain(d.id)),
-        repo
-      )
+      postFocus(team)
+      const active = team.domain
       const totals = counts(store, active?.id || null)
       const label = active?.name || 'Legion global'
       const tail = [totals.running + ' em execução', totals.decisions + ' decisões']
@@ -91,13 +112,8 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
     const store = getStore()
     async function resolve() {
       const seq = generation
-      const repo = await activeRepository(host).catch(() => null)
-      const active =
-        seq === generation &&
-        activeDomain(
-          store.list().map(d => store.domain(d.id)),
-          repo
-        )
+      const team = await focusedTeam(host, store.list().map(d => store.domain(d.id)))
+      const active = seq === generation && team.domain
       return { seq, request: { view, domainId: active?.id || null, at: Date.now() } }
     }
     let candidates = []

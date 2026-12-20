@@ -8,6 +8,7 @@ import { patchView, esc, icon, request, errorMessage, stamp, duration, time } fr
 import { labels, metrics, reportFor } from './observability.mjs'
 import { renderGraph } from './route-editor.mjs'
 import { downloadFile } from './settings.mjs'
+import { initials } from './team-cards.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -64,24 +65,55 @@ function chatEntry(linked) {
   </section>`
 }
 
-function createView(d) {
+// Pedidos de exemplo do primeiro uso. A consulta só lê o projeto.
+export const examples = {
+  consulta: { stage: 'consulta', title: 'Resuma o README e a estrutura do projeto' },
+  plano: { stage: 'plano', title: 'Proponha testes automatizados para o fluxo mais usado' },
+  entrega: { stage: 'entrega', title: 'Corrija erros de digitação na documentação de instalação' },
+}
+const stageCopy = [
+  ['consulta', 'Consulta', 'Responde em leitura'],
+  ['plano', 'Plano', 'Para antes de alterar'],
+  ['entrega', 'Entrega', 'Implementa após sua aprovação'],
+]
+const stageNote = {
+  consulta: 'O Legion responde em leitura. Nada é alterado nos projetos.',
+  plano: 'O Legion para no plano. Nada é alterado nos projetos.',
+  entrega: 'O Legion planeja primeiro. A implementação espera a sua aprovação no Fluxo.',
+}
+const specialists = d => d.profiles.filter(p => p.enabled && p.id !== 'orchestrator')
+// Siglas de duas letras para os papéis padrão; perfis próprios usam as iniciais do nome.
+const roleMarks = { orchestrator: 'OR', planner: 'PL', 'product-designer': 'PD', researcher: 'RS', developer: 'DV',
+  'qa-engineer': 'QA', reviewer: 'RV', 'technical-writer': 'TW' }
+const mark = (id, name) => {
+  if (roleMarks[id]) return roleMarks[id]
+  const letters = initials(name)
+  return letters.length > 1 ? letters : String(name).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || '?'
+}
+const chip = (name, value, label, checked) => `<label class="lg-chip">
+  <input type="checkbox" name="${name}" value="${esc(value)}"${checked ? ' checked' : ''}><span>${esc(label)}</span></label>`
+
+// Um passo só: o pedido, até onde ir e para quais projetos. O restante fica em "Mais opções".
+export function createView(d, draft = {}) {
+  const stage = draft.stage || 'plano'
+  const repos = d.repos.length === 1
+    ? `<p class="hint lg-compose-repo">Projeto <b>${esc(d.repos[0])}</b></p><input type="hidden" name="repo" value="${esc(d.repos[0])}">`
+    : `<fieldset class="lg-chips"><legend>Projetos</legend>${d.repos.map((r, i) => chip('repo', r, r, !i)).join('')}</fieldset>`
+  const experts = specialists(d)
   return `${back('Entregas')}<h1>Nova entrega</h1>
-  <p class="hint">${esc(d.name)} · A simulação não inicia agentes.</p>
-  <form class="lg-form" id="lg-create">
-    <label>Título<input name="title" required maxlength="160" placeholder="O que precisa ser entregue?"></label>
-    <label>Descrição<textarea name="description" rows="3" maxlength="4000"></textarea></label>
-    <label>Origem<input name="source" placeholder="Issue, PR ou referência" maxlength="4000"></label>
-    <fieldset><legend>Repositórios</legend>${d.repos.map((r, i) => check('repo', r, r, { checked: !i })).join('')}</fieldset>
-    <label>Branch ou revisão de referência<input name="base" maxlength="250"></label>
-    <label>Até onde avançar?<select name="stage">
-      ${option('consulta', 'Responder uma consulta')}<option value="plano" selected>Planejar</option>
-      ${option('entrega', 'Entregar com aprovação do plano')}</select></label>
-    <label>Critérios de aceite<textarea name="criteria" rows="2" maxlength="4000"></textarea></label>
-    <details><summary>Rota e especialistas</summary>
-      <label>Rota<select name="routeId">${option('', 'Automática por risco')}${d.routes
-        .filter(r => r.version > 0)
-        .map(r => option(r.id, r.name + ' · v' + r.version))
-        .join('')}</select></label>
+  <p class="hint">${esc(d.name)} · Nada começa até você enviar.</p>
+  <form class="lg-form lg-compose" id="lg-create">
+    <label>O que precisa?<textarea name="title" required maxlength="160" rows="2"
+      placeholder="Ex.: Exportar os pedidos em CSV no portal">${esc(draft.title || '')}</textarea></label>
+    <fieldset class="lg-stages"><legend>Até onde o Legion vai?</legend>
+      ${stageCopy.map(([value, label, help]) => `<label class="lg-stage">
+        <input type="radio" name="stage" value="${value}"${value === stage ? ' checked' : ''}>
+        <b>${label}</b><small>${help}</small></label>`).join('')}
+    </fieldset>
+    ${repos}
+    ${experts.length ? `<fieldset class="lg-chips"><legend>Pedir parecer também de</legend>
+      ${experts.map(p => chip('expert', p.id, p.nome, false)).join('')}</fieldset>` : ''}
+    <details><summary>Mais opções</summary>
       ${
         check('local', 'Ajuste local e reversível') +
         check('integration', 'Integração ou migração') +
@@ -91,103 +123,324 @@ function createView(d) {
         check('designReview', 'Exigir parecer visual') +
         check('docs', 'Incluir documentação')
       }
-      <h3>Pareceres adicionais</h3>
-      ${d.profiles
-        .filter(p => p.enabled && p.id !== 'orchestrator')
-        .map(p => check('expert', p.nome, p.id))
-        .join('')}
-    </details>
-    <details><summary>Restrições e evidências</summary>
+      <label>Rota<select name="routeId">${option('', 'Automática por risco')}${d.routes
+        .filter(r => r.version > 0)
+        .map(r => option(r.id, r.name + ' · v' + r.version))
+        .join('')}</select></label>
+      <label>Descrição<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+      <label>Critérios de aceite<textarea name="criteria" rows="2" maxlength="4000"></textarea></label>
+      <label>Origem<input name="source" placeholder="Issue, PR ou referência" maxlength="4000"></label>
+      <label>Branch ou revisão de referência<input name="base" maxlength="250"></label>
       <label>Limites da demanda<textarea name="constraints" maxlength="4000"></textarea></label>
       <label>Referências para a equipe<textarea name="evidence" maxlength="4000"></textarea></label>
     </details>
-    <button class="lg-secondary">Simular estratégia</button>
-  </form><div id="lg-preview"></div>`
+  </form><div id="lg-preview" aria-live="polite">${previewHint('Descreva o pedido para ver a rota e quem vai trabalhar nele.')}</div>`
 }
+
+export const previewHint = text => `<p class="hint lg-preview-hint">${esc(text)}</p>`
 
 export function readDemand(data) {
   const { repo, expert, ...values } = Object.fromEntries(data)
   return { ...values, repos: data.getAll('repo'), specialists: data.getAll('expert') }
 }
 
+// Uma coluna por onda da rota: etapas da mesma coluna podem rodar em paralelo.
+function miniWaves(plan, d) {
+  const visible = n => n && !['start', 'finish'].includes(n.type)
+  const waves = plan.waves.map(group => group.map(id => plan.nodes.find(n => n.id === id)).filter(visible)).filter(g => g.length)
+  const name = id => d.profiles.find(p => p.id === id)?.nome || id
+  return `<div class="lg-mini-waves" role="img" aria-label="${esc(waves.map(g => g.map(n => n.label).join(' e ')).join(', depois '))}">
+    ${waves.map((group, i) => (i ? '<i></i>' : '') + `<span>${group.map(n => n.profileId
+      ? `<b title="${esc(n.label)}">${esc(mark(n.profileId, name(n.profileId)))}</b>`
+      : `<b title="${esc(n.label)}" data-person>${icon('user')}</b>`).join('')}</span>`).join('')}
+  </div>`
+}
+
 export function previewView(plan, d) {
   const labels = { host: 'computador', team: 'equipe', level: 'nível', route: 'rota' }
   const factors = (plan.limitFactors ?? []).map(key => labels[key]).filter(Boolean).join(', ')
-  const agents = new Set(plan.nodes.map(n => n.profileId).filter(p => p && p !== 'orchestrator'))
-  return `<section class="lg-box">
+  const agents = [...new Set(plan.nodes.map(n => n.profileId).filter(p => p && p !== 'orchestrator'))]
+  const names = agents.map(id => d.profiles.find(p => p.id === id)?.nome || id)
+  const stage = plan.request.stage
+  return `<section class="lg-box lg-compose-preview">
     <div class="lg-heading"><h2>${esc(plan.route)}</h2><small>Risco ${plan.level} · v${plan.routeVersion}</small></div>
-    <p class="hint">${agents.size} especialistas · até ${plan.limit} simultâneos${factors ? ' · Limite por ' + factors : ''}</p>
+    ${miniWaves(plan, d)}
+    <p class="hint">${names.length ? esc(names.join(', ')) : 'Só o orquestrador'} · até ${plan.limit} ao mesmo tempo${factors ? ' · limite por ' + factors : ''}</p>
     ${plan.reclassify ? '<p class="warning">Resolva a lacuna antes de planejar a entrega.</p>' : ''}
-    <ol class="lg-waves">${plan.waves.map(group => '<li>' + group.map(id => esc(plan.nodes.find(n => n.id === id).label)).join(' + ') + '</li>').join('')}</ol>
     ${plan.conflicts.length ? '<p class="hint">Recursos compartilhados exigem execução sequencial.</p>' : ''}
     ${
       d.botId
-        ? `<p class="hint">O aviso envia o identificador ao chat individual. A implementação exige sua aprovação.</p>
-      ${action('start', plan.request.stage === 'consulta' ? 'Solicitar consulta e avisar' : 'Planejar e avisar o Legion', 'primary')}
-      ${action('enqueue', 'Apenas salvar na fila', 'lg-secondary')}`
+        ? `<p class="hint">${stageNote[stage] || ''}</p>
+      <div class="lg-actions">${action('start', 'Enviar ao chat do bot', 'lg-accent')}
+      ${action('enqueue', 'Só salvar na fila', 'link')}</div>`
         : '<p class="warning">Escolha o orquestrador da equipe para iniciar uma entrega. Use o aviso “Falta 1 passo”.</p>'
     }</section>`
 }
 
-export function queueView(data, filter, query = '', linked = false) {
-  const rows = data.items.filter(row =>
-    filter === 'decisions'
-      ? row.decisions.length
-      : filter === 'running'
-        ? row.state === 'running'
-        : filter === 'blocked'
-          ? ['blocked', 'unknown'].includes(row.state)
-          : true
-  )
-  const visible = rows.filter(row => row.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-  const bar = Object.entries({ all: 'Em aberto', decisions: 'Decisões', closed: 'Histórico' })
-    .map(([key, text]) => action('filter', text, '', `data-value="${key}" aria-pressed="${filter === key}"`))
-    .join('')
-  const queue = visible
-    .sort((a, b) => Number(!!b.decisions.length) - Number(!!a.decisions.length))
-    .map(row => {
-      const focus = row.steps.find(s =>
-        ['decision', 'failed', 'blocked', 'unknown', 'running', 'ready'].includes(s.state)
-      )
-      const done = row.progress?.completed ?? row.steps.filter(s => s.state === 'done').length
-      const count = row.progress?.applicable ?? row.steps.length
-      return `<button class="lg-delivery" data-act="open" data-value="${esc(row.id)}">
-        <span class="lg-heading">${status(row.state)}<time>${stamp(row.updatedAt)}</time></span>
-        <b>${esc(row.title)}</b><small>${esc(row.decisions[0] || focus?.label || row.route)}</small>
-        <span class="lg-progress"><progress value="${done}" max="${count || 1}"></progress>
-        ${done} de ${count} etapas</span></button>`
-    })
-    .join('')
-  const { totals } = data
-  const waiting = linked && filter === 'all' && !query && !visible.length
+// Primeiro uso: a equipe acabou de ser ativada e ainda não recebeu pedidos.
+export function readyView(d) {
+  const team = specialists(d)
+  const shown = team.slice(0, 6)
+  const bot = d.botName ? ' ' + esc(d.botName) : ''
+  return `<section class="lg-box lg-ready" data-key="team-ready" aria-labelledby="lg-ready-title">
+    <h2 id="lg-ready-title">Equipe pronta para o primeiro pedido</h2>
+    ${team.length ? `<div class="lg-ready-team">${shown.map((p, i) =>
+      `<span data-hue="${i % 3}" title="${esc(p.nome)}" style="--i:${i}">${esc(mark(p.id, p.nome))}</span>`).join('')}
+      ${team.length > shown.length ? `<span data-more>+${team.length - shown.length}</span>` : ''}</div>
+    <p class="hint">${team.length === 1 ? '1 especialista' : team.length + ' especialistas'} · até ${d.settings.parallel} trabalhando ao mesmo tempo</p>` : ''}
+    <ol class="lg-ready-steps">
+      <li data-done><span>${icon('check')}</span><b>Orquestrador${bot} ativo</b></li>
+      <li><span>2</span><div><b>Faça um pedido</b><small>Aqui ou no chat do bot${bot}.</small></div></li>
+      <li><span>3</span><div><b>Acompanhe aqui</b><small>Cada etapa, especialista e decisão aparece no Fluxo.</small></div></li>
+    </ol>
+    <div class="lg-actions">${action('example', 'Testar com uma consulta', 'lg-accent', 'data-value="consulta"')}</div>
+    <small class="hint">A consulta só lê o projeto. Você revisa o pedido antes de enviar.</small>
+    <h3>Ou comece por um exemplo</h3>
+    <div class="lg-examples">${['plano', 'entrega'].map(key => `<button type="button" data-act="example" data-value="${key}">
+      <small>${stageCopy.find(([value]) => value === key)[1]}</small><span>${esc(examples[key].title)}</span>${icon('next')}</button>`).join('')}</div>
+  </section>`
+}
+
+// Agora agrupa o que está aberto pelo que pede de você; o Histórico filtra o que já terminou.
+export const periods = { day: ['Hoje', 0], week: ['7 dias', 7], month: ['30 dias', 30], all: ['Tudo', null] }
+export const results = { all: 'Todas', done: 'Concluídas', cancelled: 'Canceladas' }
+export function periodStart(period, now = Date.now()) {
+  const days = periods[period]?.[1]
+  if (days == null) return null
+  const start = new Date(now)
+  start.setHours(0, 0, 0, 0)
+  return start.getTime() - days * 86400000
+}
+const groups = [
+  ['attention', 'Precisa de você', row => row.decisions.length || ['decision', 'blocked', 'unknown'].includes(row.state)],
+  ['running', 'Em andamento', row => ['running', 'paused', 'cancelling', 'starting'].includes(row.state)],
+  ['queued', 'Na fila', () => true],
+]
+const matches = (row, query) => {
+  const text = query.trim().toLocaleLowerCase().replace(/^#/, '')
+  return !text || row.title.toLocaleLowerCase().includes(text) || (row.item != null && String(row.item) === text)
+}
+
+// Estado visual de cada etapa no cartão. `ready` vira "aguarda sessão" quando as vagas acabaram.
+function chipState(state, full) {
+  if (state === 'done') return 'done'
+  if (state === 'running' || state === 'starting' || state === 'stopping') return 'running'
+  if (state === 'decision') return 'decision'
+  if (['blocked', 'failed', 'unknown'].includes(state)) return 'blocked'
+  if (state === 'ready') return full ? 'waiting' : 'ready'
+  if (state === 'cancelled') return 'cancelled'
+  return 'pending'
+}
+const chipNames = { done: 'concluída', running: 'rodando', decision: 'sua decisão', blocked: 'bloqueada',
+  waiting: 'aguarda sessão', ready: 'pronta', cancelled: 'cancelada', pending: 'aguardando' }
+const verbs = { planner: 'planejando', 'product-designer': 'desenhando a proposta', researcher: 'pesquisando',
+  developer: 'implementando', 'qa-engineer': 'testando', reviewer: 'revisando', 'technical-writer': 'documentando',
+  orchestrator: 'coordenando' }
+
+// Colunas na ordem das ondas da rota; etapas fora das ondas entram no fim, uma por coluna.
+function waveColumns(row) {
+  const byId = new Map(row.steps.map(step => [step.id, step]))
+  const placed = new Set()
+  const columns = (row.waves ?? []).map(group => group.map(id => byId.get(id)).filter(Boolean))
+    .filter(group => group.length)
+  columns.flat().forEach(step => placed.add(step.id))
+  for (const step of row.steps) if (!placed.has(step.id)) columns.push([step])
+  return columns
+}
+
+function deliveryCard(row, { profiles = [], full = false } = {}) {
+  const name = id => profiles.find(p => p.id === id)?.nome || id
+  const who = step => step.profileId ? name(step.profileId) : stepTitle(step.label)
+  const columns = waveColumns(row)
+  const states = new Map(row.steps.map(step => [step.id, chipState(step.state, full)]))
+  const chips = columns.map((group, index) => {
+    const link = index ? `<i class="lg-wlink" data-flow="${group.some(s => states.get(s.id) === 'running') ? 'live'
+      : columns[index - 1].every(s => states.get(s.id) === 'done') ? 'done' : 'idle'}"></i>` : ''
+    return link + `<span class="lg-wave">${group.map(step => {
+      const state = states.get(step.id)
+      return `<span class="lg-wchip" data-key="chip-${esc(step.id)}" data-state="${state}"
+        title="${esc(who(step) + ' · ' + stepTitle(step.label) + ' · ' + chipNames[state])}">${step.profileId
+        ? esc(mark(step.profileId, name(step.profileId))) : icon('user')}</span>`
+    }).join('')}</span>`
+  }).join('')
+  const pick = state => row.steps.filter(step => states.get(step.id) === state)
+  const running = pick('running'), waiting = pick('waiting'), blocked = pick('blocked')
+  const roles = list => [...new Set(list.map(who))].join(' + ')
+  let now = '', cta = ''
+  if (row.decisions.length) {
+    now = `<b>${esc(row.decisions[0])}</b> · sua decisão`
+    cta = action('open', 'Revisar', 'lg-accent', `data-value="${esc(row.id)}"`)
+  } else if (['blocked', 'unknown'].includes(row.state) || blocked.length) {
+    now = `<b>Bloqueio</b> · ${esc(blocked[0] ? who(blocked[0]) + ': ' + stepTitle(blocked[0].label) : labels[row.state])}`
+    cta = action('open', 'Ver bloqueio →', 'link lg-card-link', `data-value="${esc(row.id)}"`)
+  } else if (row.state === 'paused') now = '<b>Pausada</b> · nenhum despacho novo'
+  else if (running.length) {
+    const single = running.length === 1 && running[0].profileId
+    now = `<b>${esc(roles(running))}</b> ${running.length > 1 ? 'em paralelo' : single ? verbs[running[0].profileId] || 'em execução' : 'em execução'}`
+    if (waiting.length) now += ` · ${esc(roles(waiting))} aguarda sessão`
+  } else if (waiting.length || (row.state === 'queued' && full)) now = 'Aguarda sessão livre'
+  else if (row.state === 'queued') now = 'Aguarda o início pelo Legion'
+  else now = esc(row.route)
+  const done = row.progress?.completed ?? row.steps.filter(s => s.state === 'done').length
+  const count = row.progress?.applicable ?? row.steps.length
+  return `<article class="lg-card" data-key="row-${esc(row.id)}" data-state="${esc(row.state)}">
+    <button type="button" class="lg-card-head" data-act="open" data-value="${esc(row.id)}">
+      <span class="lg-heading">${status(row.state)}<time>${row.item != null ? '#' + row.item + ' · ' : ''}${stamp(row.updatedAt)}</time></span>
+      <b>${esc(row.title)}</b><small>${esc(row.route)}</small>
+    </button>
+    ${columns.length ? `<div class="lg-waves" role="img" aria-label="${esc(columns.map(group =>
+      group.map(step => who(step) + ' ' + chipNames[states.get(step.id)]).join(' e ')).join(', depois '))}">${chips}</div>` : ''}
+    <p class="lg-card-now">${now}</p>
+    ${cta ? `<div class="lg-card-cta">${cta}</div>` : ''}
+    <div class="lg-card-bar" role="progressbar" aria-label="${done} de ${count} etapas" aria-valuemin="0" aria-valuemax="${count || 1}" aria-valuenow="${done}">
+      <i style="width:${count ? Math.round(done / count * 100) : 0}%"></i></div>
+  </article>`
+}
+
+// Anima a troca da lista: cartões deslizam do lugar antigo (FLIP), novos entram, os que saem
+// somem no lugar onde estavam e etapas que mudaram de estado pulsam. Sem movimento, só troca.
+export function animateList(root, apply) {
+  const still = typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches
+  const cards = () => [...root.querySelectorAll('.lg-card[data-key]')]
+  if (still || !root.querySelector('.lg-card')) return apply()
+  const before = new Map(cards().map(el => [el.dataset.key, { el, rect: el.getBoundingClientRect() }]))
+  const chips = new Map([...root.querySelectorAll('.lg-card .lg-wchip')].map(chip =>
+    [chip.closest('.lg-card').dataset.key + chip.dataset.key, chip.dataset.state]))
+  apply()
+  const ease = 'cubic-bezier(.2,.8,.2,1)'
+  const after = new Set()
+  for (const el of cards()) {
+    after.add(el.dataset.key)
+    const old = before.get(el.dataset.key)
+    if (!old) {
+      el.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: ease })
+      el.classList.add('lg-card-new')
+      setTimeout(() => el.classList.remove('lg-card-new'), 1600)
+      continue
+    }
+    const now = el.getBoundingClientRect()
+    const dx = old.rect.left - now.left, dy = old.rect.top - now.top
+    if (Math.abs(dy) > 1 || Math.abs(dx) > 1)
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 480, easing: ease })
+  }
+  for (const chip of root.querySelectorAll('.lg-card .lg-wchip')) {
+    const previous = chips.get(chip.closest('.lg-card').dataset.key + chip.dataset.key)
+    if (previous && previous !== chip.dataset.state)
+      chip.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' })
+  }
+  for (const [key, { el, rect }] of before) {
+    if (after.has(key) || el.isConnected) continue
+    const ghost = el.cloneNode(true)
+    ghost.classList.add('lg-card-ghost')
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.inert = true
+    Object.assign(ghost.style, { position: 'fixed', left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px', margin: 0, zIndex: 3, pointerEvents: 'none' })
+    document.body.append(ghost)
+    ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(24px)' }], { duration: 380, easing: 'ease-in' })
+      .finished.then(() => ghost.remove(), () => ghost.remove())
+  }
+}
+
+// Uma vaga por sessão do computador: etapas desta equipe, de outras equipes e vagas livres.
+function sessionsView(data, profiles, full) {
+  const { sessions } = data
+  if (!sessions?.limit) return ''
+  const ours = data.items.flatMap(row => row.steps.filter(step => ['running', 'starting'].includes(step.state))
+    .map(step => ({ key: row.id + '-' + step.id, mark: step.profileId ? mark(step.profileId, profiles.find(p => p.id === step.profileId)?.nome || step.profileId) : 'OR',
+      text: (row.item != null ? '#' + row.item + ' ' : '') + row.title })))
+  const others = Math.max(0, sessions.used - sessions.team)
+  const slots = []
+  for (const s of ours.slice(0, sessions.limit)) slots.push(`<div class="lg-slot" data-key="slot-${esc(s.key)}" data-busy="true">
+    <b>${esc(s.mark)}</b><span>${esc(s.text)}</span></div>`)
+  // Sessões desta equipe ainda sem etapa rodando na lista (iniciando ou encerrando).
+  for (let i = 0; i < sessions.team - ours.length && slots.length < sessions.limit; i++)
+    slots.push(`<div class="lg-slot" data-key="slot-team-${i}" data-busy="true"><span>Esta equipe</span></div>`)
+  for (let i = 0; i < others && slots.length < sessions.limit; i++) slots.push(`<div class="lg-slot" data-key="slot-other-${i}" data-busy="other"><span>Outra equipe</span></div>`)
+  for (let i = 0; slots.length < sessions.limit; i++) slots.push(`<div class="lg-slot" data-key="slot-free-${i}"><span>Livre</span></div>`)
+  const used = Math.min(sessions.limit, Math.max(sessions.used, ours.length))
+  const note = full ? (sessions.team >= sessions.teamLimit && sessions.used < sessions.limit ? ' · limite da equipe' : ' · no limite') : ''
+  return `<section class="lg-sessions" data-key="sessions" aria-label="Sessões do computador">
+    <header><b>Sessões do computador</b><small>${used} de ${sessions.limit} em uso${note}</small></header>
+    <div class="lg-slots">${slots.join('')}</div></section>`
+}
+
+function historyRow(row) {
+  const took = row.createdAt && row.updatedAt >= row.createdAt ? duration(row.updatedAt - row.createdAt) : ''
+  return `<button class="lg-delivery lg-history-row" data-act="open" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}">
+    <span class="lg-heading">${status(row.state)}<time>${row.item != null ? '#' + row.item + ' · ' : ''}${time(row.updatedAt)}</time></span>
+    <b>${esc(row.title)}</b><small>${esc([row.route, took && 'durou ' + took].filter(Boolean).join(' · '))}</small></button>`
+}
+
+function dayLabel(at, now = Date.now()) {
+  const day = new Date(at).setHours(0, 0, 0, 0)
+  const today = new Date(now).setHours(0, 0, 0, 0)
+  if (day === today) return 'Hoje'
+  if (day === today - 86400000) return 'Ontem'
+  return new Date(at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })
+}
+
+const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="group" aria-label="${label}">${entries
+  .map(([key, text]) => action(act, esc(text), '', `data-value="${key}" aria-pressed="${current === key}"`)).join('')}</div>`
+
+export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
+  const history = filter === 'closed'
+  const visible = data.items.filter(row => matches(row, query))
+  const heading = `<div class="lg-heading"><h1>Entregas</h1>${action('create', '+ Nova entrega', 'lg-secondary')}</div>`
+  if (ready && linked && !history && !query && !data.items.length) return heading + ready +
+    '<p class="hint lg-ready-wait" role="status">Conferindo o orquestrador…</p>' +
+    '<p class="hint lg-ready-later">Depois de ativar o orquestrador, o primeiro pedido começa por aqui.</p>'
+  const modes = `<div class="switcher lg-filters lg-modes">${[['all', 'Agora'], ['closed', 'Histórico']]
+    .map(([key, text]) => action('filter', text, '', `data-value="${key}" aria-pressed="${filter === key}"`)).join('')}</div>`
+  const search = history || query || data.items.length > 6
+    ? `<input id="lg-query" type="search" placeholder="${history ? 'Buscar por título ou #item' : 'Buscar nas abertas'}"
+      aria-label="Buscar entrega" value="${esc(query)}">` : ''
+  const { totals, sessions } = data
+  const full = Boolean(sessions && (sessions.used >= sessions.limit || sessions.team >= sessions.teamLimit))
+  let body
+  if (history) {
+    const days = new Map()
+    for (const row of visible) {
+      const label = dayLabel(row.updatedAt)
+      if (!days.has(label)) days.set(label, [])
+      days.get(label).push(row)
+    }
+    body = [...days].map(([label, rows]) => `<section class="lg-group" data-key="day-${esc(label)}">
+      <h2>${esc(label)} <output>${rows.length}</output></h2>${rows.map(historyRow).join('')}</section>`).join('')
+  } else {
+    const placed = new Set()
+    body = groups.map(([key, label, test]) => {
+      const rows = visible.filter(row => !placed.has(row.id) && test(row))
+      rows.forEach(row => placed.add(row.id))
+      return rows.length ? `<section class="lg-group" id="lg-group-${key}" data-group="${key}" data-key="group-${key}">
+        <h2>${label} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, { profiles, full })).join('')}</div></section>` : ''
+    }).join('')
+  }
+  const waiting = linked && !history && !query && !visible.length
   const emptyTitle = query ? 'Nenhum resultado'
     : waiting ? 'Aguardando uma nova demanda'
-    : filter === 'decisions' ? 'Nenhuma decisão nesta página' : 'Nenhuma entrega nesta página'
-  return `<div class="lg-heading"><h1>Entregas</h1>${action('create', '+ Nova entrega', 'lg-secondary')}</div>
-    ${chatEntry(linked)}
-    <div class="lg-totals">${[
-      ['decisions', 'Decisões'],
-      ['running', 'Em execução'],
-      ['blocked', 'Bloqueios'],
-    ]
-      .map(([key, label]) =>
-        action(
-          'filter',
-          `<strong>${totals[key]}</strong><span>${label}</span>`,
-          '',
-          `data-value="${key}" aria-pressed="${filter === key}"`
-        )
-      )
-      .join('')}</div>
-    <div class="switcher lg-filters">${bar}</div>
-    <input id="lg-query" type="search" placeholder="Buscar nesta lista" aria-label="Buscar entrega" value="${esc(query)}">
+    : history ? 'Nenhuma entrega encerrada neste período' : 'Nenhuma entrega aberta'
+  const emptyHint = query ? 'Confira a busca ou os outros filtros.'
+    : history ? 'Escolha outro período ou resultado.' : 'Consulte o Histórico para ver as execuções encerradas.'
+  return `${heading}
+    ${history ? '' : chatEntry(linked && !data.items.length)}
+    ${modes}
+    ${history ? chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, 'Período') +
+      chips('result', Object.entries(results), result, 'Resultado') : `<div class="lg-totals">${[
+      ['decisions', 'Decisões', 'attention'],
+      ['running', 'Em execução', 'running'],
+      ['blocked', 'Bloqueios', 'attention'],
+    ].map(([key, label, group]) => action('jump', `<strong>${totals[key]}</strong><span>${label}</span>`, '',
+      `data-value="${group}" data-total="${key}" data-hot="${totals[key] > 0}"${totals[key] ? '' : ' disabled'}`)).join('')}</div>
+`}
+    ${search}
     <div class="lg-queue">${
-      queue ||
+      body ||
       `<div class="lg-empty">
       <span>${icon(waiting ? 'clock' : 'check')}</span><h3>${emptyTitle}</h3>
-      <p class="hint">${filter === 'all' && !query ? 'Consulte o Histórico para ver as execuções encerradas.' : 'Confira os outros filtros ou a próxima página.'}</p></div>`
+      <p class="hint">${emptyHint}</p></div>`
     }</div>
     ${data.next ? action('more', 'Mostrar mais', 'link') : ''}
+    ${!history && data.items.length ? sessionsView(data, profiles, full) : ''}
     <footer>${data.done} concluídas nas últimas 24 h <small>${time(Date.now())}</small></footer>`
 }
 
@@ -315,6 +568,12 @@ function summaryView(job, selected) {
 export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, automatic, initialView, restored, onSync, onInvalidated }) {
   const domainId = d.id
   const memoryKey = 'delivery-' + domainId
+  // Some quando a equipe recebe o primeiro pedido; vale para as próximas aberturas.
+  const usedKey = 'team-used-' + domainId
+  let fresh = false,
+    draft = {},
+    previewTimer,
+    previewSeq = 0
   let job,
     latestList,
     proposal,
@@ -328,6 +587,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   let card = '',
     filter = 'all',
     query = '',
+    period = 'week',
+    result = 'all',
     view = 'monitor',
     selected = '',
     creating = false,
@@ -340,7 +601,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   dialog.className = 'lg-dialog'
   host.replaceChildren(content, dialog)
   const remember = () => {
-    const value = { jobId: job?.id || '', view, card, filter, query, selected, revision: job?.revision || '' }
+    const value = { jobId: job?.id || '', view, card, filter, query, period, result, selected, revision: job?.revision || '' }
     saved = saved
       .then(() => orca.storage.set(memoryKey, value))
       .catch(() => {
@@ -400,11 +661,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       graph = null
     }
     if (!job) {
-      if (creating) content.innerHTML = createView(d)
-      else if (latestList) {
-        patchView(content, queueView(latestList, filter, query, Boolean(d.botId)))
+      if (creating) {
+        content.innerHTML = createView(d, draft)
+        if (draft.title) runPreview()
+      } else if (latestList) {
+        const html = queueView(latestList, filter, query, Boolean(d.botId), fresh ? readyView(d) : '', { period, result, profiles: d.profiles })
+        animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
-        if (search.value !== query) search.value = query
+        if (search && search.value !== query) search.value = query
       }
       return
     }
@@ -484,6 +748,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const obsolete = () => signal.aborted || seq !== generation || !canRead(quiet)
     const params = id ? { domainId, jobId: id } : {
       domainId, closed: filter === 'closed', before: more ? latestList?.next : null,
+      ...(filter === 'closed' ? { since: periodStart(period), result } : {}),
     }
     const task = (async () => {
       if (previous) await previous.task.catch(() => {})
@@ -497,6 +762,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         if (job?.id !== id && job) selected = ''
         if (data.publication && (!job?.publication || job.id !== id)) view = 'publication'
         job = data
+        markUsed()
         if (!job.nodes.some(n => n.id === selected)) selected = ''
       } else {
         if (more) {
@@ -505,6 +771,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         }
         if (quiet && !job && JSON.stringify(latestList) === JSON.stringify(data)) return
         latestList = data
+        if (data.items.length || data.done) markUsed()
         job = null
       }
       creating = false
@@ -518,19 +785,65 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     reading = { task, controller, quiet }
     return task
   }
-  function showCreate() {
+  function markUsed() {
+    if (!fresh) return
+    fresh = false
+    void Promise.resolve(orca.storage.set(usedKey, true)).catch(() => {})
+  }
+  function showCreate(prefill = {}) {
     generation++
     reading?.controller.abort()
+    clearTimeout(previewTimer)
+    previewSeq++
     job = null
     proposal = null
+    draft = prefill
     creating = true
     draw()
+    if (prefill.title) $('#lg-create [name=title]')?.focus({ preventScroll: true })
+  }
+  // A prévia acompanha o formulário. Enviar só usa uma prévia do formulário atual.
+  function stalePreview() {
+    proposal = null
+    previewSeq++
+    const box = $('#lg-preview')
+    if (!box) return
+    box.dataset.stale = 'true'
+    for (const button of box.querySelectorAll('[data-act=start],[data-act=enqueue]')) button.disabled = true
+    clearTimeout(previewTimer)
+    previewTimer = setTimeout(runPreview, 450)
+  }
+  async function runPreview() {
+    clearTimeout(previewTimer)
+    const form = $('#lg-create')
+    const box = $('#lg-preview')
+    if (!form || !box || !creating || disposed) return
+    const seq = ++previewSeq
+    const demand = readDemand(new FormData(form))
+    const settle = html => {
+      if (seq !== previewSeq || disposed) return false
+      delete box.dataset.stale
+      box.removeAttribute('aria-busy')
+      if (html != null) patchView(box, html)
+      return true
+    }
+    if (!demand.title?.trim()) return settle(previewHint('Descreva o pedido para ver a rota e quem vai trabalhar nele.'))
+    if (!demand.repos.length) return settle(previewHint('Escolha ao menos um projeto.'))
+    box.setAttribute('aria-busy', 'true')
+    try {
+      const result = await request('plan', { domainId, demand, revision: d.revision })
+      if (!creating || !settle(previewView(result, d))) return
+      proposal = demand
+      requestId = crypto.randomUUID()
+    } catch (e) {
+      settle(`<p class="warning">${esc(errorMessage(e))}</p>`)
+    }
   }
   async function navigate(intent) {
     dialog.close()
     card = ''
     if (intent === 'new') return showCreate()
-    filter = intent === 'decisions' ? 'decisions' : 'all'
+    filter = 'all'
     selected = ''
     view = 'monitor'
     query = ''
@@ -543,17 +856,29 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       }
       return
     }
-    return load()
+    await load()
+    if (intent === 'decisions') jump('attention')
+  }
+  // Leva ao grupo pedido no modo Agora, sem trocar o que a lista mostra.
+  function jump(group) {
+    const section = $('#lg-group-' + group)
+    if (!section) return
+    section.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    section.querySelector('.lg-delivery')?.focus({ preventScroll: true })
   }
   async function init() {
     content.innerHTML = '<p class="hint" role="status">Lendo entregas…</p>'
+    fresh = Boolean(d.botId) && !(await Promise.resolve(orca.storage.get(usedKey)).catch(() => true))
+    if (disposed) return
     if (initialView) return navigate(initialView)
     const saved = await orca.storage.get(memoryKey).catch(() => null)
     if (disposed || generation) return
-    if (landing === 'decisions') filter = 'decisions'
+    const decisionsFirst = landing === 'decisions'
     if (landing === 'last' && saved) {
       if (Object.hasOwn(tabs, saved.view)) view = saved.view
-      if (['decisions', 'running', 'blocked', 'all', 'closed'].includes(saved.filter)) filter = saved.filter
+      filter = saved.filter === 'closed' ? 'closed' : 'all'
+      if (Object.hasOwn(periods, saved.period)) period = saved.period
+      if (Object.hasOwn(results, saved.result)) result = saved.result
       query = typeof saved.query === 'string' ? saved.query.slice(0, 160) : ''
       if (saved.jobId) {
         try {
@@ -570,7 +895,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         }
       }
     }
-    return load()
+    await load()
+    if (decisionsFirst) jump('attention')
   }
   const reportError = e => {
     if (!disposed) feedback(errorMessage(e), true)
@@ -671,13 +997,16 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (event.target.id === 'lg-query') {
       query = event.target.value
       const copy = document.createElement('div')
-      copy.innerHTML = queueView(latestList, filter, query, Boolean(d.botId))
+      copy.innerHTML = queueView(latestList, filter, query, Boolean(d.botId), '', { period, result, profiles: d.profiles })
       $('.lg-queue').replaceChildren(...copy.querySelector('.lg-queue').children)
       remember()
-    } else if (creating) {
-      proposal = null
-      generation++
-      $('#lg-preview').replaceChildren()
+    } else if (creating && event.target.closest('#lg-create')) stalePreview()
+  }
+  host.onkeydown = event => {
+    // Enter no pedido atualiza a prévia em vez de quebrar a linha.
+    if (event.key === 'Enter' && !event.shiftKey && event.target.matches('#lg-create [name=title]')) {
+      event.preventDefault()
+      void runPreview()
     }
   }
   host.onchange = event => {
@@ -692,18 +1021,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
     event.preventDefault()
     const data = new FormData(event.target)
-    if (creating) {
-      const seq = ++generation
-      const demand = readDemand(data)
-      void lock(async () => {
-        const result = await request('plan', { domainId, demand, revision: d.revision })
-        if (seq !== generation || disposed) return
-        proposal = demand
-        requestId = crypto.randomUUID()
-        $('#lg-preview').innerHTML = previewView(result, d)
-        $('#lg-preview').scrollIntoView({ block: 'nearest' })
-      })
-    } else if (event.target.id === 'lg-confirm') {
+    if (creating) void runPreview()
+    else if (event.target.id === 'lg-confirm') {
       dialog.close()
       void lock(async () => {
         const action = { ...currentAction, ...Object.fromEntries(data) }
@@ -746,6 +1065,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         view = 'monitor'
         await load()
       } else if (act === 'create') showCreate()
+      else if (act === 'example') showCreate(examples[value] ?? {})
       else if (['start', 'enqueue'].includes(act) && proposal) {
         const result = await request('start', { domainId, revision: d.revision, demand: proposal, requestId })
         view = 'monitor'
@@ -764,6 +1084,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         filter = value
         query = ''
         await load()
+      } else if (act === 'period' || act === 'result') {
+        if (act === 'period') period = value
+        else result = value
+        await load()
+      } else if (act === 'jump') {
+        jump(value)
       } else if (act === 'open') {
         view = 'monitor'
         selected = ''
@@ -788,7 +1114,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         const data = reportFor(job, act)
         await downloadFile('legion-' + job.id + (act === 'json' ? '.json' : '.md'), data)
       } else if (Object.hasOwn(controlNames, act)) await confirmAction(act, step, decision)
-      if (['open', 'back', 'create', 'start', 'enqueue'].includes(act)) window.scrollTo(0, 0)
+      if (['open', 'back', 'create', 'example', 'start', 'enqueue'].includes(act)) window.scrollTo(0, 0)
     })
   }
   const ready = init().catch(reportError)
@@ -809,7 +1135,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       graph?.destroy()
       dialog.close()
       publication?.destroy()
-      host.onchange = host.oninput = host.onclick = host.onsubmit = null
+      clearTimeout(previewTimer)
+      host.onchange = host.oninput = host.onclick = host.onsubmit = host.onkeydown = null
       host.replaceChildren()
     },
   }

@@ -17,7 +17,9 @@
 .legion-domains .de-meta, .legion-domains .de-hint { color: var(--muted); font-size: 12px; }
 .legion-domains .de-meta { margin-top: 3px; }
 .legion-domains .de-selector { margin-top: 9px; }
-.legion-domains button:is([data-de-action], .de-primary) {
+/* A lista de equipes e o voltar usam o visual dos cartões da aba Fluxo. */
+.legion-domains > [data-de-list] { min-width: 0; }
+.legion-domains button:is([data-de-action], .de-primary):not(.lg-team-back, .lg-team-new) {
   min-height: 32px;
   padding: 6px 10px;
   border: 1px solid var(--border);

@@ -137,6 +137,32 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(any("coordinator.mjs" in path or ".sqlite" in path for path in package.namelist()))
         self.assertFalse(self.soul.exists())
 
+    def test_domain_activation_survives_plugin_update(self):
+        import shutil
+        self.build_domain()
+        self.assert_installed(self.run_install("--aplicar", self.domain_preview()["hash"]))
+        soul = self.soul.read_text(encoding="utf-8")
+        self.assertIn(str(self.home / ".orca" / "legion" / "coordinator.mjs"), soul)
+        self.assertNotIn(str(ROOT), soul)
+        # O Orca copia cada versão para plugins/<chave>/<hash>/. A nova pasta gera a mesma SOUL.md.
+        update = self.home / "plugins" / "local.legion" / ("e" * 64)
+        for name in ("instalar.py", "config.json", "LICENSE"):
+            update.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, update / name)
+        for name in ("plugin", "skills", "bots"):
+            shutil.copytree(ROOT / name, update / name)
+        request = {
+            "mode": "domain",
+            "binding": {field: REGISTRY[field] for field in ("id", "name", "agent")},
+            "domainId": DOMAIN_ID, "revision": 1, "name": "Equipe",
+            "workspace": str(self.home / "codigo"), "soul": "# Lead renderizado\n\nInstruções particulares.",
+        }
+        result = subprocess.run([sys.executable, "-I", "-B", str(update / "plugin" / "setup.py")],
+                                input=json.dumps(request).encode(), cwd=update, env=self.env, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.package.write_bytes(result.stdout)
+        self.assertTrue(self.domain_preview()["verified"])
+
     def test_two_windows_and_offline_share_one_publication(self):
         import sqlite3
         from concurrent.futures import ThreadPoolExecutor

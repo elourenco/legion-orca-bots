@@ -300,14 +300,16 @@ export class Store {
     const row = this.db.prepare("SELECT body,hash FROM jobs WHERE json_extract(body,'$.item.uid')=?").get(uid)
     return row ? readValue(row) : null
   }
-  jobs(domain, { before = null, closed = false } = {}) {
+  // `since` e `state` filtram o histórico: encerradas a partir de um instante, com um resultado.
+  jobs(domain, { before = null, closed = false, since = null, state = null } = {}) {
     return this.db
       .prepare(
         `SELECT body,hash FROM jobs WHERE domain=?
       AND (state IN ('done','cancelled'))=? AND (? IS NULL OR (updated,id)<(?,?))
+      AND (? IS NULL OR updated>=?) AND (? IS NULL OR state=?)
       ORDER BY updated DESC,id DESC LIMIT 51`
       )
-      .all(domain, +closed, before?.at ?? null, before?.at ?? null, before?.id ?? '')
+      .all(domain, +closed, before?.at ?? null, before?.at ?? null, before?.id ?? '', since, since, state, state)
       .map(readValue)
   }
   deliveryChanges(after) {

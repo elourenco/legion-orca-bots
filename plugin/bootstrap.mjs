@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, realpath, stat, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pack, root } from './orca.mjs'
+import { launcherPath, refreshLauncher } from './launcher.mjs'
 import { AGENTS, containsCredential, validateSkillMarkdown } from './profiles.mjs'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -10,8 +11,8 @@ const sha256 = /^[0-9a-f]{64}$/
 const offline = 'Para usar o instalador offline, feche o Orca antes de aplicar.'
 
 export async function bootstrap(domain, bot, signal) {
-  const coordinator = join(root, 'plugin', 'coordinator.mjs')
-  if (await realpath(coordinator) !== coordinator || !(await stat(coordinator)).isFile()) throw new Error('bootstrap')
+  // A SOUL.md cita o launcher estável. Garante que ele aponte para esta instalação.
+  await refreshLauncher()
   signal?.throwIfAborted()
   const profile = domain?.profiles?.find(item => item.id === 'orchestrator')
   if (!bot?.id || domain?.botId !== bot.id || !AGENTS.includes(bot.agent) || !profile?.enabled) {
@@ -50,7 +51,7 @@ function runInstaller(path, signal, args = ['--previa-json']) {
 }
 
 export async function previewBootstrap(domain, bot, signal) {
-  const coordinator = join(root, 'plugin', 'coordinator.mjs')
+  const coordinator = launcherPath()
   const archive = await bootstrap(domain, bot, signal)
   const temp = await mkdtemp(join(tmpdir(), 'legion-bootstrap-'))
   try {

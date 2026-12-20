@@ -3,7 +3,6 @@ import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { readLocal, root, selectionInventory } from './orca.mjs'
-import { activeRepository } from './workspace.mjs'
 import { home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
@@ -11,8 +10,9 @@ import { contextualProfile, defaultProfiles, validateProfiles } from './profiles
 import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
 import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
-import { activeDomain, counts, registerStatus } from './status.mjs'
+import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { probeIntegration } from './mcp-broker.mjs'
+import { launcherPath } from './launcher.mjs'
 import { chatKey, native, resolveWorkspace } from './runtime.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
@@ -21,7 +21,7 @@ const owner = (domain, revision) => {
   return domain
 }
 const jobCommand = job =>
-  'node ' + quote(join(root, 'plugin', 'coordinator.mjs')) + ' ' + job.domainId + ' ' + job.id + ' show'
+  'node ' + quote(launcherPath()) + ' ' + job.domainId + ' ' + job.id + ' show'
 const uuid = value => typeof value === 'string' &&
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const receiptHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
@@ -247,9 +247,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   registerSelection({ handle, host: orca.host, read, store, save, draftSelection })
   handle('overview', async (_, signal) => {
     const db = store()
-    const repo = await activeRepository(orca.host, signal).catch(() => null)
-    signal?.throwIfAborted()
     const all = db.list().map(d => db.domain(d.id))
+    const focus = await focusedTeam(orca.host, all, signal)
     const navigation = db.flag('navigation', null)
     const usage = db.sessionUsage()
     return {
@@ -264,7 +263,9 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         counts: counts(db, d.id),
         sessionsInUse: usage.byTeam.get(d.id) ?? 0,
       })),
-      active: activeDomain(all, repo)?.id ?? null,
+      active: focus.domain?.id ?? null,
+      // Chat de bot em foco: o painel mostra o fluxo da equipe dele ou avisa que falta uma.
+      bot: focus.bot,
       hostLimit: db.hostLimit(),
       hostSessionsInUse: usage.used,
       navigation: navigation && navigation.at > Date.now() - 30000 ? navigation : null,
@@ -569,19 +570,31 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }, signal, true).catch(() => ({ status: 'unknown' }))
     return { ...result, notice: notice.status }
   })
-  handle('deliveries', ({ domainId, closed, before }) => {
+  handle('deliveries', ({ domainId, closed, before, since, result }) => {
     const db = store()
-    const rows = db.jobs(domainId, { closed: !!closed, before })
+    const rows = db.jobs(domainId, {
+      closed: !!closed, before,
+      since: closed && Number.isSafeInteger(since) && since > 0 ? since : null,
+      state: closed && ['done', 'cancelled'].includes(result) ? result : null,
+    })
     const items = rows.slice(0, 50).map(jobSummary)
     const last = items.at(-1)
-    const since = Date.now() - 86400000
+    const lastDay = Date.now() - 86400000
     const done = db.db
       .prepare("SELECT count(*) AS n FROM jobs WHERE domain=? AND state='done' AND updated>=?")
-      .get(domainId, since).n
+      .get(domainId, lastDay).n
+    const usage = db.sessionUsage()
     return {
       items,
       done,
       totals: counts(db, domainId),
+      // Vagas do computador: todas as equipes dividem o mesmo limite.
+      sessions: {
+        limit: db.hostLimit(),
+        used: usage.used,
+        team: usage.byTeam.get(domainId) ?? 0,
+        teamLimit: db.domain(domainId).settings.parallel,
+      },
       next: rows.length > 50 ? { at: last.updatedAt, id: last.id } : null,
     }
   })

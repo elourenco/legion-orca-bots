@@ -284,6 +284,7 @@ function view(tab) {
   }
   if (tab === 'settings') void $('domainSettingsRoot').refreshCapacity?.().catch(() => notice('Consumo sem atualização.'))
   if (tab === 'flow') {
+    desk.followFocus()
     desk.observe()
     if (!profiles || (prefs.auto && $('legacy').open)) void sync({ catalog:true })
     else schedule()
@@ -292,7 +293,7 @@ function view(tab) {
 }
 
 // Trocar de aba na tela de conclusão encerra o setup.
-$('teamTab').onclick = () => { desk.concludeSetup(); view('team') }
+$('teamTab').onclick = () => { desk.concludeSetup(); view('team'); desk.listTeams() }
 $('flowTab').onclick = () => { desk.concludeSetup(); view('flow') }
 $('settingsTab').onclick = () => view('settings')
 $('autoRefresh').onchange = event => changePreferences({ ...prefs, auto: event.target.checked })

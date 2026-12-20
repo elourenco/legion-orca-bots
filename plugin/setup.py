@@ -124,7 +124,8 @@ def build(request):
 
 
 def installation_soul(before, domain_id):
-    runtime = quote(str(PLUGINS / "coordinator.mjs"))
+    # Caminho fixo regravado pelo worker (plugin/launcher.mjs). Sobrevive a atualizações do plugin.
+    runtime = quote(str(Path.home() / ".orca" / "legion" / "coordinator.mjs"))
     # Remove the packaged group routing block while preserving the profile's own context.
     # Custom or imported profiles keep their body under the single-orchestrator instructions.
     if "## Roteamento\n" in before and "skills/legion-orchestrator/diagnostico.md" in before:
