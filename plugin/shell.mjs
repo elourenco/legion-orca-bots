@@ -6,6 +6,7 @@ import { mountSettings } from './settings.mjs'
 import { mountDeliveries } from './deliveries.mjs'
 import { panelSync } from './panel-sync.mjs'
 import { teamCard } from './team-cards.mjs'
+import { idleView } from './idle.mjs'
 
 const key = 'navigation-v1'
 const modes = ['last', 'decisions', 'list']
@@ -113,7 +114,6 @@ export function shell({ view, preferences, legacy }) {
     pending.hidden = true
     const host = $('deliveries')
     host.replaceChildren()
-    $('domainBack').hidden = true
     const leave = () => {
       if (picker !== instance) return false
       picker.destroy()
@@ -187,6 +187,8 @@ export function shell({ view, preferences, legacy }) {
     const d = domain
     const state = d?.botId ? activation.get(d.id) : null
     const show = Boolean(flow && d && (!d.botId || (state?.revision === d.revision && state.state === 'pending')))
+    // O Fluxo usa o estado para não mostrar o primeiro uso antes da conferência terminar.
+    $('flow').dataset.activation = !d ? '' : !d.botId ? 'missing' : state?.revision === d.revision ? state.state : 'checking'
     pending.hidden = !show
     if (!show) return
     patchView(pending, `<h2>Falta 1 passo para usar a equipe</h2>
@@ -201,6 +203,7 @@ export function shell({ view, preferences, legacy }) {
     if (verified.get(d.id) === d.revision) activation.set(d.id, { revision: d.revision, state: 'ok' })
     if (activation.get(d.id)?.revision === d.revision) return setupNotice()
     activation.set(d.id, { revision: d.revision, state: 'checking' })
+    setupNotice()
     void request('bootstrapPreview', { domainId: d.id, revision: d.revision }).then(preview => {
       activation.set(d.id, { revision: d.revision, state: preview?.verified ? 'ok' : 'pending' })
       if (preview?.verified) verified.set(d.id, d.revision)
@@ -215,12 +218,10 @@ export function shell({ view, preferences, legacy }) {
     flow?.destroy()
     flow = null
     const host = $('deliveries')
-    const back = $('domainBack')
     const domains = overview.domains
     firstRun(!domains.length)
-    back.hidden = !domain
-    back.dataset.domain = domain?.id || ''
-    back.innerHTML = icon('back') + 'Equipes' + (domain ? `<span class="lg-crumb">${esc(domain.name)}</span>` : '')
+    // Sem voltar: o Fluxo troca de equipe quando outro bot é selecionado na lateral do Orca.
+    host.dataset.domain = domain?.id || ''
     pending.hidden = true
     if (domain) {
       // O fluxo entra deslizando a partir da lista.
@@ -247,13 +248,22 @@ export function shell({ view, preferences, legacy }) {
       projects()
       return
     }
-    const filtered = visibleDomains()
     host.classList.remove('lg-slide-in')
+    // Sem equipe em foco, o Fluxo espera um bot: a tela animada leva às equipes.
+    if (intent !== 'decisions') {
+      patchView(host, idleView({ bot: overview.bot ?? null, domains }))
+      bindList(host)
+      return
+    }
+    const filtered = visibleDomains()
     patchView(host, `<header class="lg-teams-head"><h1>${intent === 'decisions' ? 'Decisões pendentes' : 'Equipes'}</h1>
       <p class="hint">${filtered.length ? 'Toque em uma equipe para ver o fluxo das entregas.' : 'Nenhuma decisão esperando você.'}</p></header>
       <div class="lg-teams">${filtered.map((d, i) => teamCard(d, i)).join('')}
       <button data-projects class="lg-team-new" style="--i:${filtered.length}">${icon('plus')}Configurar outra equipe</button></div>`)
-    host.querySelector('[data-projects]').onclick = () => projects()
+    bindList(host)
+  }
+  function bindList(host) {
+    for (const button of host.querySelectorAll('[data-projects]')) button.onclick = () => projects()
     for (const button of host.querySelectorAll('[data-domain]')) {
       button.onclick = () => select(button.dataset.domain, intent).catch(error)
     }
@@ -304,7 +314,32 @@ export function shell({ view, preferences, legacy }) {
       if (selection === controller) selection = null
     }
   }
-  $('domainBack').onclick = () => select('').catch(error)
+  // O Fluxo acompanha o chat de bot em foco no Orca. Fora da aba Fluxo, ou com
+  // o setup aberto, a troca espera a próxima vez que o Fluxo aparecer.
+  let focusPending = null
+  function follow(frame) {
+    if (!frame || typeof frame !== 'object') return
+    const bot = frame.bot && typeof frame.bot.id === 'string' ? { id: frame.bot.id, name: String(frame.bot.name || 'Este bot') } : null
+    const id = typeof frame.domainId === 'string' ? frame.domainId : ''
+    overview.bot = bot
+    overview.active = id || null
+    if (picker || $('flow').hidden || !initialized) {
+      focusPending = frame
+      return
+    }
+    focusPending = null
+    if ((domain?.id ?? '') === id) {
+      if (!domain) list()
+      return
+    }
+    // O evento é mais novo que a releitura do overview: o bot dele vale para a tela de espera.
+    void select(id).then(() => {
+      if (domain || picker) return
+      overview.bot = bot
+      list()
+    }).catch(error)
+  }
+  const followPending = () => focusPending && follow(focusPending)
   // A tela de conclusão é o fim do setup: ao trocar de aba ela não volta mais.
   const concludeSetup = () => picker?.finish?.()
   function showTeam() {
@@ -364,15 +399,9 @@ export function shell({ view, preferences, legacy }) {
     if (persisted && modes.includes(persisted.landing)) options = persisted
     if (data.navigation) await navigate(data.navigation)
     else {
-      const id =
-        options.landing === 'list'
-          ? null
-          : [
-              data.active,
-              options.defaultDomain,
-              options.last,
-              data.domains.length === 1 ? data.domains[0].id : null,
-            ].find(key => data.domains.some(d => d.id === key))
+      // A equipe do bot em foco vem primeiro; sem foco, só o domínio padrão escolhido.
+      const id = [data.active, options.landing === 'list' ? null : options.defaultDomain]
+        .find(key => data.domains.some(d => d.id === key))
       await select(id, undefined, false, data)
     }
   }
@@ -404,6 +433,7 @@ export function shell({ view, preferences, legacy }) {
   if (orca.plugin.on) {
     orca.plugin.on('navigate', target => void navigate(target).catch(error))
     orca.plugin.on('changed', invalidate)
+    orca.plugin.on('focus', follow)
   }
   const ready = init().catch(e => {
     error(e)
@@ -432,6 +462,7 @@ export function shell({ view, preferences, legacy }) {
     showTeam,
     // A aba Equipe abre pela lista de equipes; um cartão leva à configuração.
     listTeams: () => team?.showList(),
+    followFocus: followPending,
     setBots,
     refresh,
     observe: () => (auto() ? sync.resume() : sync.pause()),

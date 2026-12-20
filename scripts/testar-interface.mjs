@@ -403,7 +403,13 @@ try {
     const writes = await page.evaluate(() => window.writes)
     assert.deepEqual(writes.map(w => w[0]), ['hostLimit', 'saveDomain', 'saveDomain'])
     assert.equal(writes[1][1], writes[2][1])
+    const reopened = await loc('#deliveries').getAttribute('data-domain')
     await page.reload()
+    // Sem chat de bot em foco, o Fluxo abre na tela de espera; a equipe fica a um toque.
+    await loc('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
+    await shot('sem-bot', 380)
+    await click(`.nb-team[data-domain="${reopened}"]`)
+    await loc(`#deliveries[data-domain="${reopened}"]`).waitFor()
     await click('#settingsTab')
     await loc('#parallel').waitFor()
     assert.equal(await loc('#parallel').inputValue(), '4')
@@ -416,15 +422,38 @@ try {
     await loc('#activity').selectOption('closed')
     await shot('configuracao')
     await click('#flowTab')
-    await loc('#lg-chat-entry-title').getByText('Inicie no chat do Legion', { exact: true }).waitFor()
-    await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
+    // Primeiro uso: a equipe ativada sem pedidos mostra o cartão no lugar dos contadores.
+    await loc('#lg-ready-title').getByText('Equipe pronta para o primeiro pedido', { exact: true }).waitFor()
+    assert.equal(await loc('.lg-totals').count(), 0)
     assert.equal(await loc('#lg-create').count(), 0)
-    await shot('06-aguardando-chat', 320)
-    // Lista de equipes: o voltar sai do fluxo e um cartão abre a equipe de novo.
-    const openTeam = await loc('#domainBack').getAttribute('data-domain')
-    await click('#domainBack')
-    await loc('.lg-team').first().waitFor()
-    assert.equal(await loc('#domainBack').isHidden(), true)
+    await shot('06-equipe-pronta', 320)
+    // Enquanto o shell confere a ativação, o cartão espera; com ativação pendente, só o aviso vale.
+    const activation = state => page.evaluate(value => { document.getElementById('flow').dataset.activation = value }, state)
+    const before = await loc('#flow').getAttribute('data-activation')
+    await activation('checking')
+    assert.ok(await loc('.lg-ready').isHidden())
+    assert.ok(await loc('.lg-ready-wait').isVisible())
+    await activation('pending')
+    assert.ok(await loc('.lg-ready-wait').isHidden())
+    assert.ok(await loc('.lg-ready-later').isVisible())
+    await activation(before)
+    assert.ok(await loc('.lg-ready').isVisible())
+    await click('[data-act=example][data-value=consulta]')
+    assert.equal(await loc('#lg-create [name=title]').inputValue(), 'Resuma o README e a estrutura do projeto')
+    assert.ok(await loc('#lg-create [name=stage][value=consulta]').isChecked())
+    await loc('#lg-preview [data-act=start]:enabled').waitFor()
+    await loc('#lg-preview .lg-mini-waves b').first().waitFor()
+    await shot('06-consulta-de-teste', 320)
+    await fill('#lg-create [name=title]', '')
+    await loc('#lg-preview .lg-preview-hint').waitFor()
+    assert.equal(await loc('#lg-preview [data-act=start]').count(), 0)
+    await click('[data-act=back]')
+    await loc('#lg-ready-title').waitFor()
+    // O Fluxo não tem voltar: sem bot em foco ele volta à tela de espera, e um cartão abre a equipe de novo.
+    assert.equal(await page.locator('#domainBack').count(), 0)
+    const openTeam = await loc('#deliveries').getAttribute('data-domain')
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('plugin-focus', { detail: { domainId: null, bot: null, at: Date.now() } })))
+    await loc('.nb-team').first().waitFor()
     await page.waitForTimeout(700)
     await shot('equipes', 380)
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
@@ -432,11 +461,11 @@ try {
     await page.evaluate(() => document.documentElement.classList.add('dark'))
     await shot('equipes-ampliado', 1100)
     await click(`[data-domain="${openTeam}"]`)
-    await loc('#lg-chat-entry-title').waitFor()
+    await loc('#lg-ready-title').waitFor()
 
     // Model the records handed to the panel by the coordinator in the local SQLite fixture.
     const store = new Store(folder)
-    const domain = store.domain(await loc('#domainBack').getAttribute('data-domain'))
+    const domain = store.domain(await loc('#deliveries').getAttribute('data-domain'))
     const notifyFlow = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('plugin-changed')))
     const chatTitle = 'Consultar a documentação do laboratório'
     const { data: chat } = await once(handlers, 'start', {
@@ -476,23 +505,35 @@ try {
     await click('[data-act=filter][data-value=closed]')
     await chatRow.waitFor()
     assert.equal(await chatRow.count(), 1)
+    // Histórico: período e resultado se combinam; o dia agrupa as linhas.
+    await loc('[data-act=period][data-value=week][aria-pressed=true]').waitFor()
+    await loc('.lg-group h2').getByText('Hoje').waitFor()
     await shot('06-historico-chat', 1100)
+    await click('[data-act=result][data-value=cancelled]')
+    await loc('.lg-empty').getByText('Nenhuma entrega encerrada neste período').waitFor()
+    assert.equal(await chatRow.count(), 0)
+    await click('[data-act=result][data-value=done]')
+    await chatRow.waitFor()
+    await click('[data-act=period][data-value=day]')
+    await chatRow.waitFor()
+    await page.setViewportSize({ width: 410, height: 760 })
+    await fill('#lg-query', 'documentação')
+    assert.equal(await chatRow.count(), 1)
+    await fill('#lg-query', 'busca anterior')
+    await loc('.lg-empty').getByText('Nenhum resultado').waitFor()
+    await shot('06-historico-filtros', 320)
     await click('[data-act=filter][data-value=all]')
     await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
-    await page.setViewportSize({ width: 410, height: 760 })
-    await fill('#lg-query', 'busca anterior')
-    await loc('[data-act=filter][data-value=decisions]').first().click()
-    await loc('[data-act=filter][data-value=decisions][aria-pressed=true]').first().waitFor()
-    assert.equal(await loc('#lg-query').inputValue(), '')
-    await click('[data-act=filter][data-value=all]')
+    assert.equal(await loc('#lg-query').count(), 0)
+    assert.equal(await loc('.lg-totals [data-act=jump]:disabled').count(), 3)
     await click('[data-act=create]')
     await fill('#lg-create [name=title]', 'Sincronização offline dos convites')
-    await fill('[name=criteria]', 'Não duplicar convites após reconexão.')
-    await loc('#lg-create [name=stage]').selectOption('entrega')
+    await loc('#lg-create .lg-stage').filter({ hasText: 'Entrega' }).click()
     await click('#lg-create summary >> nth=0')
+    await fill('[name=criteria]', 'Não duplicar convites após reconexão.')
     await loc('#lg-create [name=local]').check()
-    await click('#lg-create button')
-    await loc('[data-act=start]').waitFor()
+    await loc('#lg-preview [data-act=start]:enabled').waitFor()
+    assert.match(await loc('#lg-preview').innerText(), /implementação espera a sua aprovação/)
     await shot('simulacao')
     await click('[data-act=start]')
     await loc('.lg-title').waitFor()
@@ -748,6 +789,8 @@ try {
     await click('[data-act=view][data-value=activity]')
     await shot('atividade')
     await page.reload()
+    // A equipe aberta pela tela de espera retoma a última entrega e a aba vista.
+    await click(`.nb-team[data-domain="${domain.id}"]`)
     await loc('.lg-title').waitFor()
     assert.equal(await loc('[data-act=view][aria-pressed=true]').textContent(), 'Atividade')
     await click('#settingsTab')
@@ -773,6 +816,9 @@ try {
     await loc('.lg-title [data-status=cancelled]').waitFor()
     await click('[data-act=back]')
     await click('[data-act=filter][data-value=closed]')
+    // O último filtro do Histórico fica salvo: "Concluídas" esconde a entrega cancelada.
+    await loc('[data-act=result][data-value=done][aria-pressed=true]').waitFor()
+    await click('[data-act=result][data-value=all]')
     await loc(`[data-act=open][data-value="${job.id}"]`).waitFor()
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
     await shot('historico-claro', 360)
@@ -798,6 +844,131 @@ try {
         )
       }
     }
+
+    // Entregas em paralelo no modo Agora: etapas por onda, vagas do computador e animação na troca de grupo.
+    await page.setViewportSize({ width: 360, height: 760 })
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await click('#flowTab')
+    if (await loc('[data-act=back]').count()) await click('[data-act=back]')
+    await click('[data-act=filter][data-value=all]')
+    store.setFlag('hostLimit', 2)
+    const team = store.domain(domain.id)
+    const parallel = {}
+    for (const [key, title, stage] of [
+      ['plan', 'Login com passkey', 'plano'], ['ship', 'Exportação CSV no portal', 'entrega'],
+      ['ask', 'Quais limites de taxa a API aplica?', 'consulta'], ['wait', 'Paginação na lista de pedidos', 'plano'],
+    ]) {
+      const { data } = await once(handlers, 'start', {
+        domainId: team.id, revision: team.revision, requestId: randomUUID(), demand: { stage, title, repos: [team.repos[0]] },
+      })
+      parallel[key] = data.id
+    }
+    const stepsOf = row => row.waves.flat().map(id => row.nodes.find(n => n.id === id)).filter(n => n && !['start', 'finish'].includes(n.type))
+    const claim = (jobId, attempt) => store.db.prepare('INSERT INTO claims VALUES(?,?,?,?)').run(attempt, jobId, team.id, '[]')
+    inJob(store, team.id, parallel.plan, row => {
+      const steps = stepsOf(row)
+      steps.slice(0, -1).forEach(step => { step.state = 'done' })
+      const gate = steps.at(-1)
+      gate.state = 'decision'
+      row.state = 'decision'
+      row.decisions.push({ id: randomUUID(), stepId: gate.id, question: 'Aprovar o plano v1', state: 'open', at: Date.now() })
+    })
+    // Exportação: plano e aprovação concluídos, o primeiro Developer implementando.
+    const working = row => stepsOf(row).findIndex(step => step.profileId === 'developer')
+    inJob(store, team.id, parallel.ship, row => {
+      const steps = stepsOf(row)
+      steps.slice(0, working(row)).forEach(step => { step.state = 'done' })
+      steps[working(row)].state = 'running'
+      row.state = 'running'
+      claim(row.id, randomUUID())
+    })
+    inJob(store, team.id, parallel.ask, row => {
+      stepsOf(row)[0].state = 'running'
+      row.state = 'running'
+      claim(row.id, randomUUID())
+    })
+    inJob(store, team.id, parallel.wait, row => { stepsOf(row)[0].state = 'ready' })
+    await notifyFlow()
+    await click('#refresh')
+    const cardOf = key => loc(`.lg-card[data-key="row-${parallel[key]}"]`)
+    await cardOf('wait').waitFor()
+    assert.equal(await loc('.lg-group[data-group=attention]').locator(`[data-key="row-${parallel.plan}"]`).count(), 1)
+    assert.equal(await loc('.lg-group[data-group=running] .lg-card').count(), 2)
+    assert.match(await cardOf('plan').locator('.lg-card-now').innerText(), /Aprovar o plano v1 · sua decisão/)
+    assert.equal(await cardOf('plan').locator('.lg-wchip[data-state=decision]').count(), 1)
+    assert.equal(await cardOf('ship').locator('.lg-wchip[data-state=running]').count(), 1)
+    assert.ok(await cardOf('ship').locator('.lg-wchip[data-state=done]').count() >= 1)
+    assert.match(await cardOf('ship').locator('.lg-card-now').innerText(), /Developer implementando/)
+    await page.waitForFunction(() => !document.getElementById('refreshFeedback').textContent)
+    assert.equal(await cardOf('wait').locator('.lg-wchip[data-state=waiting]').count(), 1)
+    assert.match(await cardOf('wait').locator('.lg-card-now').innerText(), /Aguarda sessão livre/)
+    assert.match(await loc('.lg-sessions header').innerText(), /2 de 2 em uso · no limite/)
+    // As sessões do computador ficam no rodapé, depois da lista e antes da contagem do dia.
+    assert.ok(await page.evaluate(() => {
+      const sessions = document.querySelector('.lg-sessions')
+      return sessions.nextElementSibling?.tagName === 'FOOTER' &&
+        Boolean(document.querySelector('.lg-queue').compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING)
+    }))
+    assert.equal(await loc('.lg-slot[data-busy=true]').count(), 2)
+    assert.equal(await loc('.lg-wchip[data-state=running]').first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    await shot('fluxo-paralelo', 360)
+    await shot('fluxo-paralelo-estreito', 320)
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await shot('fluxo-paralelo-claro', 410)
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await page.setViewportSize({ width: 360, height: 760 })
+
+    // Com movimento: a etapa que roda gira, a decisão aprovada leva o cartão ao grupo Em andamento deslizando.
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    assert.equal(await loc('.lg-wchip[data-state=running]').first().evaluate(el => getComputedStyle(el).animationName), 'lg-spin')
+    await page.evaluate(() => {
+      window.motions = []
+      const original = Element.prototype.animate
+      Element.prototype.animate = function (...args) {
+        if (this.matches('.lg-card, .lg-wchip, .lg-card-ghost')) window.motions.push(this.className + ' ' + (this.dataset.key || ''))
+        return original.apply(this, args)
+      }
+    })
+    const resolved = inJob(store, team.id, parallel.plan, row => {
+      const steps = stepsOf(row)
+      steps.at(-1).state = 'running'
+      row.decisions.forEach(decision => { decision.state = 'approved' })
+      row.state = 'running'
+    })
+    inJob(store, team.id, parallel.ask, row => {
+      stepsOf(row)[0].state = 'done'
+      row.state = 'done'
+    })
+    // A Exportação bloqueia e sobe para Precisa de você: o Login desce para Em andamento.
+    inJob(store, team.id, parallel.ship, row => {
+      stepsOf(row)[working(row)].state = 'blocked'
+      row.state = 'blocked'
+    })
+    store.db.prepare('DELETE FROM claims').run()
+    await notifyFlow()
+    await click('#refresh')
+    await loc('.lg-group[data-group=running]').locator(`[data-key="row-${resolved.id}"]`).waitFor()
+    await loc('.lg-group[data-group=attention]').locator(`[data-key="row-${parallel.ship}"]`).waitFor()
+    await cardOf('ask').waitFor({ state: 'detached' })
+    assert.match(await cardOf('ship').locator('.lg-card-now').innerText(), /Bloqueio/)
+    const motions = await page.evaluate(() => window.motions)
+    assert.ok(motions.some(m => m.includes('lg-card ') && m.includes(resolved.id)), 'FLIP na troca de grupo · ' + motions.join(' | '))
+    assert.ok(motions.some(m => m.includes('lg-wchip')), 'etapa que mudou de estado pulsa')
+    assert.ok(motions.some(m => m.includes('lg-card-ghost')), 'a entrega encerrada sai animada')
+    await page.waitForTimeout(500)
+    assert.equal(await loc('.lg-card-ghost').count(), 0)
+
+    // Sem movimento: a mesma troca acontece sem animação.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate(() => { window.motions = [] })
+    inJob(store, team.id, parallel.wait, row => {
+      stepsOf(row)[0].state = 'running'
+      row.state = 'running'
+    })
+    await notifyFlow()
+    await click('#refresh')
+    await loc('.lg-group[data-group=running]').locator(`[data-key="row-${parallel.wait}"]`).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.motions), [])
     assert.deepEqual(errors, [])
     store.close()
     console.log('OK · espera pelo chat, triagem, transição no Fluxo, histórico, criação avançada, aprovação, grafo, retomada, memória, recuperação e temas')

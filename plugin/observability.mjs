@@ -271,11 +271,13 @@ export function jobSummary(job) {
     attempts.get(step.id).push({ id, status: attempt.state })
   }
   const steps = projectSteps(job, attempts, uniqueEvents(job))
+  const shown = new Set(steps.filter(n => n.applicable).map(n => n.id))
   return {
     id: job.id,
     domainId: job.domainId,
     version: job.version,
     title: job.request.title,
+    item: job.item?.number ?? null,
     updatedAt: job.updatedAt,
     createdAt: job.createdAt,
     state: job.state,
@@ -283,6 +285,8 @@ export function jobSummary(job) {
     revision: job.revision,
     steps: steps.filter(n => n.applicable).map(({ attempts, latestAttemptId, ...step }) => step),
     progress: progressOf(steps),
+    // Ondas da rota só com as etapas visíveis: a lista desenha uma coluna por onda.
+    waves: (job.waves ?? []).map(group => group.filter(id => shown.has(id))).filter(group => group.length),
     decisions: job.state === 'decision' && job.gate ? [job.gate === 'branches' ? 'Confirmar branches' :
       ({commit:'Autorizar commits',push:'Autorizar push',pr:'Autorizar PRs'})[job.publication?.phase] || 'Revisar código'] :
       job.decisions.filter(d => d.state === 'open').map(d => d.question),

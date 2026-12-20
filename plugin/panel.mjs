@@ -284,6 +284,7 @@ function view(tab) {
   }
   if (tab === 'settings') void $('domainSettingsRoot').refreshCapacity?.().catch(() => notice('Consumo sem atualização.'))
   if (tab === 'flow') {
+    desk.followFocus()
     desk.observe()
     if (!profiles || (prefs.auto && $('legacy').open)) void sync({ catalog:true })
     else schedule()

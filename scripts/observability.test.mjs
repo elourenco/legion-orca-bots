@@ -45,6 +45,9 @@ test('a projeção conta tarefas expandidas e decisões, preserva tentativas e e
   const row = jobSummary(job)
   assert.deepEqual(row.progress, flow.progress)
   assert.deepEqual(row.steps.map(step => step.id), ['plano', 'aceite', 'implementar--r1', 'implementar--r2'])
+  // Sem ondas gravadas, a lista recebe uma lista vazia; com ondas, só as etapas visíveis.
+  assert.deepEqual(row.waves, (job.waves ?? []).map(g => g.filter(id => row.steps.some(s => s.id === id))).filter(g => g.length))
+  assert.deepEqual(jobSummary({ ...job, waves: [['inicio'], ['plano', 'aceite'], ['sumiu']] }).waves, [['plano', 'aceite']])
   assert.deepEqual(job, original)
 })
 

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, isAbsolute } from 'node:path'
+import { dirname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -68,6 +68,34 @@ export async function focusedProject(host, signal) {
   if (workspaces.length !== 1 || current.hostId !== 'local' || !current.projectId) return null
   const projects = readRows(projectList, 'projects').filter(row => row.id === current.projectId && row.hostId === 'local' && !row.hidden)
   return projects.length === 1 ? projects[0] : null
+}
+
+// O chat de um bot abre o workspace de pasta da casa dele (~/.orca/bots/<pasta>).
+// O bot.json dessa pasta diz qual bot está em foco. Fora disso, nenhum bot.
+export async function focusedBot(host, signal, base = join(homedir(), '.orca', 'bots')) {
+  signal?.throwIfAborted()
+  const context = await host.call('workspace.readContext', {})
+  signal?.throwIfAborted()
+  const id = context?.workspaceId
+  if (typeof id !== 'string' || !id) return null
+  const rows = readRows(await host.call('workspace.list', {}), 'workspaces').filter(row => row.id === id)
+  signal?.throwIfAborted()
+  if (rows.length !== 1) return null
+  const [row] = rows
+  if (row.kind !== 'folder' || (row.hostId && row.hostId !== 'local') ||
+      typeof row.path !== 'string' || !isAbsolute(row.path)) return null
+  const folder = join(row.path, '.')
+  if (dirname(folder) !== join(base, '.')) return null
+  let bot
+  try {
+    bot = JSON.parse(await fs.readFile(join(folder, 'bot.json'), { encoding: 'utf8', signal }))
+  } catch (error) {
+    signal?.throwIfAborted()
+    return null
+  }
+  if (typeof bot?.id !== 'string' || !bot.id.trim()) return null
+  const name = typeof bot.name === 'string' && bot.name.trim() ? bot.name.trim() : String(row.name || '')
+  return { id: bot.id, name: name.slice(0, 128) }
 }
 
 export async function projectInventory(signal, read = readLocal) {
