@@ -13,11 +13,13 @@
 
 > “Quero que o app envie os convites quando a conexão voltar, sem duplicar nenhum envio.”
 
-Com um pedido assim, você pode escolher quem participa da entrega, comentar a regra de reconexão na especificação e acompanhar o desenvolvimento enquanto o QA prepara os testes.
+Com um pedido assim, você pode escolher quem participa da entrega, comentar a regra de reconexão na especificação e acompanhar o desenvolvimento enquanto o QA prepara os testes. O painel segue o bot aberto na lateral do Orca: selecione o bot e o Fluxo mostra as entregas da equipe dele, várias ao mesmo tempo.
 
-| [Monte sua equipe](docs/assets/legion-equipe.png) | [Revise a especificação](docs/assets/legion-documentos.png) | [Acompanhe a execução](docs/assets/legion-fluxo.png) |
+| [Selecione o bot](docs/assets/legion-sem-bot.png) | [Acompanhe as entregas em paralelo](docs/assets/legion-entregas.png) | [Detalhe uma entrega](docs/assets/legion-fluxo.png) |
 | :---: | :---: | :---: |
-| [![Orquestrador e sete especialistas conectados no painel Equipe](docs/assets/legion-equipe.png)](docs/assets/legion-equipe.png) | [![Trecho selecionado para comentar no chat e critérios de aceite para o envio offline](docs/assets/legion-documentos.png)](docs/assets/legion-documentos.png) | [![Desenvolvedor e QA ativos em paralelo, com etapas, tempo e consumo de tokens](docs/assets/legion-fluxo.png)](docs/assets/legion-fluxo.png) |
+| [![Tela Nenhum bot selecionado: uma barra lateral em miniatura escolhe um bot e o fluxo da equipe aparece ao lado, com atalhos para as equipes](docs/assets/legion-sem-bot.png)](docs/assets/legion-sem-bot.png) | [![Modo Agora com uma decisão pendente e duas entregas em andamento, com as etapas em colunas por onda](docs/assets/legion-entregas.png)](docs/assets/legion-entregas.png) | [![Desenvolvedor e QA ativos em paralelo, com etapas, tempo e consumo de tokens](docs/assets/legion-fluxo.png)](docs/assets/legion-fluxo.png) |
+| **[Escolha a equipe](docs/assets/legion-equipes.png)** | **[Monte sua equipe](docs/assets/legion-equipe.png)** | **[Revise a especificação](docs/assets/legion-documentos.png)** |
+| [![Lista de equipes na aba Equipe, com projetos, bot e estado de cada uma](docs/assets/legion-equipes.png)](docs/assets/legion-equipes.png) | [![Orquestrador e sete especialistas conectados no painel Equipe](docs/assets/legion-equipe.png)](docs/assets/legion-equipe.png) | [![Trecho selecionado para comentar no chat e critérios de aceite para o envio offline](docs/assets/legion-documentos.png)](docs/assets/legion-documentos.png) |
 
 *Capturas do plugin com dados de demonstração. Clique em uma tela para ampliar.*
 
@@ -39,20 +41,20 @@ Os especialistas rodam como workers nativos do Orca, com a conta que o Orca já 
 
 ## Primeira demanda
 
-Abra o **Home do responsável** no bot vinculado. Indique o resultado esperado, os projetos envolvidos e os critérios de aceite.
+Abra o **Home do responsável** no bot vinculado. Ao selecionar o bot na lateral, o **Fluxo** passa a mostrar a equipe dele. Uma equipe recém-ativada mostra **Equipe pronta para o primeiro pedido**, com **Testar com uma consulta** para conferir o caminho inteiro. Indique o resultado esperado, os projetos envolvidos e os critérios de aceite.
 
 > Planeje uma busca de convidados por nome no aplicativo e na API. Ignore diferenças de acentuação e preserve o filtro de presença ao limpar a busca. Inclua testes para nomes repetidos e aguarde minha aprovação.
 
 Uma consulta pode terminar na conversa. Um pedido de planejamento termina com os documentos para revisão. Para implementar, peça uma entrega e confira a decisão correspondente em **Fluxo**.
 
-**Para experimentar sem iniciar agentes**, use **Nova entrega → Simular estratégia**. A simulação mostra a rota, as dependências e as etapas que podem ocorrer em paralelo. Em **Equipe → Rotas**, também é possível simular uma falha.
+**Para experimentar sem iniciar agentes**, abra **+ Nova entrega** e descreva o pedido em **O que precisa?**. A prévia mostra a rota, quem vai trabalhar e as etapas que podem ocorrer em paralelo, antes de **Enviar ao chat do bot**. Em **Equipe → Rotas**, também é possível simular uma falha.
 
 ## Acompanhamento no painel
 
 | Área | O que você pode fazer |
 | --- | --- |
-| **Fluxo** | Acompanhar a fila, especialistas ativos, tentativas, tempo, tokens observados e decisões. Selecione uma etapa para abrir ou fechar os detalhes. Consulte o grafo, o histórico e as evidências. |
-| **Equipe** | Configurar o orquestrador, os sete especialistas de referência e perfis adicionais. Gerenciar rotas, acessos, biblioteca de skills e integrações. |
+| **Fluxo** | Seguir o bot aberto na lateral do Orca; sem bot, a tela **Nenhum bot selecionado** leva às equipes. Em **Agora**, ver as entregas abertas em **Precisa de você**, **Em andamento** e **Na fila**, com as etapas de cada uma em colunas por onda e as **Sessões do computador** no rodapé. Em **Histórico**, filtrar as encerradas por período, resultado ou `#item`. Abra uma entrega para ver tentativas, tempo, tokens, o grafo, a atividade e as evidências. |
+| **Equipe** | Escolher a equipe na lista e configurar o orquestrador, os sete especialistas de referência e perfis adicionais. Gerenciar rotas, acessos, biblioteca de skills e integrações. |
 | **Configuração** | Ajustar sessões simultâneas, limites, notificações, memória revisada e retomada. Conferir integridade, exportar e restaurar configurações. |
 
 O limite de **1 a 10 sessões por equipe** vale para o conjunto das entregas. O padrão é 3. O limite do computador, a rota e os recursos compartilhados também restringem o paralelismo. Em uma execução, o painel distingue consumo parcial, zero medido e dados indisponíveis.
