@@ -1,4 +1,5 @@
-import { mountPicker } from './project-picker.mjs'
+import { mountSetup } from './onboarding.mjs'
+import { mountWelcome } from './welcome.mjs'
 import { $, esc, errorMessage, request, icon, patchView } from './ui.mjs'
 import { mountTeam } from './domain-editor.mjs'
 import { mountSettings } from './settings.mjs'
@@ -20,6 +21,8 @@ export function shell({ view, preferences, legacy }) {
     seen = 0,
     sequence = 0,
     bots = [],
+    skipped = [],
+    welcoming = false,
     saved = Promise.resolve()
   let readingOverview,
     selection,
@@ -31,6 +34,15 @@ export function shell({ view, preferences, legacy }) {
   fresh.dataset.flowSynced = ''
   fresh.hidden = true
   $('deliveries').after(fresh)
+  // Falta 1 passo: equipe sem orquestrador ou com a ativação pendente.
+  const pending = document.createElement('section')
+  pending.className = 'lg-box sv-notice'
+  pending.dataset.setupNotice = ''
+  pending.hidden = true
+  $('deliveries').before(pending)
+  const activation = new Map()
+  // Primeiro uso: sem equipe, o cabeçalho mostra só a marca (abas e ações voltam após o setup).
+  const firstRun = on => document.body.classList.toggle('lg-first-run', on)
   const error = e => feedback(errorMessage(e), true)
   function feedback(message = '', warning = false) {
     state.textContent = message
@@ -39,6 +51,7 @@ export function shell({ view, preferences, legacy }) {
   }
   const auto = () => initialized && preferences().auto && !document.hidden && !$('flow').hidden
   function synced() {
+    if (welcoming) return
     const label = 'Última sincronização às ' + syncTime.format(Date.now())
     fresh.hidden = false
     if (fresh.textContent !== label) fresh.textContent = label
@@ -85,9 +98,34 @@ export function shell({ view, preferences, legacy }) {
       onImport: () => teamPane('migration'),
     })
   }
-  const domainLabel = d => d.botId ? `${d.counts?.running || 0} em execução · ${d.counts?.decisions || 0} decisões` : 'Vínculo pendente'
+  const initials = name => (String(name).replace(/^Grupo de\s+/i, '').match(/[\p{L}\p{N}]+/gu) ?? ['?'])
+    .slice(0, 2).map(word => word[0]).join('').toUpperCase()
+  // Cartão de equipe: estado ao vivo primeiro, depois projetos e bot.
+  const teamCard = (d, index) => {
+    const running = d.counts?.running || 0
+    const decisions = d.counts?.decisions || 0
+    const repos = d.repos ?? []
+    const where = [repos.slice(0, 3).join(' · ') + (repos.length > 3 ? ` +${repos.length - 3}` : ''),
+      d.botName ? 'bot ' + d.botName : ''].filter(Boolean).join(' · ')
+    const pills = !d.botId
+      ? `<span class="lg-pill" data-tone="warn">${icon('alert')}Falta escolher o orquestrador</span>`
+      : [running && `<span class="lg-pill" data-tone="run"><i class="lg-live" aria-hidden="true"></i>${running} em execução</span>`,
+        decisions && `<span class="lg-pill" data-tone="warn">${decisions} ${decisions === 1 ? 'decisão' : 'decisões'}</span>`]
+        .filter(Boolean).join('') || `<span class="lg-pill">${icon('check')}Tudo em dia</span>`
+    return `<article class="lg-team" data-key="${esc(d.id)}" style="--i:${index}">
+      <button class="lg-team-open" data-domain="${esc(d.id)}" aria-label="Abrir ${esc(d.name)}">
+        <span class="lg-team-avatar" data-hue="${index % 3}" aria-hidden="true">${esc(initials(d.name))}</span>
+        <span class="lg-team-body"><b>${esc(d.name)}</b>${where ? `<small>${esc(where)}</small>` : ''}
+          <span class="lg-team-state">${pills}</span></span>
+        <span class="lg-team-go">${icon('next')}</span>
+      </button>
+      <button class="lg-team-gear" data-manage="${esc(d.id)}" title="Gerenciar equipe" aria-label="Gerenciar ${esc(d.name)}">${icon('gear')}</button>
+    </article>`
+  }
   const visibleDomains = () => intent === 'decisions' ? overview.domains.filter(d => d.counts?.decisions) : overview.domains
-  function projects() {
+  // Setup v2: Projetos → Orquestrador → Resumo. Opens a saved team that
+  // still needs its orchestrator when one is given.
+  function projects(resume = null) {
     view('flow')
     if (picker) return
     ++seq
@@ -95,61 +133,103 @@ export function shell({ view, preferences, legacy }) {
     flow?.destroy()
     flow = null
     fresh.hidden = true
+    pending.hidden = true
     const host = $('deliveries')
     host.replaceChildren()
-    $('domainPicker').value = ''
-    let inventory, receipt
-    const selectionPayload = choice => ({
-      ...choice,
-      revision: inventory.teams.find(t => t.id === choice.teamId)?.revision,
-      tokens: choice.projectIds.map(id => inventory.projects.find(p => p.id === id)?.token),
-    })
-    const instance = mountPicker(host, {
-      load: async () => (inventory = await request('projectSelection')),
+    $('domainBack').hidden = true
+    const leave = () => {
+      if (picker !== instance) return false
+      picker.destroy()
+      picker = null
+      if (overview.domains.length) firstRun(false)
+      return true
+    }
+    const instance = mountSetup(host, {
+      domain: resume && resume.id ? resume : null,
+      domains: () => overview.domains,
+      onSaved: record,
+      onVerified: (id, revision) => {
+        verified.set(id, revision)
+        activation.set(id, { revision, state: 'ok' })
+      },
       onAdvanced: id => {
+        if (!leave()) return
         if (id) {
           void select(id).then(() => teamPane('profiles')).catch(error)
           return
         }
+        list()
         teamPane()
         team.showCreate()
       },
-      suggestedTeam: {
-        async load(choice, signal) {
-          const [data, catalog] = await Promise.all([
-            request('previewSelectedTeam', selectionPayload(choice), signal),
-            request('teamCatalog', choice.teamId ? { domainId: choice.teamId } : {}, signal),
-          ])
-          return { ...data, catalog }
-        },
-        async save(choice, draft, signal) {
-          const { team, draftRevision, profileId, values, requestId } = draft
-          if (!team.id) return request('saveSelectedProfile', {
-            choice: selectionPayload(choice), draftRevision, profileId, values,
-          }, signal)
-          const updated = await request('saveContextualProfile', {
-            domainId: team.id, revision: team.revision, profileId, values, requestId,
-          }, signal)
-          const entry = inventory.teams.find(t => t.id === updated.id)
-          if (entry) entry.revision = updated.revision
-          return { team: { ...team, profiles: updated.profiles, revision: updated.revision } }
-        },
+      onActivation: next => {
+        if (!leave()) return
+        if (next) void select(next.id).then(() => teamPane('activation')).catch(error)
+        else list()
       },
-      onContinue: async (choice, draft) => {
-        const payload = {
-          ...selectionPayload(choice),
-          ...(draft?.team.id && { revision: draft.team.revision }),
-          ...(draft?.draftRevision !== undefined && { draftRevision: draft.draftRevision }),
-        }
-        const key = JSON.stringify(payload)
-        if (receipt?.key !== key) receipt = { key, requestId: crypto.randomUUID() }
-        const next = await request('confirmProjects', { ...payload, requestId: receipt.requestId })
-        if (picker !== instance) return
+      onBack: saved => {
+        if (!leave()) return
+        if (saved) return void changed(saved, true)
+        if (resume?.id) return void select(resume.id).catch(error)
+        // Sem equipe, voltar leva às boas-vindas; com equipes, à lista.
+        if (!overview.domains.length) welcoming = true
+        list()
+      },
+      onFinish: (next, target) => {
+        if (!leave()) return
         changed(next, true)
-        teamPane('profiles')
+        if (target === 'profiles') teamPane('profiles')
       },
     })
     picker = instance
+  }
+  // Boas-vindas: marcada como vista ao aparecer, fica na tela até o clique.
+  function welcome(host) {
+    if (!welcoming) {
+      welcoming = true
+      overview.welcome = false
+      void request('welcomeSeen', {}).catch(() => {})
+    }
+    fresh.hidden = true
+    mountWelcome(host, {
+      onStart: () => {
+        welcoming = false
+        projects()
+      },
+    })
+  }
+  // Keeps the overview and the team tab current while the setup stays open.
+  function record(next) {
+    const row = { id: next.id, name: next.name, revision: next.revision, botId: next.botId, workspace: next.workspace }
+    const previous = overview.domains.find(d => d.id === next.id)
+    if (previous) Object.assign(previous, row)
+    else overview.domains.push(row)
+    team?.update({ domains: overview.domains })
+  }
+  function setupNotice() {
+    const d = domain
+    const state = d?.botId ? activation.get(d.id) : null
+    const show = Boolean(flow && d && (!d.botId || (state?.revision === d.revision && state.state === 'pending')))
+    pending.hidden = !show
+    if (!show) return
+    patchView(pending, `<h2>Falta 1 passo para usar a equipe</h2>
+      <p class="hint">${d.botId ? 'Ative o orquestrador ' + esc(d.botName || '') + ' para ele coordenar os pedidos desta equipe. Leva menos de um minuto.'
+        : 'Escolha o bot do Orca que vai coordenar os pedidos. Leva menos de um minuto.'}</p>
+      <button type="button" class="lg-accent" data-setup-resume>${d.botId ? 'Ativar o orquestrador' : 'Escolher o orquestrador'}</button>`)
+    pending.querySelector('[data-setup-resume]').onclick = () => projects(domain)
+  }
+  // One read-only preview per team revision. Errors keep the notice hidden.
+  function checkActivation(d) {
+    if (!d?.botId) return setupNotice()
+    if (verified.get(d.id) === d.revision) activation.set(d.id, { revision: d.revision, state: 'ok' })
+    if (activation.get(d.id)?.revision === d.revision) return setupNotice()
+    activation.set(d.id, { revision: d.revision, state: 'checking' })
+    void request('bootstrapPreview', { domainId: d.id, revision: d.revision }).then(preview => {
+      activation.set(d.id, { revision: d.revision, state: preview?.verified ? 'ok' : 'pending' })
+      if (preview?.verified) verified.set(d.id, d.revision)
+    }, () => activation.set(d.id, { revision: d.revision, state: 'unknown' })).finally(() => {
+      if (domain?.id === d.id) setupNotice()
+    })
   }
   function list(nextIntent = intent) {
     picker?.destroy()
@@ -158,14 +238,18 @@ export function shell({ view, preferences, legacy }) {
     flow?.destroy()
     flow = null
     const host = $('deliveries')
-    const selector = $('domainPicker')
+    const back = $('domainBack')
     const domains = overview.domains
-    selector.hidden = !domains.length
-    patchView(selector,
-      '<option value="">Todos os domínios</option>' +
-      domains.map(d => `<option data-key="${esc(d.id)}" value="${esc(d.id)}">${esc(d.name)}</option>`).join(''))
-    selector.value = domain?.id || ''
+    firstRun(!domains.length)
+    back.hidden = !domain
+    back.dataset.domain = domain?.id || ''
+    back.innerHTML = icon('back') + 'Equipes' + (domain ? `<span class="lg-crumb">${esc(domain.name)}</span>` : '')
+    pending.hidden = true
     if (domain) {
+      // O fluxo entra deslizando a partir da lista.
+      host.classList.remove('lg-slide-in')
+      void host.offsetWidth
+      host.classList.add('lg-slide-in')
       flow = mountDeliveries(host, {
         domain,
         landing: options.landing,
@@ -175,28 +259,29 @@ export function shell({ view, preferences, legacy }) {
         onSync: synced,
         onInvalidated: () => sync.update(),
       })
+      checkActivation(domain)
       return
     }
     if (!domains.length) {
+      if (welcoming || overview.welcome) {
+        welcome(host)
+        return
+      }
       projects()
       return
     }
     const filtered = visibleDomains()
-    patchView(host, `<h1>${intent === 'decisions' ? 'Decisões pendentes' : 'Domínios'}</h1>
-      <p class="hint">${filtered.length ? 'Escolha um domínio para acompanhar as entregas.' : 'Nenhuma decisão pendente.'}</p>
-      ${filtered
-        .map(
-          d => `<button class="lg-delivery" data-key="${esc(d.id)}" data-domain="${esc(d.id)}">
-        <span class="lg-heading"><b>${esc(d.name)}</b>${icon('next')}</span>
-        <small>${domainLabel(d)}</small></button>`
-        )
-        .join('')}
-      <button data-projects class="lg-accent">Selecionar projetos</button>
-      <button data-open-team class="link">Gerenciar equipe ${icon('arrow')}</button>`)
-    host.querySelector('[data-projects]').onclick = projects
-    host.querySelector('[data-open-team]').onclick = () => teamPane()
+    host.classList.remove('lg-slide-in')
+    patchView(host, `<header class="lg-teams-head"><h1>${intent === 'decisions' ? 'Decisões pendentes' : 'Equipes'}</h1>
+      <p class="hint">${filtered.length ? 'Toque em uma equipe para ver o fluxo das entregas.' : 'Nenhuma decisão esperando você.'}</p></header>
+      <div class="lg-teams">${filtered.map(teamCard).join('')}
+      <button data-projects class="lg-team-new" style="--i:${filtered.length}">${icon('plus')}Configurar outra equipe</button></div>`)
+    host.querySelector('[data-projects]').onclick = () => projects()
     for (const button of host.querySelectorAll('[data-domain]')) {
       button.onclick = () => select(button.dataset.domain, intent).catch(error)
+    }
+    for (const button of host.querySelectorAll('[data-manage]')) {
+      button.onclick = () => select(button.dataset.manage, intent).then(() => teamPane()).catch(error)
     }
   }
   function changed(next, fromSettings = false, intent) {
@@ -242,24 +327,28 @@ export function shell({ view, preferences, legacy }) {
       if (selection === controller) selection = null
     }
   }
-  $('domainPicker').onchange = event => select(event.target.value).catch(error)
+  $('domainBack').onclick = () => select('').catch(error)
+  // A tela de conclusão é o fim do setup: ao trocar de aba ela não volta mais.
+  const concludeSetup = () => picker?.finish?.()
   function showTeam() {
     if (!team)
       team = mountTeam($('team'), {
         domain,
         bots,
+        skipped,
         domains: overview.domains,
         getHostLimit: () => overview.hostLimit,
         onVerified: (id, revision) => { verified.set(id, revision); configure() },
-        onProjects: projects,
+        onProjects: () => projects(),
         onChange: changed,
         onSelect: id => select(id, null, true),
       })
   }
-  function setBots(next) {
-    const changed = JSON.stringify(bots) !== JSON.stringify(next)
+  function setBots(next, ignored = []) {
+    const changed = JSON.stringify([bots, skipped]) !== JSON.stringify([next, ignored])
     bots = next
-    if (changed) team?.update({ bots })
+    skipped = ignored
+    if (changed) team?.update({ bots, skipped })
   }
   async function refresh() {
     const token = seq
@@ -367,6 +456,7 @@ export function shell({ view, preferences, legacy }) {
     setBots,
     refresh,
     observe: () => (auto() ? sync.resume() : sync.pause()),
+    concludeSetup,
     pause: sync.pause,
     feedback,
     configure,

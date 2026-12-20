@@ -493,7 +493,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       fold('Skills e integrações', el('h3', '', 'Skills'),
         button('Consultar biblioteca', () => openLibrary(), { kind: 'lp-link' }), skillChoices,
         el('h3', '', 'MCPs explícitos'),
-        hint('Cada MCP selecionado exige uma política de leitura para a worktree usada. Desmarque integrações opcionais que não estiverem provisionadas.'),
+        hint('O especialista usa os MCPs configurados no Orca. Os marcados aqui entram no briefing como os que ele pode usar.'),
         !isOrch && button('Desmarcar todos os MCPs', () => {
           update('mcp', [])
           update('github_leitura', false)
@@ -502,13 +502,13 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
         }, { kind: 'lp-link', disabled: !selectedMcp.length }),
         mcpChoices, toolsets),
       fold('Ferramentas e permissões', listField('Ferramentas', profile.tools ?? [], value => update('tools', value),
-        'Use read para leitura ou write para propostas com revisão.'),
+        'Use read para leitura ou write para alterar arquivos em etapas de escrita.'),
       toggle('Permitir escrita', profile.permissions.write, value => permission('write', value)),
       toggle('Permitir acesso à rede', profile.permissions.network, value => permission('network', value)),
       listField('Caminhos permitidos', profile.permissions.paths, value => permission('paths', value),
         'Um caminho relativo ao repositório por linha.'),
       listField('Comandos permitidos', profile.permissions.commands, value => permission('commands', value),
-        'O adaptador isolado bloqueia comandos e acesso geral à rede. O diagnóstico sinaliza pedidos incompatíveis.')),
+        'Entram no briefing do especialista. Sem lista, ele roda só o que a etapa exige, como testes e lint.')),
       fold('Comunicação e memória', hint('Escolha os perfis para os quais este perfil pode enviar mensagens.'),
         communication, toggle('Habilitar memória do perfil', profile.memory, value => update('memory', value))),
       profileHistory(profile, published),

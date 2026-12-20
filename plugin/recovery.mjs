@@ -37,18 +37,23 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
     requireState(state.runId === job.runId && !state.dispatchId, 'unknown')
     if (state.startedAt && state.status !== 'stopped') throw new Error('busy')
   }
-  const nativeTasks = await call(['orchestration', 'task-list', '--run', job.runId, '--full'])
+  // --brief mantém a listagem pequena: cada especificação nativa carrega o briefing inteiro.
+  const nativeTasks = await call(['orchestration', 'task-list', '--run', job.runId, '--full', '--brief'])
   requireState(nativeTasks.runId === job.runId && Array.isArray(nativeTasks.tasks), 'unknown')
-  const matched = nativeTasks.tasks.filter(row => row.spec === 'Legion ' + t.id + ' · ' + node.label)
+  const marker = 'Legion ' + t.id + ' · ' + node.label
+  const matched = nativeTasks.tasks.filter(row => row.spec === marker ||
+    (row.spec?.startsWith(marker) && /\s/.test(row.spec[marker.length])))
   requireState(matched.length <= 1 && (!t.taskId || matched[0]?.id === t.taskId), 'binding')
   const task = matched[0]
   const dispatch = task?.dispatch_id || task?.dispatchId || input.dispatchId
   if (dispatch) {
-    requireState(valid(dispatch) && task && t.terminal, 'unknown')
+    // Um worker nativo só conhece o terminal depois do recibo do Orca.
+    requireState(valid(dispatch) && task && (t.terminal || t.native), 'unknown')
     const { dispatch: d } = await call(['orchestration', 'worker-show', '--dispatch', dispatch, '--full'])
-    requireState(d?.id === dispatch && dispatchMatch(d, job, t), 'binding')
+    requireState(d?.id === dispatch && dispatchMatch(d, job, { ...t, terminal: t.terminal || d.assigneeHandle }), 'binding')
     return record((live, step, attempt) => {
       attempt.dispatchId = d.id
+      attempt.terminal ||= d.assigneeHandle
       attempt.incarnation = d.processIncarnation
       attempt.phase = 'recovered'
       step.state = 'stopping'
@@ -75,8 +80,9 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
     }
   }
   // No model can have been armed in the task phase. A lost dispatch receipt
-  // requires a known assignment (above) or a fenced local supervisor.
-  if (t.phase === 'dispatch' && !t.contextOnly) throw new Error('unknown')
+  // requires a known assignment (above) or a fenced local supervisor. A native
+  // start whose Task shows no dispatch never got a worker: it was failed above.
+  if (t.phase === 'dispatch' && !t.contextOnly && !(t.native && task)) throw new Error('unknown')
   const result = record((live, step) => {
     finishStep(store, live, step, {
       attempt: t.id,
@@ -84,11 +90,11 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
       summary: 'Tentativa revogada antes de iniciar o modelo.',
     })
   })
-  if (t.contextOnly && t.contextDir) await api.cleanupWorker(t.contextDir).catch(() => {})
+  if (t.contextDir && (t.contextOnly || t.native)) await api.cleanupWorker(t.contextDir).catch(() => {})
   return result
 }
 
-export async function stopAttempt({ job, step, task, dispatch, update, call, revoked, input, lifecycle }) {
+export async function stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input, lifecycle }) {
   // Persist intent before asking the host. A previous receipt is replayed only
   // if the same host still confirms it, never by generating a new request.
   if (task.contextOnly) {
@@ -110,9 +116,9 @@ export async function stopAttempt({ job, step, task, dispatch, update, call, rev
   }
   const intent = update((j, n, t) => {
     requireState(j.version === job.version && !t.applying, 'conflict')
-    t.stop = { state: 'requested', at: Date.now(), dispatch, receipt: previous?.receipt }
+    t.stop = { state: 'requested', at: Date.now(), dispatch, receipt: previous?.receipt, ...(expired || previous?.expired ? { expired: true } : {}) }
     n.state = 'stopping'
-    event(j, 'stopping', n, revoked ? 'Permissão revogada.' : '')
+    event(j, 'stopping', n, revoked ? 'Permissão revogada.' : expired ? 'Tempo máximo da etapa excedido.' : '')
   })
   try {
     const receipt = await call(['orchestration', 'worker-stop', '--dispatch', dispatch, ...replay])

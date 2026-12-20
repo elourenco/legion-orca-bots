@@ -49,8 +49,10 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
   const skill = join(base, 'different-folder/skills/legion-orchestrator')
   await mkdir(skill, { recursive: true })
   await writeFile(join(skill, 'SKILL.md'), '')
-  assert.deepEqual(await lookup(), [bot])
-  const observed = { ...bot, model: 'model-local', effort: 'medium' }
+  // The legion-orchestrator skill marks a bot that already carries a Legion skill.
+  const listed = { ...bot, legion: true }
+  assert.deepEqual(await lookup(), [listed])
+  const observed = { ...listed, model: 'model-local', effort: 'medium' }
   bots = [{ ...observed, specialty: 'private' }]
   assert.deepEqual(await lookup(), [observed])
   assert.deepEqual(await lookup('nonexistent'), [])
@@ -58,9 +60,44 @@ test('local IDs come from metadata, not folder names, symlinks or ambiguous reco
     [{ ...bot, host: 'remote' }], [{ ...bot, id: 'other' }], [{ ...bot, name: 'renamed' }],
     [{ ...bot, agent: 'other' }]]) assert.deepEqual(await lookup(), [])
   bots = [bot, { ...bot, server: { name: 'paired' } }]
-  assert.deepEqual(await lookup(), [bot])
+  assert.deepEqual(await lookup(), [listed])
   await register('duplicate', { ...bot, name: 'stale' })
   assert.deepEqual(await lookup(), [])
+})
+
+test('the full inventory explains every skipped bot, a lookup by ID stays silent', async t => {
+  const base = await sandbox(t)
+  const register = async (id, data) => {
+    await mkdir(join(base, id), { recursive: true })
+    await writeFile(join(base, id, 'bot.json'), JSON.stringify(data))
+  }
+  const ready = { id: 'ready', name: 'Dona', agent: 'claude' }
+  const domainSkill = join(base, 'ready/skills/legion-domain')
+  await register('ready', ready)
+  await mkdir(domainSkill, { recursive: true })
+  await writeFile(join(domainSkill, 'SKILL.md'), '')
+  await register('stale', { id: 'stale', name: 'Nome antigo', agent: 'codex' })
+  const bots = [
+    ready,
+    { id: 'stale', name: 'Pesquisa', agent: 'codex' },
+    { id: 'missing', name: 'Sem pasta', agent: 'claude' },
+    { id: 'paired', name: 'Servidor Dona', agent: 'claude', server: { name: 'mac-mini' } },
+    { id: 'twin', name: 'Gêmeo', agent: 'claude' }, { id: 'twin', name: 'Gêmeo', agent: 'claude' },
+  ]
+  const result = await registry(roles, { base, read: async () => ({ bots }) })
+  assert.deepEqual(result.bots, [{ ...ready, role: null, legion: true }])
+  assert.equal(result.partial, true)
+  assert.deepEqual(result.skipped.map(row => [row.id, row.name, row.reason]), [
+    ['paired', 'Servidor Dona', 'remote'],
+    ['stale', 'Pesquisa', 'metadata'],
+    ['missing', 'Sem pasta', 'metadata'],
+    ['twin', 'Gêmeo', 'duplicate'],
+  ])
+  const single = await registry(roles, { base, wanted: 'stale', read: async () => ({ bots }) })
+  assert.deepEqual(single.skipped, [])
+  const remoteOnly = await registry(roles, { base, read: async () => ({ bots: [bots[3]] }) })
+  assert.deepEqual(remoteOnly.bots, [])
+  assert.deepEqual(remoteOnly.skipped.map(row => row.reason), ['remote'])
 })
 
 test('list scopes by ID, forwards only the pagination token and projects native decisions', async () => {

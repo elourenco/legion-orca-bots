@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rename, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -9,6 +9,8 @@ import { selectionInventory, localProjects } from '../plugin/orca.mjs'
 import { registerHandlers } from '../plugin/worker.mjs'
 import { activeDomain } from '../plugin/status.mjs'
 import { policyHash } from '../plugin/executions.mjs'
+import { botStep, firstStep, projectChoice, projectStep } from '../plugin/onboarding.mjs'
+import { planTeam } from '../plugin/project-picker.mjs'
 
 function inventory(roots) {
   const repos = roots.map((path, i) => ({ id: 'r' + i, path, kind: 'git', projectGroupId: i < 2 ? 'group' : null }))
@@ -193,4 +195,82 @@ test('rascunho contextual concorre por revisão, materializa uma vez e preserva 
   assert.equal((await rpc('saveContextualProfile', { ...editExisting, revision: 2, requestId: randomUUID(),
     values: { ...editExisting.values, mcp: ['GitHub'] } })).error, 'profile')
   assert.deepEqual(await ask('confirmProjects', { ...choice, teamId: created.id, revision: 2 }), updated)
+})
+
+test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe existente; bots trazem motivos', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'legion-setup-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const roots = ['dona/app', 'dona/bff', 'site'].map(path => join(folder, path))
+  for (const path of roots) execFileSync('git', ['init', '-q', path])
+  const f = inventory([])
+  const base = join(folder, 'bots')
+  const bots = [
+    { id: 'dona', name: 'Dona', agent: 'claude' },
+    { id: 'remote', name: 'Servidor Dona', agent: 'claude', server: { name: 'mac-mini' } },
+  ]
+  await mkdir(join(base, 'dona'), { recursive: true })
+  await writeFile(join(base, 'dona', 'bot.json'), JSON.stringify(bots[0]))
+  const handlers = new Map()
+  const app = registerHandlers({ host: f.host, panels: { handle: (key, fn) => handlers.set(key, fn) } },
+    { folder: join(folder, 'db'), local: f.read, base, read: async ([command]) => {
+      if (command === 'list') return { bots }
+      throw new Error('Operação real proibida no teste.')
+    } })
+  t.after(() => app.dispose())
+  const rpc = (key, data = {}) => handlers.get(key)(data, { signal: AbortSignal.timeout(10000) })
+  const ask = async (...args) => {
+    const result = await rpc(...args)
+    assert.equal(result.ok, true, args[0] + ' ' + result.error)
+    return result.data
+  }
+  const step = async () => projectStep(await ask('projectSelection'))
+
+  // Sem projetos
+  assert.equal((await step()).plan.kind, 'none')
+  // Um projeto
+  const add = (path, i, groupId = null) => {
+    const repo = { id: 'r' + i, path, kind: 'git', projectGroupId: groupId, projectGroupName: groupId ? 'Dona' : undefined }
+    f.repos.push(repo)
+    f.projects.push({ id: 'pr' + i, sourceRepoIds: [repo.id] })
+    f.entries.push({ ...repo, hostId: 'local', name: path.split('/').at(-1) })
+  }
+  add(roots[2], 2)
+  assert.equal((await step()).plan.kind, 'single')
+  // Grupo: o projeto em foco sugere o grupo inteiro
+  add(roots[0], 0, 'dona')
+  add(roots[1], 1, 'dona')
+  f.data['workspace.list'].workspaces[0].projectId = 'r1'
+  const grouped = await step()
+  assert.deepEqual(grouped.plan, { kind: 'group', key: 'group:dona', primaryId: 'pr1' })
+  const choice = projectChoice(grouped.model, grouped.plan.key, grouped.plan.primaryId)
+  assert.equal(planTeam(grouped.model, choice).kind, 'new')
+
+  // Bots: um livre, o remoto explicado
+  const roster = await ask('profiles')
+  assert.deepEqual(roster.bots.map(bot => bot.id), ['dona'])
+  assert.deepEqual(roster.skipped.map(row => [row.name, row.reason]), [['Servidor Dona', 'remote']])
+  const bot = botStep({ roster, teamName: 'Dona' })
+  assert.equal(bot.recommended.why, 'Mesmo nome')
+  assert.equal(firstStep({ plan: grouped.plan, bots: bot }), 'summary')
+
+  // Equipe existente: confirmada uma vez, reaparece com o mesmo conjunto e é reutilizada
+  const inventoryNow = await ask('projectSelection')
+  const payload = { requestId: randomUUID(), name: 'Dona', groupId: 'dona', primaryId: 'pr1', teamId: null,
+    projectIds: choice.projects.map(p => p.id),
+    tokens: choice.projects.map(p => inventoryNow.projects.find(row => row.id === p.id).token) }
+  const team = await ask('confirmProjects', payload)
+  const again = await step()
+  const reuse = planTeam(again.model, projectChoice(again.model, 'group:dona'))
+  assert.equal(reuse.kind, 'reuse')
+  assert.equal(reuse.team.id, team.id)
+  assert.equal(reuse.team.botId, null)
+  // O bot de outra equipe não fica livre para esta
+  const busy = botStep({ roster, domains: [{ id: 'outra', name: 'Outra', botId: 'dona' }], teamName: 'Dona', ownId: team.id })
+  assert.deepEqual(busy.available, [])
+  assert.deepEqual(busy.ignored.map(row => row.reason), ['bound', 'remote'])
+
+  // Os especialistas usam as contas do Orca: o Legion não pede chave de API
+  assert.equal(handlers.has('providerReadiness'), false)
+  // Sem bot não há conversa para abrir
+  assert.equal((await rpc('openLeadChat', { domainId: team.id })).error, 'binding')
 })

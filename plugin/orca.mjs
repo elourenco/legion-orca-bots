@@ -97,26 +97,42 @@ const file = async path => (await statIfPresent(path))?.isFile() === true
 const directory = async path => (await statIfPresent(path))?.isDirectory() === true
 
 // --environment local selects the runtime. Its roster still includes paired
-// servers (entry.server) and a separate clients collection.
+// servers (entry.server) and a separate clients collection. Rows the Legion
+// cannot use are reported with a reason so the setup can explain them.
 async function localRoster(read, signal) {
   const result = await read(['list'], signal)
   const local = new Map()
+  const duplicates = new Map()
+  const remote = []
   for (const row of readRows(result, 'bots')) {
     if (typeof row.id !== 'string' || !row.id.trim()) throw new Error('unavailable')
-    if ('server' in row || 'client' in row || ('host' in row && row.host !== 'local')) continue
+    if ('server' in row || 'client' in row || ('host' in row && row.host !== 'local')) {
+      remote.push(skippedRow(row, 'remote'))
+      continue
+    }
     if (typeof row.name !== 'string' || !row.name.trim() ||
         typeof row.agent !== 'string' || !row.agent.trim()) throw new Error('unavailable')
+    if (local.get(row.id)) duplicates.set(row.id, local.get(row.id))
     local.set(row.id, local.has(row.id) ? null : row)
   }
-  return local
+  return { local, remote, duplicates }
+}
+
+function skippedRow(row, reason) {
+  const name = typeof row?.name === 'string' && row.name.trim() ? row.name.trim().slice(0, 128) : String(row.id).slice(0, 128)
+  const entry = { id: String(row.id).slice(0, 128), name, reason }
+  if (typeof row?.agent === 'string' && row.agent.trim() && row.agent.length <= 64) entry.agent = row.agent.trim()
+  return entry
 }
 
 export async function registry(roles, { base = join(homedir(), '.orca', 'bots'), wanted, signal, read = orcaRead } = {}) {
   signal?.throwIfAborted()
-  const local = await localRoster(read, signal)
+  const { local, remote, duplicates } = await localRoster(read, signal)
   signal?.throwIfAborted()
+  // Only the full inventory explains skipped bots. A lookup by ID stays silent.
+  const skipped = wanted === undefined ? remote : []
   if ((wanted !== undefined && !local.get(wanted)) || !local.size) {
-    return { bots: [], partial: false, unverifiedBotIds: [] }
+    return { bots: [], partial: false, unverifiedBotIds: [], skipped }
   }
   // A missing or inaccessible registry while the runtime has local bots
   // is a failed refresh, not evidence that every bot was removed.
@@ -159,15 +175,28 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
   const unverifiedBotIds = []
   for (const [id, current] of local) {
     signal?.throwIfAborted()
-    if (!current || !/^[\w][\w.-]{0,127}$/.test(id) || (wanted !== undefined && id !== wanted)) continue
+    if (wanted !== undefined && id !== wanted) continue
+    if (!current) {
+      skipped.push(skippedRow(duplicates.get(id) ?? { id }, 'duplicate'))
+      continue
+    }
+    if (!/^[\w][\w.-]{0,127}$/.test(id)) {
+      skipped.push(skippedRow(current, 'metadata'))
+      continue
+    }
     const record = records.get(id)
-    if (record === null) continue
+    if (record === null) {
+      skipped.push(skippedRow(current, 'metadata'))
+      continue
+    }
     if (!record || record.bot.name !== current.name || record.bot.agent !== current.agent) {
       unverifiedBotIds.push(id)
+      skipped.push(skippedRow(current, 'metadata'))
       continue
     }
     const { bot, path } = record
     const installed = []
+    let legion = false
     const skills = join(path, 'skills')
     try {
       if (await directory(skills)) {
@@ -177,13 +206,19 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
           const skill = role.chave === 'qa-engineer' ? 'qa-report' : `legion-${role.chave}`
           if (folders.has(skill) && await file(join(skills, skill, 'SKILL.md'))) installed.push(role.chave)
         }
+        // The domain activation installs legion-domain. The offline installer
+        // of earlier releases installed legion-orchestrator.
+        legion = installed.includes('orchestrator') ||
+          (folders.has('legion-domain') && await file(join(skills, 'legion-domain', 'SKILL.md')))
       }
     } catch (error) {
       markUnreadable(error)
       unverifiedBotIds.push(id)
+      skipped.push(skippedRow(current, 'metadata'))
       continue
     }
     const entry = { id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null }
+    if (legion) entry.legion = true
     for (const field of ['model', 'effort']) {
       const value = current[field]
       if (typeof value === 'string' && value.trim() && value.length <= 128) entry[field] = value.trim()
@@ -201,7 +236,7 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
   for (const bot of bots) {
     if (duplicated.has(bot.name)) bot.label = bot.name + ' · ' + bot.id
   }
-  return { bots, partial: partial || unverifiedBotIds.length > 0, unverifiedBotIds }
+  return { bots, partial: partial || unverifiedBotIds.length > 0, unverifiedBotIds, skipped: wanted === undefined ? skipped : [] }
 }
 
 const text = (value, size) => typeof value !== 'string' ? '' :

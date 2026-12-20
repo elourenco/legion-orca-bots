@@ -55,12 +55,12 @@ const noticeStatus = new Map([
 ])
 const warningNotice = new Set(['fenced', 'refused', 'failed', 'unproven', 'unknown'])
 
+// Without an orchestrator the shell shows the "Falta 1 passo" notice instead.
 function chatEntry(linked) {
+  if (!linked) return ''
   return `<section class="lg-box" data-key="chat-entry" aria-labelledby="lg-chat-entry-title">
-    <h2 id="lg-chat-entry-title">${linked ? 'Inicie no chat do Legion' : 'Vínculo do Legion pendente'}</h2>
-    <p class="hint">${linked
-      ? 'No Orca, abra o Home do responsável e envie sua consulta, pedido de planejamento ou entrega. O Fluxo acompanha a execução registrada pelo Legion.'
-      : 'Vincule um orquestrador em Equipe para iniciar demandas pelo chat.'}</p>
+    <h2 id="lg-chat-entry-title">Inicie no chat do Legion</h2>
+    <p class="hint">No Orca, abra o Home do responsável e envie sua consulta, pedido de planejamento ou entrega. O Fluxo acompanha a execução registrada pelo Legion.</p>
   </section>`
 }
 
@@ -125,7 +125,7 @@ export function previewView(plan, d) {
         ? `<p class="hint">O aviso envia o identificador ao chat individual. A implementação exige sua aprovação.</p>
       ${action('start', plan.request.stage === 'consulta' ? 'Solicitar consulta e avisar' : 'Planejar e avisar o Legion', 'primary')}
       ${action('enqueue', 'Apenas salvar na fila', 'lg-secondary')}`
-        : '<p class="warning">Vincule o Legion em Equipe para iniciar uma entrega.</p>'
+        : '<p class="warning">Escolha o orquestrador da equipe para iniciar uma entrega. Use o aviso “Falta 1 passo”.</p>'
     }</section>`
 }
 

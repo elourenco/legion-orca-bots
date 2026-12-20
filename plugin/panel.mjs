@@ -150,7 +150,7 @@ function reconcile(data) {
       $('initials').textContent = initials(current.name)
     }
   }
-  desk.setBots(profiles.bots)
+  desk.setBots(profiles.bots, profiles.skipped)
 }
 
 async function sync({ more = false, pick, catalog = false, manual = false } = {}) {
@@ -291,8 +291,9 @@ function view(tab) {
   window.scrollTo(0, 0)
 }
 
-$('teamTab').onclick = () => view('team')
-$('flowTab').onclick = () => view('flow')
+// Trocar de aba na tela de conclusão encerra o setup.
+$('teamTab').onclick = () => { desk.concludeSetup(); view('team') }
+$('flowTab').onclick = () => { desk.concludeSetup(); view('flow') }
 $('settingsTab').onclick = () => view('settings')
 $('autoRefresh').onchange = event => changePreferences({ ...prefs, auto: event.target.checked })
 $('interval').onchange = event => changePreferences({ ...prefs, interval: Number(event.target.value) })
