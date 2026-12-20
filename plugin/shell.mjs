@@ -5,6 +5,7 @@ import { mountTeam } from './domain-editor.mjs'
 import { mountSettings } from './settings.mjs'
 import { mountDeliveries } from './deliveries.mjs'
 import { panelSync } from './panel-sync.mjs'
+import { teamCard } from './team-cards.mjs'
 
 const key = 'navigation-v1'
 const modes = ['last', 'decisions', 'list']
@@ -79,7 +80,7 @@ export function shell({ view, preferences, legacy }) {
   }
   function teamPane(pane) {
     view('team')
-    if (pane) team?.selectPane(pane)
+    team?.edit(pane)
   }
   function configure() {
     mountSettings($('domainSettingsRoot'), {
@@ -97,30 +98,6 @@ export function shell({ view, preferences, legacy }) {
       onProfiles: () => teamPane('profiles'),
       onImport: () => teamPane('migration'),
     })
-  }
-  const initials = name => (String(name).replace(/^Grupo de\s+/i, '').match(/[\p{L}\p{N}]+/gu) ?? ['?'])
-    .slice(0, 2).map(word => word[0]).join('').toUpperCase()
-  // Cartão de equipe: estado ao vivo primeiro, depois projetos e bot.
-  const teamCard = (d, index) => {
-    const running = d.counts?.running || 0
-    const decisions = d.counts?.decisions || 0
-    const repos = d.repos ?? []
-    const where = [repos.slice(0, 3).join(' · ') + (repos.length > 3 ? ` +${repos.length - 3}` : ''),
-      d.botName ? 'bot ' + d.botName : ''].filter(Boolean).join(' · ')
-    const pills = !d.botId
-      ? `<span class="lg-pill" data-tone="warn">${icon('alert')}Falta escolher o orquestrador</span>`
-      : [running && `<span class="lg-pill" data-tone="run"><i class="lg-live" aria-hidden="true"></i>${running} em execução</span>`,
-        decisions && `<span class="lg-pill" data-tone="warn">${decisions} ${decisions === 1 ? 'decisão' : 'decisões'}</span>`]
-        .filter(Boolean).join('') || `<span class="lg-pill">${icon('check')}Tudo em dia</span>`
-    return `<article class="lg-team" data-key="${esc(d.id)}" style="--i:${index}">
-      <button class="lg-team-open" data-domain="${esc(d.id)}" aria-label="Abrir ${esc(d.name)}">
-        <span class="lg-team-avatar" data-hue="${index % 3}" aria-hidden="true">${esc(initials(d.name))}</span>
-        <span class="lg-team-body"><b>${esc(d.name)}</b>${where ? `<small>${esc(where)}</small>` : ''}
-          <span class="lg-team-state">${pills}</span></span>
-        <span class="lg-team-go">${icon('next')}</span>
-      </button>
-      <button class="lg-team-gear" data-manage="${esc(d.id)}" title="Gerenciar equipe" aria-label="Gerenciar ${esc(d.name)}">${icon('gear')}</button>
-    </article>`
   }
   const visibleDomains = () => intent === 'decisions' ? overview.domains.filter(d => d.counts?.decisions) : overview.domains
   // Setup v2: Projetos → Orquestrador → Resumo. Opens a saved team that
@@ -274,7 +251,7 @@ export function shell({ view, preferences, legacy }) {
     host.classList.remove('lg-slide-in')
     patchView(host, `<header class="lg-teams-head"><h1>${intent === 'decisions' ? 'Decisões pendentes' : 'Equipes'}</h1>
       <p class="hint">${filtered.length ? 'Toque em uma equipe para ver o fluxo das entregas.' : 'Nenhuma decisão esperando você.'}</p></header>
-      <div class="lg-teams">${filtered.map(teamCard).join('')}
+      <div class="lg-teams">${filtered.map((d, i) => teamCard(d, i)).join('')}
       <button data-projects class="lg-team-new" style="--i:${filtered.length}">${icon('plus')}Configurar outra equipe</button></div>`)
     host.querySelector('[data-projects]').onclick = () => projects()
     for (const button of host.querySelectorAll('[data-domain]')) {
@@ -453,6 +430,8 @@ export function shell({ view, preferences, legacy }) {
     ready,
     navigate,
     showTeam,
+    // A aba Equipe abre pela lista de equipes; um cartão leva à configuração.
+    listTeams: () => team?.showList(),
     setBots,
     refresh,
     observe: () => (auto() ? sync.resume() : sync.pause()),

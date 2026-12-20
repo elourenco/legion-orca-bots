@@ -320,9 +320,13 @@ try {
     await click('[data-st=back]')
     await click('#teamTab')
     await click('#refresh')
-    await loc(`[name=de-domain] option[value="${atlas}"]`).waitFor({ state: 'attached' })
-    await loc('[name=de-domain]').selectOption(atlas)
+    // A aba Equipe abre na mesma lista de equipes do Fluxo; o cartão abre a configuração.
+    await loc(`#team [data-de-team="${atlas}"]`).waitFor()
+    assert.equal(await loc('#team .lg-team-gear').count(), 0)
+    await shot('equipe-lista', 380)
+    await click(`#team [data-de-team="${atlas}"]`)
     await loc('.legion-profiles').waitFor()
+    await loc('#team [data-de-action=teams]').getByText('Atlas').waitFor()
     await shot('equipe')
     const originalHome = process.env.HOME
     try {

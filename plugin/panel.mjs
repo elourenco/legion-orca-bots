@@ -292,7 +292,7 @@ function view(tab) {
 }
 
 // Trocar de aba na tela de conclusão encerra o setup.
-$('teamTab').onclick = () => { desk.concludeSetup(); view('team') }
+$('teamTab').onclick = () => { desk.concludeSetup(); view('team'); desk.listTeams() }
 $('flowTab').onclick = () => { desk.concludeSetup(); view('flow') }
 $('settingsTab').onclick = () => view('settings')
 $('autoRefresh').onchange = event => changePreferences({ ...prefs, auto: event.target.checked })

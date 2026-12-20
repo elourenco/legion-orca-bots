@@ -1,7 +1,8 @@
 import { containsCredential, isProfileId } from './profiles.mjs'
 import { mountProfiles } from './profile-editor.mjs'
 import { mountRoutes } from './route-editor.mjs'
-import { errorMessage, esc, request } from './ui.mjs'
+import { errorMessage, esc, icon, patchView, request } from './ui.mjs'
+import { teamCard } from './team-cards.mjs'
 
 const panes = [
   ['profiles', 'Perfis e acessos'],
@@ -211,12 +212,15 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   let archive
   let coverage
   let diagnosticId = 'orchestrator'
+  // A aba abre na lista de equipes; um cartão leva à configuração daquela equipe.
+  let listing = true
   const inFlight = new Map()
   const shell = document.createElement('section')
   shell.className = 'legion-domains'
   shell.setAttribute('aria-label', 'Equipe Legion')
-  shell.innerHTML = '<div data-de-header></div><p class="de-feedback" role="status"></p>' +
+  shell.innerHTML = '<div data-de-list></div><div data-de-header></div><p class="de-feedback" role="status"></p>' +
     '<div data-de-tasks></div><dialog class="de-dialog" aria-label="Criar domínio"></dialog>'
+  const list = shell.querySelector('[data-de-list]')
   const header = shell.querySelector('[data-de-header]')
   const status = shell.querySelector('.de-feedback')
   const tasks = shell.querySelector('[data-de-tasks]')
@@ -239,23 +243,30 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     return botChoices({ bots: inventory, domains: roster, ownId }).available
   }
 
+  const showingList = () => roster.length > 0 && (listing || !current)
+
+  function drawList() {
+    const add = onProjects ? 'projects' : 'create'
+    patchView(list, '<header class="lg-teams-head"><h1>Equipes</h1>' +
+      '<p class="hint">Toque em uma equipe para configurar perfis, rotas e ativação.</p></header>' +
+      '<div class="lg-teams">' + roster.map((item, index) =>
+        teamCard(item, index, { open: 'data-de-team', label: 'Configurar', manage: false })).join('') +
+      '<button type="button" data-de-action="' + add + '" class="lg-team-new" style="--i:' + roster.length + '">' +
+      icon('plus') + 'Configurar outra equipe</button></div>')
+  }
+
   function drawHeader() {
-    const choices = [...roster]
-    if (current && !choices.some(item => item.id === current.id)) choices.push(current)
-    const selector = choices.length ? field('Domínio',
-      '<select name="de-domain" aria-label="Selecionar domínio">' +
-      (!current ? option('', 'Selecione um domínio', '') : '') +
-      choices.map(item => option(item.id, item.name + (item.workspace ? ' · ' + item.workspace : ''), current?.id)).join('') +
-      '</select>') : ''
+    const back = current && roster.length ? '<button type="button" class="lg-team-back" data-de-action="teams">' +
+      icon('back') + 'Equipes<span class="lg-crumb">' + esc(current.name) + '</span></button>' : ''
     const menu = current ? field('Gerenciar', '<select name="de-pane" aria-label="Gerenciar domínio">' +
       panes.map(([key,title])=>option(key,title,activePane)).join('') + '</select>') : ''
     const lead = inventory.find(bot => bot.id === current?.botId)
     const binding = current && (lead ? 'Bot · ' + lead.name : current.botId ?
       'Cadastro vinculado fora do inventário' : 'Domínio sem bot vinculado')
-    header.innerHTML = '<div class="de-heading"><div><h1>' + (current ? esc(current.name) : 'Equipe') + '</h1>' +
+    header.innerHTML = back + '<div class="de-heading"><div><h1>' + (current ? esc(current.name) : 'Equipe') + '</h1>' +
       (binding ? '<p class="de-meta">' + esc(binding) + '</p>' : '') + '</div>' +
       (onProjects ? action('projects', 'Nova equipe') : current ? action('create', 'Novo domínio') : '') + '</div>' +
-      (selector ? '<div class="de-selector de-grid">' + selector + menu + '</div>' : menu)
+      (menu ? '<div class="de-selector">' + menu + '</div>' : '')
   }
 
   function drawEmpty() {
@@ -528,6 +539,18 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   }
 
   function draw(origin) {
+    const listed = showingList()
+    shell.classList.toggle('de-listing', listed)
+    tasks.hidden = listed
+    list.hidden = !listed
+    header.hidden = listed
+    if (listed) {
+      header.replaceChildren()
+      tasks.querySelector('.de-empty')?.remove()
+      drawList()
+      return
+    }
+    list.replaceChildren()
     drawHeader()
     const empty = tasks.querySelector('.de-empty')
     if (current) empty?.remove()
@@ -550,6 +573,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
 
   function selectPane(pane) {
     if (!current || !panels.has(pane)) return
+    listing = false
     activePane = pane
     feedback()
     draw()
@@ -634,18 +658,6 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   shell.addEventListener('change', event => {
     const input = event.target
     if (input.name === 'de-pane') { selectPane(input.value); return }
-    if (input.name === 'de-domain' && input.value && input.value !== current?.id) {
-      const id = input.value
-      const generation = ++selectionGeneration
-      feedback('Carregando domínio…')
-      void Promise.resolve().then(() => onSelect?.(id)).then(value => {
-        if (generation === selectionGeneration && value?.id === id) assign(value)
-      }).catch(error => {
-        if (generation !== selectionGeneration) return
-        feedback(problem(error), true)
-        drawHeader()
-      })
-    }
     if (input.name === 'de-diagnostic') diagnosticId = input.value
     if (input.name === 'de-legacy-draft') {
       legacyDraftId = input.value
@@ -666,13 +678,43 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     }
   })
 
+  // A configuração entra deslizando a partir da lista, como o fluxo.
+  function slide() {
+    shell.classList.remove('lg-slide-in')
+    void shell.offsetWidth
+    shell.classList.add('lg-slide-in')
+  }
+
+  function openTeam(id) {
+    const generation = ++selectionGeneration
+    if (id === current?.id) {
+      listing = false
+      feedback()
+      slide()
+      draw()
+      return
+    }
+    feedback('Carregando equipe…')
+    void Promise.resolve().then(() => onSelect?.(id)).then(value => {
+      if (generation !== selectionGeneration || value?.id !== id) return
+      listing = false
+      slide()
+      assign(value)
+    }).catch(error => {
+      if (generation === selectionGeneration) feedback(problem(error), true)
+    })
+  }
+
   shell.addEventListener('click', event => {
+    const card = event.target.closest('[data-de-team]')
+    if (card) { openTeam(card.dataset.deTeam); return }
     const control = event.target.closest('[data-de-action]')
     if (!control || control.disabled) return
     const { deAction } = control.dataset
     if (deAction === 'projects') { onProjects(); return }
     if (deAction === 'create') { showCreate(); return }
     if (deAction === 'close') { dialog.close(); return }
+    if (deAction === 'teams') { showList(); return }
     if (!current) return
     handleAction(deAction, control)
   })
@@ -829,10 +871,28 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     }
   }
 
+  function showList() {
+    if (disposed) return
+    ++selectionGeneration
+    listing = true
+    shell.classList.remove('lg-slide-in')
+    feedback()
+    draw()
+    window.scrollTo(0, 0)
+  }
+
   draw()
   return {
     showCreate,
     selectPane,
+    showList,
+    // Abre a configuração da equipe atual, opcionalmente num painel.
+    edit(pane) {
+      if (disposed) return
+      listing = false
+      if (pane) selectPane(pane)
+      else draw()
+    },
     update(next = {}) {
       if (disposed) return
       if (Array.isArray(next.bots)) inventory = next.bots
