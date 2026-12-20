@@ -18,7 +18,7 @@ Use Orca Desktop 1.4.313 ou posterior com a CLI local disponível. A ativação 
 | Pasta ou ZIP extraído | Em **Adicionar plugin → De uma pasta**, selecione a pasta que contém `orca-plugin.json`. O ID local é `local.legion`. |
 | URL Git | Use **Adicionar plugin → De uma URL Git** e informe `https://github.com/elourenco/legion-orca-bots.git`. Uma instalação fixada por SHA permanece nessa revisão. |
 
-Evite manter duas instalações ativas do Legion. A atualização do plugin tem ciclo próprio. A [ativação do bot](instalacao-dominio.md) grava a identidade do orquestrador e aponta para o coordenador daquela instalação. Se o caminho do coordenador mudou, confira a prévia novamente. As edições de perfis e rotas do domínio são feitas pelo painel.
+Evite manter duas instalações ativas do Legion. A atualização do plugin tem ciclo próprio. A [ativação do bot](instalacao-dominio.md) grava a identidade do orquestrador e aponta para o caminho fixo `~/.orca/legion/coordinator.mjs`. O Orca instala cada versão em uma pasta nova, então o worker regrava esse arquivo ao iniciar com o caminho absoluto do `plugin/coordinator.mjs` da instalação ativa, em escrita atômica com permissão 0600 e sem seguir links. O arquivo só importa esse caminho: não há shell nem argumentos fixos. Atualizar o plugin, inclusive com `orca plugin update`, não exige nova ativação. Com duas instalações, vale a do último worker iniciado. Bots ativados antes dessa mudança citam a pasta da versão antiga: a prévia pede uma última reativação para passar ao caminho fixo. As edições de perfis e rotas do domínio são feitas pelo painel.
 
 ## Selecionar os projetos
 

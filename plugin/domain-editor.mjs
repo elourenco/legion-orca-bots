@@ -479,7 +479,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       (done ? '<strong>Confira em uma nova conversa</strong>' +
         help('Os arquivos e o vínculo foram verificados. Abra um novo chat para confirmar a identidade e a skill carregadas.') :
         help(conflict ? 'O vínculo anterior ou as edições locais precisam de revisão no instalador offline.' :
-          preview?.coordinatorChanged ? 'O coordenador mudou de pasta. Reative para atualizar o caminho.' :
+          preview?.coordinatorChanged ? 'O coordenador passou a usar um caminho fixo. Reative uma vez; as próximas atualizações do plugin não pedem nova ativação.' :
           preview?.pending ? 'Retome com a mesma revisão. Em caso de divergência, confira o backup local.' :
           'O Legion cria um backup e aplica a identidade e a skill. Conversas abertas mantêm o contexto atual.') +
         '<details class="de-details"><summary>O que será alterado?</summary>' +

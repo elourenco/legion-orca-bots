@@ -4,6 +4,7 @@ import { registerDrafts } from './drafts.mjs'
 import { platform } from './platform.mjs'
 import { randomUUID } from 'node:crypto'
 import { root, registry, listItems, detail, pack } from './orca.mjs'
+import { refreshLauncher } from './launcher.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
@@ -25,6 +26,8 @@ export function bindingsFor(roles, bots, selection) {
 }
 
 export default function activate(orca) {
+  // Cada atualização do plugin muda a pasta da instalação. O launcher fixo segue a atual.
+  refreshLauncher().catch(() => {})
   const app = registerHandlers(orca)
   return () => app.dispose()
 }
