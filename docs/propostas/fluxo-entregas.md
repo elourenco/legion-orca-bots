@@ -1,6 +1,6 @@
 # Proposta · Nova entrega, comandos no chat e entregas em paralelo
 
-Proposta para discussão. **Implementado:** item 1, partes 1, 3 e 5 (cartão "Equipe pronta", compositor curto com prévia ao vivo e exemplos), em `plugin/deliveries.mjs` e `plugin/compose.css`. O restante ainda é proposta. O protótipo animado está em [fluxo-paralelo.html](fluxo-paralelo.html): abra no navegador, ou use `?theme=dark|light`, `?step=0..9` e `?width=320..410`. As capturas estão em [capturas/](capturas/). O GIF [fluxo-paralelo.gif](capturas/fluxo-paralelo.gif) mostra um ciclo completo.
+Proposta para discussão. **Implementado:** item 1, partes 1, 3 e 5 (cartão "Equipe pronta", compositor curto com prévia ao vivo e exemplos), em `plugin/deliveries.mjs` e `plugin/compose.css`. O restante ainda é proposta. O protótipo animado está em [fluxo-paralelo.html](fluxo-paralelo.html): abra no navegador, ou use `?theme=dark|light`, `?step=0..9` e `?width=320..410`. As telas implementadas aparecem no [README](../../README.md#por-dentro-do-legion).
 
 Legenda: **Hoje** cabe no plugin sem mudar o Orca. **Orca** depende de suporte do Orca.
 
@@ -59,7 +59,7 @@ Legenda: **Hoje** cabe no plugin sem mudar o Orca. **Orca** depende de suporte d
 
 ## 3. Várias entregas em paralelo no Fluxo do bot
 
-Ver o protótipo e as capturas. A tela usa só dados que o plugin já guarda.
+Ver o protótipo. A tela usa só dados que o plugin já guarda.
 
 | Elemento | O que mostra | De onde vem |
 |---|---|---|
@@ -79,10 +79,9 @@ Ver o protótipo e as capturas. A tela usa só dados que o plugin já guarda.
 
 ## Arquivos
 
-- [fluxo-paralelo.html](fluxo-paralelo.html): protótipo (dados fictícios, 10 cenas em ciclo).
-- `capturas/fluxo-paralelo-escuro-cena0.png`: sessões esgotadas, consulta na fila, revisão bloqueada.
-- `capturas/fluxo-paralelo-claro-cena3.png`: Reviewer assume a sessão que ficou livre.
-- `capturas/fluxo-paralelo-escuro-cena6.png` e `…-claro-cena8.png`: duas decisões no topo; nova entrega chegando por `/entrega @qa`.
-- `capturas/fluxo-paralelo-320-escuro-cena8.png`: largura mínima do painel.
-- `capturas/fluxo-paralelo-410-claro-reduzido.png`: movimento reduzido.
-- `capturas/fluxo-paralelo.gif`: ciclo animado, tema escuro.
+- [fluxo-paralelo.html](fluxo-paralelo.html): protótipo (dados fictícios, 10 cenas em ciclo). O catálogo do Orca só aceita PNG em `plugin/` e `docs/assets/`, então as capturas do protótipo não ficam no repositório. Para ver uma cena parada, abra com `?step=N`:
+  - `?step=0`: sessões esgotadas, consulta na fila, revisão bloqueada.
+  - `?step=3&theme=light`: Reviewer assume a sessão que ficou livre.
+  - `?step=6` e `?step=8&theme=light`: duas decisões no topo; nova entrega chegando por `/entrega @qa`.
+  - `?step=8&width=320`: largura mínima do painel.
+  - Com movimento reduzido no sistema, as cenas trocam sem animação.
