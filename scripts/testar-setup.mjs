@@ -75,7 +75,9 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
   return { state, handlers, app, register, base }
 }
 
-async function open(fixture, { width = 410, dark = true } = {}) {
+async function open(fixture, { width = 410, dark = true, welcome = false } = {}) {
+  // Só a situação que confere as boas-vindas passa por elas.
+  if (!welcome) await fixture.handlers.get('welcomeSeen')({}, { signal: AbortSignal.timeout(5000) })
   const page = await browser.newPage({ viewport: { width, height: 820 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(8000)
   page.on('pageerror', error => { errors.push(error); console.error(error.message) })
@@ -137,7 +139,22 @@ try {
   // 1 · Nenhum projeto: explica como adicionar e detecta sozinho.
   {
     const f = await situation('sem-projetos', { bots: [botDona] })
-    const page = await open(f)
+    // Boas-vindas: aparecem uma vez, antes do setup, e o botão abre a etapa Projetos.
+    const first = await open(f, { welcome: true })
+    await first.getByRole('heading', { name: 'Boas-vindas ao Legion' }).waitFor()
+    assert.equal(await first.locator('.sv-setup').count(), 0)
+    assert.equal(await first.locator('.bar nav').isVisible(), false)
+    assert.equal(await first.locator('.barActions').isVisible(), false)
+    if (output) await first.screenshot({ path: join(output, 'setup-boas-vindas.png'), fullPage: true })
+    await first.getByRole('button', { name: 'Configurar o Legion' }).click()
+    await first.getByRole('heading', { name: 'Nenhum projeto no Orca ainda' }).waitFor()
+    // Voltar na primeira etapa leva às boas-vindas, e o botão abre o setup de novo.
+    await first.getByRole('button', { name: 'Voltar' }).click()
+    await first.getByRole('heading', { name: 'Boas-vindas ao Legion' }).waitFor()
+    await first.getByRole('button', { name: 'Configurar o Legion' }).click()
+    await first.getByRole('heading', { name: 'Nenhum projeto no Orca ainda' }).waitFor()
+    await first.close()
+    const page = await open(f, { welcome: true })
     await page.getByRole('heading', { name: 'Nenhum projeto no Orca ainda' }).waitFor()
     assert.equal(await page.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Projetos')
     await shot(page, 'sem-projetos')
@@ -151,6 +168,12 @@ try {
     await page.getByRole('heading', { name: 'Encontramos tudo' }).waitFor({ timeout: 9000 })
     assert.match(await page.locator('.sv-summary').textContent(), /1 projeto/)
     assert.match(await page.locator('.sv-summary').textContent(), /Bot Dona · Claude/)
+    // Voltar segue a ordem das etapas: Resumo → Orquestrador → Projetos.
+    await page.getByRole('button', { name: 'Voltar' }).click()
+    assert.equal(await page.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Orquestrador')
+    await shot(page, 'voltar-orquestrador')
+    await page.getByRole('button', { name: 'Voltar' }).click()
+    await page.getByRole('heading', { name: 'Onde a equipe vai trabalhar?' }).waitFor()
     await page.close()
     f.app.dispose()
   }
@@ -168,11 +191,14 @@ try {
     await page.getByRole('button', { name: 'Copiar pedido de criação' }).click()
     await page.locator('[data-sv-status]').getByText(/Pedido copiado|Copie o pedido/).waitFor()
     await shot(page, 'sem-bot')
-    await page.getByRole('button', { name: '← Projetos' }).click()
+    // O painel recriado (ao sair para criar o bot no Orca) volta à mesma etapa.
+    await page.reload()
+    await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
+    await page.getByRole('button', { name: 'Voltar' }).click()
     await page.getByRole('heading', { name: 'Onde a equipe vai trabalhar?' }).waitFor()
     assert.equal(await page.locator('input[name=sv-project]:checked').getAttribute('value'), 'group:dona')
     assert.match(await page.locator('.sv-detail').textContent(), /dona-app.*dona-bff.*dona-admin/s)
-    assert.equal(await page.locator('[data-sv-primary]').inputValue(), 'r-app')
+    assert.equal(await page.locator('input[name=sv-primary]:checked').getAttribute('value'), 'r-app')
     await shot(page, 'projetos')
     await page.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
     await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
@@ -196,7 +222,7 @@ try {
     const page = await open(f, { dark: false })
     await page.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
     assert.equal(await page.locator('input[name=sv-bot]:checked').getAttribute('value'), 'bot-dona')
-    assert.match(await page.locator('.sv-option:has(:checked) .sv-badge').textContent(), /Mesmo nome/)
+    assert.match(await page.locator('.sv-bot:has(:checked) .sv-badge').textContent(), /Mesmo nome/)
     await page.locator('details.sv-details summary').first().click()
     await shot(page, 'varios-bots-claro')
     await page.getByRole('button', { name: 'Continuar com Dona' }).click()
@@ -218,10 +244,13 @@ try {
     assert.match(await page.locator('.sv-summary').textContent(), /Bot Dona ativo/)
     assert.match(await page.locator('.sv-summary').textContent(), /3 projetos encontrados/)
     await shot(page, 'pronto-claro')
+    // Abrir a conversa encerra o setup e leva ao Fluxo; a conclusão não volta.
     await page.getByRole('button', { name: 'Abrir conversa com Dona' }).click()
-    await page.locator('[data-sv-status]').getByText('Conversa aberta no Orca.').waitFor()
-    await page.getByRole('button', { name: 'Ir para o Fluxo' }).click()
     await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    assert.equal(await page.locator('.sv-setup').count(), 0)
+    await page.locator('#teamTab').click()
+    await page.locator('#flowTab').click()
+    assert.equal(await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).count(), 0)
     assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
     await page.close()
 
@@ -233,13 +262,21 @@ try {
     f.app.dispose()
   }
 
-  // 4 · Fazer depois: a equipe fica salva e o Fluxo mostra o passo que falta.
+  // 4 · Equipe salva sem bot: o Fluxo mostra o passo que falta e o setup retoma no Orquestrador.
   {
     const f = await situation('depois', { repos: structuredClone(dona).slice(0, 2), focus: 'r-app',
       bots: [botDona, { id: 'bot-helper', name: 'Assistente', agent: 'codex' }] })
+    const setupPage = await open(f)
+    await setupPage.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
+    // O setup não oferece mais Fazer depois nas etapas.
+    assert.equal(await setupPage.getByRole('button', { name: 'Fazer depois' }).count(), 0)
+    await setupPage.close()
+    const selection = (await f.handlers.get('projectSelection')({}, { signal: AbortSignal.timeout(5000) })).data
+    const token = id => selection.projects.find(p => p.id === id).token
+    assert.equal((await f.handlers.get('confirmProjects')({ requestId: randomUUID(), name: 'Dona', groupId: 'dona', primaryId: 'r-app',
+      teamId: null, projectIds: ['r-app', 'r-bff'], tokens: ['r-app', 'r-bff'].map(token) },
+    { signal: AbortSignal.timeout(5000) })).ok, true)
     const page = await open(f)
-    await page.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
-    await page.getByRole('button', { name: 'Fazer depois' }).click()
     await page.locator('[data-setup-notice]').getByText('Falta 1 passo para usar a equipe').waitFor()
     await shot(page, 'aviso-fluxo')
     await page.getByRole('button', { name: 'Escolher o orquestrador' }).click()
@@ -276,8 +313,11 @@ try {
     await page.getByRole('button', { name: 'Configurar tudo' }).click()
     await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).waitFor({ timeout: 30000 })
     await shot(page, 'pronto-escuro-320')
-    await page.getByRole('button', { name: 'Ir para o Fluxo' }).click()
+    // Trocar de aba na conclusão também encerra o setup.
+    await page.locator('#teamTab').click()
+    await page.locator('#flowTab').click()
     await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    assert.equal(await page.locator('.sv-setup').count(), 0)
     assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
     await page.close()
     f.app.dispose()

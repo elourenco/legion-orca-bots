@@ -46,7 +46,7 @@ async function fixture(t, configure) {
   configure?.(base)
   const domain = store.saveDomain(base, randomUUID())
   const host = {
-    chatId: 'chat-fixture', home: true, botId: domain.botId, calls: [], preparations: [], armed: [], cleaned: [],
+    chatId: 'chat-fixture', home: true, botId: domain.botId, calls: [], preparations: [], cleaned: [],
     dispatches: [], reports: new Map(), runs: new Map(), failStart: false, failRun: false, failSend: false, revision: sha,
   }
   const typed = prefix => prefix + '-' + host.calls.length
@@ -67,13 +67,16 @@ async function fixture(t, configure) {
       }
       case 'orchestration run-show --id': return { run: host.runs.get(option(args, '--id')) }
       case 'orchestration task-create --run': return { task: { id: typed('task') } }
-      case 'terminal create --worktree': return { terminal: { handle: typed('terminal') } }
+      case 'orchestration task-update --run': return { task: { id: option(args, '--id'), status: option(args, '--status') } }
       case 'orchestration worker-start --run': {
+        if (host.refuseStart) throw Object.assign(new Error('unknown'), { refused: true })
         const id = typed('dispatch')
         const taskId = option(args, '--task')
         const runId = option(args, '--run')
-        const terminal = option(args, '--terminal')
-        host.dispatches.push({ id, taskId, runId, terminal, status: 'working' })
+        // O Orca cria o terminal do agente nativo; o Legion não passa terminal nem chave.
+        assert.ok(!args.includes('--terminal') && option(args, '--agent') && option(args, '--worktree').startsWith('path:'))
+        const terminal = typed('worker')
+        host.dispatches.push({ id, taskId, runId, terminal, agent: option(args, '--agent'), status: 'working' })
         if (host.failStart) throw Object.assign(new Error('unknown'), { requestId: 'worker-receipt' })
         return { dispatchId: id, taskId, runId, state: 'ready' }
       }
@@ -103,8 +106,7 @@ async function fixture(t, configure) {
       host.preparations.push(specification)
       const contextDir = '/tmp/legion-fixture-' + host.preparations.length
       return {
-        contextDir, command: 'fixture-only',
-        arm: async receipt => { host.armed.push({ ...receipt, contextDir }) },
+        contextDir, transport: 'orca',
         cleanup: async () => { host.cleaned.push(contextDir) },
       }
     },
@@ -362,7 +364,7 @@ test('entrega legada aguarda decisão humana, encerra com QA e Reviewer independ
   assert.equal(finished.state, 'done')
   assert.equal(task(finished, 'aceite').result.revision, finished.revision)
   assert.equal(task(finished, 'revisao').result.revision, finished.revision)
-  assert.equal(f.host.armed.length, 5)
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-start').length, 5)
   assert.equal(f.host.cleaned.length, 5)
 })
 
@@ -410,7 +412,7 @@ test('timeout de Run exige conciliar recibo, e timeout de dispatch conserva a re
   await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
   assert.equal(task(f.fresh(id), 'esclarecer').state, 'unknown')
   assert.equal(attempt(f.fresh(id), 'esclarecer').receipt, 'worker-receipt')
-  assert.equal(f.host.armed.length, 0)
+  assert.equal(f.host.calls.filter(args => args[1] === 'terminal').length, 0)
   assert.equal(f.host.cleaned.length, 0)
   await assert.rejects(f.start(id, 'esclarecer'), /conflict/)
   f.action(id, 'cancel')
@@ -423,6 +425,31 @@ test('timeout de Run exige conciliar recibo, e timeout de dispatch conserva a re
   assert.equal(f.fresh(id).state, 'cancelled')
   assert.equal(task(f.fresh(id), 'esclarecer').state, 'cancelled')
   assert.equal(f.host.cleaned.length, 1)
+})
+
+test('worker nativo: início recusado falha sem travar, prazo vencido para o worker e nova tentativa cria outra Task', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ gap: true })
+  f.host.refuseStart = true
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  assert.equal(attempt(f.fresh(id), 'esclarecer').state, 'failed')
+  assert.ok(f.host.calls.some(args => args[1] === 'task-update' && option(args, '--status') === 'failed'))
+  f.host.refuseStart = false
+  f.action(id, 'retry', { stepId: 'esclarecer' })
+  await f.start(id, 'esclarecer')
+  const tasks = f.host.calls.filter(args => args[1] === 'task-create')
+  assert.equal(tasks.length, 2)
+  assert.ok(!f.host.calls.some(args => args.includes('--retry-of')))
+  const job = f.fresh(id)
+  attempt(job, 'esclarecer').deadline = Date.now() - 1
+  f.store.put(job)
+  await f.observe(id, 'esclarecer', { status: 'working' })
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-stop').length, 1)
+  assert.ok(f.fresh(id).events.some(row => row.kind === 'stopping' && /Tempo máximo/.test(row.message)))
+  await f.observe(id, 'esclarecer', { status: 'completed' })
+  const settled = attempt(f.fresh(id), 'esclarecer')
+  assert.equal(settled.state, 'failed')
+  assert.match(JSON.stringify(task(f.fresh(id), 'esclarecer').result ?? f.fresh(id).events.at(-1)), /Tempo máximo/)
 })
 
 test('cartão de execução exige o chat confirmado e entrega só projeção da consulta', async t => {

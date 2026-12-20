@@ -1,9 +1,14 @@
-import { createProjectSelection, messages, mountPicker, planTeam, suggestProjects } from './project-picker.mjs'
+import { createProjectSelection, messages, planTeam, suggestProjects } from './project-picker.mjs'
 import { agentLabel, botChoices, ignoredReason, problem, recommendBot } from './domain-editor.mjs'
 import { mountSuggestedTeam } from './team-suggestion.mjs'
 import { creationRequest } from './review.mjs'
 import { esc, icon, initials, request as send } from './ui.mjs'
 
+// O progresso do setup sobrevive ao painel ser recriado (por exemplo, ao sair
+// para criar o bot no Orca). Fica no armazenamento do plugin e expira.
+const progressKey = 'setup-progress-v1'
+const progressAge = 12 * 3600 * 1000
+const progressStore = () => globalThis.orca?.storage
 const stepNames = [['projects', 'Projetos'], ['bot', 'Orquestrador'], ['summary', 'Resumo']]
 const phases = ['team', 'bind', 'activate', 'check']
 const projectPoll = 4000
@@ -34,6 +39,24 @@ export function projectChoice(model, key, primaryId = '') {
   const saved = exact.length === 1 ? exact[0].primaryId : ''
   const primary = [primaryId, saved, model.suggested?.id].find(id => id && projects.some(p => p.id === id))
   return { key, projects, groupId: option.id, name: option.name, primaryId: primary || projects[0].id }
+}
+
+// Projects ticked one by one, across groups. Keeps the inventory order and
+// picks the primary like projectChoice: explicit, saved, focused or first.
+export function pickedChoice(model, ids, primaryId = '') {
+  const projects = model.sections.flatMap(section => section.projects).filter(p => ids.has(p.id))
+  if (!projects.length) return null
+  const { exact } = model.matchingTeams({ projects, groupId: null })
+  const saved = exact.length === 1 ? exact[0].primaryId : ''
+  const primary = [primaryId, saved, model.suggested?.id].find(id => id && projects.some(p => p.id === id))
+  return { key: null, projects, groupId: null, name: projects.length === 1 ? projects[0].name : '', primaryId: primary || projects[0].id }
+}
+
+// The Projects step opens on Grupos, unless the choice is a loose project or
+// there is no group to choose.
+export function projectTab(model, choice) {
+  if (choice && !choice.groupId) return 'projects'
+  return model.groups.size ? 'groups' : 'projects'
 }
 
 export function botStep({ roster, domains = [], teamName = '', ownId = null, boundId = null }) {
@@ -72,8 +95,14 @@ export function firstRequest(projects) {
 
 export function mountSetup(host, {
   domain: resume = null, domains = () => [], request = send,
-  onSaved, onVerified, onLater, onFinish, onAdvanced, onActivation,
+  onSaved, onVerified, onFinish, onAdvanced, onActivation, onBack,
 } = {}) {
+  // Saídas do setup descartam o progresso salvo.
+  const exit = fn => (...args) => { forget(); return fn?.(...args) }
+  onBack = exit(onBack)
+  onFinish = exit(onFinish)
+  onActivation = exit(onActivation)
+  onAdvanced = exit(onAdvanced)
   const document = host.ownerDocument
   const root = document.createElement('section')
   root.className = 'sv-setup'
@@ -93,6 +122,8 @@ export function mountSetup(host, {
   let botId = ''
   let draft = null
   let step = 'loading'
+  let tab = 'groups'
+  let picked = new Set()
   let auto = false
   let creating = false
   let mounted = null
@@ -155,6 +186,8 @@ export function mountSetup(host, {
     choice = plan.key ? projectChoice(model, plan.key, plan.primaryId) : null
     team = choice ? planTeam(model, choice) : null
     draft = null
+    tab = projectTab(model, choice)
+    picked = new Set(choice?.projects.map(p => p.id) ?? [])
   }
   function applyBots(next) {
     if (next) roster = next
@@ -167,14 +200,50 @@ export function mountSetup(host, {
   async function start() {
     step = 'loading'
     render()
-    const [projects, inventoryOfBots] = await Promise.all([resume ? null : readProjects(), readBots()])
+    const [projects, inventoryOfBots, progress] = await Promise.all([resume ? null : readProjects(), readBots(),
+      resume ? null : Promise.resolve(progressStore()?.get(progressKey)).catch(() => null)])
     if (disposed) return
     if (resume) team = { kind: 'resume', team: resume }
     else applyProjects(projects)
     applyBots(inventoryOfBots)
-    const entry = resume ? (bots.pending ? 'bot' : 'summary') : firstStep({ plan, team, bots })
-    auto = entry === 'summary'
+    const restored = !resume && restore(progress)
+    const entry = restored || (resume ? (bots.pending ? 'bot' : 'summary') : firstStep({ plan, team, bots }))
+    auto = !restored && entry === 'summary'
     go(entry)
+  }
+
+  // --- progresso salvo -----------------------------------------------------
+
+  let remembered = ''
+  function remember() {
+    if (resume || !['projects', 'bot', 'summary'].includes(step) || plan?.kind === 'none' || plan?.kind === 'unavailable') return
+    const value = { step, tab, picked: [...picked], key: choice?.key ?? null,
+      projectIds: choice?.projects.map(p => p.id) ?? [], primaryId: choice?.primaryId ?? '', botId }
+    const text = JSON.stringify(value)
+    if (text === remembered) return
+    remembered = text
+    void Promise.resolve(progressStore()?.set(progressKey, { ...value, at: Date.now() })).catch(() => {})
+  }
+  function forget() {
+    remembered = ''
+    void Promise.resolve(progressStore()?.set(progressKey, null)).catch(() => {})
+  }
+  // Volta à etapa salva quando os mesmos projetos ainda existem.
+  function restore(saved) {
+    if (!saved || !model || !(Date.now() - saved.at < progressAge) || !['projects', 'bot', 'summary'].includes(saved.step)) return null
+    const ids = Array.isArray(saved.projectIds) ? saved.projectIds : []
+    const next = saved.key ? projectChoice(model, saved.key, saved.primaryId)
+      : ids.length ? pickedChoice(model, new Set(ids), saved.primaryId) : null
+    if (next && (next.projects.length !== ids.length || ids.some(id => !next.projects.some(p => p.id === id)))) return null
+    if (!next && saved.step !== 'projects') return null
+    choice = next
+    team = choice ? planTeam(model, choice) : null
+    draft = null
+    tab = ['groups', 'projects'].includes(saved.tab) && (saved.tab === 'projects' || model.groups.size) ? saved.tab : projectTab(model, choice)
+    picked = new Set((saved.picked ?? []).filter(id => model.byId.has(id)))
+    applyBots()
+    if (bots.available.some(bot => bot.id === saved.botId)) botId = saved.botId
+    return saved.step === 'summary' && bots.pending ? 'bot' : saved.step
   }
 
   // --- navegação -----------------------------------------------------------
@@ -188,6 +257,21 @@ export function mountSetup(host, {
     if (focus) query('h1')?.focus()
     if (step === 'projects' && ['none', 'unavailable'].includes(plan?.kind)) poll(recheckProjects, projectPoll)
     if (step === 'bot' && !bots.available.length && !bots.bound) poll(recheckBots, botPoll)
+  }
+
+  // Voltar segue a ordem das etapas: Resumo → Orquestrador → Projetos → fora do setup.
+  function back() {
+    if (step === 'running') {
+      if (run?.error || run?.review) go('summary')
+      return
+    }
+    const previous = step === 'summary' ? (!bots.bound ? 'bot' : resume ? null : 'projects')
+      : step === 'bot' && !resume ? 'projects' : null
+    auto = false
+    // A equipe já salva por Configurar tudo segue para o Fluxo, que mostra o passo que falta.
+    if (!previous) return onBack?.(run?.domain || null)
+    if (previous === 'bot') applyBots()
+    go(previous)
   }
 
   function afterProjects() {
@@ -265,14 +349,16 @@ export function mountSetup(host, {
 
   function stepper() {
     const index = { projects: 0, bot: 1, summary: 2 }[step] ?? 2
-    return `<ol class="sv-steps" aria-label="Etapas da configuração">${stepNames.map(([key, label], i) => {
+    const stopped = step === 'running' && (run?.error || run?.review)
+    const nav = stopped || ['projects', 'bot', 'summary'].includes(step)
+      ? `<button type="button" class="sv-back" data-sv="back">${icon('arrow')}Voltar</button>` : ''
+    return `${nav}<ol class="sv-steps" aria-label="Etapas da configuração">${stepNames.map(([key, label], i) => {
       const state = i < index ? 'done' : i === index ? 'current' : 'todo'
       return `<li data-state="${state}"${state === 'current' ? ' aria-current="step"' : ''}><span aria-hidden="true"></span>
         ${state === 'done' ? '<i class="sv-visually-hidden">Concluída: </i>✓ ' : ''}${label}</li>`
     }).join('')}</ol>`
   }
   const lead = text => `<p class="sv-lead">${text}</p>`
-  const later = '<button type="button" class="sv-link" data-sv="later">Fazer depois</button>'
   const statusLine = () => `<p class="sv-status" role="status" data-sv-status>${esc(message)}</p>`
   const warnings = () => [
     messages[inventory?.status] && inventory.status !== 'empty' ? `<p class="sv-warning" role="status">${messages[inventory.status]}</p>` : '',
@@ -292,13 +378,18 @@ export function mountSetup(host, {
 
   function selectedDetail() {
     if (!choice) return ''
-    const many = choice.projects.length > 1
-    return `<div class="sv-detail">
-      <ul class="sv-chips" aria-label="Projetos selecionados">${choice.projects.map(p =>
-        `<li${p.id === choice.primaryId ? ' data-primary' : ''}>${esc(p.name)}</li>`).join('')}</ul>
-      ${many ? `<label class="sv-field">Projeto principal<select data-sv-primary>${choice.projects.map(p =>
-        `<option value="${esc(p.id)}"${p.id === choice.primaryId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
-    </div>`
+    if (choice.projects.length === 1) return `<div class="sv-detail">
+      <ul class="sv-chips" aria-label="Projeto selecionado"><li data-primary>${esc(choice.projects[0].name)}</li></ul></div>`
+    // Vários projetos: o principal já vem marcado (em foco, salvo ou o primeiro); um clique no chip troca.
+    return `<div class="sv-detail"><fieldset class="sv-pick-primary" aria-describedby="sv-primary-hint">
+      <legend>Projeto principal</legend>
+      <div class="sv-chips">${choice.projects.map(p => {
+        const on = p.id === choice.primaryId
+        return `<label class="sv-chip"><input type="radio" name="sv-primary" value="${esc(p.id)}"${on ? ' checked' : ''}>
+          ${on ? icon('check') : ''}<span>${esc(p.name)}</span></label>`
+      }).join('')}</div>
+      <p class="sv-chip-hint" id="sv-primary-hint">É onde o orquestrador trabalha e onde o resultado final é integrado. Clique em outro para trocar.</p>
+    </fieldset></div>`
   }
 
   // --- telas ---------------------------------------------------------------
@@ -320,37 +411,70 @@ export function mountSetup(host, {
         <li>Volte aqui: o Legion encontra sozinho</li></ol>
         <p class="sv-tip">Vários repositórios do mesmo produto? Crie um <b>grupo</b> no Orca: o Legion sugere o grupo inteiro de uma vez.</p></section>
       <p class="sv-watch"><span class="sv-pulse" aria-hidden="true"></span>Procurando projetos no Orca. Não precisa clicar em atualizar.</p>`}
-      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-projects">Verificar agora</button>${later}
+      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-projects">Verificar agora</button>
         <button type="button" class="sv-link" data-sv="advanced">Configuração avançada</button></div>
       ${statusLine()}`
+  }
+
+  function groupRow(key, suggestedKey) {
+    const option = model.options.get(key)
+    const selected = choice?.key === key
+    return `<label class="sv-option" data-sv-option>
+      <input type="radio" name="sv-project" value="${esc(key)}"${selected ? ' checked' : ''}>
+      <span class="sv-text">${optionLabel(key, option)}</span>
+      ${key === suggestedKey ? '<span class="sv-badge">Sugerido</span>' : ''}</label>
+      ${selected ? selectedDetail() : ''}`
+  }
+
+  function groupsPanel(suggestedKey) {
+    const keys = [...model.options.keys()].filter(key => model.options.get(key).id)
+    if (!keys.length) return '<p class="sv-empty">Nenhum grupo no Orca. Marque os projetos na aba Projetos.</p>'
+    const first = keys.includes(suggestedKey) ? suggestedKey : null
+    const others = keys.filter(key => key !== first)
+    return `${first ? `<fieldset class="sv-options"><legend class="sv-visually-hidden">Sugestão</legend>${groupRow(first, first)}</fieldset>` : ''}
+      ${others.length ? `<fieldset class="sv-options">${first ? '<legend>Outros grupos</legend>' : '<legend class="sv-visually-hidden">Grupos</legend>'}
+        ${others.map(key => groupRow(key, first)).join('')}</fieldset>` : ''}`
+  }
+
+  function projectsPanel() {
+    const label = project => model.names.get(project.name) > 1 ? `<small>${esc(project.root)}</small>` : ''
+    return `${model.sections.map(section => `<fieldset class="sv-options"><legend>${esc(section.name)}</legend>
+      ${section.projects.map(project => `<label class="sv-option">
+        <input type="checkbox" name="sv-pick" value="${esc(project.id)}"${picked.has(project.id) ? ' checked' : ''}>
+        <span class="sv-text"><b>${esc(project.name)}</b>${label(project)}</span>
+        ${project.id === model.suggested?.id ? '<span class="sv-badge">Em foco</span>' : ''}</label>`).join('')}</fieldset>`).join('')}`
   }
 
   function viewProjects() {
     if (plan.kind === 'none' || plan.kind === 'unavailable') return viewNoProjects()
     const suggestedKey = plan.key
-    const keys = [...model.options.keys()]
-    const others = keys.filter(key => key !== suggestedKey)
-    const row = key => {
-      const option = model.options.get(key)
-      const selected = choice?.key === key
-      return `<label class="sv-option" data-sv-option>
-        <input type="radio" name="sv-project" value="${esc(key)}"${selected ? ' checked' : ''}>
-        <span class="sv-text">${optionLabel(key, option)}</span>
-        ${key === suggestedKey ? '<span class="sv-badge">Sugerido</span>' : ''}</label>
-        ${selected ? selectedDetail() : ''}`
-    }
+    const tabs = [['groups', 'Grupos'], ['projects', 'Projetos']]
     return `${stepper()}<h1 tabindex="-1">Onde a equipe vai trabalhar?</h1>
       ${lead(suggestedKey && model.suggested ? 'Sugerimos o grupo do projeto que está aberto no Orca. Confira e continue.'
-        : suggestedKey ? 'Sugerimos a única opção encontrada. Confira e continue.' : 'Escolha um grupo ou um projeto avulso.')}
+        : suggestedKey ? 'Sugerimos a única opção encontrada. Confira e continue.'
+          : 'Escolha um grupo inteiro ou marque os projetos um a um.')}
       ${warnings()}
-      ${suggestedKey ? `<fieldset class="sv-options"><legend class="sv-visually-hidden">Sugestão</legend>${row(suggestedKey)}</fieldset>` : ''}
-      ${others.length ? `<fieldset class="sv-options">${suggestedKey ? '<legend>Outras opções</legend>' : '<legend class="sv-visually-hidden">Opções</legend>'}
-        ${others.map(row).join('')}</fieldset>` : ''}
-      <button type="button" class="sv-link" data-sv="combine">+ Combinar projetos de grupos diferentes</button>
-      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="projects-continue"${choice ? '' : ' disabled'}>
-        ${choice ? 'Continuar com ' + projectCount(choice.projects.length) : 'Escolha os projetos'} ${icon('arrow')}</button>${later}
-        <button type="button" class="sv-link" data-sv="advanced">Configuração avançada</button></div>
+      <div class="sv-tabs" role="tablist" aria-label="Escolher por">${tabs.map(([key, label]) =>
+        `<button type="button" role="tab" id="sv-tab-${key}" aria-controls="sv-panel" aria-selected="${key === tab}"
+          tabindex="${key === tab ? 0 : -1}" data-sv="tab" data-tab="${key}">${label}</button>`).join('')}</div>
+      <div class="sv-panel" id="sv-panel" role="tabpanel" aria-labelledby="sv-tab-${tab}">
+        ${tab === 'groups' ? groupsPanel(suggestedKey) : projectsPanel()}</div>
+      ${choice ? `<div class="sv-actions"><button type="button" class="sv-primary" data-sv="projects-continue">
+        Continuar com ${projectCount(choice.projects.length)} ${icon('arrow')}</button></div>` : ''}
       ${statusLine()}`
+  }
+
+  function setTab(next) {
+    if (next === tab || !['groups', 'projects'].includes(next)) return
+    tab = next
+    if (tab === 'projects') picked = new Set(choice?.projects.map(p => p.id) ?? [])
+    else if (choice && !choice.groupId) {
+      choice = null
+      team = null
+      draft = null
+    }
+    render()
+    query('#sv-tab-' + tab)?.focus()
   }
 
   function createCard() {
@@ -372,18 +496,17 @@ export function mountSetup(host, {
   }
 
   function viewBots() {
-    const back = resume ? '' : '<button type="button" class="sv-link" data-sv="to-projects">← Projetos</button>'
     if (rosterError && !roster) {
       return `${stepper()}<h1 tabindex="-1">Não foi possível ler os bots</h1>
         ${lead(esc(problem(rosterError)))}
-        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-bots">Verificar agora</button>${back}${later}</div>${statusLine()}`
+        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-bots">Verificar agora</button></div>${statusLine()}`
     }
     if (bots.missing) {
       return `${stepper()}<h1 tabindex="-1">O bot vinculado não foi encontrado</h1>
         ${lead('A equipe ' + esc(nameOfTeam()) + ' já tem um bot vinculado, mas ele não aparece entre os bots locais do Orca. Confira o cadastro em Espaços de Trabalho → Bots.')}
         ${bots.ignored.length ? ignoredList(bots.ignored) : ''}
         <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-bots">Verificar agora</button>
-          <button type="button" class="sv-secondary" data-sv="activation">Abrir a Ativação</button>${later}</div>${statusLine()}`
+          <button type="button" class="sv-secondary" data-sv="activation">Abrir a Ativação</button></div>${statusLine()}`
     }
     if (!bots.available.length) {
       return `${stepper()}<h1 tabindex="-1">Nenhum bot livre</h1>
@@ -393,7 +516,7 @@ export function mountSetup(host, {
         ${bots.ignored.length ? ignoredList(bots.ignored) : ''}
         ${createCard()}
         <p class="sv-watch"><span class="sv-pulse" aria-hidden="true"></span>Procurando bots. Esta tela detecta sozinha quando um aparecer.</p>
-        <div class="sv-actions"><button type="button" class="sv-secondary" data-sv="recheck-bots">Verificar agora</button>${back}${later}</div>
+        <div class="sv-actions"><button type="button" class="sv-secondary" data-sv="recheck-bots">Verificar agora</button></div>
         ${statusLine()}`
     }
     const { why } = bots.recommended
@@ -404,17 +527,19 @@ export function mountSetup(host, {
         : 'Encontramos ' + bots.available.length + ' bots livres neste computador.') +
         (why === 'Mesmo nome' ? ' Recomendamos o que tem o mesmo nome da equipe.'
           : why ? ' Recomendamos o que já tem a skill Legion.' : bots.available.length > 1 ? ' Escolha um.' : ''))}
-      <fieldset class="sv-options"><legend>Bots livres</legend>${[...bots.available].sort((a, b) =>
-        Number(b.id === recommendedId) - Number(a.id === recommendedId)).map(bot => `<label class="sv-option">
+      <fieldset class="sv-bots"><legend class="sv-visually-hidden">Bots livres</legend>${[...bots.available].sort((a, b) =>
+        Number(b.id === recommendedId) - Number(a.id === recommendedId)).map(bot => `<label class="sv-bot">
+        <input type="radio" name="sv-bot" value="${esc(bot.id)}"${bot.id === botId ? ' checked' : ''}>
         <span class="sv-avatar" aria-hidden="true">${esc(initials(bot.name))}</span>
-        <span class="sv-text"><b>${esc(bot.label || bot.name)}</b><small>${esc(botMeta(bot))}</small></span>
+        <span class="sv-text"><b>${esc(bot.label || bot.name)}</b><small>${esc(botMeta(bot) || 'Bot local')}</small></span>
         ${bot.id === recommendedId && why ? `<span class="sv-badge">${esc(why)}</span>` : ''}
-        <input type="radio" name="sv-bot" value="${esc(bot.id)}"${bot.id === botId ? ' checked' : ''}></label>`).join('')}</fieldset>
+        <span class="sv-tick" aria-hidden="true">${icon('check')}</span></label>`).join('')}</fieldset>
       ${bots.ignored.length ? `<details class="sv-details"><summary>${bots.ignored.length === 1 ? '1 bot não aparece nesta lista'
         : bots.ignored.length + ' bots não aparecem nesta lista'}</summary>${ignoredList(bots.ignored)}</details>` : ''}
-      ${creating ? createCard() : '<button type="button" class="sv-link" data-sv="create-bot">+ Criar um bot novo</button>'}
+      ${creating ? createCard() : `<button type="button" class="sv-add" data-sv="create-bot"><span class="sv-add-icon" aria-hidden="true">+</span>
+        <span class="sv-text"><b>Criar um bot novo</b><small>Um bot só para coordenar esta equipe</small></span></button>`}
       <div class="sv-actions"><button type="button" class="sv-primary" data-sv="bot-continue"${chosen ? '' : ' disabled'}>
-        ${chosen ? 'Continuar com ' + esc(chosen.name) : 'Escolha um bot'} ${icon('arrow')}</button>${back}${later}</div>
+        ${chosen ? 'Continuar com ' + esc(chosen.name) : 'Escolha um bot'} ${icon('arrow')}</button></div>
       ${statusLine()}`
   }
 
@@ -456,7 +581,7 @@ export function mountSetup(host, {
       </ul>
       <p class="sv-note">Ao configurar, o Legion ${resume || team.kind === 'reuse' ? 'confere a equipe' : 'cria a equipe'}, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores.</p>
       <div class="sv-actions"><button type="button" class="sv-primary" data-sv="run"${ready ? '' : ' disabled'}>Configurar tudo</button>
-        <p class="sv-hint">Deixe o bot sem conversas em andamento durante a configuração.</p>${later}</div>
+        <p class="sv-hint">Deixe o bot sem conversas em andamento durante a configuração.</p></div>
       ${statusLine()}`
   }
 
@@ -487,12 +612,12 @@ export function mountSetup(host, {
           ${detail && state === 'done' ? `<small>${esc(detail)}</small>` : ''}</div></li>`
       }).join('')}</ol>
       ${run.review ? `<div class="sv-warning" role="alert"><b>Revisão necessária</b><p>O bot tem edições locais ou outro vínculo. Confira a prévia na Ativação: o instalador offline pede sua confirmação antes de substituir arquivos.</p>
-        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="activation">Abrir a Ativação</button>${later}</div></div>` : ''}
+        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="activation">Abrir a Ativação</button></div></div>` : ''}
       ${run.error ? `<div class="sv-warning" role="alert"><p>${esc(problem(run.error))}</p>
         <div class="sv-actions">${!run.domain && ['changed', 'conflict', 'partial', 'binding'].includes(run.error.message)
           ? '<button type="button" class="sv-primary" data-sv="refresh-projects">Atualizar projetos e revisar</button>'
           : '<button type="button" class="sv-primary" data-sv="retry">Tentar de novo</button>'}
-        ${run.domain?.botId ? '<button type="button" class="sv-secondary" data-sv="activation">Abrir a Ativação</button>' : ''}${later}</div></div>` : ''}`
+        ${run.domain?.botId ? '<button type="button" class="sv-secondary" data-sv="activation">Abrir a Ativação</button>' : ''}</div></div>` : ''}`
   }
 
   function viewDone() {
@@ -502,8 +627,7 @@ export function mountSetup(host, {
     const issues = run.coverage?.filter(row => !row.startsWith('Projeto · ')).length ?? 0
     const repos = domain.repos ?? []
     const primary = domain.targets?.find(target => target.primary)?.alias ?? repos[0]
-    const missing = (run.credentials ?? []).filter(row => !row.configured)
-    const attention = (missing.length ? 1 : 0) + (issues ? 1 : 0)
+    const attention = issues ? 1 : 0
     const item = (ok, title, detail, extra = '') => `<li><span class="sv-mark" data-state="${ok ? 'done' : 'warn'}">${ok ? check : warn}</span>
       <div class="sv-text"><b>${title}</b><small>${detail}</small>${extra}</div></li>`
     return `<p class="sv-kicker">Configuração concluída</p><h1 tabindex="-1">A equipe ${esc(domain.name)} está pronta</h1>
@@ -513,12 +637,8 @@ export function mountSetup(host, {
         ${item(true, 'Bot ' + esc(bot?.name ?? domain.botName) + ' ativo', 'Identidade e skill conferidas · ' + count(run.files || 4, 'arquivo'))}
         ${item(!issues, issues ? count(issues, 'projeto pede', 'projetos pedem') + ' conferência' : projectCount(repos.length) + (repos.length === 1 ? ' encontrado' : ' encontrados'),
           issues ? 'Confira o cadastro e a raiz Git em Equipe → Diagnóstico.' : esc(primary) + (repos.length > 1 ? ' (principal) e mais ' + count(repos.length - 1, 'repositório') : ' (principal)'))}
-        ${item(true, count(profiles.length, 'perfil pronto', 'perfis prontos'), profiles.length > 1 ? 'Orquestrador e ' + count(profiles.length - 1, 'especialista') : 'Orquestrador')}
-        ${missing.length ? item(false, (missing.length === 1 ? 'Credencial do ' : 'Credenciais de ') +
-          esc(list(missing.map(row => agentLabel(row.agent)))),
-          'Os especialistas usam uma chave de API própria: o login do chat não vale para eles. Não encontramos no ambiente do Orca:',
-          `<ul class="sv-keys">${missing.map(row => `<li><code>${esc(row.variable)}</code><small>${esc(row.profiles.join(', '))}</small></li>`).join('')}</ul>
-          <details class="sv-details"><summary>Como configurar</summary><p>Defina as variáveis no ambiente em que o Orca é aberto e reabra o Orca. A chave fica só nesse ambiente: o Legion não a grava.</p></details>`) : ''}
+        ${item(true, count(profiles.length, 'perfil pronto', 'perfis prontos'), (profiles.length > 1 ? 'Orquestrador e ' + count(profiles.length - 1, 'especialista') : 'Orquestrador') +
+          ' · usam as contas do Orca')}
       </ul>
       <section class="sv-card"><h2>Sugestão para o primeiro pedido</h2><p class="sv-quote">${esc(firstRequest(primary ? [primary, ...repos.filter(r => r !== primary)] : repos))}</p></section>
       <div class="sv-actions"><button type="button" class="sv-primary" data-sv="open-chat">${icon('chat')}Abrir conversa com ${esc(bot?.name ?? domain.botName)}</button>
@@ -531,6 +651,7 @@ export function mountSetup(host, {
     const views = { loading: viewLoading, projects: viewProjects, bot: viewBots, summary: viewSummary, running: viewRunning, done: viewDone }
     if (!views[step]) return
     root.dataset.step = step
+    remember()
     const focused = root.contains(document.activeElement) ? document.activeElement : null
     const name = focused?.name || focused?.dataset?.sv
     root.innerHTML = views[step]()
@@ -594,37 +715,7 @@ export function mountSetup(host, {
         go('summary')
       },
       back: () => go('summary'),
-      advanced: current => onAdvanced?.(current?.id),
     })
-  }
-
-  function combine() {
-    stop()
-    step = 'combine'
-    const target = document.createElement('div')
-    root.replaceChildren(target)
-    const picker = mountPicker(target, {
-      initialMode: 'multi',
-      load: async () => {
-        const next = await request('projectSelection', {}, scope.signal)
-        inventory = next
-        model = createProjectSelection(next)
-        return next
-      },
-      onBack: () => go('projects'),
-      onAdvanced: id => onAdvanced?.(id),
-      onContinue: async payload => {
-        const projects = payload.projectIds.map(id => model.byId.get(id))
-        choice = { key: null, projects, groupId: payload.groupId, name: payload.name, primaryId: payload.primaryId }
-        const saved = payload.teamId ? inventory.teams.find(t => t.id === payload.teamId) : null
-        const planned = planTeam(model, choice)
-        team = saved ? { ...planned, kind: payload.update ? 'update' : 'reuse', team: saved }
-          : { ...planned, kind: 'new', team: null, name: payload.name || planned.name }
-        draft = null
-        afterProjects()
-      },
-    })
-    mounted = () => picker.destroy()
   }
 
   // --- configurar tudo -----------------------------------------------------
@@ -679,37 +770,15 @@ export function mountSetup(host, {
       run.files = preview.changes?.length
       onVerified?.(run.domain.id, run.domain.revision)
       phase('check')
-      const [coverage, credentials] = await Promise.all([
-        run.domain.targets ? request('targetCoverage', snapshot, signal).catch(() => null) : null,
-        request('providerReadiness', snapshot, signal).catch(() => []),
-      ])
-      run.coverage = coverage
-      run.credentials = credentials
+      run.coverage = run.domain.targets ? await request('targetCoverage', snapshot, signal).catch(() => null) : null
       run.done = true
+      forget()
       go('done')
     } catch (error) {
       if (signal.aborted || disposed) return
       run.error = error instanceof Error ? error : new Error(String(error))
       render()
       query('[role=alert]')?.focus?.()
-    }
-  }
-
-  async function deferred() {
-    // Later keeps what was chosen: the team is saved without a bot.
-    if (resume || step === 'projects' || !choice || run?.domain || team?.kind === 'choose') return onLater?.(run?.domain || resume || null)
-    const button = query('[data-sv=later]')
-    if (button) button.disabled = true
-    try {
-      const payload = { ...selectionPayload(basePayload()),
-        ...(draft?.team.id && { revision: draft.team.revision }),
-        ...(draft?.draftRevision !== undefined && { draftRevision: draft.draftRevision }) }
-      const domain = await request('confirmProjects', { ...payload, requestId: receipt(JSON.stringify(payload)) }, scope.signal)
-      onLater?.(domain)
-    } catch (error) {
-      if (scope.signal.aborted) return
-      status(problem(error))
-      if (button) button.disabled = false
     }
   }
 
@@ -732,15 +801,15 @@ export function mountSetup(host, {
 
   root.addEventListener('click', event => {
     const button = event.target.closest('button[data-sv]')
-    if (!button || button.disabled || step === 'team' || step === 'combine') return
+    if (!button || button.disabled || step === 'team') return
     message = ''
     switch (button.dataset.sv) {
       case 'recheck-projects': void recheckProjects(true); break
       case 'recheck-bots': void recheckBots(true); break
       case 'refresh-projects': void refreshProjects(); break
       case 'advanced': onAdvanced?.(); break
-      case 'later': void deferred(); break
-      case 'combine': combine(); break
+      case 'back': back(); break
+      case 'tab': setTab(button.dataset.tab); break
       case 'projects-continue': if (choice) afterProjects(); break
       case 'to-projects': go('projects'); break
       case 'to-bot': applyBots(); go('bot'); break
@@ -753,7 +822,8 @@ export function mountSetup(host, {
       case 'open-chat': {
         button.disabled = true
         status('Abrindo a conversa…')
-        void request('openLeadChat', { domainId: run.domain.id }, scope.signal).then(() => status('Conversa aberta no Orca.'))
+        // Com a conversa aberta, o setup termina e o painel segue para o Fluxo.
+        void request('openLeadChat', { domainId: run.domain.id }, scope.signal).then(() => onFinish?.(run.domain, 'flow'))
           .catch(() => status('Não encontramos a conversa principal do bot. Abra o bot em Espaços de Trabalho → Bots.'))
           .finally(() => { if (button.isConnected) button.disabled = false })
         break
@@ -769,11 +839,21 @@ export function mountSetup(host, {
       choice = projectChoice(model, target.value)
       team = planTeam(model, choice)
       draft = null
+      run = null
+      render()
+    } else if (target.name === 'sv-pick') {
+      if (target.checked) picked.add(target.value)
+      else picked.delete(target.value)
+      // Projetos marcados um a um: o principal é escolhido sozinho (equipe salva, em foco ou o primeiro).
+      choice = pickedChoice(model, picked)
+      team = choice ? planTeam(model, choice) : null
+      draft = null
+      run = null
       render()
     } else if (target.name === 'sv-bot') {
       botId = target.value
       render()
-    } else if (Object.hasOwn(target.dataset, 'svPrimary')) {
+    } else if (target.name === 'sv-primary') {
       choice.primaryId = target.value
       render()
     } else if (Object.hasOwn(target.dataset, 'svTeam')) {
@@ -786,6 +866,15 @@ export function mountSetup(host, {
     }
   })
 
+  root.addEventListener('keydown', event => {
+    const current = event.target.closest?.('[role=tab][data-tab]')
+    if (!current || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const next = { Home: 'groups', End: 'projects' }[event.key] || (current.dataset.tab === 'groups' ? 'projects' : 'groups')
+    setTab(next)
+    query('#sv-tab-' + next)?.focus()
+  })
+
   const visible = () => { if (!document.hidden && timer && step === 'projects') void recheckProjects() }
   document.addEventListener('visibilitychange', visible)
   void start().catch(error => {
@@ -795,6 +884,12 @@ export function mountSetup(host, {
   })
 
   return {
+    // Sair da tela de conclusão por outro caminho (as abas do painel) também encerra o setup.
+    finish() {
+      if (step !== 'done' || !run?.domain) return false
+      onFinish?.(run.domain, 'flow')
+      return true
+    },
     destroy() {
       disposed = true
       stop()

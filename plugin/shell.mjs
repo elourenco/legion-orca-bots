@@ -1,4 +1,5 @@
 import { mountSetup } from './onboarding.mjs'
+import { mountWelcome } from './welcome.mjs'
 import { $, esc, errorMessage, request, icon, patchView } from './ui.mjs'
 import { mountTeam } from './domain-editor.mjs'
 import { mountSettings } from './settings.mjs'
@@ -21,7 +22,7 @@ export function shell({ view, preferences, legacy }) {
     sequence = 0,
     bots = [],
     skipped = [],
-    deferred = false,
+    welcoming = false,
     saved = Promise.resolve()
   let readingOverview,
     selection,
@@ -40,6 +41,8 @@ export function shell({ view, preferences, legacy }) {
   pending.hidden = true
   $('deliveries').before(pending)
   const activation = new Map()
+  // Primeiro uso: sem equipe, o cabeçalho mostra só a marca (abas e ações voltam após o setup).
+  const firstRun = on => document.body.classList.toggle('lg-first-run', on)
   const error = e => feedback(errorMessage(e), true)
   function feedback(message = '', warning = false) {
     state.textContent = message
@@ -48,6 +51,7 @@ export function shell({ view, preferences, legacy }) {
   }
   const auto = () => initialized && preferences().auto && !document.hidden && !$('flow').hidden
   function synced() {
+    if (welcoming) return
     const label = 'Última sincronização às ' + syncTime.format(Date.now())
     fresh.hidden = false
     if (fresh.textContent !== label) fresh.textContent = label
@@ -94,7 +98,30 @@ export function shell({ view, preferences, legacy }) {
       onImport: () => teamPane('migration'),
     })
   }
-  const domainLabel = d => d.botId ? `${d.counts?.running || 0} em execução · ${d.counts?.decisions || 0} decisões` : 'Falta escolher o orquestrador'
+  const initials = name => (String(name).replace(/^Grupo de\s+/i, '').match(/[\p{L}\p{N}]+/gu) ?? ['?'])
+    .slice(0, 2).map(word => word[0]).join('').toUpperCase()
+  // Cartão de equipe: estado ao vivo primeiro, depois projetos e bot.
+  const teamCard = (d, index) => {
+    const running = d.counts?.running || 0
+    const decisions = d.counts?.decisions || 0
+    const repos = d.repos ?? []
+    const where = [repos.slice(0, 3).join(' · ') + (repos.length > 3 ? ` +${repos.length - 3}` : ''),
+      d.botName ? 'bot ' + d.botName : ''].filter(Boolean).join(' · ')
+    const pills = !d.botId
+      ? `<span class="lg-pill" data-tone="warn">${icon('alert')}Falta escolher o orquestrador</span>`
+      : [running && `<span class="lg-pill" data-tone="run"><i class="lg-live" aria-hidden="true"></i>${running} em execução</span>`,
+        decisions && `<span class="lg-pill" data-tone="warn">${decisions} ${decisions === 1 ? 'decisão' : 'decisões'}</span>`]
+        .filter(Boolean).join('') || `<span class="lg-pill">${icon('check')}Tudo em dia</span>`
+    return `<article class="lg-team" data-key="${esc(d.id)}" style="--i:${index}">
+      <button class="lg-team-open" data-domain="${esc(d.id)}" aria-label="Abrir ${esc(d.name)}">
+        <span class="lg-team-avatar" data-hue="${index % 3}" aria-hidden="true">${esc(initials(d.name))}</span>
+        <span class="lg-team-body"><b>${esc(d.name)}</b>${where ? `<small>${esc(where)}</small>` : ''}
+          <span class="lg-team-state">${pills}</span></span>
+        <span class="lg-team-go">${icon('next')}</span>
+      </button>
+      <button class="lg-team-gear" data-manage="${esc(d.id)}" title="Gerenciar equipe" aria-label="Gerenciar ${esc(d.name)}">${icon('gear')}</button>
+    </article>`
+  }
   const visibleDomains = () => intent === 'decisions' ? overview.domains.filter(d => d.counts?.decisions) : overview.domains
   // Setup v2: Projetos → Orquestrador → Resumo. Opens a saved team that
   // still needs its orchestrator when one is given.
@@ -109,12 +136,12 @@ export function shell({ view, preferences, legacy }) {
     pending.hidden = true
     const host = $('deliveries')
     host.replaceChildren()
-    $('domainPicker').hidden = true
-    $('domainPicker').value = ''
+    $('domainBack').hidden = true
     const leave = () => {
       if (picker !== instance) return false
       picker.destroy()
       picker = null
+      if (overview.domains.length) firstRun(false)
       return true
     }
     const instance = mountSetup(host, {
@@ -140,11 +167,13 @@ export function shell({ view, preferences, legacy }) {
         if (next) void select(next.id).then(() => teamPane('activation')).catch(error)
         else list()
       },
-      onLater: next => {
+      onBack: saved => {
         if (!leave()) return
-        deferred = true
-        if (next) changed(next, true)
-        else list()
+        if (saved) return void changed(saved, true)
+        if (resume?.id) return void select(resume.id).catch(error)
+        // Sem equipe, voltar leva às boas-vindas; com equipes, à lista.
+        if (!overview.domains.length) welcoming = true
+        list()
       },
       onFinish: (next, target) => {
         if (!leave()) return
@@ -153,6 +182,21 @@ export function shell({ view, preferences, legacy }) {
       },
     })
     picker = instance
+  }
+  // Boas-vindas: marcada como vista ao aparecer, fica na tela até o clique.
+  function welcome(host) {
+    if (!welcoming) {
+      welcoming = true
+      overview.welcome = false
+      void request('welcomeSeen', {}).catch(() => {})
+    }
+    fresh.hidden = true
+    mountWelcome(host, {
+      onStart: () => {
+        welcoming = false
+        projects()
+      },
+    })
   }
   // Keeps the overview and the team tab current while the setup stays open.
   function record(next) {
@@ -194,15 +238,18 @@ export function shell({ view, preferences, legacy }) {
     flow?.destroy()
     flow = null
     const host = $('deliveries')
-    const selector = $('domainPicker')
+    const back = $('domainBack')
     const domains = overview.domains
-    selector.hidden = !domains.length
-    patchView(selector,
-      '<option value="">Todos os domínios</option>' +
-      domains.map(d => `<option data-key="${esc(d.id)}" value="${esc(d.id)}">${esc(d.name)}</option>`).join(''))
-    selector.value = domain?.id || ''
+    firstRun(!domains.length)
+    back.hidden = !domain
+    back.dataset.domain = domain?.id || ''
+    back.innerHTML = icon('back') + 'Equipes' + (domain ? `<span class="lg-crumb">${esc(domain.name)}</span>` : '')
     pending.hidden = true
     if (domain) {
+      // O fluxo entra deslizando a partir da lista.
+      host.classList.remove('lg-slide-in')
+      void host.offsetWidth
+      host.classList.add('lg-slide-in')
       flow = mountDeliveries(host, {
         domain,
         landing: options.landing,
@@ -216,32 +263,25 @@ export function shell({ view, preferences, legacy }) {
       return
     }
     if (!domains.length) {
-      if (!deferred) {
-        projects()
+      if (welcoming || overview.welcome) {
+        welcome(host)
         return
       }
-      patchView(host, `<section class="lg-box sv-notice"><h2>Falta configurar o Legion</h2>
-        <p class="hint">Escolha os projetos e o bot que vai coordenar a equipe. Leva menos de um minuto.</p>
-        <button type="button" class="lg-accent" data-setup-open>Configurar agora</button></section>`)
-      host.querySelector('[data-setup-open]').onclick = () => projects()
+      projects()
       return
     }
     const filtered = visibleDomains()
-    patchView(host, `<h1>${intent === 'decisions' ? 'Decisões pendentes' : 'Domínios'}</h1>
-      <p class="hint">${filtered.length ? 'Escolha um domínio para acompanhar as entregas.' : 'Nenhuma decisão pendente.'}</p>
-      ${filtered
-        .map(
-          d => `<button class="lg-delivery" data-key="${esc(d.id)}" data-domain="${esc(d.id)}">
-        <span class="lg-heading"><b>${esc(d.name)}</b>${icon('next')}</span>
-        <small>${domainLabel(d)}</small></button>`
-        )
-        .join('')}
-      <button data-projects class="lg-accent">Configurar outra equipe</button>
-      <button data-open-team class="link">Gerenciar equipe ${icon('arrow')}</button>`)
+    host.classList.remove('lg-slide-in')
+    patchView(host, `<header class="lg-teams-head"><h1>${intent === 'decisions' ? 'Decisões pendentes' : 'Equipes'}</h1>
+      <p class="hint">${filtered.length ? 'Toque em uma equipe para ver o fluxo das entregas.' : 'Nenhuma decisão esperando você.'}</p></header>
+      <div class="lg-teams">${filtered.map(teamCard).join('')}
+      <button data-projects class="lg-team-new" style="--i:${filtered.length}">${icon('plus')}Configurar outra equipe</button></div>`)
     host.querySelector('[data-projects]').onclick = () => projects()
-    host.querySelector('[data-open-team]').onclick = () => teamPane()
     for (const button of host.querySelectorAll('[data-domain]')) {
       button.onclick = () => select(button.dataset.domain, intent).catch(error)
+    }
+    for (const button of host.querySelectorAll('[data-manage]')) {
+      button.onclick = () => select(button.dataset.manage, intent).then(() => teamPane()).catch(error)
     }
   }
   function changed(next, fromSettings = false, intent) {
@@ -287,7 +327,9 @@ export function shell({ view, preferences, legacy }) {
       if (selection === controller) selection = null
     }
   }
-  $('domainPicker').onchange = event => select(event.target.value).catch(error)
+  $('domainBack').onclick = () => select('').catch(error)
+  // A tela de conclusão é o fim do setup: ao trocar de aba ela não volta mais.
+  const concludeSetup = () => picker?.finish?.()
   function showTeam() {
     if (!team)
       team = mountTeam($('team'), {
@@ -414,6 +456,7 @@ export function shell({ view, preferences, legacy }) {
     setBots,
     refresh,
     observe: () => (auto() ? sync.resume() : sync.pause()),
+    concludeSetup,
     pause: sync.pause,
     feedback,
     configure,

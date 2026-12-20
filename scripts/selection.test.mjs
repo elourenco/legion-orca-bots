@@ -269,20 +269,8 @@ test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe e
   assert.deepEqual(busy.available, [])
   assert.deepEqual(busy.ignored.map(row => row.reason), ['bound', 'remote'])
 
-  // Credenciais: só a referência, nunca o valor; sem bot não há conversa para abrir
-  const original = process.env.LEGION_CODEX_API_KEY
-  t.after(() => { if (original === undefined) delete process.env.LEGION_CODEX_API_KEY; else process.env.LEGION_CODEX_API_KEY = original })
-  delete process.env.LEGION_CODEX_API_KEY
-  const missing = await ask('providerReadiness', { domainId: team.id, revision: team.revision })
-  const codex = missing.find(row => row.agent === 'codex')
-  assert.equal(codex.variable, 'LEGION_CODEX_API_KEY')
-  assert.equal(codex.configured, false)
-  assert.ok(codex.profiles.includes('Developer'))
-  assert.ok(!missing.some(row => row.profiles.includes('Orchestrator')))
-  process.env.LEGION_CODEX_API_KEY = 'sk-teste-local'
-  const ready = await ask('providerReadiness', { domainId: team.id, revision: team.revision })
-  assert.equal(ready.find(row => row.agent === 'codex').configured, true)
-  assert.doesNotMatch(JSON.stringify(ready), /sk-teste-local/)
-  assert.equal((await rpc('providerReadiness', { domainId: team.id, revision: team.revision + 1 })).error, 'conflict')
+  // Os especialistas usam as contas do Orca: o Legion não pede chave de API
+  assert.equal(handlers.has('providerReadiness'), false)
+  // Sem bot não há conversa para abrir
   assert.equal((await rpc('openLeadChat', { domainId: team.id })).error, 'binding')
 })

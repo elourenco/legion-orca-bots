@@ -9,7 +9,7 @@ Cada domínio admite um orquestrador vinculado a um cadastro individual do Orca.
 1. Em **Equipe → Novo domínio**, informe a pasta que contém os repositórios e os nomes das pastas de cada projeto.
 2. Vincule um cadastro local disponível ou salve sem vínculo para simular. Use **Equipe → Diagnóstico → Conferir projetos** para comparar os projetos com o inventário do Orca.
 3. Em **Ativação**, prepare e aplique o [instalador offline](instalacao-dominio.md). Reabra o Orca e confirme uma nova conversa individual com o orquestrador.
-4. Confira as restrições dos especialistas antes de despachar. Um teste de configuração ou uma resposta no chat do orquestrador não comprova acesso dos workers ao modelo ou ao repositório. [Provedores](provedores.md)
+4. Confira as restrições dos especialistas antes de despachar. Os workers usam as contas do Orca; o acesso ao modelo é conferido quando o worker começa. [Provedores](provedores.md)
 
 ## Perfis de referência
 

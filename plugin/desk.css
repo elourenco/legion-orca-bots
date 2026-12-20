@@ -7,7 +7,78 @@ body.expanded main { max-width: none; }
   padding: 9px 12px; font-size: 12px;
 }
 #platformFeedback.warning:not([hidden]) { border-left-color: var(--amber); }
-#domainPicker { font-size: 14px; font-weight: 600; width: 100%; margin-bottom: 18px; padding: 6px 0; }
+/* Equipes: lista inicial em cartões; tocar em um abre o fluxo deslizando. */
+.lg-team-back {
+  display:inline-flex; align-items:center; gap:6px; padding:4px 2px; margin:0 0 12px; border:0; background:none;
+  color:var(--sea); font-size:13px; font-weight:560;
+}
+.lg-team-back svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; transition:transform .2s; }
+.lg-team-back:hover svg { transform:translateX(-3px); }
+.lg-crumb { color:var(--muted); font-weight:500; max-width:60vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lg-crumb::before { content:'/'; margin:0 7px 0 3px; opacity:.6; }
+.lg-teams-head h1 { margin-bottom:4px; }
+.lg-teams-head .hint { margin:0 0 18px; }
+.lg-teams { display:grid; gap:10px; margin-bottom:14px; }
+.lg-team {
+  position:relative; padding:0; border:1px solid var(--border); border-radius:calc(var(--r) + 4px); background:var(--panel);
+  opacity:0; transform:translateY(10px); animation:lg-team-in .5s cubic-bezier(.2,.8,.2,1) forwards;
+  animation-delay:calc(var(--i, 0) * 70ms + 40ms); transition:border-color .2s, transform .2s, box-shadow .2s;
+}
+.lg-team:hover, .lg-team:focus-within { border-color:color-mix(in srgb,var(--sea) 70%,var(--border)); }
+.lg-team:hover { transform:translateY(-2px); box-shadow:0 6px 18px -12px color-mix(in srgb,var(--sea) 70%,transparent); }
+.lg-team-open {
+  width:100%; display:grid; grid-template-columns:auto 1fr auto; align-items:start; gap:12px; padding:14px 14px 13px;
+  justify-content:stretch; border:0; border-radius:inherit; background:none; text-align:left; color:var(--fg);
+}
+.lg-team .lg-team-open:not(:disabled):hover { background:none; color:var(--fg); }
+.lg-team .lg-team-open:not(:disabled):active { transform:none; }
+.lg-team-avatar {
+  width:36px; height:36px; border-radius:11px; display:grid; place-items:center; font-size:13px; font-weight:640; letter-spacing:.02em;
+  background:var(--tint); color:var(--sea);
+}
+.lg-team-avatar[data-hue="1"] { background:color-mix(in srgb,var(--sky) 12%,var(--bg)); color:var(--sky); }
+.lg-team-avatar[data-hue="2"] { background:color-mix(in srgb,var(--amber) 12%,var(--bg)); color:var(--amber); }
+.lg-team-body { display:grid; gap:4px; min-width:0; padding-right:26px; }
+.lg-team-body b { font-size:15px; letter-spacing:-.015em; line-height:1.3; overflow-wrap:anywhere; }
+.lg-team-body small { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lg-team-state { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.lg-pill {
+  display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border-radius:999px; font-size:11.5px; font-weight:560;
+  background:var(--soft); color:var(--muted); white-space:nowrap;
+}
+.lg-pill svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+.lg-pill[data-tone=run] { background:var(--tint); color:var(--sea); }
+.lg-pill[data-tone=warn] { background:color-mix(in srgb,var(--amber) 13%,var(--bg)); color:var(--amber); }
+.lg-live { position:relative; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.lg-live::after { content:''; position:absolute; inset:0; border-radius:50%; background:currentColor; animation:lg-live 1.6s ease-out infinite; }
+.lg-team-go { align-self:center; color:var(--muted); transition:transform .2s, color .2s; }
+.lg-team-go svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.lg-team:hover .lg-team-go { transform:translateX(4px); color:var(--sea); }
+.lg-team-gear {
+  position:absolute; top:10px; right:38px; width:28px; height:28px; display:grid; place-items:center; padding:0;
+  border:0; border-radius:8px; background:none; color:var(--muted); opacity:0; transition:opacity .2s, background .2s, color .2s;
+}
+.lg-team-gear svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round; }
+.lg-team:hover .lg-team-gear, .lg-team-gear:focus-visible { opacity:1; }
+.lg-team-gear:hover { background:var(--soft); color:var(--fg); }
+.lg-team-new {
+  display:flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:14px; margin-top:2px;
+  border:1px dashed color-mix(in srgb,var(--muted) 45%,var(--border)); border-radius:calc(var(--r) + 4px); background:none;
+  color:var(--muted); font-size:13.5px; font-weight:560;
+  opacity:0; animation:lg-team-in .5s cubic-bezier(.2,.8,.2,1) forwards; animation-delay:calc(var(--i, 0) * 70ms + 120ms);
+  transition:border-color .2s, color .2s, background .2s;
+}
+.lg-team-new svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+.lg-team-new:hover { border-color:var(--sea); color:var(--sea); background:var(--tint); }
+#deliveries.lg-slide-in { animation:lg-slide-in .42s cubic-bezier(.2,.8,.2,1); }
+@keyframes lg-team-in { to { opacity:1; transform:none; } }
+@keyframes lg-live { from { transform:scale(1); opacity:.55; } to { transform:scale(2.8); opacity:0; } }
+@keyframes lg-slide-in { from { opacity:0; transform:translateX(24px); } to { opacity:1; transform:none; } }
+@media (hover:none) { .lg-team-gear { opacity:1; } }
+@media (prefers-reduced-motion: reduce) {
+  .lg-team, .lg-team-new { animation:none; opacity:1; transform:none; }
+  .lg-live::after, #deliveries.lg-slide-in { animation:none; }
+}
 #expanded[aria-pressed=true] { color: var(--sea); background: var(--tint); }
 #legacy { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 20px; }
 #legacy > summary { color: var(--muted); font-size: 12px; }
@@ -105,7 +176,7 @@ body.expanded main { max-width: none; }
   .lg-delivery { border:1px solid var(--border); border-radius:var(--r); padding:16px; }
   .lg-delivery:hover { border-color:var(--sea); }
   .lg-form:not(#domainSettings,.lg-dialog .lg-form) { max-width:740px; }
-  #domainPicker { max-width:360px; }
+  .lg-teams { grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); }
   .lg-totals strong { font-size:26px; }
 }
 

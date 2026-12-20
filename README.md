@@ -35,7 +35,7 @@ Use o **Orca Desktop 1.4.313 ou posterior**, a CLI local do Orca, Git, Python 3.
 4. Com o bot ocioso, escolha **Configurar tudo**. O Legion salva a equipe, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores. Ao terminar, **Abrir conversa com o bot**. Para conflitos e recuperação, use a [prévia e o instalador offline](docs/instalacao-dominio.md).
 5. Em **Equipe → Diagnóstico**, valide os projetos e os provedores. Para exibir documentos no chat, configure a [integração MCP do orquestrador](docs/mcp-app.md#ativar-no-bot).
 
-O supervisor usa as CLIs de Codex, Claude e Antigravity com credenciais de API próprias por provedor. O login do chat no Orca, por si só, não configura o supervisor. Cada ferramenta MCP externa exige uma política de leitura vinculada ao perfil e ao checkout. [Provedores](docs/provedores.md) · [Política de MCPs](docs/politica-mcp.md)
+Os especialistas rodam como workers nativos do Orca, com a conta que o Orca já usa para Codex, Claude e Antigravity. O Legion não pede chave de API. [Provedores](docs/provedores.md) · [Política de MCPs](docs/politica-mcp.md)
 
 ## Primeira demanda
 
@@ -71,7 +71,7 @@ O limite de **1 a 10 sessões por equipe** vale para o conjunto das entregas. O 
 ## Revisão e publicação
 
 1. Após aprovar o plano, use **Escolher branches e worktrees** para conferir a base e o destino de cada projeto.
-2. Em **Revisar arquivos**, confira o conteúdo proposto antes da aplicação. O Legion verifica se os arquivos de origem ainda correspondem à versão usada na proposta.
+2. Os especialistas de escrita alteram os arquivos direto na worktree da entrega. Confira as mudanças na revisão e no QA antes de aprovar a publicação.
 3. QA e revisão de código avaliam a mesma revisão congelada. Em **Revisar diff final**, examine os arquivos, marque os vistos e comente por linha. Se pedir ajustes, uma nova rodada preserva o histórico.
 4. Autorize separadamente **commit**, **push** e **criação dos PRs**. Revise o título e o Markdown de cada repositório alternando entre **Editar** e **Visualizar**.
 

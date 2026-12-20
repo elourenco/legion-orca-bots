@@ -259,6 +259,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         revision: d.revision,
         workspace: d.workspace,
         botId: d.botId,
+        botName: d.botName || '',
+        repos: d.repos.slice(0, 12),
         counts: counts(db, d.id),
         sessionsInUse: usage.byTeam.get(d.id) ?? 0,
       })),
@@ -266,7 +268,13 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       hostLimit: db.hostLimit(),
       hostSessionsInUse: usage.used,
       navigation: navigation && navigation.at > Date.now() - 30000 ? navigation : null,
+      // Boas-vindas: só antes da primeira equipe e uma vez por banco do Legion.
+      welcome: !all.length && !db.flag('welcomeSeen', false),
     }
+  })
+  handle('welcomeSeen', () => {
+    store().setFlag('welcomeSeen', true)
+    return { ok: true }
   })
   handle('domain', ({ domainId, revision }) => store().domain(domainId, revision))
   handle('createDomain', async (input, signal) => {
@@ -411,10 +419,22 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       result.ready = false
       result.issues.push('Confira a worktree isolada da entrega em Equipe → Diagnóstico.')
     }
+    // O worker nativo usa o agente do Orca: o modelo e o esforço precisam existir nele.
+    const offered = await read(['agent', 'models', '--agent', profile.agente], signal).catch(() => null)
+    const catalog = (Array.isArray(offered) ? offered.find(row => row.agent === profile.agente) : offered)?.models
+    if (Array.isArray(catalog)) {
+      const model = catalog.find(row => row.id === profile.modelo || row.resolvedModel === profile.modelo)
+      const efforts = model?.efforts?.map(row => row.value) ?? []
+      if (!model) result.issues.push(`O Orca não oferece o modelo ${profile.modelo} para este agente.`)
+      else if (efforts.length && !efforts.includes(profile.esforco)) {
+        result.issues.push(`O modelo ${profile.modelo} não aceita o esforço ${profile.esforco} no Orca.`)
+      }
+      result.ready = result.issues.length === 0
+    }
     return {
       ...result,
       message: result.ready
-        ? 'Ambiente preparado. Acesso real ao modelo ainda precisa de validação.'
+        ? 'Perfil pronto. O especialista usa a conta do Orca para este agente.'
         : result.issues.join(' '),
     }
   })
@@ -455,21 +475,6 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const chat = await contextChat(read, { botId: bot.id }, bot, signal)
     await read(['bot', 'chats', 'open', chatKey(chat.id), '--bot', bot.id, '--focus'], signal)
     return true
-  })
-  // A hint only: workers read the reference from the Orca terminal, which
-  // usually inherits this environment. Never returns a value.
-  handle('providerReadiness', async ({ domainId, revision }) => {
-    const domain = owner(get(domainId), revision)
-    const { providers, providerKey } = await import('./launch-isolation.mjs')
-    const byAgent = new Map()
-    for (const profile of domain.profiles) {
-      if (!profile.enabled || profile.id === 'orchestrator' || !Object.hasOwn(providers, profile.agente)) continue
-      if (!byAgent.has(profile.agente)) byAgent.set(profile.agente, [])
-      byAgent.get(profile.agente).push(profile.nome || profile.id)
-    }
-    return [...byAgent].map(([agent, profiles]) => ({
-      agent, variable: providers[agent].key, profiles, configured: Boolean(providerKey(agent, process.env)),
-    }))
   })
   handle('prepareBootstrap', async ({ domainId, revision }, signal) => {
     const domain = owner(get(domainId), revision)
@@ -655,12 +660,18 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       requireState(
         row?.id === task.dispatchId &&
           row.runId === job.runId &&
-          row.assigneeHandle === task.terminal &&
           row.taskId === task.taskId &&
           !info.handedOnTo &&
-          (!task.incarnation || row.processIncarnation === task.incarnation),
+          (task.native
+            ? info.worker?.agentTerminalHandle === task.terminal || row.assigneeHandle === task.terminal
+            : row.assigneeHandle === task.terminal && (!task.incarnation || row.processIncarnation === task.incarnation)),
         'binding'
       )
+      // Um worker nativo pode ser uma sessão de chat sem PTY: o Orca decide como mostrá-lo.
+      if (task.native) {
+        await read(['terminal', 'switch', '--terminal', task.terminal], signal)
+        return true
+      }
       const { terminal } = await read(['terminal', 'show', '--terminal', task.terminal], signal)
       requireState(
         terminal.handle === task.terminal &&

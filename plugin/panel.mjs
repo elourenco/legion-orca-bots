@@ -291,8 +291,9 @@ function view(tab) {
   window.scrollTo(0, 0)
 }
 
-$('teamTab').onclick = () => view('team')
-$('flowTab').onclick = () => view('flow')
+// Trocar de aba na tela de conclusão encerra o setup.
+$('teamTab').onclick = () => { desk.concludeSetup(); view('team') }
+$('flowTab').onclick = () => { desk.concludeSetup(); view('flow') }
 $('settingsTab').onclick = () => view('settings')
 $('autoRefresh').onchange = event => changePreferences({ ...prefs, auto: event.target.checked })
 $('interval').onchange = event => changePreferences({ ...prefs, interval: Number(event.target.value) })

@@ -29,6 +29,7 @@ const repos = ['a/api', 'b/api', 'c/web'].map((name, i) => ({
 let persistedDrafts = null
 let occupied = true
 let failNextDraftWrite = false
+let failNextBind = false
 let sentNotices = 0
 let reviewPreview
 const orca = {
@@ -105,6 +106,10 @@ try {
     })
     await page.exposeFunction('invoke', async (key, input) => {
       if (key === 'approvalReviews' && reviewPreview) return { ok: true, data: reviewPreview }
+      if (key === 'saveDomain' && failNextBind && input.botId) {
+        failNextBind = false
+        return { ok: false, error: 'unknown' }
+      }
       const result = await once(handlers, key, input)
       if (!result.ok) console.error('RPC', key, result.error)
       return result
@@ -158,61 +163,69 @@ try {
   }
   try {
     for (const repo of repos) execFileSync('git', ['init', '-q', repo.path])
+    // As boas-vindas são conferidas em testar-setup.mjs; aqui o setup abre direto.
+    assert.equal((await once(handlers, 'overview', {})).data.welcome, true)
+    await once(handlers, 'welcomeSeen', {})
+    assert.equal((await once(handlers, 'overview', {})).data.welcome, false)
     await page.goto('http://localhost/index.html')
     // Setup v2: sem projeto em foco e com três opções, a etapa Projetos pede uma escolha.
     await loc('.sv-setup input[name=sv-project]').first().waitFor()
     assert.equal(await loc('input[name=sv-project]:checked').count(), 0)
-    assert.ok(await loc('[data-sv=projects-continue]').isDisabled())
+    // Sem escolha não há botão de continuar, nem atalhos para sair da etapa.
+    assert.equal(await loc('[data-sv=projects-continue]').count(), 0)
+    for (const name of ['Escolha os projetos', 'Fazer depois', 'Configuração avançada', /Combinar projetos/])
+      assert.equal(await page.getByRole('button', { name }).count(), 0)
+    assert.equal(await loc('#sv-tab-groups').getAttribute('aria-selected'), 'true')
     await click('input[name=sv-project][value="group:grupo-0"]')
     assert.equal(await loc('input[name=sv-project]:checked').count(), 1)
     await shot('grupo', 320)
-    // Combinar projetos mantém o seletor múltiplo do picker.
-    await click('[data-sv=combine]')
-    await loc('.lp-picker [data-mode=multi][aria-pressed=true]').waitFor()
-    for (const i of [0, 1]) {
-      await click('[data-section="' + i + '"] summary')
-      await click('[data-project="repo-' + i + '"]')
-    }
+    // A aba Projetos parte da escolha atual e marca projetos de grupos diferentes.
+    await loc('#sv-tab-groups').focus()
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'sv-tab-projects')
+    assert.equal(await loc('#sv-tab-projects').getAttribute('aria-selected'), 'true')
+    assert.equal(await loc('input[name=sv-pick]:checked').count(), 1)
+    await click('input[name=sv-pick][value="repo-1"]')
+    assert.match(await loc('[data-sv=projects-continue]').textContent(), /Continuar com 2 projetos/)
     await shot('cruzada', 410)
-    await click('[data-mode=group]')
-    await click('[data-mode=multi]')
-    assert.equal(await loc('[data-project]:checked').count(), 2)
-    await click('[data-action=review]')
-    await shot('revisao-projetos', 1100)
-    await click('[data-action=back]')
-    assert.equal(await loc('[data-project]:checked').count(), 2)
-    await click('[data-action=review]')
-    // A rename between review and confirmation must force a new review.
-    repos[0].name = 'api-renomeada'
-    await fill('[data-name]', 'Zeta')
-    await loc('[data-primary]').selectOption('repo-1')
-    await click('[data-action=confirm]')
+    // Voltar a Grupos descarta a seleção cruzada.
+    await click('#sv-tab-groups')
+    assert.equal(await loc('input[name=sv-project]:checked').count(), 0)
+    assert.equal(await loc('[data-sv=projects-continue]').count(), 0)
+    await click('#sv-tab-projects')
+    for (const i of [0, 1]) await click('input[name=sv-pick][value="repo-' + i + '"]')
+    // Na aba Projetos o principal é escolhido sozinho: sem chips nem lista para escolher.
+    assert.equal(await loc('input[name=sv-primary]').count(), 0)
+    assert.equal(await loc('.sv-setup select').count(), 0)
+    await click('[data-sv=projects-continue]')
     await loc('.sv-setup h1').getByText('Tudo pronto para configurar').waitFor()
-    assert.match(await loc('.sv-summary').textContent(), /Zeta · padrão com orquestrador e 7 especialistas/)
+    assert.match(await loc('.sv-summary').textContent(), /Equipe Legion · padrão com orquestrador e 7 especialistas/)
     assert.match(await loc('.sv-summary').textContent(), /Bot Legion Atlas · Claude/)
+    // A rename after the choice: the team preview asks to read the projects again.
+    repos[0].name = 'api-renomeada'
     await click('[data-sv=customize]')
     await click('[data-st=inventory]')
     await loc('[data-sv-status]').getByText('Projetos atualizados. Confira e continue.').waitFor()
     await click('[data-sv=customize]')
     await loc('[data-st-role=developer]').waitFor()
     assert.equal(await loc('[data-st-role]').count(), 8)
+    await shot('equipe-sugerida')
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await shot('equipe-sugerida-claro')
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
     assert.equal(await loc('.st-team input').count(), 0)
     assert.equal((await once(handlers, 'overview', {})).data.domains.length, 0)
     const second = await browser.newPage({ viewport: { width: 1100, height: 760 } })
     await configurePage(second)
     await second.goto('http://localhost/index.html')
     const other = selector => second.locator(selector)
-    await other('#expanded').click()
-    assert.equal(await other('#expanded').getAttribute('aria-pressed'), 'true')
-    await other('[data-sv=combine]').click()
-    for (const i of [0, 1]) {
-      await other('[data-section="' + i + '"] summary').click()
-      await other('[data-project="repo-' + i + '"]').click()
-    }
-    await other('[data-action=review]').click()
-    await other('[data-name]').fill('Zeta')
-    await other('[data-primary]').selectOption('repo-1')
-    await other('[data-action=confirm]').click()
+    // Sem equipe, o cabeçalho mostra só a marca: abas e ações voltam após o setup.
+    for (const selector of ['#flowTab', '#teamTab', '#expanded', '#refresh', '#settingsTab'])
+      assert.equal(await other(selector).isVisible(), false, selector)
+    assert.ok(await other('.bar .brand').isVisible())
+    await other('#sv-tab-projects').click()
+    for (const i of [0, 1]) await other('input[name=sv-pick][value="repo-' + i + '"]').click()
+    await other('[data-sv=projects-continue]').click()
     await other('[data-sv=customize]').click()
     await other('[data-st-role=developer]').click()
     await other('[data-st-field=modelo]').fill('edicao-de-outra-superficie')
@@ -221,11 +234,16 @@ try {
     await page.keyboard.press('Enter')
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Developer')
     await fill('[data-st-field=modelo]', 'modelo-ficticio-03')
+    await shot('editor-perfil', 480)
     assert.ok(await loc('[data-st-role=developer]').evaluate(button => button.classList.contains('st-dirty')))
     assert.ok(await loc('[data-st=finish]').isDisabled())
     await click('[data-st-tab=skills]')
     await fill('[data-st-search]', 'legion-developer')
     assert.equal(await loc('[data-st-option]:visible').count(), 1)
+    await fill('[data-st-search]', '')
+    await click('.st-ed-perms > summary')
+    await shot('editor-skills', 480)
+    await click('.st-ed-perms > summary')
     await click('[data-st-tab=mcp]')
     assert.equal(await loc('[data-st-search]').count(), 1)
     await click('[data-st-tab=model]')
@@ -257,13 +275,27 @@ try {
     await click('[data-st=cancel]')
     await click('[data-st=finish]')
     await loc('.sv-summary').getByText(/personalizada/).waitFor()
-    // Fazer depois salva a equipe sem bot; o Fluxo mostra o passo que falta.
-    await click('[data-sv=later]')
+    // Sem Fazer depois. Configurar tudo salva a equipe; se o vínculo do bot falha, a tela de
+    // parada tem Voltar, e sair do setup leva a equipe salva ao Fluxo com o passo que falta.
+    assert.equal(await loc('[data-sv=later]').count(), 0)
+    failNextBind = true
+    await click('[data-sv=run]')
+    await loc('.sv-warning').waitFor()
+    assert.equal(await loc('[data-sv=later]').count(), 0)
+    await click('[data-sv=back]')
+    await loc('.sv-setup h1').getByText('Tudo pronto para configurar').waitFor()
+    for (const name of ['Orquestrador', 'Projetos']) {
+      await click('[data-sv=back]')
+      await loc('.sv-steps [aria-current=step]').getByText(name).waitFor()
+    }
+    await click('[data-sv=back]')
     await loc('[data-setup-notice]').getByText('Falta 1 passo para usar a equipe').waitFor()
+    for (const selector of ['#flowTab', '#teamTab', '#expanded', '#refresh', '#settingsTab'])
+      assert.ok(await loc(selector).isVisible(), selector)
     const created = (await once(handlers, 'overview', {})).data.domains[0]
     const applied = (await once(handlers, 'domain', { domainId: created.id })).data
     assert.equal(applied.profiles.find(profile => profile.id === 'developer').modelo, 'modelo-ficticio-03')
-    assert.equal(applied.targets[0].projectId, 'repo-1')
+    assert.equal(applied.targets[0].projectId, 'repo-0')
     assert.ok(!created.botId)
     assert.equal(persistedDrafts.length, 0)
     await click('#teamTab')
@@ -271,12 +303,25 @@ try {
     await loc('.sv-setup input[name=sv-project]').first().waitFor()
     await loc('#flow[data-state=ready]').waitFor()
     await shot('inicio')
-    await click('[data-sv=advanced]')
-    await fill('dialog [name=name]', 'Atlas')
-    await fill('dialog [name=workspace]', '~/Workspace/Atlas')
-    await fill('dialog [name=repos]', 'atlas-app\natlas-api')
-    await loc('dialog [name=botId]').selectOption(bot.id)
-    await click('dialog button[type=submit]')
+    // O setup não oferece mais a configuração avançada: o cadastro por pasta é criado
+    // direto no worker, com o mesmo parser do formulário, e aberto pela aba Equipe.
+    await click('input[name=sv-project][value="group:grupo-0"]')
+    await click('[data-sv=projects-continue]')
+    await click('[data-sv=customize]')
+    await loc('[data-st-role=developer]').waitFor()
+    assert.equal(await loc('[data-st=advanced]').count(), 0)
+    const atlas = await page.evaluate(async id => {
+      const { parseDomainFields } = await import('./domain-editor.mjs')
+      const { parsed } = parseDomainFields({ name: 'Atlas', workspace: '~/Workspace/Atlas', repos: 'atlas-app\natlas-api', botId: id })
+      const result = await window.invoke('createDomain', { ...parsed, requestId: crypto.randomUUID() })
+      if (!result.ok) throw new Error(result.error)
+      return result.data.id
+    }, bot.id)
+    await click('[data-st=back]')
+    await click('#teamTab')
+    await click('#refresh')
+    await loc(`[name=de-domain] option[value="${atlas}"]`).waitFor({ state: 'attached' })
+    await loc('[name=de-domain]').selectOption(atlas)
     await loc('.legion-profiles').waitFor()
     await shot('equipe')
     const originalHome = process.env.HOME
@@ -371,10 +416,23 @@ try {
     await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
     assert.equal(await loc('#lg-create').count(), 0)
     await shot('06-aguardando-chat', 320)
+    // Lista de equipes: o voltar sai do fluxo e um cartão abre a equipe de novo.
+    const openTeam = await loc('#domainBack').getAttribute('data-domain')
+    await click('#domainBack')
+    await loc('.lg-team').first().waitFor()
+    assert.equal(await loc('#domainBack').isHidden(), true)
+    await page.waitForTimeout(700)
+    await shot('equipes', 380)
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await shot('equipes-claro', 380)
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await shot('equipes-ampliado', 1100)
+    await click(`[data-domain="${openTeam}"]`)
+    await loc('#lg-chat-entry-title').waitFor()
 
     // Model the records handed to the panel by the coordinator in the local SQLite fixture.
     const store = new Store(folder)
-    const domain = store.domain(await loc('#domainPicker').inputValue())
+    const domain = store.domain(await loc('#domainBack').getAttribute('data-domain'))
     const notifyFlow = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('plugin-changed')))
     const chatTitle = 'Consultar a documentação do laboratório'
     const { data: chat } = await once(handlers, 'start', {

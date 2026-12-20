@@ -8,9 +8,9 @@ A experiência por domínio usa o `legion.pyz` gerado pelo próprio painel. Em *
 
 1. Salve `legion.pyz` em uma pasta de sua escolha. Para ler os arquivos propostos em uma pasta nova, execute `python3 legion.pyz --extrair ./revisao-legion`.
 2. Feche o Orca. Execute `python3 legion.pyz`, revise as divergências e confirme a aplicação. O instalador exige confirmação explícita para substituir arquivos divergentes ou transferir um vínculo anterior.
-3. Reabra o Orca em uma conversa nova com o orquestrador. Em **Equipe → Diagnóstico**, confirme o cadastro e a cobertura dos projetos. Use a [verificação de provedores](provedores.md) antes de lançar subagentes.
+3. Reabra o Orca em uma conversa nova com o orquestrador. Em **Equipe → Diagnóstico**, confirme o cadastro e a cobertura dos projetos. Os especialistas usam as contas do Orca. [Provedores](provedores.md)
 
-O instalador é compatível com macOS e Linux e requer Python 3.9+. O coordenador usa Node.js com `node:sqlite`. O diagnóstico de execução bloqueia o despacho em Linux enquanto o transporte isolado ao provedor estiver sem validação. A ativação local usa um backup verificável. [Prévia por hash e recuperação](instalacao-dominio.md)
+O instalador é compatível com macOS e Linux e requer Python 3.9+. O coordenador usa Node.js com `node:sqlite`. A ativação local usa um backup verificável. [Prévia por hash e recuperação](instalacao-dominio.md)
 
 ## Pacote portátil histórico
 

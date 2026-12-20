@@ -5,7 +5,7 @@ Um cadastro local coordena as demandas de um domínio. **Equipe → Perfis e ace
 ## Primeira entrega
 
 1. Em **Equipe**, crie um domínio com a pasta que contém os checkouts e um nome de repositório por linha. O primeiro será o principal. Sem bot vinculado, já é possível criar perfis, editar as rotas e simular uma demanda.
-2. Configure [perfis](perfis.md), [provedores](provedores.md) e a [política de leitura dos MCPs](politica-mcp.md). Confira a disponibilidade no checkout onde o especialista vai trabalhar. Uma referência no catálogo não comprova autorização. Cada MCP selecionado é obrigatório no despacho. Desmarque explicitamente os opcionais sem política local.
+2. Configure os [perfis](perfis.md). Os especialistas usam as contas e os MCPs configurados no Orca. [Provedores](provedores.md)
 3. Em **Ativação**, vincule um único bot local, confira a prévia e [instale o coordenador](instalacao-dominio.md). A instalação inicial da identidade usa o pacote offline. Ajustes de especialistas e rotas ficam no banco do domínio e valem para próximas execuções. A identidade e as ferramentas nativas do bot continuam sob controle do Orca.
 4. Em **Fluxo → Nova entrega**, selecione os repositórios, descreva o objetivo, o risco e os critérios de aceite e confira a simulação. Comece por uma consulta sem escrita. Uma solicitação salva tem estado **A iniciar**. Escolha enviar o aviso ao salvar ou use **Avisar o Legion** depois. Se o host não expuser uma sessão compatível, abra **Conversa** e encaminhe o comando mostrado em **Escopo e aceite**. Uma resposta incerta exige conferir o chat antes de tentar novamente.
 5. O Legion associa o item da conversa e cria uma Run. Ele recebe os resultados, interpreta os pareceres e atualiza os marcos. Uma aprovação vale para a revisão exibida. O desenho de rotas permite uma aprovação do plano e uma revisão separada do conteúdo que será gravado. Commit, envio, PR, publicação, ações em issues e comunicação externa dependem de autorização própria.
@@ -19,13 +19,13 @@ Um cadastro local coordena as demandas de um domínio. **Equipe → Perfis e ace
 | Orca | Bot, chat, item, Run, Task, Dispatch, terminal e recibos |
 | Legion | Versões dos perfis e rotas, escopo aprovado, coordenação, reservas de recursos, evidências e correlação |
 | Provedor | Sessão de inferência, resultado e contadores disponibilizados |
-| Usuário | Aprovar o plano e a publicação das propostas de arquivo, revisar permissões e controlar ações externas |
+| Usuário | Aprovar o plano e a publicação, responder permissões dos workers no Orca e controlar ações externas |
 
 A [skill do coordenador](../skills/legion-orchestrator/subagentes.md) especifica os argumentos e os comandos. Ela roda no contexto do próprio bot, via Node com `node:sqlite`. O painel não abre a caixa de mensagens do coordenador, não usa sua identidade para aceitar permissões e não usa texto do modelo como aprovação. Um cartão pode solicitar uma ação. A autorização que libera trabalho fica registrada no painel com ID da decisão, origem, escopo e revisão.
 
 Para cada execução, o coordenador fixa a configuração e resolve as etapas prontas pela [rota](rotas.md). Respeita limite do host, domínio, rota, perfil e recursos exclusivos. Uma aprovação não precisa bloquear uma frente independente. Um único escritor detém a reserva do checkout. QA e Reviewer produzem pareceres separados. O conjunto de revisões é composto pelo HEAD e pela impressão digital de cada checkout, incluindo alterações locais e arquivos não rastreados elegíveis. Uma correção invalida a revisão anterior e os pareceres dependentes.
 
-O adaptador headless usa `orchestration dispatch` sem injetar instruções no terminal. O Legion confere Run, Task, Dispatch, identidade do processo e vínculo ao item antes de liberar o modelo. O supervisor possui o processo e devolve `worker_done` pelo terminal atribuído. Os [testes do host](orca-isolado.md) explicam a diferença entre um despacho registrado e um processo efetivamente encerrado. Especialistas só trocam orientações na mesma Run, com destino autorizado e limites por par. O recebimento na caixa não prova que a orientação foi lida.
+Cada especialista é um worker nativo do Orca iniciado com `orchestration worker-start --agent`, na worktree da etapa e vinculado ao item do bot. O briefing vai na especificação da Task. O Legion confere Run, Task e Dispatch e lê o desfecho no `worker_done`. Um despacho registrado não prova que o processo encerrou: o Legion espera o Orca confirmar o fim. Especialistas só trocam orientações na mesma Run, com destino autorizado e limites por par. O recebimento na caixa não prova que a orientação foi lida.
 
 Uma entrega multi-repositório expande as tarefas de execução e os pareceres por checkout. Cada etapa de revisão usa os arquivos de texto autorizados em uma cópia privada cuja impressão digital corresponde ao congelamento. A coleta exclui caminhos privados, arquivos ignorados e formatos incompatíveis. A revisão recusa um inventário acima de 20 mil caminhos elegíveis ou 128 MiB de texto. A ferramenta local limita cada arquivo a 64 KiB. MCPs externos complementam o contexto e precisam de escopo próprio. Uma consulta externa sem referência de revisão não comprova o conteúdo do checkout.
 
@@ -38,7 +38,7 @@ Uma entrega multi-repositório expande as tarefas de execução e os pareceres p
 | Rascunhos de equipe | Importação em **Equipe → Migração**, revisões e rascunhos por domínio |
 | Instalação de vários perfis | Ativação inicial de um orquestrador, com prévia, verificação e backup |
 | Cinco rotas calculadas em Python | Cinco modelos declarativos, editor e testes de equivalência com o roteador de referência |
-| Ferramentas nativas por bot | Política por perfil e por worktree, sem migração de credenciais nem herança irrestrita |
+| Ferramentas nativas por bot | Workers nativos do Orca com as contas e os MCPs configurados nele |
 | Mensagens na sala coletiva | Conversa individual, cartão opcional, caixa por despacho e evidências por revisão |
 
 ## Estado e recuperação
@@ -61,11 +61,8 @@ python3 scripts/testar-painel.py
 orca plugin validate . --json
 orca plugin check . --json
 node scripts/testar-interface.mjs
-node scripts/testar-orca-isolado.mjs
-node scripts/testar-provedores-orca.mjs
-node scripts/testar-provedores-orca.mjs --runtime
 ```
 
-O teste da interface usa o Playwright e o Chromium instalados localmente, um host simulado e SQLite descartável. Os três últimos comandos exigem macOS, as CLIs locais correspondentes e um ambiente que permita um servidor de loopback isolado. No teste do coordenador, as chamadas de bot e item são simuladas. O servidor descartável cria Runs, Tasks e terminais reais. Os provedores recebem respostas sintéticas. Esses testes não confirmam acesso ao modelo em uma conta paga, ferramentas externas de um projeto nem aprovação humana no chat de produção.
+O teste da interface usa o Playwright e o Chromium instalados localmente, um host simulado e SQLite descartável. No teste do coordenador, o Orca é simulado. Esses testes não confirmam acesso ao modelo numa conta real, ferramentas externas de um projeto nem aprovação humana no chat de produção.
 
 Não atribua um valor zero a métricas indisponíveis. Compare execuções com mesma revisão, entradas, modelos e critérios, separando espera por aprovação de execução efetiva. A versão anterior não registra toda a telemetria de sessão. Só confronte valores observáveis nos dois lados.

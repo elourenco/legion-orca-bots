@@ -29,7 +29,7 @@ orca plugin check . --json
 
 O gerador usa arquivos rastreados na revisão Git empacotada. Para verificar o conjunto de notas do PR após o commit, execute `python3 scripts/pacote.py v0.0.0 --base "$(git merge-base origin/main HEAD)"` e confira `dist/notas.md`. Use Node.js com `node:sqlite` e Python 3.9 ou posterior.
 
-Os testes locais exercitam contratos, permissões, migração, estados e instalação em registros descartáveis. As [provas do Orca isolado](orca-isolado.md) e dos [provedores com relay sintético](provedores.md#homologação) cobrem outra camada. Registre o que foi executado, a versão do Orca e os limites da evidência. Validação de pacote ou de fixture não comprova operação com conta, modelo, workspace ou conector real.
+Os testes locais exercitam contratos, permissões, migração, estados e instalação em registros descartáveis. O [início dos especialistas](provedores.md#testes) é conferido com um Orca simulado. Registre o que foi executado, a versão do Orca e os limites da evidência. Validação de pacote ou de fixture não comprova operação com conta, modelo, workspace ou conector real.
 
 ### Captura do painel
 

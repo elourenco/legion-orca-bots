@@ -83,7 +83,7 @@ test('does not restore a partial saved team with unavailable projects', () => {
 
 // Setup v2 · situações de projetos e equipe
 import { planTeam, suggestProjects, teamName } from '../plugin/project-picker.mjs'
-import { firstStep, projectChoice, projectStep } from '../plugin/onboarding.mjs'
+import { firstStep, pickedChoice, projectChoice, projectStep, projectTab } from '../plugin/onboarding.mjs'
 
 test('setup: sem projetos mostra como adicionar e um inventário indisponível pede nova verificação', () => {
   assert.deepEqual(suggestProjects(createProjectSelection({ status: 'empty' })), { kind: 'none', key: null, primaryId: '' })
@@ -147,4 +147,32 @@ test('setup: o nome da equipe nova vem do grupo, é válido e não repete um nom
   assert.equal(teamName({ name: 'Atlas', projects: [] }, [{ name: 'atlas' }, { name: 'Atlas 2' }]), 'Atlas 3')
   assert.equal(teamName({ name: '<Produto> & Cia', projects: [] }), 'Produto Cia')
   assert.equal(teamName({ name: '---', projects: [] }), 'Equipe Legion')
+})
+
+test('setup: a aba Projetos combina projetos de grupos diferentes e escolhe o principal', () => {
+  const model = createProjectSelection({ projects, focusId: atlasApp.id })
+  assert.equal(pickedChoice(model, new Set()), null)
+  // Inventory order, no group, the focused project as primary unless one is picked.
+  const choice = pickedChoice(model, new Set([borealAPI.id, atlasApp.id]))
+  assert.deepEqual(ids(choice), [atlasApp.id, borealAPI.id])
+  assert.equal(choice.groupId, null)
+  assert.equal(choice.key, null)
+  assert.equal(choice.primaryId, atlasApp.id)
+  assert.equal(pickedChoice(model, new Set([borealAPI.id, atlasApp.id]), borealAPI.id).primaryId, borealAPI.id)
+  assert.equal(pickedChoice(model, new Set([borealAPI.id]), atlasApp.id).primaryId, borealAPI.id)
+  assert.equal(planTeam(model, choice).kind, 'new')
+  // A saved team with the same projects is reused, with its primary.
+  const saved = { id: 't', name: 'Mista', projectIds: [atlasApp.id, borealAPI.id], groupId: null, primaryId: borealAPI.id }
+  const withTeam = createProjectSelection({ projects, teams: [saved] })
+  const again = pickedChoice(withTeam, new Set([atlasApp.id, borealAPI.id]))
+  assert.equal(again.primaryId, borealAPI.id)
+  assert.equal(planTeam(withTeam, again).kind, 'reuse')
+})
+
+test('setup: a etapa Projetos abre em Grupos, salvo projeto avulso ou nenhum grupo', () => {
+  const model = createProjectSelection({ projects })
+  assert.equal(projectTab(model, null), 'groups')
+  assert.equal(projectTab(model, projectChoice(model, 'group:atlas')), 'groups')
+  assert.equal(projectTab(model, projectChoice(model, 'project:solo')), 'projects')
+  assert.equal(projectTab(createProjectSelection({ projects: [standalone] }), null), 'projects')
 })

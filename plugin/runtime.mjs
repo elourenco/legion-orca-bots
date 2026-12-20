@@ -52,7 +52,7 @@ export async function native(args, signal) {
       windowsHide: true,
       signal,
       timeout: args[0] === 'agent' ? 12000 : 90000,
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: 32 * 1024 * 1024,
     }))
   } catch (error) {
     stdout = error.stdout
@@ -302,6 +302,12 @@ export async function startWorker(
   }
   let prepared,
     ambiguous = false
+  const markedSpec = async (file, marker) => {
+    const { readFile, writeFile } = await import('node:fs/promises')
+    const body = await readFile(file, 'utf8')
+    if (!body.startsWith(marker + '\n')) await writeFile(file, marker + '\n\n' + body)
+    return file
+  }
   try {
     update((j, n, t) => {
       t.repo = repo
@@ -329,143 +335,87 @@ export async function startWorker(
     })
     await checkWorkspaceProof(workspace, workspaceProof)
     check()
-    const contextOnly = prepared.transport === 'context'
     update((j, n, t) => {
       t.contextDir = prepared.contextDir
-      t.contextOnly = contextOnly
+      t.native = true
       t.phase = 'task'
     })
-    const previous = step.attempts.at(-1)
-    const retry = !contextOnly && previous?.dispatchId && previous.state === 'failed'
-    let taskId = retry && previous.taskId
-    if (!taskId) {
-      ambiguous = true
-      const result = await call([
+    // Cada tentativa cria a própria Task: o briefing aponta para o contexto desta tentativa.
+    ambiguous = true
+    // A primeira linha identifica a tentativa; o resto é o briefing do worker.
+    const marker = 'Legion ' + task.id + ' · ' + step.label
+    const created = await call([
         'orchestration',
         'task-create',
         '--run',
         job.runId,
         '--task-title',
         step.label,
-        '--spec',
-        'Legion ' + task.id + ' · ' + step.label,
+        '--display-name',
+        'Legion · ' + profile.nome,
+        ...(prepared.specFile ? ['--spec-file', await markedSpec(prepared.specFile, marker)] : ['--spec', marker]),
         '--full',
       ])
-      taskId = result.task?.id || result.taskId
-      requireState(handle(taskId), 'unknown')
-    }
+    const taskId = created.task?.id || created.taskId
+    requireState(handle(taskId), 'unknown')
     update((j, n, t) => {
       t.taskId = taskId
-      t.phase = 'terminal'
+      t.phase = 'dispatch'
     })
     await checkWorkspaceProof(workspace, workspaceProof)
     check()
     ambiguous = true
-    const terminal = await call([
-      'terminal',
-      'create',
+    // O Orca inicia o agente com a conta configurada nele: nenhuma chave passa pelo Legion.
+    const receipt = await call([
+      'orchestration',
+      'worker-start',
+      '--run',
+      job.runId,
+      '--task',
+      taskId,
+      '--agent',
+      scoped.agente,
+      ...(scoped.modelo ? ['--model', scoped.modelo, ...(scoped.esforco ? ['--effort', scoped.esforco] : [])] : []),
       '--worktree',
       'path:' + workspace,
-      '--title',
-      'Legion · ' + profile.nome,
-      '--command',
-      prepared.command,
+      '--item',
+      String(job.item.number),
       ...(snapshot.settings.retention === 'keep' ? ['--keep-open'] : []),
-    ])
-    const address = terminal.terminal?.handle
-    requireState(handle(address), 'unknown')
+      '--full',
+    ]).catch(async error => {
+      // O Orca recusou o início sem criar nada (agente, modelo ou esforço indisponível).
+      // A tentativa falha de forma conhecida e a Task fica encerrada para não sobrar pendente.
+      if (error.refused) {
+        ambiguous = false
+        await call(['orchestration', 'task-update', '--run', job.runId, '--id', taskId, '--status', 'failed',
+          '--result', 'Legion: o Orca recusou o início do worker']).catch(() => {})
+        error.diagnosis = { issues: ['O Orca recusou iniciar o agente ' + scoped.agente + ' com o modelo ' + scoped.modelo +
+          '. Confira o perfil em Equipe → Diagnóstico.'] }
+      }
+      throw error
+    })
+    requireState(
+      handle(receipt.dispatchId) &&
+        receipt.taskId === taskId &&
+        (receipt.runId || receipt.run?.id) === job.runId,
+      'unknown'
+    )
+    const dispatchId = receipt.dispatchId
+    update((j, n, t) => {
+      t.dispatchId = dispatchId
+    })
+    requireState(receipt.state === 'ready', 'unknown')
+    const shown = await call(['orchestration', 'worker-show', '--dispatch', dispatchId, '--full'])
+    const address = shown.worker?.agentTerminalHandle || shown.dispatch?.assigneeHandle
+    requireState(shown.dispatch?.id === dispatchId && handle(address), 'binding')
     update((j, n, t) => {
       t.terminal = address
-      t.phase = 'dispatch'
+      t.incarnation = shown.dispatch.processIncarnation
+      // O prazo conta a partir do início real do worker.
+      t.deadline = Date.now() + snapshot.settings.timeout * 60000
     })
-    check()
-    let dispatchId
-    if (contextOnly) {
-      // A launcher waiting for its binding is not an interactive TUI. The
-      // supervisor owns the child and Orca owns the Task and report mailbox.
-      const receipt = await call([
-        'orchestration',
-        'dispatch',
-        '--run',
-        job.runId,
-        '--task',
-        taskId,
-        '--to',
-        address,
-        '--full',
-      ])
-      const record = receipt.dispatch
-      requireState(
-        receipt.injected === false &&
-          handle(record?.id) &&
-          (record.task_id || record.taskId) === taskId &&
-          (record.run_id || record.runId) === job.runId &&
-          (record.assignee_handle || record.assigneeHandle) === address &&
-          record.status === 'dispatched',
-        'unknown'
-      )
-      dispatchId = record.id
-      const incarnation = record.process_incarnation || record.processIncarnation
-      update((j, n, t) => {
-        t.dispatchId = dispatchId
-        t.phase = 'link'
-        t.incarnation = incarnation
-      })
-      const { dispatch } = await call(['orchestration', 'worker-show', '--dispatch', dispatchId, '--full'])
-      requireState(
-        incarnation &&
-          dispatch?.id === dispatchId &&
-          dispatch.taskId === taskId &&
-          dispatch.runId === job.runId &&
-          dispatch.assigneeHandle === address &&
-          dispatch.processIncarnation === incarnation &&
-          dispatch.status === 'dispatched',
-        'binding'
-      )
-      check()
-      await call(['bot', 'item', 'link', String(job.item.number), 'dispatch:' + dispatchId])
-      const { item } = await call(['bot', 'item', 'show', String(job.item.number)])
-      requireState(
-        item.uid === job.item.uid &&
-          item.owner?.botId === job.botId &&
-          chatKey(item.chat?.id) === chatKey(job.chatId) &&
-          item.links?.some(l => l.kind === 'dispatch' && l.ref === dispatchId),
-        'binding'
-      )
-    } else {
-      const receipt = await call([
-        'orchestration',
-        'worker-start',
-        '--run',
-        job.runId,
-        '--task',
-        taskId,
-        '--terminal',
-        address,
-        '--item',
-        String(job.item.number),
-        ...(retry ? ['--retry-of', previous.dispatchId] : []),
-        ...(snapshot.settings.retention === 'keep' ? ['--keep-open'] : []),
-        '--full',
-      ])
-      requireState(
-        handle(receipt.dispatchId) &&
-          receipt.taskId === taskId &&
-          (receipt.runId || receipt.run?.id) === job.runId,
-        'unknown'
-      )
-      dispatchId = receipt.dispatchId
-      update((j, n, t) => {
-        t.dispatchId = dispatchId
-      })
-      requireState(receipt.state === 'ready', 'unknown')
-    }
     await checkWorkspaceProof(workspace, workspaceProof)
     check()
-    update((j, n, t) => {
-      t.phase = 'arm'
-    })
-    await prepared.arm({ taskId, dispatchId })
     return update((j, n, t) => {
       t.state = 'running'
       t.armed = true
@@ -537,16 +487,20 @@ export async function observeWorker(
   requireState(step && activeStep(step), 'conflict')
   const task = latest(step)
   const dispatch = task.dispatchId || input.dispatchId
-  requireState(handle(dispatch) && task.terminal && task.taskId, 'unknown')
+  // Um worker nativo cujo recibo se perdeu só tem a Task: o terminal vem do Orca.
+  requireState(handle(dispatch) && (task.terminal || task.native) && task.taskId, 'unknown')
   const info = await call(['orchestration', 'worker-show', '--dispatch', dispatch, '--full'])
+  const terminal = task.terminal || info.worker?.agentTerminalHandle || info.dispatch?.assigneeHandle
   requireState(
     info.dispatch?.id === dispatch &&
       info.dispatch.runId === job.runId &&
       info.dispatch.taskId === task.taskId &&
+      handle(terminal) &&
       (task.contextOnly
         ? info.dispatch.assigneeHandle === task.terminal && info.dispatch.processIncarnation === task.incarnation
-        : info.worker?.agentTerminalHandle === task.terminal ||
-          info.terminalResource?.terminalHandle === task.terminal) &&
+        : info.worker?.agentTerminalHandle === terminal ||
+          info.dispatch.assigneeHandle === terminal ||
+          info.terminalResource?.terminalHandle === terminal) &&
       !info.handedOnTo,
     'binding'
   )
@@ -557,10 +511,18 @@ export async function observeWorker(
     revoked = true
   }
   const settled = ['completed', 'failed'].includes(info.dispatch.status)
-  const update = fn => mutateAttempt(store, domainId, id, step.id, task.id, fn)
+  // O terminal e o despacho confirmados pelo Orca entram na próxima gravação da tentativa.
+  const update = fn => mutateAttempt(store, domainId, id, step.id, task.id, (j, n, t) => {
+    t.terminal ||= terminal
+    t.dispatchId ||= dispatch
+    fn(j, n, t)
+  })
+  // Sem supervisor próprio, o tempo máximo da etapa é aplicado aqui: o Legion
+  // pede ao Orca que pare o worker que passou do prazo.
+  const expired = !settled && Number.isSafeInteger(task.deadline) && Date.now() > task.deadline
   if (!settled) {
-    if (step.state === 'stopping' || revoked) {
-      return stopAttempt({ job, step, task, dispatch, update, call, revoked, input, lifecycle })
+    if (step.state === 'stopping' || revoked || expired) {
+      return stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input, lifecycle })
     }
     if (info.observation?.agentWait && !task.attention)
       return update((j, n, t) => {
@@ -580,10 +542,16 @@ export async function observeWorker(
     requireState(state.runId === job.runId && (!state.dispatchId || state.dispatchId === dispatch), 'binding')
     if (state.status !== 'stopped') throw new Error('busy')
   }
-  const report =
-    cancel || !passed
-      ? {}
-      : await (readResult ?? (await import('./providers.mjs')).readWorkerResult)(task.contextDir)
+  const read = readResult ?? (task.contextOnly
+    ? (await import('./providers.mjs')).readWorkerResult
+    : (await import('./providers.mjs')).readNativeResult)
+  const binding = { call, runId: job.runId, taskId: task.taskId, dispatchId: dispatch }
+  // Um worker nativo que falhou também explica o motivo no worker_done.
+  const report = cancel
+    ? {}
+    : passed
+      ? await read(task.contextDir, binding)
+      : (!task.contextOnly && (await read(task.contextDir, binding).catch(() => null))) || {}
   if (passed && !cancel) {
     requireState(
       report &&
@@ -713,21 +681,28 @@ export async function observeWorker(
     const node = live.nodes.find(n => n.id === step.id)
     if (!cancel) checkPolicy(store, live, node)
     requireState(live.version === input.version, 'conflict')
+    latest(node).terminal ||= terminal
+    latest(node).dispatchId ||= dispatch
     if (repositoryRevisions) live.repositoryRevisions = repositoryRevisions
     // A delivery plan without its spec cannot be accepted. Record a failed attempt so the step can be retried.
     const missingSpec = !cancel && passed && report.outcome !== 'failed' && live.versionedPlanning &&
       live.request.stage === 'entrega' && planningStep(live, node) && !report.documents?.spec
+    // O prazo vencido é falha da tentativa, não cancelamento: a etapa pode ser repetida.
+    const timedOut = cancel && task.stop?.expired && node.state === 'stopping' && live.state !== 'cancelling'
+    if (timedOut) node.state = 'running'
     finishStep(store, live, node, {
       ...input,
       attempt: task.id,
-      summary: cancel
+      summary: timedOut
+        ? 'Tempo máximo da etapa excedido. O Orca parou o worker.'
+        : cancel
         ? 'Cancelada pelo coordenador.'
         : missingSpec
           ? 'O planejamento não produziu a especificação integral.'
           : passed
             ? input.summary || report.summary
-            : 'Falha confirmada no Orca.',
-      outcome: cancel ? 'cancelled' : missingSpec || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
+            : report.summary || 'Falha confirmada no Orca.',
+      outcome: timedOut ? 'failed' : cancel ? 'cancelled' : missingSpec || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
       usage: report.usage,
       documents: cancel || missingSpec ? undefined : report.documents,
     })
