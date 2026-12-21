@@ -492,7 +492,11 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
     <footer>${esc(tn(data.done, '{n} concluída nas últimas 24 h', '{n} concluídas nas últimas 24 h'))} <small>${time(Date.now())}</small></footer>`
 }
 
-function detailHeader(job, view) {
+// Só a entrega do painel ainda sem item nem Run aceita um novo pedido de início.
+const canBegin = (job, d) => job.source === 'panel' && job.state === 'queued' && job.domainRevision === d.revision &&
+  !job.item && !job.start && !job.runId
+
+function detailHeader(job, view, d) {
   const active = !['cancelled', 'done', 'cancelling'].includes(job.state)
   const intake = intakeLabels.get(job.intake?.kind)
   const gaps = job.intake?.gaps ?? []
@@ -509,6 +513,7 @@ function detailHeader(job, view) {
       <ul class="lg-waves">${gaps.map(gap => `<li class="lg-pre">${esc(gap)}</li>`).join('')}</ul>
     </section>` : ''}
     <div class="lg-actions">
+      ${canBegin(job, d) ? action('begin', esc(t('Enviar ao chat do bot')), 'lg-accent') : ''}
       ${active ? action(job.state === 'paused' ? 'resume' : 'pause', esc(job.state === 'paused' ? t('Retomar') : t('Pausar')), 'lg-secondary') : ''}
       ${active ? action('cancel', esc(t('Cancelar')), 'link danger') : ''}
       ${!['cancelled', 'done'].includes(job.state) ? action('wake', esc(t('Avisar o Legion')), 'link') : ''}
@@ -675,6 +680,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     feedback(prefix + (noticeStatus.has(status) ? t(noticeStatus.get(status)) : t('Confira a conversa. A resposta ao aviso ainda não foi comprovada.')),
       warningNotice.has(status))
   }
+  function startFeedback(status, prefix = '') {
+    if (status && status !== 'unknown') noticeFeedback(status, prefix)
+    else feedback(t('A entrega está salva. Não foi possível confirmar o aviso. Confira a conversa antes de tentar novamente.'), true)
+  }
   let ticker, publication, pubElement
   function gateView() {
     if (!job || job.state !== 'decision') return ''
@@ -740,7 +749,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
       evidence: () => evidenceView(job),
     }
-    const html = detailHeader(job, view) + gateView() + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
+    const html = detailHeader(job, view, d) + gateView() + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
     const restoreFeed = (view === 'activity' || view === 'evidence') && captureFeed(content)
     patchView(content, html)
     if (view === 'publication') {
@@ -1200,14 +1209,13 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         })
         view = 'monitor'
         await load(result.id)
-        if (act === 'start') {
-          if (result.notice && result.notice !== 'unknown') {
-            noticeFeedback(result.notice, t('Solicitação salva.') + ' ')
-          } else feedback(
-            t('A entrega está salva. Não foi possível confirmar o aviso. Confira a conversa antes de tentar novamente.'),
-            true
-          )
-        } else feedback(t('Solicitação na fila. Use “Avisar o Legion” para chamar o orquestrador.'))
+        if (act === 'start') startFeedback(result.notice, t('Solicitação salva.') + ' ')
+        else feedback(t('Solicitação na fila. Use “Avisar o Legion” para chamar o orquestrador.'))
+      } else if (act === 'begin') {
+        const scope = refreshScope()
+        const { status } = await request('beginDelivery', { ...scope, confirmed: true })
+        await load(scope.jobId)
+        startFeedback(status)
       } else if (act === 'filter') {
         filter = value
         query = ''

@@ -931,6 +931,18 @@ test('início do painel exige intenção da versão e do Home exatos antes de cr
   assert.equal(f.host.runs.size, 0)
 })
 
+test('editar a equipe mantém o bind manual da fila e recusa o início antigo do painel', async t => {
+  const f = await panelRequest(t)
+  f.authorize()
+  const edited = f.store.saveDomain({ ...f.store.domain(f.domain.id) }, randomUUID())
+  assert.equal(edited.revision, f.domain.revision + 1)
+  await assert.rejects(f.submit(), /binding/)
+  assert.equal(f.adds(), 0)
+  const bound = await f.perform(f.id, 'bind', { number: 41 })
+  assert.equal(bound.state, 'running')
+  assert.equal(f.fresh(f.id).domainRevision, f.domain.revision)
+})
+
 test('inícios concorrentes e replay após fechamento usam um item e uma Run na mesma entrega', async t => {
   const f = await panelRequest(t)
   f.authorize()

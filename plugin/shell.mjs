@@ -352,9 +352,10 @@ export function shell({ view, preferences, legacy }) {
         skipped,
         domains: overview.domains,
         getHostLimit: () => overview.hostLimit,
-        onVerified: (id, revision) => {
+        // Só uma prévia concluída muda o aviso do Fluxo. Falhas e conferências em curso o mantêm.
+        onVerified: (id, revision, checked = false) => {
           verified.set(id, revision)
-          if (domain?.id === id) {
+          if (checked && domain?.id === id) {
             activation.set(id, { revision: domain.revision, state: revision === domain.revision ? 'ok' : 'pending' })
             setupNotice()
           }

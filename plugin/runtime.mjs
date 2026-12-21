@@ -126,8 +126,12 @@ export async function ownChat(call, job, { onManualPrompt } = {}) {
     (sideChat(chat) && (job.allowSideChat === true || boundSideChat(job)))), 'binding')
   if (!legacy) {
     const session = await verifyChatSession(call, chatId)
-    const promptId = verifyManualChat(session, chatId, { latest: !job.chatId })
-    if (!job.chatId) onManualPrompt?.(promptId)
+    // The intake proves the manual origin once. A bound job keeps its chat, item and Run
+    // even after the conversation is cleared, trimmed or receives native notices.
+    if (!job.chatId) {
+      const promptId = verifyManualChat(session, chatId)
+      onManualPrompt?.(promptId)
+    }
   }
   return chatId
 }
@@ -141,7 +145,7 @@ export function inJob(store, domainId, id, fn) {
   })
 }
 
-export async function bindItem(store, domainId, id, number, call = native) {
+export async function bindItem(store, domainId, id, number, call = native, { currentRevision = false } = {}) {
   const before = store.job(domainId, id)
   const chatId = await ownChat(call, before)
   requireState(Number.isSafeInteger(number) && number > 0, 'binding')
@@ -164,7 +168,8 @@ export async function bindItem(store, domainId, id, number, call = native) {
   inJob(store, domainId, id, job => {
     requireState(job.state === 'queued' && !job.start && (!job.item || job.item.uid === item.uid) &&
       job.version === before.version && store.domain(domainId).botId === job.botId, 'conflict')
-    if (job.source === 'panel') requireState(store.domain(domainId).revision === job.domainRevision, 'changed')
+    // A manual bind follows the revision pinned in the job. Only the panel start is fenced to the live one.
+    if (currentRevision) requireState(store.domain(domainId).revision === job.domainRevision, 'changed')
     job.item = { number, uid: item.uid }
     job.chatId = chatId
     job.start = { id: intent, at: Date.now() }

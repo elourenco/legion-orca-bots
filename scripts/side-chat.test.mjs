@@ -9,7 +9,7 @@ import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
 import { Store } from '../plugin/store.mjs'
 import { ownChat, verifyChatSession } from '../plugin/runtime.mjs'
-import { verifyManualChat } from '../plugin/side-chat.mjs'
+import { localDataDir, verifyManualChat } from '../plugin/side-chat.mjs'
 
 const chatId = 'a9aef968-f820-4768-9d91-ce4dabb93e60'
 const worktreeId = 'folder:f825e574-1cd5-4408-aac9-5105c4f7288c'
@@ -72,19 +72,29 @@ function fixture(t) {
     changeOwner() {
       orchestration.exec("UPDATE bot_conversation_acts_for SET acts_for = '[{\"kind\":\"member\"}]'")
     },
-    verify: latest => verifyManualChat(session, chatId, { dataDir, latest }),
+    verify: () => verifyManualChat(session, chatId, { dataDir }),
   }
 }
 
-test('lateral aceita entrada manual e mantém vínculo depois de turno nativo', t => {
+test('lateral aceita entrada manual e recusa turno nativo ou conversa limpa', t => {
   const f = fixture(t)
   f.addPrompt(1)
   assert.doesNotThrow(() => f.verify())
   f.addPrompt(2, { body: { from: { orchestration: { message: 'mail-notice' } } }, origin: 'host' })
   assert.throws(() => f.verify(), /binding/)
-  assert.doesNotThrow(() => f.verify(false))
+  f.addPrompt(3)
+  assert.doesNotThrow(() => f.verify())
   f.clearHistory()
-  assert.throws(() => f.verify(false), /binding/)
+  assert.throws(() => f.verify(), /binding/)
+})
+
+test('pasta de dados do Orca usa o nome em minúsculas de cada sistema', () => {
+  const home = '/home/pessoa'
+  assert.equal(localDataDir({ env: {}, platform: 'linux', home }), join(home, '.config', 'orca'))
+  assert.equal(localDataDir({ env: { XDG_CONFIG_HOME: '/dados' }, platform: 'linux', home }), join('/dados', 'orca'))
+  assert.equal(localDataDir({ env: {}, platform: 'darwin', home }), join(home, 'Library', 'Application Support', 'orca'))
+  assert.equal(localDataDir({ env: { ORCA_USER_DATA_PATH: '/perfil' }, platform: 'linux', home }), '/perfil')
+  assert.equal(localDataDir({ env: {}, platform: 'win32', home }), '')
 })
 
 test('lateral recusa entrada via agent send, dispositivo pareado ou automação', async t => {
@@ -99,7 +109,6 @@ test('lateral recusa entrada via agent send, dispositivo pareado ou automação'
       f.addPrompt(1, prompt)
       f.addPrompt(2)
       assert.throws(() => f.verify(), /binding/)
-      assert.throws(() => f.verify(false), /binding/)
     })
   }
 })
@@ -111,7 +120,6 @@ test('lateral recusa delegação registrada e identidade de membro', async t => 
       f.addPrompt(1)
       f[mutate]()
       assert.throws(() => f.verify(), /binding/)
-      assert.throws(() => f.verify(false), /binding/)
     })
   }
 })
@@ -166,6 +174,12 @@ test('runtime entrega o id de admissão ao intake e exige o item imutável para 
   f.addPrompt(2, { body: { from: { orchestration: { message: 'mail-notice' } } }, origin: 'host' })
   assert.equal(await ownChat(call, execution), chatId)
   await assert.rejects(ownChat(call, { ...execution, item: { ...item, number: 124 } }), /binding/)
+  await assert.rejects(ownChat(call, { ...domain, allowSideChat: true }), /binding/)
+  // Limpar a conversa ou receber um pedido de outro bot não solta a entrega já vinculada.
+  f.clearHistory()
+  f.delegate()
+  assert.equal(await ownChat(call, execution), chatId)
+  await assert.rejects(ownChat(call, { ...execution, chatId: 'other' }), /binding/)
   await assert.rejects(ownChat(call, { ...domain, allowSideChat: true }), /binding/)
 })
 

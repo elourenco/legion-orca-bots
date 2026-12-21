@@ -293,7 +293,7 @@ async function beginPanel(store, domain, job, chatId, call) {
   const number = await reserveItem(store, domain, 'panel-item:' + job.id, job.request.title, call, false)
   const current = store.job(domain.id, job.id)
   requireState(current.version === job.version && store.domain(domain.id).revision === domain.revision, 'changed')
-  return summary(await bindItem(store, domain.id, job.id, number, call))
+  return summary(await bindItem(store, domain.id, job.id, number, call, { currentRevision: true }))
 }
 
 // This entrypoint runs inside the bot's turn. Never infer the owner from a

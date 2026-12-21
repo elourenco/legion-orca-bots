@@ -406,6 +406,67 @@ test('fila e reaviso não concedem início e reuso do requestId não promove uma
   assert.equal(db.flag(key), undefined)
 })
 
+test('novo pedido de início reenvia só o que não chegou e nunca concorre com um envio ativo', async t => {
+  const { ask, call, live, domain, receipt, db, wakes } = await wakeFixture(t)
+  const saved = await ask('start', { domainId: domain.id, revision: domain.revision, requestId: randomUUID(),
+    intent: 'begin', demand: { title: 'Repetir o início', stage: 'consulta', repos: ['repo'] } })
+  assert.equal(saved.notice, 'accepted')
+  const input = { domainId: domain.id, jobId: saved.id, version: saved.version, confirmed: true }
+  const key = `panel-start:${saved.id}:${saved.version}`
+  const base = { ...db.flag(key), status: 'unknown', at: Date.now() }
+  delete base.requestId
+  delete base.receipt
+  // Aceito pelo Orca: consulta o recibo.
+  assert.equal((await ask('beginDelivery', input)).status, 'timed_out')
+  assert.equal(wakes().length, 1)
+  // Envio ainda em curso em outra chamada.
+  db.setFlag(key, base)
+  assert.equal((await ask('beginDelivery', input)).status, 'unknown')
+  assert.equal(wakes().length, 1)
+  // Mensagem já visível na conversa.
+  live.history.entries.push({ kind: 'message', role: 'user', text: base.message })
+  db.setFlag(key, { ...base, finished: true })
+  assert.equal((await ask('beginDelivery', input)).status, 'reconciled')
+  assert.equal(wakes().length, 1)
+  live.history.entries.length = 0
+  // Recusa definitiva e resposta perdida liberam outro envio.
+  live.send = async () => { throw Object.assign(new Error('unknown'), { refused: true }) }
+  db.setFlag(key, { ...base, finished: true })
+  assert.equal((await ask('beginDelivery', input)).status, 'refused')
+  live.send = async () => { throw new Error('unknown') }
+  assert.equal((await ask('beginDelivery', input)).status, 'unknown')
+  live.send = async () => receipt
+  assert.equal((await ask('beginDelivery', input)).status, 'timed_out')
+  assert.equal(wakes().length, 4)
+  assert.ok(wakes().every(args => args[3] === base.message))
+  assert.equal(db.flag(key).intent, 'begin')
+  // Um pedido feito a um Home anterior passa para o atual.
+  db.setFlag(key, { ...base, chatId: randomUUID() })
+  assert.equal((await ask('beginDelivery', input)).status, 'timed_out')
+  assert.equal(db.flag(key).chatId, base.chatId)
+  assert.equal(wakes().length, 5)
+  assert.equal((await call('beginDelivery', { ...input, confirmed: false })).error, 'changed')
+  inJob(db, domain.id, saved.id, row => { row.item = { number: 41, uid: 'item-fixture' } })
+  assert.equal((await call('beginDelivery', { ...input, version: db.job(domain.id, saved.id).version })).error, 'binding')
+  assert.equal(wakes().length, 5)
+})
+
+test('entrega salva sem Home aberto pode ser iniciada depois', async t => {
+  const { ask, live, domain, db, wakes } = await wakeFixture(t)
+  const chats = live.chats
+  live.chats = []
+  const saved = await ask('start', { domainId: domain.id, revision: domain.revision, requestId: randomUUID(),
+    intent: 'begin', demand: { title: 'Iniciar com o Home fechado', stage: 'consulta', repos: ['repo'] } })
+  assert.equal(saved.notice, 'unknown')
+  assert.equal(wakes().length, 0)
+  live.chats = chats
+  const input = { domainId: domain.id, jobId: saved.id, version: saved.version, confirmed: true }
+  await ask('beginDelivery', input)
+  assert.equal(wakes().length, 1)
+  assert.match(wakes()[0][3], /^Início solicitado pelo painel Legion\./)
+  assert.equal(db.flag(`panel-start:${saved.id}:${saved.version}`).intent, 'begin')
+})
+
 test('início pelo painel exige o Home local e a versão ainda sem vínculo no envio', async t => {
   const { ask, live, domain, address, db, wakes } = await wakeFixture(t)
   const request = { domainId: domain.id, revision: domain.revision, requestId: randomUUID(), intent: 'begin',

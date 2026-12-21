@@ -35,6 +35,8 @@ let persistedDrafts = null
 let occupied = true
 let failNextDraftWrite = false
 let failNextBind = false
+let failNextPreview = false
+let refuseNextSend = false
 const sentNotices = []
 let reviewPreview
 const orca = {
@@ -87,6 +89,10 @@ const app = registerHandlers(orca, {
     if (args[0] === 'agent' && args[1] === 'wait' && args[2] === wakeRequest)
       return { status: 'pending', requestId: wakeRequest, orcaSessionId: chatId }
     if (args[0] === 'agent' && args[1] === 'send' && args[2] === address) {
+      if (refuseNextSend) {
+        refuseNextSend = false
+        throw Object.assign(Error('unknown'), { refused: true })
+      }
       sentNotices.push(args[3])
       return { status: 'accepted', mutation: { requestId: wakeRequest }, receipt: {
         v: 1, kind: 'chat', orcaSessionId: chatId, requestId: wakeRequest, delivery: 'admitted_queued',
@@ -114,6 +120,10 @@ try {
       if (key === 'saveDomain' && failNextBind && input.botId) {
         failNextBind = false
         return { ok: false, error: 'unknown' }
+      }
+      if (key === 'bootstrapPreview' && failNextPreview) {
+        failNextPreview = false
+        return { ok: false, error: 'timeout' }
       }
       const result = await once(handlers, key, input)
       if (!result.ok) console.error('RPC', key, result.error)
@@ -471,6 +481,16 @@ try {
     await click('#refresh')
     await loc('#flow[data-activation=ok] .lg-ready').waitFor({ timeout: 15000 })
     await shot('06-equipe-pronta', 320)
+    // Uma falha ao abrir a aba Ativação não transforma a equipe ativa em pendente.
+    await click('#teamTab')
+    await click(`#team [data-de-team="${atlas}"]`)
+    failNextPreview = true
+    await click('[data-de-tab=activation]')
+    await loc('#team .de-warning').first().waitFor()
+    assert.equal(failNextPreview, false)
+    await click('#flowTab')
+    await loc('#flow[data-activation=ok] .lg-ready').waitFor()
+    assert.equal(await loc('[data-setup-resume]:visible').count(), 0)
     // Enquanto o shell confere a ativação, o cartão espera; com ativação pendente, só o aviso vale.
     const activation = state => page.evaluate(value => { document.getElementById('flow').dataset.activation = value }, state)
     const before = await loc('#flow').getAttribute('data-activation')
@@ -600,8 +620,14 @@ try {
     await loc('#lg-preview [data-act=start]:enabled').waitFor()
     assert.match(await loc('#lg-preview').innerText(), /implementação espera a sua aprovação/)
     await shot('simulacao')
+    refuseNextSend = true
     await click('[data-act=start]')
     await loc('.lg-title').waitFor()
+    // Com o envio recusado, a mesma entrega oferece o início de novo.
+    await loc('#platformFeedback').getByText(/O Orca recusou o aviso/).waitFor()
+    assert.equal(sentNotices.length, 0)
+    await shot('inicio-recusado', 410)
+    await click('.lg-actions [data-act=begin]')
     await loc('#platformFeedback').getByText(/O Orca aceitou o aviso\. Aguarde a resposta do Legion\./).waitFor()
     await click('[data-act=wake]')
     await click('#lg-confirm [type=submit]')

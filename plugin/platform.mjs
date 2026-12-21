@@ -200,6 +200,16 @@ const canNotify = state => !['done', 'cancelled'].includes(state)
 const canBegin = job => job.source === 'panel' && job.state === 'queued' &&
   !job.chatId && !job.start && !job.item && !job.runId
 
+// Repeating a start is safe: begin always reuses the same item and Run. Still, wait
+// for a send in flight and for a request that is visible in the chat or can be replayed.
+function canResendStart(row) {
+  if (settledWake.has(row.status)) return true
+  if (['reconciled', 'unproven'].includes(row.status) && row.history === 'reply') return true
+  if (['observed', 'reply', 'ambiguous'].includes(row.history)) return false
+  if (row.requestId) return row.status === 'unproven'
+  return row.finished === true || Date.now() - row.at > 15000
+}
+
 function wakeSummary(row) {
   return { status: row.status, requestId: row.requestId ?? null, history: row.history ?? null }
 }
@@ -756,6 +766,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return true
   })
   handle('notifyLead', (input, signal) => notifyLead(input, signal, false))
+  handle('beginDelivery', (input, signal) => notifyLead(input, signal, false, true))
   async function notifyLead({ domainId, jobId, version, confirmed }, signal, automatic, begin = false) {
     const db = store()
     const job = db.job(domainId, jobId)
@@ -767,12 +778,13 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const {bot, chatId, address} = await ownerContext(db, domain, job, signal)
     const key = begin ? panelStartKey(jobId, version) : wakeKey(jobId, version)
     const message = begin ? panelStartText(job) : noticeText(job)
-    const [record, fresh] = db.atomic(() => {
+    // Only an explicit retry passes the row it replaces. A concurrent change keeps the newer one.
+    const reserve = replaced => db.atomic(() => {
       const live = db.job(domainId, jobId)
       requireState(get(domainId).revision === domain.revision && live.version === version, 'changed')
       if (begin) requireState(canBegin(live) && live.botId === bot.id && live.domainRevision === domain.revision, 'binding')
       const prior = db.flag(key)
-      if (prior) return [prior, false]
+      if (prior && (!replaced || digest(prior) !== digest(replaced))) return [prior, false]
       const row = {
         status: 'unknown', v: 1, chatId, botId: bot.id, at: Date.now(),
         ...(begin ? { intent: 'begin', source: 'panel', domainId, jobId, version, domainRevision: job.domainRevision, message } : {}),
@@ -780,10 +792,19 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       db.setFlag(key, row)
       return [row, true]
     })
+    let [record, fresh] = reserve()
     // Earlier versions only recorded sent/unknown, without any durable request id.
     if (record.v !== 1) return wakeSummary({ status: 'unknown' })
-    requireState(record.chatId === chatId && record.botId === bot.id, 'binding')
     const save = (prior, patch) => storeWake(db, key, prior, patch)
+    if (begin && !fresh && !automatic && record.botId === bot.id) {
+      // A request saved for a Home that no longer exists cannot start the job from the current one.
+      if (record.chatId === chatId) {
+        record = await observeWake(agent, signal, address, message, record, save, true)
+        if (!canResendStart(record)) return wakeSummary(record)
+      }
+      [record, fresh] = reserve(record)
+    }
+    requireState(record.chatId === chatId && record.botId === bot.id, 'binding')
     let row = record
     if (fresh) {
       try {
@@ -792,6 +813,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         if (receipt) row = save(row, { status: 'accepted', requestId: receipt.requestId, receipt })
       } catch (error) {
         if (uuid(error.requestId)) row = save(row, { requestId: error.requestId })
+        else if (begin) row = save(row, { finished: true, ...(error.refused ? { status: 'refused' } : {}) })
       }
     }
     // Keep the action response independent of model latency. Manual follow-up reconciles the receipt.

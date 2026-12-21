@@ -27,11 +27,12 @@ const prompt = `
   LIMIT 1
 `
 
-function localDataDir() {
-  if (process.env.ORCA_USER_DATA_PATH) return process.env.ORCA_USER_DATA_PATH
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Orca')
-  if (process.platform === 'linux') return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Orca')
-  if (process.platform === 'win32' && process.env.APPDATA) return join(process.env.APPDATA, 'Orca')
+// The folder name is lowercase on disk, which matters on case-sensitive systems.
+export function localDataDir({ env = process.env, platform = process.platform, home = homedir() } = {}) {
+  if (env.ORCA_USER_DATA_PATH) return env.ORCA_USER_DATA_PATH
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'orca')
+  if (platform === 'linux') return join(env.XDG_CONFIG_HOME || join(home, '.config'), 'orca')
+  if (platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'orca')
   return ''
 }
 
@@ -44,7 +45,7 @@ function readOnly(file, read) {
   }
 }
 
-export function verifyManualChat(session, chatId, { latest = true, dataDir = localDataDir() } = {}) {
+export function verifyManualChat(session, chatId, { dataDir = localDataDir() } = {}) {
   const workspace = session.places[0]?.worktreeId
   if (!workspace?.startsWith('folder:') || !isAbsolute(dataDir)) throw new Error('binding')
   try {
@@ -53,7 +54,7 @@ export function verifyManualChat(session, chatId, { latest = true, dataDir = loc
       db.exec('BEGIN')
       const first = db.prepare(prompt.replaceAll('%ORDER%', 'ASC')).get(chatId, workspace)
       if (first?.manual !== 1) return null
-      const current = latest ? db.prepare(prompt.replaceAll('%ORDER%', 'DESC')).get(chatId, workspace) : first
+      const current = db.prepare(prompt.replaceAll('%ORDER%', 'DESC')).get(chatId, workspace)
       return current?.manual === 1 ? current.itemId : null
     })
     if (typeof promptId !== 'string' || !promptId || promptId.length > 256) throw new Error('binding')
