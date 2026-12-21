@@ -3,6 +3,39 @@ import { t } from './i18n.mjs'
 
 export { AGENTS }
 export const EFFORTS = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+// Pareceres só são independentes se não compartilharem o modelo de quem escreveu o que avaliam.
+// Erros de modelos da mesma família tendem a coincidir: o verificador repete o ponto cego do autor.
+const independencePairs = [
+  ['qa-engineer', 'developer', 'code'],
+  ['reviewer', 'developer', 'code'],
+  ['product-designer', 'developer', 'interface'],
+  ['reviewer', 'planner', 'plan'],
+]
+
+export function verifierIndependence(profiles = []) {
+  const enabled = new Map(profiles.filter(profile => profile?.enabled).map(profile => [profile.id, profile]))
+  const name = profile => profile.nome || profile.name || profile.id
+  const warnings = []
+  for (const [verifier, author, subject] of independencePairs) {
+    const a = enabled.get(verifier)
+    const b = enabled.get(author)
+    if (!a || !b || !a.agente || a.agente !== b.agente) continue
+    const values = { verifier: name(a), author: name(b), agent: a.agente }
+    warnings.push(subject === 'code'
+      ? t('{verifier} e {author} usam o mesmo provedor ({agent}). Quem verifica o código tende a repetir os erros de quem o produziu.', values)
+      : subject === 'interface'
+        ? t('{verifier} e {author} usam o mesmo provedor ({agent}). Quem verifica a interface tende a repetir os erros de quem a produziu.', values)
+        : t('{verifier} e {author} usam o mesmo provedor ({agent}). Quem verifica o plano tende a repetir os erros de quem o produziu.', values))
+  }
+  const qa = enabled.get('qa-engineer')
+  const reviewer = enabled.get('reviewer')
+  if (qa && reviewer && qa.agente === reviewer.agente && qa.modelo === reviewer.modelo) {
+    warnings.push(t('{qa} e {reviewer} usam o mesmo modelo ({model}). Os dois pareceres deixam de ser opiniões independentes.',
+      { qa: name(qa), reviewer: name(reviewer), model: qa.modelo }))
+  }
+  return warnings
+}
+
 export const LIMITS = Object.freeze({ skills: 40, mcp: 24, tools: 24, paths: 32,
   commands: 32, alternativas: 5, soul: 65536, skillMarkdown: 65536 })
 

@@ -6,7 +6,7 @@ Revise {{projeto}} para {{grupo}} em {{workspace}}. Somente leitura. Não corrij
 
 Siga `skills/legion-reviewer/SKILL.md`. Se solicitado antes da aprovação, revise a arquitetura e pare no parecer preliminar. Na entrega, forme nova avaliação.
 
-1. Confirme especificação, aceite, base e SHA ou patch imutável por repositório. Examine diff, consumidores, testes e documentação ou dispensa. Registre sua análise antes de ler conclusões do Developer e QA.
+1. Confirme especificação, aceite, base e SHA ou patch imutável por repositório. Examine diff, consumidores, testes e documentação ou dispensa. Registre sua análise antes de ler as alegações do Developer. Você não recebe o parecer do QA.
 2. Separe padrões e especificação com `skills/code-review/SKILL.md`. Sem delegação autorizada e disponível, faça ambas as leituras aqui. Arquitetura → `skills/software-design-principles/SKILL.md`. Autorização, dados sensíveis ou fronteira de confiança → `skills/differential-review/SKILL.md`.
 3. Em UI, confronte estados e contratos aprovados, acessibilidade, desempenho e concorrência. Remeta decisões de UX ao Orchestrator. Mantenha o parecer independente do Design Review.
 4. Aplique `skills/verification-before-completion/SKILL.md` em leitura. Distinga evidência própria, recebida e ausente. Mudou base ou alvo? Reavalie o impacto antes de renovar o parecer.

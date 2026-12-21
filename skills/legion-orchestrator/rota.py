@@ -4,7 +4,7 @@ import json
 
 
 def rota(etapa, *, local=False, comportamento=False, integracao=False, critico=False,
-         lacuna=False, ux=False, design_review=False, docs=False, capacidade=3):
+         lacuna=False, ux=False, design_review=False, docs=False, testes=False, capacidade=3):
     if etapa == "consulta" or lacuna:
         passo = "Researcher: esclarecer lacuna" if lacuna else "Orchestrator: responder"
         return {"nivel": 0, "limite": 1, "etapas": [[passo]], "reclassificar": lacuna and etapa != "consulta"}
@@ -39,6 +39,8 @@ def rota(etapa, *, local=False, comportamento=False, integracao=False, critico=F
             if docs and limite >= 3:
                 trabalho.append("Technical Writer: preparar em leitura")
         incluir(*trabalho)
+        if testes:
+            incluir("QA Engineer: automatizar testes")
         incluir("Developer: conferir impacto documental")
         if docs:
             incluir("Technical Writer: documentar após liberação")
@@ -62,5 +64,6 @@ if __name__ == "__main__":
     cli.add_argument("--ux", action="store_true", help="decisão de experiência em aberto")
     cli.add_argument("--design-review", action="store_true", help="parecer visual obrigatório na entrega")
     cli.add_argument("--docs", action="store_true", help="impacto no leitor ou dúvida sobre a dispensa")
+    cli.add_argument("--testes", action="store_true", help="QA automatiza os testes que faltam antes do congelamento")
     cli.add_argument("--capacidade", type=int, choices=(1, 2, 3), default=3, help="máximo de especialistas disponíveis")
     print(json.dumps(rota(**vars(cli.parse_args())), ensure_ascii=False, separators=(",", ":")))

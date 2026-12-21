@@ -2,7 +2,7 @@ import { esc, icon, stamp } from './ui.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
 import { mark, t, tn } from './i18n.mjs'
 
-const outcomes = new Map([['passed',mark('Aprovada')],['failed',mark('Falhou')],['rejected',mark('Rejeitada')],['cancelled',mark('Cancelada')]])
+const outcomes = new Map([['passed',mark('Aprovada')],['failed',mark('Falhou')],['rejected',mark('Rejeitada')],['cancelled',mark('Cancelada')],['waived',mark('Dispensada')]])
 const documentIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7zM14 2v6h5M9 12h6m-6 4h4"/></svg>'
 const revisionCode = rev => `<code title="${esc(rev)}">${esc(rev.slice(0, 12))}</code>`
 
@@ -22,6 +22,15 @@ export function evidenceView(job) {
           <small data-outcome="${esc(result.outcome)}">${esc(outcomes.has(result.outcome) ? t(outcomes.get(result.outcome)) : result.outcome)}</small></div>
         <p>${esc(result.summary)}</p></div>`)
     })
+    // A dispensa é uma decisão humana sobre o último parecer: registre quem venceu o veto e por quê.
+    const waiver = node.result?.waiver
+    if (waiver && node.result.revision) {
+      if (!revisions.has(node.result.revision)) revisions.set(node.result.revision, [])
+      revisions.get(node.result.revision).push(`<div class="lg-verdict">
+        <div class="lg-heading"><b>${esc(stepTitle(node.label))}</b>
+          <small data-outcome="waived">${esc(t('Dispensada pela pessoa responsável'))} · ${stamp(waiver.at)}</small></div>
+        <p>${esc(waiver.note)}</p></div>`)
+    }
   }
   // Artifacts are appended to the job. The original index distinguishes identical reports.
   const entries = job.artifacts.map((item, index) => {

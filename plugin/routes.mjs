@@ -16,6 +16,7 @@ export const conditionFields = {
   designReview: mark('Revisão de design'),
   docs: mark('Impacto documental'),
   gap: mark('Lacuna de evidência'),
+  tests: mark('Automação de testes pelo QA'),
 }
 const conditions = Object.keys(conditionFields)
 const roles = {
@@ -105,6 +106,16 @@ function deliveryNodes(level) {
     )
     afterImplementation.push('planejar-qa', 'ler-docs')
   }
+  // O QA escreve a automação que falta antes do congelamento, em vez de gastar uma rodada de correção.
+  // A escrita fica limitada aos caminhos autorizados no perfil e o Reviewer confere esses testes no diff.
+  nodes.push(
+    node('automatizar-testes', 'task', 'QA Engineer: automatizar testes', 'qa-engineer',
+      level >= 3 ? ['implementar', 'planejar-qa'] : ['implementar'], {
+        when: { ...isDelivery, tests: true }, access: 'write', writes: ['workspace'],
+        inputs: ['mudança', 'critérios de aceite'], outputs: ['testes automatizados'],
+      }),
+  )
+  afterImplementation.push('automatizar-testes')
   nodes.push(
     node('impacto-docs', 'task', 'Developer: conferir impacto documental', 'developer', afterImplementation, {
       when: isDelivery, inputs: ['mudança'], outputs: ['impacto documental'],
@@ -150,6 +161,48 @@ export function defaultRoutes() {
   }))
 }
 
+// Evidências determinísticas que a verificação final de uma rota exige além dos pareceres e da CI.
+export const evidenceKinds = { scanner: 'Scanner executado de novo na revisão final, sem os achados alvo' }
+
+// Manutenção com escopo fechado: plano curto do orquestrador, um Developer, QA de regressão e Reviewer.
+// O aceite é o scanner ou o build rodado de novo, não a opinião de um agente.
+const maintenanceTemplates = [
+  {
+    id: 'dependencias', name: 'Manutenção · dependências',
+    plan: ['Orchestrator: plano curto de atualização', ['lista de dependências', 'relatório do scanner']],
+    work: ['Developer: atualizar dependências e rodar build, testes e scanner', ['mudança', 'testes', 'relatório do scanner']],
+    qa: 'QA Engineer: regressão dos fluxos afetados',
+    review: 'Reviewer: changelog, compatibilidade e supressões',
+  },
+  {
+    id: 'seguranca', name: 'Manutenção · achados de segurança',
+    plan: ['Orchestrator: plano curto de correção', ['achados do scanner', 'relatório do scanner']],
+    work: ['Developer: corrigir achados e rodar o scanner', ['mudança', 'testes', 'relatório do scanner']],
+    qa: 'QA Engineer: regressão e reprodução dos achados',
+    review: 'Reviewer: correção, falsos positivos e supressões',
+  },
+]
+
+export function maintenanceRoutes() {
+  return maintenanceTemplates.map(template => {
+    const nodes = deliveryNodes(1).map(entry => {
+      if (entry.id === 'plano') return { ...entry, label: template.plan[0], inputs: template.plan[1] }
+      if (entry.id === 'implementar') return { ...entry, label: template.work[0], outputs: template.work[1] }
+      if (entry.id === 'aceite') return { ...entry, label: template.qa }
+      if (entry.id === 'revisao') return { ...entry, label: template.review }
+      if (entry.id === 'verificar') return { ...entry, label: 'Orchestrator: conferir scanner, pareceres e CI na revisão final' }
+      return entry
+    })
+    return {
+      id: template.id, name: template.name, level: 2, maxParallel: routeLimits[2],
+      version: 1, history: [], draft: null, evidence: ['scanner'], nodes,
+      corrections: ['aceite', 'revisao', 'revisar-design'].map(from => ({
+        id: 'corrigir-' + from, label: 'Corrigir e renovar pareceres afetados', from, to: 'implementar', maxAttempts: 2,
+      })),
+    }
+  })
+}
+
 function topological(nodes) {
   const remaining = new Map(nodes.map(entry => [entry.id, entry]))
   const completed = new Set()
@@ -185,6 +238,10 @@ function checkShape(route) {
   const cap = routeLimits[route.level]
   if (!Number.isInteger(route.maxParallel) || route.maxParallel < 1 || route.maxParallel > cap) issues.add(t('Limite de paralelismo inválido para o nível da rota.'))
   if (!route.nodes.length || route.nodes.length > 100) issues.add(t('A rota deve ter entre 1 e 100 etapas.'))
+  if (route.evidence !== undefined && (!Array.isArray(route.evidence) || new Set(route.evidence).size !== route.evidence.length ||
+    route.evidence.some(kind => !Object.hasOwn(evidenceKinds, kind)) || (route.evidence.length && route.level === 0))) {
+    issues.add(t('Evidência exigida inválida.'))
+  }
   const entries = new Map()
   for (const entry of route.nodes.slice(0, 100)) {
     if (!object(entry) || typeof entry.id !== 'string' || !identifier.test(entry.id)) {
@@ -342,7 +399,10 @@ function checkPath(route, nodes, facts, issues) {
   }
 }
 
-function checkProfiles(nodes, profiles, issues, requireAvailable) {
+// Escrita condicional, como a automação de testes pelo QA, só exige a permissão quando a demanda a ativa.
+const conditional = entry => conditions.some(key => entry.when?.[key] === true)
+
+function checkProfiles(nodes, profiles, issues, requireAvailable, { deferConditionalWrites = false } = {}) {
   const known = profilesById(profiles)
   for (const entry of nodes) {
     if (!entry.profileId) continue
@@ -354,8 +414,10 @@ function checkProfiles(nodes, profiles, issues, requireAvailable) {
     if (Object.hasOwn(roles, entry.type) && role !== roles[entry.type]) {
       issues.add(t('{name} exige o papel {role}.', { name: labelOf(entry), role: roles[entry.type] }))
     }
-    if (requireAvailable && entry.access === 'write' && profile && profile.permissions?.write !== true) {
-      issues.add(t('O perfil de {name} não permite escrita.', { name: labelOf(entry) }))
+    if (requireAvailable && entry.access === 'write' && profile && profile.permissions?.write !== true &&
+      !(deferConditionalWrites && conditional(entry))) {
+      issues.add(t('O perfil de {name} não permite escrita.', { name: labelOf(entry) }) + ' ' +
+        t('Autorize os caminhos em Equipe → Perfis e acessos.'))
     }
   }
 }
@@ -365,16 +427,16 @@ const summary = (issues, order) => ({ valid: issues.size === 0, issues: [...issu
 export function validateRoute(route, { profiles, allowInactive = false } = {}) {
   const { issues, order } = checkShape(route)
   if (issues.size) return summary(issues, order)
-  checkProfiles(route.nodes, profiles, issues, !allowInactive)
+  checkProfiles(route.nodes, profiles, issues, !allowInactive, { deferConditionalWrites: true })
   // Walk all declarative branches so no combination of input can remove a required gate.
   const phases = route.level === 0 ? ['consulta'] : ['plano', 'entrega']
   for (const stage of phases) {
     for (let limit = 1; limit <= route.maxParallel; limit++) {
-      const masks = route.level === 0 ? 2 : 8
+      const masks = route.level === 0 ? 2 : 16
       for (let mask = 0; mask < masks; mask++) {
         const facts = {
           stage, gap: route.level === 0 && Boolean(mask & 1),
-          ux: Boolean(mask & 1), docs: Boolean(mask & 2), designReview: Boolean(mask & 4),
+          ux: Boolean(mask & 1), docs: Boolean(mask & 2), designReview: Boolean(mask & 4), tests: Boolean(mask & 8),
         }
         checkPath(route, activeNodes(route, facts, limit, order), facts, issues)
       }

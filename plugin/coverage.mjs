@@ -78,7 +78,7 @@ export function assertCoverage(job, step, attempt) {
               n =>
                 n.state === 'done' &&
                 n.result?.repo === repo &&
-                n.result.outcome === 'passed' &&
+                ['passed', 'waived'].includes(n.result.outcome) &&
                 n.result.revision === job.revision
             ),
           'changed'

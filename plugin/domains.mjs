@@ -13,7 +13,7 @@ import {
   isProfileId,
   containsCredential,
 } from './profiles.mjs'
-import { defaultRoutes, validateRoute } from './routes.mjs'
+import { defaultRoutes, maintenanceRoutes, validateRoute } from './routes.mjs'
 import { defaultTeamLimit, routeLimits, validTeamLimit } from './capacity.mjs'
 import { t } from './i18n.mjs'
 
@@ -169,7 +169,7 @@ export async function newDomain(input, bot = null) {
     botName: bot?.name || '',
     ...fields(input),
     settings,
-    routes: defaultRoutes(),
+    routes: [...defaultRoutes(), ...maintenanceRoutes()],
     skillOverrides: {},
     draftProfiles: [],
   }

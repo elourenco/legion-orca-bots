@@ -26,6 +26,11 @@ Em **Equipe → Rotas**, edite dependências, perfis, condições, recursos e ca
 ## Revisão, recuperação e aceite
 
 - Use a mesma revisão imutável para QA, Reviewer e Design quando este for exigido. Uma correção pede nova verificação do impacto na revisão final. Uma mudança de escopo volta para revisão do plano.
+- Os pareceres finais são cegos entre si. QA, Reviewer e Design recebem a revisão, o aceite e os documentos aprovados, mas não o relato do Developer nem o parecer do outro. O Reviewer recebe só a justificativa do congelamento, como a dispensa documental, marcada como alegação a conferir no diff.
+- Qualquer parecer reprovado veta a verificação final. Quem desempata é a pessoa responsável, na etapa bloqueada em **Fluxo**:
+  - **Corrigir** devolve o trabalho ao responsável com os achados integrais da rodada e renova os pareceres afetados, até duas vezes por origem.
+  - **Contestar** reavalia o achado na mesma revisão, sem retrabalho, com o seu argumento. Vale uma vez por parecer e revisão.
+  - **Dispensar achado** aceita o risco com justificativa obrigatória. A dispensa aparece em **Evidências** ao lado do parecer original e libera a verificação final.
 - Pause para bloquear novos despachos. Em erro ou cancelamento, confira a etapa, os recibos e o estado da sessão antes de repetir. Preserve as evidências e os resultados em curso quando a resposta estiver incerta.
 - Confira critérios, documentação ou dispensa, pareceres e checks exigidos antes de aceitar a entrega. O painel mostra evidências e estados registrados. A decisão continua com o responsável.
 - Consulte tempos e consumo por tentativa. Separe tempo de execução, espera por aprovação e retrabalho. Compare somente métricas observadas em condições equivalentes.

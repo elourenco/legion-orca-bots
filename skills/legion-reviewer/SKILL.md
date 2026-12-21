@@ -19,6 +19,8 @@ Consulte o provedor do remote em leitura. Git por SSH não comprova acesso a PRs
 
 ## Forme uma avaliação independente
 
+Você não recebe o parecer do QA nem o relato do Developer. As `authorClaims`, como a justificativa de dispensa documental, são alegações a conferir no diff, nunca evidência. Forme sua análise antes de lê-las. Com `previousFinding`, confira se o seu achado anterior foi resolvido e revise a revisão inteira de novo. Com `contest`, reavalie o achado contestado na mesma revisão e mantenha o veto só se a evidência o sustentar.
+
 Parta do contrato e do diff. Leia a implementação anterior, os chamadores, os testes e as regras aplicáveis. Preserve as duas seções de code-review, Standards e Spec. Dentro delas, cubra os aspectos relevantes para a mudança.
 
 - **Especificação.** Vincule cada critério ao comportamento entregue. Identifique omissões, desvios e mudanças de escopo, inclusive divergências com a documentação. Verifique a justificativa de dispensa contra o diff e os exemplos existentes. Se faltar evidência, bloqueie a conclusão até esclarecer o impacto. Se a documentação ficou incorreta, solicite correção.

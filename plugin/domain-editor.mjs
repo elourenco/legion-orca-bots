@@ -1,4 +1,4 @@
-import { containsCredential, isProfileId } from './profiles.mjs'
+import { containsCredential, isProfileId, verifierIndependence } from './profiles.mjs'
 import { mountProfiles } from './profile-editor.mjs'
 import { mountRoutes } from './route-editor.mjs'
 import { errorMessage, esc, icon, patchView, request } from './ui.mjs'
@@ -433,8 +433,13 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     const panel = panels.get('diagnosis')
     const profiles = current.profiles
     if (!profiles.some(profile => profile.id === diagnosticId)) diagnosticId = profiles[0]?.id
+    const independence = verifierIndependence(profiles)
     panel.innerHTML = '<h2>' + esc(t('Verificar configuração')) + '</h2>' +
       help(t('Confira a prontidão do perfil salvo e o vínculo dos repositórios com o inventário do Orca.')) +
+      '<h3>' + esc(t('Independência dos pareceres')) + '</h3>' + (independence.length
+        ? '<ul class="de-list">' + independence.map(text => '<li class="warning">' + esc(text) + '</li>').join('') + '</ul>' +
+          help(t('Troque o provedor do verificador em Perfis e acessos para que ele não compartilhe o modelo de quem produziu o trabalho.'))
+        : help(t('Desenvolvimento, QA e revisão usam provedores diferentes.'))) +
       field(esc(t('Perfil')), '<select name="de-diagnostic">' + profiles.map(profile =>
         option(profile.id, profile.nome || profile.id, diagnosticId)).join('') + '</select>') +
       field(esc(t('Repositório')), '<select name="de-repo">' + current.repos.map(repo=>option(repo,repo,current.repos[0])).join('')+'</select>') +

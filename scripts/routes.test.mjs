@@ -8,6 +8,9 @@ import { defaultProfiles } from '../plugin/profiles.mjs'
 const { bots } = JSON.parse(await readFile(new URL('../config.json', import.meta.url)))
 const profiles = defaultProfiles(bots)
 const route = level => defaultRoutes()[level]
+// O QA só automatiza testes com escrita autorizada em caminhos de teste.
+const testers = profiles.map(profile => profile.id === 'qa-engineer'
+  ? { ...profile, permissions: { ...profile.permissions, write: true, paths: ['tests'] } } : profile)
 const entry = (definition, id) => definition.nodes.find(node => node.id === id)
 const noMark = definition => {
   const marker = new Set(['start', 'finish'])
@@ -35,14 +38,14 @@ test('simulação reproduz rota.py nas etapas, capacidades e combinações de si
   for (const stage of ['consulta', 'plano', 'entrega']) {
     for (const facts of signal) {
       for (const capacity of [1, 2, 3]) for (const ux of bool) for (const docs of bool) for (const designReview of bool) {
-        combinations.push({ stage, capacity, ux, docs, designReview, ...facts })
+        for (const tests of bool) combinations.push({ stage, capacity, ux, docs, designReview, tests, ...facts })
       }
     }
   }
   const script = `
 import json, runpy, sys
 rota = runpy.run_path(sys.argv[1])["rota"]
-keys = {"capacity": "capacidade", "designReview": "design_review", "behavior": "comportamento", "integration": "integracao", "critical": "critico", "gap": "lacuna"}
+keys = {"capacity": "capacidade", "designReview": "design_review", "tests": "testes", "behavior": "comportamento", "integration": "integracao", "critical": "critico", "gap": "lacuna"}
 fixtures = json.load(sys.stdin)
 print(json.dumps([rota(item.pop("stage"), **{keys.get(k, k): v for k, v in item.items()}) for item in fixtures]))
 `
@@ -52,7 +55,7 @@ print(json.dumps([rota(item.pop("stage"), **{keys.get(k, k): v for k, v in item.
   }))
   for (const [index, facts] of combinations.entries()) {
     const level = classifyRoute(facts)
-    const result = simulate(route(level), { ...facts, profiles })
+    const result = simulate(route(level), { ...facts, profiles: testers })
     const expected = original[index]
     assert.equal(level, expected.nivel)
     assert.equal(result.valid, true, result.issues.join('\n'))
@@ -103,6 +106,23 @@ test('perfil opcional indisponível bloqueia o cenário ativo sem impedir a cons
   const limited = profiles.map(profile => ({ ...profile, permissions: { ...profile.permissions, write: false } }))
   assert.equal(simulate(route(2), { profiles: limited, stage: 'plano' }).valid, true)
   assert.match(simulate(route(2), { profiles: limited }).issues.join(), /não permite escrita/)
+  // A automação de testes só exige escrita do QA quando a demanda a ativa.
+  assert.equal(validateRoute(route(2), { profiles }).valid, true)
+  assert.equal(simulate(route(2), { profiles }).valid, true)
+  assert.match(simulate(route(2), { profiles, tests: true }).issues.join(), /QA Engineer: automatizar testes não permite escrita/)
+})
+
+test('QA automatiza testes depois da implementação e antes do congelamento, sem paralelo com outra escrita', () => {
+  for (const level of [1, 2, 3, 4]) {
+    const result = simulate(route(level), { profiles: testers, tests: true, docs: true })
+    assert.ok(result.valid, result.issues.join())
+    const order = result.waves.flat()
+    const at = id => order.indexOf(id)
+    assert.ok(at('implementar') < at('automatizar-testes'))
+    assert.ok(at('automatizar-testes') < at('impacto-docs'))
+    assert.ok(at('automatizar-testes') < at('fixar-revisao'))
+    assert.deepEqual(result.waves.find(wave => wave.includes('automatizar-testes')), ['automatizar-testes'])
+  }
 })
 
 test('recursos concorrentes são serializados e falha tem retorno limitado fora do DAG', () => {

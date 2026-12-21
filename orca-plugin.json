@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "license": "MIT",
   "description": "Coordene entregas com um Legion por domínio. Configure subagentes, edite rotas e acompanhe decisões, sessões e evidências no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",

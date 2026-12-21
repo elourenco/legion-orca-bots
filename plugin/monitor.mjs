@@ -2,12 +2,26 @@ import { esc, stamp } from './ui.mjs'
 import { executionProjection, labels, metrics } from './observability.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
 
+const adjustableNames = { docs: mark('Documentação'), designReview: mark('Revisão de design'), tests: mark('Automação de testes pelo QA') }
+
+// O ajuste proposto com o plano faz parte do que a pessoa aprova.
+export function routeChangeDetails(change) {
+  if (!change?.changes?.length) return ''
+  return `<div class="lg-route-change"><b>${esc(t('Ajuste de rota proposto'))}</b><ul>${change.changes
+    .map(c => {
+      const name = adjustableNames[c.key] ? t(adjustableNames[c.key]) : c.key
+      return `<li>${esc(c.to ? t('Incluir {name}', { name }) : t('Remover {name}', { name }))}</li>`
+    })
+    .join('')}</ul><p class="lg-pre">${esc(change.reason)}</p></div>`
+}
+
 // The original step summary predates document reviews. Keep the stored decision intact.
 export function decisionDetails(decision) {
+  const route = routeChangeDetails(decision.routeChange)
   if (decision.documentRevision > 1) {
-    return `<p>${esc(t('Consulte a especificação e o plano revisados em Documentos · v{revision}.', { revision: decision.documentRevision }))}</p>`
+    return route + `<p>${esc(t('Consulte a especificação e o plano revisados em Documentos · v{revision}.', { revision: decision.documentRevision }))}</p>`
   }
-  return (decision.plan || []).map(p => `<p class="lg-pre">${esc(p.id)} · ${esc(p.summary)}</p>`).join('')
+  return route + (decision.plan || []).map(p => `<p class="lg-pre">${esc(p.id)} · ${esc(p.summary)}</p>`).join('')
 }
 
 const layout = [

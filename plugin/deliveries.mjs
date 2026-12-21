@@ -31,6 +31,8 @@ const status = state =>
 const stateLabel = state => labels[state] ? t(labels[state]) : state
 const back = label => action('back', '← ' + esc(label), 'link')
 const fmt = val => (val == null ? t('Indisponível') : duration(val))
+// Pareceres da revisão final que a pessoa pode contestar ou dispensar.
+const blindTypes = new Set(['qa', 'review', 'design-review'])
 const controlNames = {
   approve: mark('Aprovar'),
   adjust: mark('Solicitar ajustes'),
@@ -40,6 +42,8 @@ const controlNames = {
   stop: mark('Cancelar etapa'),
   retry: mark('Repetir etapa'),
   reassign: mark('Reatribuir'),
+  contest: mark('Contestar parecer'),
+  waive: mark('Dispensar achado'),
   orient: mark('Orientar especialista'),
   wake: mark('Avisar o Legion'),
 }
@@ -124,7 +128,8 @@ export function createView(d, draft = {}) {
         check('gap', t('Investigar antes de classificar')) +
         check('ux', t('Incluir proposta de UX')) +
         check('designReview', t('Exigir parecer visual')) +
-        check('docs', t('Incluir documentação'))
+        check('docs', t('Incluir documentação')) +
+        check('tests', t('QA automatiza os testes que faltam'))
       }
       <label>${esc(t('Rota'))}<select name="routeId">${option('', t('Automática por risco'))}${d.routes
         .filter(r => r.version > 0)
@@ -136,6 +141,7 @@ export function createView(d, draft = {}) {
       <label>${esc(t('Branch ou revisão de referência'))}<input name="base" maxlength="250"></label>
       <label>${esc(t('Limites da demanda'))}<textarea name="constraints" maxlength="4000"></textarea></label>
       <label>${esc(t('Referências para a equipe'))}<textarea name="evidence" maxlength="4000"></textarea></label>
+      <label>${esc(t('Rótulo de benchmark'))}<input name="experiment" maxlength="80" pattern="[\w .:\-]*" placeholder="${esc(t('Opcional. Agrupa entregas para comparar braços'))}"></label>
     </details>
   </form><div id="lg-preview" aria-live="polite">${previewHint(t('Descreva o pedido para ver a rota e quem vai trabalhar nele.'))}</div>`
 }
@@ -170,6 +176,7 @@ export function previewView(plan, d) {
     ${miniWaves(plan, d)}
     <p class="hint">${names.length ? esc(names.join(', ')) : esc(t('Só o orquestrador'))} · ${esc(t('até {n} ao mesmo tempo', { n: plan.limit }))}${factors ? ' · ' + esc(t('limite por {factors}', { factors })) : ''}</p>
     ${plan.reclassify ? `<p class="warning">${esc(t('Resolva a lacuna antes de planejar a entrega.'))}</p>` : ''}
+    ${(plan.warnings ?? []).map(text => `<p class="warning">${esc(text)}</p>`).join('')}
     ${plan.conflicts.length ? `<p class="hint">${esc(t('Recursos compartilhados exigem execução sequencial.'))}</p>` : ''}
     ${
       d.botId
@@ -530,8 +537,15 @@ function stepDetail(step, job, observed, inline = false) {
     ${['unknown', 'running', 'starting', 'ready'].includes(step.state) && step.profileId ? action('stop', esc(t('Cancelar etapa')), 'link danger', key) : ''}
     ${
       ['failed', 'blocked', 'cancelled'].includes(step.state) && !['done', 'cancelled'].includes(job.state)
-        ? action('retry', esc(t('Repetir')), 'lg-secondary', key) +
+        ? action('retry', esc(step.result?.outcome === 'rejected' ? t('Corrigir') : t('Repetir')), 'lg-secondary', key) +
           (step.type === 'task' && step.access !== 'write' ? action('reassign', esc(t('Reatribuir')), 'link', key) : '')
+        : ''
+    }
+    ${
+      step.state === 'blocked' && step.result?.outcome === 'rejected' && blindTypes.has(step.type) &&
+      job.revision && step.result.revision === job.revision && !['done', 'cancelled'].includes(job.state)
+        ? (step.contest?.revision === job.revision ? '' : action('contest', esc(t('Contestar')), 'link', key)) +
+          action('waive', esc(t('Dispensar achado')), 'link danger', key)
         : ''
     }
     </div></section>`
@@ -946,7 +960,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       approve:
         t('Esta decisão vale somente para o escopo exibido. Publicação e operações externas exigem autorizações próprias.'),
       wake: t('Enviar ao chat individual um aviso com o identificador desta entrega e a versão atual. O aviso não aprova nenhuma ação.'),
-      retry: t('Uma nova tentativa só será liberada se a anterior estiver encerrada.'),
+      retry: t('Uma nova tentativa só será liberada se a anterior estiver encerrada.') + ' ' +
+        t('Em um parecer reprovado, a correção volta ao responsável com os achados da rodada.'),
+      contest: t('O mesmo especialista reavalia o achado na mesma revisão, com o seu argumento. Vale uma contestação por parecer e revisão.'),
+      waive: t('Você aceita o risco deste achado. A justificativa fica registrada nas evidências e libera a verificação final sem retrabalho.'),
     }
     const reviews = type === 'approve' && step?.type === 'approval'
       ? await request('approvalReviews',pending) : null
@@ -987,7 +1004,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
             '</select></label>'
           : ''
       }
-      ${['adjust', 'orient', 'retry', 'reassign'].includes(type) ? `<label>${esc(t('Orientação'))}<textarea maxlength="2000" name="note" rows="4" ${['adjust', 'orient'].includes(type) ? 'required' : ''}></textarea></label>` : ''}
+      ${['adjust', 'orient', 'retry', 'reassign', 'contest', 'waive'].includes(type) ? `<label>${esc(type === 'contest' ? t('Argumento') : type === 'waive' ? t('Justificativa') : t('Orientação'))}<textarea maxlength="2000" name="note" rows="4" ${['adjust', 'orient', 'contest', 'waive'].includes(type) ? 'required' : ''}></textarea></label>` : ''}
       <div class="lg-actions">${action('dismiss', esc(t('Voltar')), 'lg-secondary')}
       <button class="lg-accent" type="submit">${esc(type === 'wake' ? t('Enviar aviso') : t('Confirmar'))}</button></div></form>`
     dialog.showModal()

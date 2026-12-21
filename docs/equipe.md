@@ -24,6 +24,8 @@ Cada domínio admite um orquestrador vinculado a um cadastro individual do Orca.
 | QA Engineer | Verifica os critérios de aceite na revisão congelada. |
 | Reviewer | Revisa riscos e regressões de forma independente na mesma revisão. |
 
+Os pareceres só são independentes quando o verificador não usa o modelo de quem produziu o trabalho. Por padrão, o Developer usa Codex, o QA usa Gemini e o Reviewer e o Product Designer usam Claude. **Equipe → Diagnóstico → Independência dos pareceres** e a prévia de cada entrega avisam quando QA, Reviewer ou Product Designer compartilham o provedor do Developer, quando o Reviewer compartilha o do Planner ou quando QA e Reviewer usam o mesmo modelo.
+
 As [referências de configuração](../config.json) incluem sugestões de modelo e esforço, que dependem do ambiente e da conta. Em **Perfis e acessos**, ajuste instruções, modelos, skills, ferramentas e permissões. Crie um perfil do zero, por modelo ou por cópia. A cópia começa desativada e sem concessões. [Editor, histórico e Biblioteca](perfis.md)
 
 ## Excluir uma equipe
