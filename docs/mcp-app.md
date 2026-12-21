@@ -7,11 +7,11 @@ O cartão mostra as etapas da execução, plano, decisões, evidências, diagnó
 No painel do domínio, copie o comando de integração para o Orchestrator. Confira o bot e o caminho absoluto da instalação ativa antes de executar. Esta configuração fica no bot selecionado. O usuário decide quando executá-la.
 
 ```sh
-orca bot tools add 'node "/caminho absoluto/plugin/chat.mjs" --stdio --bot UUID_DO_BOT' --name legion --bot UUID_DO_BOT --json
+orca bot tools add 'node "/caminho absoluto/.orca/legion/coordinator.mjs" --stdio --bot UUID_DO_BOT' --name legion --bot UUID_DO_BOT --json
 orca bot tools --bot 'Nome exato do Orchestrator' --json
 ```
 
-Conferir o cadastro confirma a configuração. Em uma conversa compatível, peça ao Orchestrator para exibir uma execução do chat e verifique se o Orca apresenta o cartão. Se o cliente oferecer apenas texto, o Orchestrator devolve o resumo e indica **Fluxo** para consultar detalhes. Se o arquivo mudar de caminho após uma atualização, revise o cadastro. Para retirar a ferramenta daquele bot, use `orca bot tools rm legion --bot 'Nome exato do Orchestrator' --json`.
+Conferir o cadastro confirma a configuração. Em uma conversa compatível, peça ao Orchestrator para exibir uma execução do chat e verifique se o Orca apresenta o cartão. Se o cliente oferecer apenas texto, o Orchestrator devolve o resumo e indica **Fluxo** para consultar detalhes. O worker atualiza o coordenador no caminho fixo a cada inicialização. Se o cadastro antigo aponta para uma pasta de versão, migre para o comando da aba Ativação. Para retirar a ferramenta daquele bot, use `orca bot tools rm legion --bot 'Nome exato do Orchestrator' --json`.
 
 ## Documentos publicados
 

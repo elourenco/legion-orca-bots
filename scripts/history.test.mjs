@@ -103,3 +103,38 @@ test('decisão e bloqueio trazem a frase e a ação do cartão; outras equipes o
   assert.match(html, /data-key="slot-free-0"/)
   assert.match(html, /2 de 3 em uso<\/small>/)
 })
+
+test('histórico identifica origem, projeto e duração sem inventar tags para registros antigos', () => {
+  const data = { items: [
+    row('chat', 'done', { source: 'chat', repos: ['app<demo>', 'api'], item: 52 }),
+    row('form', 'cancelled', { source: 'panel', repos: ['admin'] }),
+    row('old', 'done'),
+  ], totals, done: 2, next: null }
+  const html = queueView(data, 'closed')
+  assert.match(html, /app&lt;demo&gt;, api/)
+  assert.match(html, /\+1<\/span>/)
+  assert.match(html, /#52/)
+  assert.match(html, /Conversa/)
+  assert.match(html, /Painel/)
+  assert.equal(html.match(/class="lg-delivery-origin"/g).length, 2)
+  assert.equal(html.match(/class="lg-history-duration"/g).length, 3)
+  assert.equal(html.match(/class="lg-delivery-route"/g).length, 3)
+})
+
+test('Agora compartilha as tags do Histórico e mantém o progresso e a ação da entrega', () => {
+  const items = [row('active', 'running', { source: 'chat', item: 72, repos: ['api<main>', 'web'] }),
+    row('gate', 'decision', { source: 'panel', decisions: ['Conferir plano'] }),
+    row('old', 'queued')]
+  const html = queueView({ items, totals, done: 0 }, 'all')
+  assert.match(html, /lg-delivery-id">#72</)
+  assert.match(html, /api&lt;main&gt;, web/)
+  assert.match(html, /\+1<\/span>/)
+  assert.equal(html.match(/class="lg-delivery-route"/g).length, 3)
+  assert.equal(html.match(/class="lg-delivery-origin"/g).length, 2)
+  assert.match(html, /Conversa/)
+  assert.match(html, /Painel/)
+  assert.match(html, /aria-valuenow="1"/)
+  assert.match(html, />1\/3<\/span>/)
+  assert.match(html, /data-value="gate">Revisar/)
+  assert.doesNotMatch(html, /lg-history-duration/)
+})

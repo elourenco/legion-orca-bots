@@ -14,7 +14,15 @@ export const launcherPath = () => join(homedir(), '.orca', 'legion', 'coordinato
 export function launcherSource(target) {
   return '// Gerado pelo Legion. O worker regrava este arquivo ao iniciar para seguir a instalação ativa.\n' +
     'import { main } from ' + JSON.stringify(pathToFileURL(target).href) + '\n' +
-    'await main()\n'
+    `if (process.argv[2] === '--stdio') {
+  if (process.argv.length !== 5 || process.argv[3] !== '--bot' || !/^[a-f0-9-]{36}$/i.test(process.argv[4])) {
+    process.exitCode = 1
+  } else {
+    const { serveStdio } = await import(${JSON.stringify(pathToFileURL(join(dirname(target), 'chat.mjs')).href)})
+    await serveStdio(process.stdin, process.stdout, process.argv[4])
+  }
+} else await main()
+`
 }
 
 export async function refreshLauncher(base = root) {

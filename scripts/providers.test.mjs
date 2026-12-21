@@ -32,13 +32,31 @@ test('rejeita caminhos privados e leva rede e comandos do perfil para o briefing
   assert.match(diagnosis.issues.join(' '), /privados/)
   await assert.rejects(prepareWorker({ profile: blocked, workspace, env: { PATH: '' }, task: 'synthetic', runId: 'run_test' }),
     error => error.diagnosis?.ready === false)
-  const open = { ...basicProfile, herdar_mcp: true, permissions: { paths: ['docs'], write: true, commands: ['npm test'], network: true } }
+  const open = { ...basicProfile, permissions: { paths: ['docs'], write: true, commands: ['npm test'], network: true } }
   const plan = await prepareWorker({ profile: open, workspace, task: 'synthetic', runId: 'run_test' })
   t.after(plan.cleanup)
   const spec = await readFile(plan.specFile, 'utf8')
   assert.match(spec, /alterar arquivos somente em: docs/)
   assert.match(spec, /Comandos que você pode rodar: npm test/)
   assert.match(spec, /pode acessar a rede/)
+})
+
+test('preserva MCPs selecionados sem anunciá-los como ferramentas do worker nativo', async t => {
+  const workspace = await fixture(t)
+  const profile = { ...basicProfile, mcp: ['Fixture Local'], github_leitura: true }
+  const diagnosis = await diagnoseProfile(profile, { workspace })
+  assert.equal(diagnosis.ready, true)
+  assert.match(diagnosis.warnings.join(' '), /worker nativo do Orca não recebe/)
+  const launch = await prepareWorker({ profile, workspace, task: 'synthetic', runId: 'run_test' })
+  t.after(launch.cleanup)
+  const spec = await readFile(launch.specFile, 'utf8')
+  assert.match(spec, /Não use MCPs externos ou herdados/)
+  assert.match(spec, /Não acesse a internet\./)
+  assert.doesNotMatch(spec, /Fixture Local|exceto pelos MCPs/)
+  assert.deepEqual(profile.mcp, ['Fixture Local'])
+  const inherited = { ...profile, herdar_mcp: true }
+  await assert.rejects(prepareWorker({ profile: inherited, workspace, task: 'synthetic', runId: 'run_test' }),
+    error => error.diagnosis?.issues.some(issue => /Desative a herança/.test(issue)))
 })
 
 test('filtro de leitura retém links, escopo externo e material com formato de credencial', async t => {

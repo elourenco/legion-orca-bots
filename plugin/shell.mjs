@@ -202,12 +202,14 @@ export function shell({ view, preferences, legacy }) {
     if (!d?.botId) return setupNotice()
     if (verified.get(d.id) === d.revision) activation.set(d.id, { revision: d.revision, state: 'ok' })
     if (activation.get(d.id)?.revision === d.revision) return setupNotice()
-    activation.set(d.id, { revision: d.revision, state: 'checking' })
+    const check = { revision: d.revision, state: 'checking' }
+    activation.set(d.id, check)
     setupNotice()
     void request('bootstrapPreview', { domainId: d.id, revision: d.revision }).then(preview => {
-      activation.set(d.id, { revision: d.revision, state: preview?.verified ? 'ok' : 'pending' })
+      if (activation.get(d.id) !== check) return
+      check.state = preview?.verified ? 'ok' : 'pending'
       if (preview?.verified) verified.set(d.id, d.revision)
-    }, () => activation.set(d.id, { revision: d.revision, state: 'unknown' })).finally(() => {
+    }, () => { check.state = 'unknown' }).finally(() => {
       if (domain?.id === d.id) setupNotice()
     })
   }
@@ -350,7 +352,15 @@ export function shell({ view, preferences, legacy }) {
         skipped,
         domains: overview.domains,
         getHostLimit: () => overview.hostLimit,
-        onVerified: (id, revision) => { verified.set(id, revision); configure() },
+        // Só uma prévia concluída muda o aviso do Fluxo. Falhas e conferências em curso o mantêm.
+        onVerified: (id, revision, checked = false) => {
+          verified.set(id, revision)
+          if (checked && domain?.id === id) {
+            activation.set(id, { revision: domain.revision, state: revision === domain.revision ? 'ok' : 'pending' })
+            setupNotice()
+          }
+          configure()
+        },
         onProjects: () => projects(),
         onChange: changed,
         onDeleted: removed,
@@ -388,6 +398,13 @@ export function shell({ view, preferences, legacy }) {
       else team?.update({ bots, domains: overview.domains })
     } else if (flow) {
       overview = data
+      // A ativação offline atualiza os arquivos do bot sem mudar a revisão da equipe.
+      // Confira de novo no clique manual, sem executar o instalador a cada sincronização.
+      if (domain?.botId && activation.get(domain.id)?.state !== 'checking') {
+        verified.delete(domain.id)
+        activation.delete(domain.id)
+        checkActivation(domain)
+      }
       await flow.refresh()
     } else updateOverview(data)
   }

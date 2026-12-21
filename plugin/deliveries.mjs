@@ -203,6 +203,7 @@ export function readyView(d, { waiting = false } = {}) {
     <p class="hint">${esc(t('Escreva no Home Chat como falaria com a equipe. O {name} registra a demanda, chama os especialistas e a entrega abre aqui sozinha.', { name }))}</p>
     <div class="lg-actions">${action('ask', icon('message') + esc(t('Abrir chat do {name}', { name })), 'lg-accent')}</div>
     ${waiting ? `<p class="lg-guide-live" role="status"><i></i>${esc(t('Assim que o {name} registrar o pedido, a entrega abre aqui.', { name }))}</p>` : ''}
+    <p class="hint">${esc(t('Comandos'))} · <code>Ajuda Legion</code></p>
     <h3>${esc(t('Comece a mensagem com'))}</h3>
     <div class="lg-guide-says">${stageCopy.map(([key, label, help], i) => `<button type="button" data-act="copy" data-value="${key}"
       style="--i:${i}" title="${esc(t('Copiar para colar no chat'))}"><b>${esc(t(label))}</b><small>${esc(t(help))}</small>
@@ -298,20 +299,22 @@ function deliveryCard(row, { profiles = [], full = false } = {}) {
     if (waiting.length) now += ` · ${esc(roles(waiting))} ${esc(t('aguarda sessão'))}`
   } else if (waiting.length || (row.state === 'queued' && full)) now = esc(t('Aguarda sessão livre'))
   else if (row.state === 'queued') now = esc(t('Aguarda o início pelo Legion'))
-  else now = esc(row.route)
+  else now = esc(stateLabel(row.state))
   const done = row.progress?.completed ?? row.steps.filter(s => s.state === 'done').length
   const count = row.progress?.applicable ?? row.steps.length
   return `<article class="lg-card" data-key="row-${esc(row.id)}" data-state="${esc(row.state)}">
     <button type="button" class="lg-card-head" data-act="open" data-value="${esc(row.id)}">
-      <span class="lg-heading">${status(row.state)}<time>${row.item != null ? '#' + row.item + ' · ' : ''}${stamp(row.updatedAt)}</time></span>
-      <b>${esc(row.title)}</b><small>${esc(row.route)}</small>
+      ${deliveryHeader(row)}
     </button>
     ${columns.length ? `<div class="lg-waves" role="img" aria-label="${esc(sequence(columns.map(group =>
       list(group.map(step => who(step) + ' ' + t(chipNames[states.get(step.id)]))))))}">${chips}</div>` : ''}
     <p class="lg-card-now">${now}</p>
     ${cta ? `<div class="lg-card-cta">${cta}</div>` : ''}
-    <div class="lg-card-bar" role="progressbar" aria-label="${esc(t('{done} de {total} etapas', { done, total: count }))}" aria-valuemin="0" aria-valuemax="${count || 1}" aria-valuenow="${done}">
-      <i style="width:${count ? Math.round(done / count * 100) : 0}%"></i></div>
+    <div class="lg-card-progress">
+      <div class="lg-card-bar" role="progressbar" aria-label="${esc(t('{done} de {total} etapas', { done, total: count }))}" aria-valuemin="0" aria-valuemax="${count || 1}" aria-valuenow="${done}">
+        <i style="width:${count ? Math.round(done / count * 100) : 0}%"></i></div>
+      <span aria-hidden="true">${done}/${count}</span>
+    </div>
   </article>`
 }
 
@@ -382,11 +385,33 @@ function sessionsView(data, profiles, full) {
     <div class="lg-slots">${slots.join('')}</div></section>`
 }
 
+const deliveryIcons = {
+  done: 'check', cancelled: 'cross', running: 'pulse', starting: 'pulse',
+  blocked: 'alert', unknown: 'alert', decision: 'message', paused: 'pause',
+}
+
+function deliveryHeader(row, closed = false) {
+  const took = closed && row.createdAt && row.updatedAt >= row.createdAt ? duration(row.updatedAt - row.createdAt) : ''
+  const repos = row.repos ?? []
+  const origin = row.source === 'chat' ? ['message', t('Conversa')] : row.source === 'panel' ? ['panel', t('Painel')] : null
+  return `<span class="lg-delivery-meta">
+      <span class="lg-status" data-status="${esc(row.state)}">${icon(deliveryIcons[row.state] ?? 'clock')}${esc(stateLabel(row.state))}</span>
+      ${row.item != null ? `<span class="lg-delivery-id">#${esc(row.item)}</span>` : ''}
+      ${took ? `<span class="lg-history-duration" title="${esc(t('durou {time}', { time: took }))}">${icon('clock')}${esc(took)}</span>` : ''}
+      <time>${closed ? time(row.updatedAt) : stamp(row.updatedAt)}</time>${icon('next')}
+    </span>
+    <b>${esc(row.title)}</b>
+    <span class="lg-delivery-meta">
+      ${row.route ? `<span class="lg-delivery-route">${esc(row.route)}</span>` : ''}
+      ${repos.length ? `<span class="lg-delivery-repo" title="${esc(repos.join(', '))}">${icon('folder')}<span>${esc(repos[0])}</span>${repos.length > 1 ? ' +' + (repos.length - 1) : ''}</span>` : ''}
+      ${origin ? `<span class="lg-delivery-origin">${icon(origin[0])}${esc(origin[1])}</span>` : ''}
+    </span>`
+}
+
 function historyRow(row) {
-  const took = row.createdAt && row.updatedAt >= row.createdAt ? duration(row.updatedAt - row.createdAt) : ''
-  return `<button class="lg-delivery lg-history-row" data-act="open" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}">
-    <span class="lg-heading">${status(row.state)}<time>${row.item != null ? '#' + row.item + ' · ' : ''}${time(row.updatedAt)}</time></span>
-    <b>${esc(row.title)}</b><small>${esc([row.route, took && t('durou {time}', { time: took })].filter(Boolean).join(' · '))}</small></button>`
+  return `<button type="button" class="lg-delivery lg-history-row" data-act="open" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}">
+    ${deliveryHeader(row, true)}
+  </button>`
 }
 
 function dayLabel(at, now = Date.now()) {
@@ -397,13 +422,15 @@ function dayLabel(at, now = Date.now()) {
   return new Date(at).toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' })
 }
 
-const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="group" aria-label="${esc(label)}">${entries
+const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="group" aria-label="${esc(label)}">
+  <span title="${esc(label)}">${icon(act === 'period' ? 'calendar' : 'sliders')}</span>${entries
   .map(([key, text]) => action(act, esc(t(text)), '', `data-value="${key}" aria-pressed="${current === key}"`)).join('')}</div>`
 
 export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
   const history = filter === 'closed'
   const visible = data.items.filter(row => matches(row, query))
-  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${action(linked ? 'ask' : 'create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
+  const chat = linked && (!ready || history || query) ? action('ask', icon('message') + ' Home Chat', 'lg-secondary', 'title="Home Chat"') : ''
+  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${chat}${action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
   if (ready && linked && !history && !query && !data.items.length) return heading + ready +
     `<p class="hint lg-ready-wait" role="status">${esc(t('Conferindo o orquestrador…'))}</p>` +
     `<p class="hint lg-ready-later">${esc(t('Depois de ativar o orquestrador, o primeiro pedido começa por aqui.'))}</p>`
@@ -422,7 +449,7 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
       if (!days.has(label)) days.set(label, [])
       days.get(label).push(row)
     }
-    body = [...days].map(([label, rows]) => `<section class="lg-group" data-key="day-${esc(label)}">
+    body = [...days].map(([label, rows]) => `<section class="lg-group lg-history-day" data-key="day-${esc(label)}">
       <h2>${esc(label)} <output>${rows.length}</output></h2>${rows.map(historyRow).join('')}</section>`).join('')
   } else {
     const placed = new Set()
@@ -442,15 +469,18 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
   return `${heading}
     ${history || query ? '' : ready}
     ${modes}
-    ${history ? chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, t('Período')) +
-      chips('result', Object.entries(results), result, t('Resultado')) : `<div class="lg-totals">${[
+    ${history ? `<div class="lg-history-filters">
+      <div class="lg-delivery-search">${icon('search')}${search}</div>
+      ${chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, t('Período'))}
+      ${chips('result', Object.entries(results), result, t('Resultado'))}
+    </div>` : `<div class="lg-totals">${[
       ['decisions', t('Decisões'), 'attention'],
       ['running', t('Em execução'), 'running'],
       ['blocked', t('Bloqueios'), 'attention'],
     ].map(([key, label, group]) => action('jump', `<strong>${totals[key]}</strong><span>${esc(label)}</span>`, '',
-      `data-value="${group}" data-total="${key}" data-hot="${totals[key] > 0}"${totals[key] ? '' : ' disabled'}`)).join('')}</div>
+      `data-value="${group}" data-total="${key}" data-key="total-${key}" data-hot="${totals[key] > 0}"${totals[key] ? '' : ' disabled'}`)).join('')}</div>
 `}
-    ${search}
+    ${!history && search ? `<div class="lg-delivery-search">${icon('search')}${search}</div>` : ''}
     <div class="lg-queue">${
       body ||
       `<div class="lg-empty">
@@ -462,7 +492,11 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
     <footer>${esc(tn(data.done, '{n} concluída nas últimas 24 h', '{n} concluídas nas últimas 24 h'))} <small>${time(Date.now())}</small></footer>`
 }
 
-function detailHeader(job, view) {
+// Só a entrega do painel ainda sem item nem Run aceita um novo pedido de início.
+const canBegin = (job, d) => job.source === 'panel' && job.state === 'queued' && job.domainRevision === d.revision &&
+  !job.item && !job.start && !job.runId
+
+function detailHeader(job, view, d) {
   const active = !['cancelled', 'done', 'cancelling'].includes(job.state)
   const intake = intakeLabels.get(job.intake?.kind)
   const gaps = job.intake?.gaps ?? []
@@ -479,6 +513,7 @@ function detailHeader(job, view) {
       <ul class="lg-waves">${gaps.map(gap => `<li class="lg-pre">${esc(gap)}</li>`).join('')}</ul>
     </section>` : ''}
     <div class="lg-actions">
+      ${canBegin(job, d) ? action('begin', esc(t('Enviar ao chat do bot')), 'lg-accent') : ''}
       ${active ? action(job.state === 'paused' ? 'resume' : 'pause', esc(job.state === 'paused' ? t('Retomar') : t('Pausar')), 'lg-secondary') : ''}
       ${active ? action('cancel', esc(t('Cancelar')), 'link danger') : ''}
       ${!['cancelled', 'done'].includes(job.state) ? action('wake', esc(t('Avisar o Legion')), 'link') : ''}
@@ -593,6 +628,7 @@ function summaryView(job, selected) {
 export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, automatic, initialView, restored, onSync, onInvalidated }) {
   const domainId = d.id
   const memoryKey = 'delivery-' + domainId
+  let followAfter = Date.now()
   // Some quando a equipe recebe o primeiro pedido; vale para as próximas aberturas.
   const usedKey = 'team-used-' + domainId
   let fresh = false,
@@ -644,6 +680,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     feedback(prefix + (noticeStatus.has(status) ? t(noticeStatus.get(status)) : t('Confira a conversa. A resposta ao aviso ainda não foi comprovada.')),
       warningNotice.has(status))
   }
+  function startFeedback(status, prefix = '') {
+    if (status && status !== 'unknown') noticeFeedback(status, prefix)
+    else feedback(t('A entrega está salva. Não foi possível confirmar o aviso. Confira a conversa antes de tentar novamente.'), true)
+  }
   let ticker, publication, pubElement
   function gateView() {
     if (!job || job.state !== 'decision') return ''
@@ -692,7 +732,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         content.innerHTML = createView(d, draft)
         if (draft.title) runPreview()
       } else if (latestList) {
-        const guide = d.botId && (awaiting || !latestList.items.length) ? readyView(d, { waiting: Boolean(awaiting) }) : ''
+        const guide = d.botId && (awaiting || (fresh && !latestList.items.length)) ? readyView(d, { waiting: Boolean(awaiting) }) : ''
         const html = queueView(latestList, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
         animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
@@ -709,7 +749,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
       evidence: () => evidenceView(job),
     }
-    const html = detailHeader(job, view) + gateView() + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
+    const html = detailHeader(job, view, d) + gateView() + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
     const restoreFeed = (view === 'activity' || view === 'evidence') && captureFeed(content)
     patchView(content, html)
     if (view === 'publication') {
@@ -755,7 +795,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
   }
   const canRead = quiet => !disposed && (!quiet || (
-    !busy && !dialog.open && !creating && automatic() && (job || (!latestList?.paged && filter !== 'closed'))
+    !busy && !dialog.open && !creating && automatic() && (job || !latestList?.paged)
   ))
 
   function flushDeferred() {
@@ -781,8 +821,23 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const task = (async () => {
       if (previous) await previous.task.catch(() => {})
       if (obsolete()) return
-      const data = await request(id ? 'delivery' : 'deliveries', params, signal)
+      let data = await request(id ? 'delivery' : 'deliveries', params, signal)
       if (obsolete()) return
+      // Uma consulta pode terminar entre duas leituras e já ter saído da fila.
+      // Preserve a entrega ativa, o histórico, a busca e os formulários em edição.
+      const next = data.latestIntake
+      if (next?.at > followAfter) {
+        if (quiet && next.id !== id && !query && filter === 'all' &&
+            (!job || (view === 'monitor' && ['done', 'cancelled'].includes(job.state)))) {
+          const incoming = await request('delivery', { domainId, jobId: next.id }, signal)
+          if (obsolete()) return
+          id = next.id
+          data = incoming
+          selected = card = ''
+          view = 'monitor'
+        }
+        followAfter = next.at
+      }
       onSync?.()
       if (id) {
         if (job?.id === id && job.version >= data.version) return
@@ -830,16 +885,20 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   // Abre o Home Chat do orquestrador (o intake só aceita pedidos de lá) e espera,
   // na lista, a entrega que a conversa registrar.
   async function openChat() {
-    awaiting = { ids: new Set(latestList?.items.map(row => row.id) ?? []) }
+    awaiting = null
     creating = false
-    if (job || filter === 'closed' || query) {
+    if (job || filter === 'closed' || query || latestList?.paged) {
       filter = 'all'
       query = ''
       await load()
-    } else draw()
+    }
+    awaiting = { ids: new Set(latestList?.items.map(row => row.id) ?? []) }
+    draw()
     try {
       await request('openLeadChat', { domainId })
     } catch {
+      awaiting = null
+      draw()
       feedback(t('Não foi possível abrir o chat. No Orca, abra o Home Chat do {name}.', { name: d.botName || t('orquestrador') }), true)
     }
   }
@@ -861,6 +920,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     setTimeout(() => delete button.dataset.copied, 1600)
   }
   function showCreate(prefill = {}) {
+    awaiting = null
     generation++
     reading?.controller.abort()
     clearTimeout(previewTimer)
@@ -870,7 +930,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     draft = prefill
     creating = true
     draw()
-    if (prefill.title) $('#lg-create [name=title]')?.focus({ preventScroll: true })
+    $('#lg-create [name=title]')?.focus({ preventScroll: true })
   }
   // A prévia acompanha o formulário. Enviar só usa uma prévia do formulário atual.
   function stalePreview() {
@@ -912,7 +972,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   async function navigate(intent) {
     dialog.close()
     card = ''
-    if (intent === 'new') return d.botId ? openChat() : showCreate()
+    if (intent === 'new') return showCreate()
     filter = 'all'
     selected = ''
     view = 'monitor'
@@ -1138,25 +1198,24 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         view = 'monitor'
         await load()
       } else if (act === 'create') {
-        awaiting = null
         showCreate()
       } else if (act === 'ask') await openChat()
       else if (act === 'copy') await copyPhrase(button, value)
       else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {
-        const result = await request('start', { domainId, revision: d.revision, demand: proposal, requestId })
+        const result = await request('start', {
+          domainId, revision: d.revision, demand: proposal, requestId,
+          ...(act === 'start' ? { intent: 'begin' } : {}),
+        })
         view = 'monitor'
         await load(result.id)
-        if (act === 'start') {
-          try {
-            await notifyLead({ domainId, jobId: result.id, version: result.version, confirmed: true }, t('Solicitação salva.') + ' ')
-          } catch {
-            feedback(
-              t('A entrega está salva. Não foi possível confirmar o aviso. Confira a conversa antes de tentar novamente.'),
-              true
-            )
-          }
-        } else feedback(t('Solicitação na fila. Use “Avisar o Legion” para chamar o orquestrador.'))
+        if (act === 'start') startFeedback(result.notice, t('Solicitação salva.') + ' ')
+        else feedback(t('Solicitação na fila. Use “Avisar o Legion” para chamar o orquestrador.'))
+      } else if (act === 'begin') {
+        const scope = refreshScope()
+        const { status } = await request('beginDelivery', { ...scope, confirmed: true })
+        await load(scope.jobId)
+        startFeedback(status)
       } else if (act === 'filter') {
         filter = value
         query = ''

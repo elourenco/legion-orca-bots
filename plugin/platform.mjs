@@ -1,3 +1,4 @@
+import { boundSideChat } from './bound-chat.mjs'
 import { registerDocuments } from './document-navigation.mjs'
 import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
@@ -6,7 +7,7 @@ import { readLocal, root, selectionInventory } from './orca.mjs'
 import { home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
-import { EFFORTS, containsCredential, contextualProfile, defaultProfiles, validateProfiles } from './profiles.mjs'
+import { EFFORTS, containsCredential, contextualProfile, defaultProfiles, profileMcpNotice, validateProfiles } from './profiles.mjs'
 import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
 import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
@@ -22,8 +23,8 @@ const owner = (domain, revision) => {
   requireState(domain.revision === revision, 'conflict')
   return domain
 }
-const jobCommand = job =>
-  'node ' + quote(launcherPath()) + ' ' + job.domainId + ' ' + job.id + ' show'
+const jobCommand = (job, operation = 'show') =>
+  'node ' + quote(launcherPath()) + ' ' + job.domainId + ' ' + job.id + ' ' + operation
 const uuid = value => typeof value === 'string' &&
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const receiptHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
@@ -110,6 +111,10 @@ function noticeText(job) {
   return `Reaviso do painel Legion. Consulte o registro ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Siga a seção de reaviso da skill subagentes. Este aviso não autoriza operações.`
 }
 
+function panelStartText(job) {
+  return `Início solicitado pelo painel Legion. Abra a entrega ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Execute agora neste Home Chat, sem stdin:\n\n${jobCommand(job, 'begin')}\n\nContinue a demanda registrada até responder, apresentar o plano ou chegar à próxima aprovação exigida. Reutilize a entrega existente e siga o fluxo da skill subagentes.`
+}
+
 function wakeHistory(history, chatId, message) {
   if (history?.kind !== 'chat' || history.source !== 'chat' || chatKey(history.orcaSessionId) !== chatId ||
       !Array.isArray(history.entries) || history.entries.length > 32) return 'unverified'
@@ -190,7 +195,20 @@ async function observeWake(call, signal, address, message, row, save, replay) {
 }
 
 const wakeKey = (jobId, version) => 'wake:' + jobId + ':' + version
+const panelStartKey = (jobId, version) => 'panel-start:' + jobId + ':' + version
 const canNotify = state => !['done', 'cancelled'].includes(state)
+const canBegin = job => job.source === 'panel' && job.state === 'queued' &&
+  !job.chatId && !job.start && !job.item && !job.runId
+
+// Repeating a start is safe: begin always reuses the same item and Run. Still, wait
+// for a send in flight and for a request that is visible in the chat or can be replayed.
+function canResendStart(row) {
+  if (settledWake.has(row.status)) return true
+  if (['reconciled', 'unproven'].includes(row.status) && row.history === 'reply') return true
+  if (['observed', 'reply', 'ambiguous'].includes(row.history)) return false
+  if (row.requestId) return row.status === 'unproven'
+  return row.finished === true || Date.now() - row.at > 15000
+}
 
 function wakeSummary(row) {
   return { status: row.status, requestId: row.requestId ?? null, history: row.history ?? null }
@@ -377,7 +395,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }
     const command = domain.botId && /^[a-f0-9-]{36}$/i.test(domain.botId)
       ? 'orca bot tools add ' +
-        quote('node ' + JSON.stringify(join(root, 'plugin', 'chat.mjs')) + ' --stdio --bot ' + domain.botId) +
+        quote('node ' + JSON.stringify(launcherPath()) + ' --stdio --bot ' + domain.botId) +
         ' --name legion --bot ' +
         quote(domain.botId) +
         ' --json'
@@ -389,7 +407,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       models,
       versions,
       command,
-      integrations: (mcp?.servers || []).map(server => ({ name: server.name, status: 'available' })),
+      integrations: (mcp?.servers || []).map(server => ({ name: server.name, status: 'cataloged' })),
       // Agentes que o Orca sabe iniciar neste computador, para o seletor de agente.
       agents: (Array.isArray(installed?.agents) ? installed.agents : [])
         .map(row => row?.id).filter(isAgentId).slice(0, 64),
@@ -444,6 +462,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       return {
         ready: false,
         issues,
+        warnings: profile.mcp.length ? [profileMcpNotice(profile)] : [],
         message: t('Cadastro local localizado. Verifique login, modelo e acesso no chat do Legion.'),
       }
     }
@@ -525,18 +544,27 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
 
   handle('plan', ({ domainId, revision, demand }) =>
     strategy(owner(get(domainId), revision), demand, store().hostLimit()))
-  handle('start', async ({ domainId, revision, demand, requestId }, signal) => {
+  handle('start', async ({ domainId, revision, demand, requestId, intent }, signal) => {
+    requireState(intent === undefined || intent === 'begin', 'context')
     const domain = owner(get(domainId), revision)
     await assigned(domain, signal)
-    const result = createExecution(store(), {
+    const db = store()
+    const result = createExecution(db, {
       domainId,
       domainRevision: revision,
       demand,
       requestId,
       source: 'panel',
+      ...(intent === 'begin' ? { intent } : {}),
     }, { versionedPlanning: true, managedDelivery: true })
     changed()
-    return result
+    if (intent !== 'begin') return result
+    const prior = db.flag(panelStartKey(result.id, result.version))
+    if (prior) return { ...result, notice: prior.status }
+    const notice = await notifyLead({
+      domainId, jobId: result.id, version: result.version, confirmed: true,
+    }, signal, true, true).catch(() => ({ status: 'unknown' }))
+    return { ...result, notice: notice.status }
   })
   async function ownerContext(db, domain, job, signal) {
     const domainId = domain.id
@@ -546,7 +574,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const chat = await contextChat(read, job, bot, signal)
     const chatId = chatKey(chat.id)
     // Jobs from older releases stay with the chat they were bound to, which could be outside the Home.
-    requireState((job.chatId && !job.versionedPlanning) || (chat.home === true && (chat.homeOf ?? 'owner') === 'owner'), 'binding')
+    requireState(boundSideChat(job, chat) || (job.chatId && !job.versionedPlanning) || (chat.home === true && (chat.homeOf ?? 'owner') === 'owner'), 'binding')
     const address = 'orca_session_id:' + chatId
     const [session, itemResult, runResult] = await Promise.all([
       agent(['agent', 'show', address], signal),
@@ -628,6 +656,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return {
       items,
       done,
+      latestIntake: db.flag('latest-intake:' + domainId),
       totals: counts(db, domainId),
       // Vagas do computador: todas as equipes dividem o mesmo limite.
       sessions: {
@@ -679,7 +708,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       result.publication = job.publication
       result.reviewRounds = job.reviewRounds
     }
-    return { ...result, command: jobCommand(job) }
+    return { ...result, command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
   })
   handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
   async function proposedEditsFor({ domainId, jobId, version, decisionId }) {
@@ -737,26 +766,45 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return true
   })
   handle('notifyLead', (input, signal) => notifyLead(input, signal, false))
-  async function notifyLead({ domainId, jobId, version, confirmed }, signal, automatic) {
+  handle('beginDelivery', (input, signal) => notifyLead(input, signal, false, true))
+  async function notifyLead({ domainId, jobId, version, confirmed }, signal, automatic, begin = false) {
     const db = store()
     const job = db.job(domainId, jobId)
     requireState(confirmed === true && job.version === version && (canNotify(job.state) || (automatic && job.publication?.phase === 'done' && job.state === 'done')), 'changed')
     const domain = get(domainId)
+    if (begin) {
+      requireState(canBegin(job) && domain.revision === job.domainRevision, 'binding')
+    }
     const {bot, chatId, address} = await ownerContext(db, domain, job, signal)
-    const key = wakeKey(jobId, version)
-    const [record, fresh] = db.atomic(() => {
-      requireState(get(domainId).revision === domain.revision && db.job(domainId, jobId).version === version, 'changed')
+    const key = begin ? panelStartKey(jobId, version) : wakeKey(jobId, version)
+    const message = begin ? panelStartText(job) : noticeText(job)
+    // Only an explicit retry passes the row it replaces. A concurrent change keeps the newer one.
+    const reserve = replaced => db.atomic(() => {
+      const live = db.job(domainId, jobId)
+      requireState(get(domainId).revision === domain.revision && live.version === version, 'changed')
+      if (begin) requireState(canBegin(live) && live.botId === bot.id && live.domainRevision === domain.revision, 'binding')
       const prior = db.flag(key)
-      if (prior) return [prior, false]
-      const row = { status: 'unknown', v: 1, chatId, botId: bot.id, at: Date.now() }
+      if (prior && (!replaced || digest(prior) !== digest(replaced))) return [prior, false]
+      const row = {
+        status: 'unknown', v: 1, chatId, botId: bot.id, at: Date.now(),
+        ...(begin ? { intent: 'begin', source: 'panel', domainId, jobId, version, domainRevision: job.domainRevision, message } : {}),
+      }
       db.setFlag(key, row)
       return [row, true]
     })
+    let [record, fresh] = reserve()
     // Earlier versions only recorded sent/unknown, without any durable request id.
     if (record.v !== 1) return wakeSummary({ status: 'unknown' })
-    requireState(record.chatId === chatId && record.botId === bot.id, 'binding')
-    const message = noticeText(job)
     const save = (prior, patch) => storeWake(db, key, prior, patch)
+    if (begin && !fresh && !automatic && record.botId === bot.id) {
+      // A request saved for a Home that no longer exists cannot start the job from the current one.
+      if (record.chatId === chatId) {
+        record = await observeWake(agent, signal, address, message, record, save, true)
+        if (!canResendStart(record)) return wakeSummary(record)
+      }
+      [record, fresh] = reserve(record)
+    }
+    requireState(record.chatId === chatId && record.botId === bot.id, 'binding')
     let row = record
     if (fresh) {
       try {
@@ -765,6 +813,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         if (receipt) row = save(row, { status: 'accepted', requestId: receipt.requestId, receipt })
       } catch (error) {
         if (uuid(error.requestId)) row = save(row, { requestId: error.requestId })
+        else if (begin) row = save(row, { finished: true, ...(error.refused ? { status: 'refused' } : {}) })
       }
     }
     // Keep the action response independent of model latency. Manual follow-up reconciles the receipt.

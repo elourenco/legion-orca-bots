@@ -1,6 +1,13 @@
 import { localeTag, t } from './i18n.mjs'
 
 const icons = {
+  pause: 'M8 5v14M16 5v14',
+  search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
+  folder: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
+  calendar: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM8 3v4m8-4v4M3 10h18',
+  sliders: 'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm8 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  panel: 'M3 4h18v16H3zM14 4v16',
+  cross: 'M6 6l12 12M18 6 6 18',
   next: 'M9 5l7 7-7 7',
   message: 'M21 12a8 8 0 0 1-11.7 7.1L4 20l1-4.3A8 8 0 1 1 21 12Z',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',

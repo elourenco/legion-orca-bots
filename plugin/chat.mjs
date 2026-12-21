@@ -188,6 +188,21 @@ export function implementationQuestion(binding) {
   }
 }
 
+export function chatHelp() {
+  return {
+    text: [
+      'Envie a demanda nesta aba local ou na aba Home do bot. Você pode escrever em linguagem natural ou usar um destes formatos.',
+      '',
+      '- `Consulta: <pergunta>` para investigar e responder em leitura.',
+      '- `Plano: <objetivo>` para planejar até a publicação do plano.',
+      '- `Entrega: <objetivo>` para iniciar o fluxo de entrega com as aprovações no painel.',
+      '- `status` para consultar o andamento das demandas desta conversa.',
+      '',
+      'Acompanhe o andamento nesta conversa e em Fluxo no painel Legion. O painel também permite abrir uma nova entrega.',
+    ].join('\n'),
+  }
+}
+
 export function render(input) {
   const data = validate(input)
   const { execution, steps, decisions, evidence, diagnostics, usage } = data

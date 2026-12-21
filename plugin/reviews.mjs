@@ -1,3 +1,4 @@
+import { verifyBoundChat } from './bound-chat.mjs'
 import { randomUUID } from 'node:crypto'
 import { documentBody, documentPublication, publishDocuments } from './documents.mjs'
 import { advance, event } from './executions.mjs'
@@ -69,9 +70,8 @@ export async function sendQuote(store, job, input, call, signal) {
   const chat = chatKey(job.chatId)
   let delivery = 'unavailable'
   try {
-    const {chats} = await call(['bot','chats','--bot',job.botId],signal)
-    requireState(chat && chats.some(c => c.home && !c.closed && (c.homeOf ?? 'owner') === 'owner' &&
-      chatKey(c.id) === chat && (!c.hostId || c.hostId === 'local')), 'binding')
+    const roster = await call(['bot','chats','--bot',job.botId],signal)
+    await verifyBoundChat(job, roster, call, signal)
     bound(store,job)
     delivery = 'unknown'
     const result = await call(['agent','send','orca_session_id:'+chat,reference],signal)

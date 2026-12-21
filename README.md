@@ -41,7 +41,9 @@ Os especialistas rodam como workers nativos do Orca, com a conta que o Orca já 
 
 ## Primeira demanda
 
-Abra o **Home do responsável** no bot vinculado. Ao selecionar o bot na lateral, o **Fluxo** passa a mostrar a equipe dele. Uma equipe recém-ativada mostra **Equipe pronta para o primeiro pedido**, com **Testar com uma consulta** para conferir o caminho inteiro. Indique o resultado esperado, os projetos envolvidos e os critérios de aceite.
+Digite **Ajuda Legion** no chat do bot para listar os formatos de pedido. Para registrar uma demanda, use o **Home Chat do responsável**, uma **aba paralela local** do bot ou **Fluxo → + Nova entrega**. O pedido do chat fica vinculado à conversa de origem. O painel inicia a entrega no Home e reutiliza o mesmo registro. O formulário permite escolher o projeto e conferir a rota antes de enviar.
+
+No chat, comece com **Consulta:**, **Plano:** ou **Entrega:** e indique os projetos e critérios de aceite. Use **status** para consultar o andamento. Esses formatos são mensagens de texto. Os comandos de painel aparecem na paleta do Orca.
 
 > Planeje uma busca de convidados por nome no aplicativo e na API. Ignore diferenças de acentuação e preserve o filtro de presença ao limpar a busca. Inclua testes para nomes repetidos e aguarde minha aprovação.
 

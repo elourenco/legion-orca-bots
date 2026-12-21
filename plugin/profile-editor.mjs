@@ -4,7 +4,7 @@ import { esc } from './ui.mjs'
 import { avatarMarkup, diagramMarkup, extraProfiles, roleButton } from './team-diagram.mjs'
 import { modelPicker } from './model-picker.mjs'
 import { LIMITS, containsCredential, defaultProfiles, isCatalogName, isProfileId,
-  newProfile, profileForExport, validateDraftProfiles, validateProfiles, validateSkillMarkdown } from './profiles.mjs'
+  newProfile, profileForExport, profileMcpNotice, validateDraftProfiles, validateProfiles, validateSkillMarkdown } from './profiles.mjs'
 
 const views = [
   ['profiles', mark('Perfis')],
@@ -110,6 +110,10 @@ function statusText(status) {
   return t(Object.hasOwn(catalogStatus, status) ? catalogStatus[status] : catalogStatus.unknown)
 }
 
+function integrationStatusText(status) {
+  return status === 'available' || status === 'cataloged' ? t('Catalogado') : statusText(status)
+}
+
 function updateEntry(entries, item) {
   const index = entries.findIndex(entry => entry.id === item.id)
   return index === -1 ? [...entries, item] : entries.map((entry, i) => i === index ? item : entry)
@@ -167,6 +171,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
   let savedHistory = [...versions]
   const edits = new Map()
   const probeResults = new Map()
+  const pendingProbes = new Set()
   const skillContents = new Map()
   const openDetails = new Set()
   const status = notify()
@@ -530,14 +535,14 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
         const toolsets = field(t('Toolsets do GitHub'), input(profile.github_toolsets, value => update('github_toolsets', value.trim()),
           { maxlength: 320, placeholder: 'repos,issues,pull_requests,actions' }), t('Acesso somente leitura.'))
         toolsets.hidden = !selectedMcp.includes('GitHub')
-        return [hint(t('O especialista usa os MCPs configurados no Orca. Os marcados aqui entram no briefing como os que ele pode usar.')),
+        return [hint(profileMcpNotice(profile)),
           !isOrch && button(t('Desmarcar todos os MCPs'), () => {
             update('mcp', [])
             update('github_leitura', false)
             update('github_toolsets', '')
             showPane('mcp')
           }, { kind: 'lp-link', disabled: !selectedMcp.length }),
-          pickList(integrationCatalog().map(item => [item.name, item.name, statusText(item.status)]), () => profile.mcp, value => {
+          pickList(integrationCatalog().map(item => [item.name, item.name, integrationStatusText(item.status)]), () => profile.mcp, value => {
             update('mcp', value)
             count('mcp', value)
             const github = value.includes('GitHub')
@@ -612,9 +617,11 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       setStatus(t('Verificando a configuração…'))
       try {
         const result = await onDiagnose({ profile: structuredClone(profile), revision: current.revision })
-        const issues = Array.isArray(result?.issues) ? result.issues.map(issue => narrowText(issue)).filter(Boolean) : []
-        setStatus([narrowText(result?.message) || t('Validação de configuração concluída.'), ...issues.slice(0, 4)].join('\n'),
-          issues.length ? 'lp-warn' : 'lp-good')
+        const issues = Array.isArray(result?.issues) ? result.issues : []
+        const warnings = Array.isArray(result?.warnings) ? result.warnings : []
+        const findings = [...new Set([...issues, ...warnings].map(issue => narrowText(issue)).filter(Boolean))]
+        const message = narrowText(result?.message) || t('Validação de configuração concluída.')
+        setStatus([...new Set([message, ...findings.slice(0, 4)])].join('\n'), findings.length ? 'lp-warn' : 'lp-good')
       } catch {
         setStatus(t('Falha ao verificar a configuração. Tente novamente.'), 'lp-warn')
       } finally {
@@ -840,32 +847,39 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       return node
     }
     const shortHeading = team.map(profile => th('col', profile.nome || profile.id))
-    const columns = ['MCP', t('Catálogo'), t('Teste do perfil')].map(value => th('col', value))
+    const columns = ['MCP', t('Catálogo'), t('Teste local')].map(value => th('col', value))
     table.append(title, el('thead', '', el('tr', '', ...columns, ...shortHeading)), body)
     function drawMatrix() {
       body.replaceChildren()
       for (const entry of catalog) {
         const linked = team.find(profile => profile.id === profileId)?.mcp?.includes(entry.name)
-        const key = profileId + '\u0000' + entry.name
+        const revision = current.revision
+        const key = [revision, profileId, entry.name].join('\u0000')
         const result = probeResults.get(key)
         const probe = button(t('Testar'), async () => {
+          if (pendingProbes.has(key) || current.revision !== revision) return
+          pendingProbes.add(key)
           probe.disabled = true
           const requestedId = profileId
           feedback.textContent = t('Testando {name}…', { name: entry.name })
+          let outcome
           try {
-            const outcome = await onProbe({ name: entry.name, profileId: requestedId, revision: current.revision })
-            probeResults.set(key, { status: Object.hasOwn(probeStatus, outcome?.status) ? outcome.status : 'unknown',
-              message: narrowText(outcome?.message) })
+            outcome = await onProbe({ name: entry.name, profileId: requestedId, revision })
           } catch {
-            probeResults.set(key, { status: 'error', message: t('Não foi possível concluir o teste.') })
+            outcome = { status: 'error', message: t('Não foi possível concluir o teste.') }
+          } finally {
+            pendingProbes.delete(key)
           }
+          if (current.revision !== revision) return
+          probeResults.set(key, { status: Object.hasOwn(probeStatus, outcome?.status) ? outcome.status : 'unknown',
+            message: narrowText(outcome?.message) })
           if (profileId === requestedId) {
             feedback.textContent = ''
             drawMatrix()
           }
-        }, { disabled: !linked || !onProbe })
+        }, { disabled: !linked || !onProbe || pendingProbes.has(key) })
         probe.setAttribute('aria-label', t('Testar {name}', { name: entry.name }))
-        body.append(el('tr', '', th('row', entry.name), el('td', '', statusText(entry.status)),
+        body.append(el('tr', '', th('row', entry.name), el('td', '', integrationStatusText(entry.status)),
           el('td', '', el('div', 'lp-probe', result && tag(t(probeStatus[result.status]), result.status === 'operational' ? 'lp-good' : ''),
             linked ? probe : hint(t('Sem vínculo')), result?.message && hint(result.message))),
           ...team.map(profile => el('td', 'lp-matrix-mark', profile.mcp?.includes(entry.name) ? t('Vinculado') : '—'))))
@@ -883,7 +897,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     scroll.setAttribute('aria-label', t('Matriz de integrações por perfil'))
     scroll.setAttribute('role', 'region')
     return el('div', 'lp-integrations', el('h2', '', t('Integrações')),
-      hint(t('A disponibilidade vem do catálogo. O teste verifica a integração para o perfil selecionado.')),
+      hint(t('O teste local verifica a política de leitura para o perfil e o checkout selecionados.')),
       field(t('Perfil para teste'), filter), feedback, catalog.length ? scroll : hint(t('Nenhum MCP listado neste domínio.')))
   }
 

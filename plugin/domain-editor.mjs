@@ -640,7 +640,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       void request('bootstrapPreview', snapshot, signal).then(value => {
         if (signal.aborted || sequence !== activationSequence || activePane !== pane ||
             snapshot.revision !== current.revision) return
-        onVerified?.(current.id, value.verified ? current.revision : null)
+        onVerified?.(current.id, value.verified ? current.revision : null, true)
         activationPreview = value.verified || value.pending || value.coordinatorChanged ||
           value.requiresRebind || value.requiresReplacements.length ? { revision: snapshot.revision, value } : undefined
         drawActivation()
@@ -834,8 +834,9 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         void scoped(signal => request('profileDiagnosis', envelope({ profile,repo,workspace }), signal), control, t('Verificando perfil…'), result => {
           feedback()
           const issues = Array.isArray(result?.issues) ? result.issues : []
+          const findings = [...issues, ...(Array.isArray(result?.warnings) ? result.warnings : [])]
           resultPanel.innerHTML = help(issues.length?t('Revise a configuração deste checkout.'):safeText(result?.message) || t('Verificação concluída.')) +
-            (issues.length ? '<ul class="de-inline-warning">' + issues.map(issue => '<li>' + esc(safeText(issue)) + '</li>').join('') + '</ul>' : '')
+            (findings.length ? '<ul class="de-inline-warning">' + findings.map(issue => '<li>' + esc(safeText(issue)) + '</li>').join('') + '</ul>' : '')
         })
         return
       }
@@ -913,7 +914,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         }, control, '', ({ preview, changed }) => {
           activationPhase = 0
           activationPreview = { revision: snapshot.revision, value: preview }
-          onVerified?.(current.id, preview.verified ? current.revision : null)
+          onVerified?.(current.id, preview.verified ? current.revision : null, true)
           feedback(changed ? t('A prévia mudou. Confira e confirme de novo.') : t('Bot ativado nesta equipe.'), Boolean(changed))
           if (activePane === 'activation') drawActivation()
         }).finally(() => {
@@ -955,7 +956,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
           activationPhase = 0
           if (snapshot.revision !== current.revision) return feedback(t('A revisão mudou. Atualize a prévia.'), true)
           activationPreview = { revision: snapshot.revision, value: preview }
-          onVerified?.(current.id, preview.verified ? current.revision : null)
+          onVerified?.(current.id, preview.verified ? current.revision : null, true)
           feedback()
           if (activePane === 'activation') drawActivation()
         })

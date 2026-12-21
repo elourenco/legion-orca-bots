@@ -463,7 +463,7 @@ test('cartão de execução exige o chat confirmado e entrega só projeção da 
   f.host.chatId = 'outro-chat'
   await assert.rejects(f.perform(id, 'show'), /binding/)
   await assert.rejects(f.perform(id, 'card'), /binding/)
-  assert.deepEqual(await f.perform('-', 'queue'), [])
+  await assert.rejects(f.perform('-', 'queue'), /binding/)
   const panel = createExecution(f.store, {
     domainId: f.domain.id, domainRevision: f.domain.revision, requestId: randomUUID(),
     source: 'panel', demand: demand({ stage: 'consulta' }),
@@ -559,6 +559,19 @@ test('Home recebe consulta, plano e entrega sem duplicar item, execução ou Run
       assert.equal(f.host.runs.size, 1)
     }
   }
+})
+
+test('Ajuda Legion funciona em aba paralela sem consultar o Orca ou criar trabalho', async t => {
+  const f = await fixture(t)
+  f.host.home = false
+  const help = await f.perform('-', 'help')
+  assert.deepEqual(Object.keys(help), ['text'])
+  for (const term of ['Consulta:', 'Plano:', 'Entrega:', 'status', 'aba Home', 'Fluxo']) {
+    assert.ok(help.text.includes(term), term)
+  }
+  assert.deepEqual(f.host.calls, [])
+  assert.equal(f.store.jobs(f.domain.id).length, 0)
+  assert.equal(f.host.runs.size, 0)
 })
 
 test('triagem, Home lateral e identidade da Run impedem avanço indevido', async t => {
@@ -879,4 +892,83 @@ test('rota de manutenção exige o scanner rodado de novo na revisão final', as
   await assert.rejects(f.report(id, 'verificar', { revision, ci: true, documentation: true }), /changed/)
   await f.report(id, 'verificar', { revision, ci: true, documentation: true, scanner: true })
   assert.equal(f.fresh(id).state, 'done')
+})
+
+async function panelRequest(t, { lost = false } = {}) {
+  const f = await fixture(t)
+  const { id, version } = createExecution(f.store, {
+    domainId: f.domain.id, domainRevision: f.domain.revision, source: 'panel',
+    demand: demand({ stage: 'consulta' }), requestId: randomUUID(),
+  }, { versionedPlanning: true })
+  const original = f.options.call
+  let adds = 0
+  f.options.call = async args => {
+    if (args[2] !== 'add') return original(args)
+    adds++
+    assert.equal(option(args, '--title'), 'Processar eventos')
+    if (lost) throw new Error('unknown')
+    return { item: { number: 41 } }
+  }
+  const authorize = patch => f.store.setFlag(`panel-start:${id}:${version}`, {
+    v: 1, source: 'panel', intent: 'begin', domainId: f.domain.id, jobId: id,
+    version, domainRevision: f.domain.revision, botId: f.domain.botId, chatId: f.host.chatId, ...patch,
+  })
+  return { ...f, id, authorize, adds: () => adds, submit: () => f.perform(id, 'begin') }
+}
+
+test('início do painel exige intenção da versão e do Home exatos antes de criar item', async t => {
+  const f = await panelRequest(t)
+  await assert.rejects(f.submit(), /binding/)
+  for (const patch of [{ botId: 'other' }, { chatId: 'other' }, { jobId: 'other' }, { version: 7 },
+    { domainRevision: 0 }, { domainId: 'other' }, { intent: 'wake' }, { source: 'chat' }]) {
+    f.authorize(patch)
+    await assert.rejects(f.submit(), /binding/)
+  }
+  f.authorize()
+  f.host.home = false
+  await assert.rejects(f.submit(), /binding/)
+  assert.equal(f.adds(), 0)
+  assert.equal(f.host.runs.size, 0)
+})
+
+test('editar a equipe mantém o bind manual da fila e recusa o início antigo do painel', async t => {
+  const f = await panelRequest(t)
+  f.authorize()
+  const edited = f.store.saveDomain({ ...f.store.domain(f.domain.id) }, randomUUID())
+  assert.equal(edited.revision, f.domain.revision + 1)
+  await assert.rejects(f.submit(), /binding/)
+  assert.equal(f.adds(), 0)
+  const bound = await f.perform(f.id, 'bind', { number: 41 })
+  assert.equal(bound.state, 'running')
+  assert.equal(f.fresh(f.id).domainRevision, f.domain.revision)
+})
+
+test('inícios concorrentes e replay após fechamento usam um item e uma Run na mesma entrega', async t => {
+  const f = await panelRequest(t)
+  f.authorize()
+  const attempts = await Promise.allSettled([f.submit(), f.submit()])
+  assert.ok(attempts.some(row => row.status === 'fulfilled'))
+  const result = await f.submit()
+  assert.equal(result.id, f.id)
+  assert.equal(result.item.number, 41)
+  assert.equal(result.state, 'running')
+  await f.report(f.id, 'responder')
+  assert.equal((await f.submit()).state, 'done')
+  assert.equal(f.adds(), 1)
+  assert.equal(f.host.runs.size, 1)
+  assert.equal(f.store.jobs(f.domain.id, { closed: true }).length, 1)
+  assert.equal(f.store.jobs(f.domain.id).length, 0)
+})
+
+test('resposta perdida na criação do item ou da Run não repete o efeito externo', async t => {
+  for (const lost of [true, false]) {
+    const f = await panelRequest(t, { lost })
+    f.authorize()
+    f.host.failRun = !lost
+    await assert.rejects(f.submit(), /unknown/)
+    if (lost) await assert.rejects(f.submit(), /unknown/)
+    else assert.equal((await f.submit()).state, 'unknown')
+    assert.equal(f.adds(), 1)
+    assert.equal(f.host.runs.size, lost ? 0 : 1)
+  }
 })

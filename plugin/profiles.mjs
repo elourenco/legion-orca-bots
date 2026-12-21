@@ -36,6 +36,12 @@ export function verifierIndependence(profiles = []) {
   return warnings
 }
 
+export function profileMcpNotice(profile) {
+  return profile.id === 'orchestrator'
+    ? t('A seleção registra os MCPs do perfil. Verifique o acesso efetivo no chat do Orquestrador.')
+    : t('A seleção registra os MCPs do perfil. O worker nativo do Orca não recebe esses MCPs pelo Legion.')
+}
+
 export const LIMITS = Object.freeze({ skills: 40, mcp: 24, tools: 24, paths: 32,
   commands: 32, alternativas: 5, soul: 65536, skillMarkdown: 65536 })
 
