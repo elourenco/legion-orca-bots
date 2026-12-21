@@ -1,49 +1,51 @@
+import { mark, t } from './i18n.mjs'
+
 export const labels = {
-  queued: 'A iniciar',
-  running: 'Em execução',
-  paused: 'Pausada',
-  decision: 'Precisa de você',
-  blocked: 'Bloqueada',
-  failed: 'Falhou',
-  unknown: 'A confirmar',
-  cancelling: 'Cancelando',
-  cancelled: 'Cancelada',
-  done: 'Concluída',
-  ready: 'Pronta',
-  pending: 'Aguardando',
-  starting: 'Iniciando',
-  stopping: 'Parando',
-  completed: 'Etapa concluída',
-  bound: 'Vínculo confirmado',
-  binding: 'Vinculando item',
-  requested: 'Solicitada',
-  reconciled: 'Reconciliada',
-  pause: 'Pausa solicitada',
-  resume: 'Retomada',
-  stop: 'Parada solicitada',
-  cancel: 'Cancelamento solicitado',
-  retry: 'Nova tentativa',
-  reassign: 'Reatribuída',
-  orient: 'Orientação',
-  approve: 'Aprovação',
-  adjust: 'Ajustes solicitados',
-  question: 'Pergunta',
-  sent: 'Mensagem enviada',
-  sending: 'Enviando',
-  permission: 'Permissão pendente',
-  edits: 'Revisar alterações',
-  applied: 'Alterações aplicadas',
-  mailbox: 'Orientação disponível para leitura',
-  read: 'Lida pelo especialista',
-  unavailable: 'Indisponível',
-  budget: 'Limite de consumo atingido',
+  queued: mark('A iniciar'),
+  running: mark('Em execução'),
+  paused: mark('Pausada'),
+  decision: mark('Precisa de você'),
+  blocked: mark('Bloqueada'),
+  failed: mark('Falhou'),
+  unknown: mark('A confirmar'),
+  cancelling: mark('Cancelando'),
+  cancelled: mark('Cancelada'),
+  done: mark('Concluída'),
+  ready: mark('Pronta'),
+  pending: mark('Aguardando'),
+  starting: mark('Iniciando'),
+  stopping: mark('Parando'),
+  completed: mark('Etapa concluída'),
+  bound: mark('Vínculo confirmado'),
+  binding: mark('Vinculando item'),
+  requested: mark('Solicitada'),
+  reconciled: mark('Reconciliada'),
+  pause: mark('Pausa solicitada'),
+  resume: mark('Retomada'),
+  stop: mark('Parada solicitada'),
+  cancel: mark('Cancelamento solicitado'),
+  retry: mark('Nova tentativa'),
+  reassign: mark('Reatribuída'),
+  orient: mark('Orientação'),
+  approve: mark('Aprovação'),
+  adjust: mark('Ajustes solicitados'),
+  question: mark('Pergunta'),
+  sent: mark('Mensagem enviada'),
+  sending: mark('Enviando'),
+  permission: mark('Permissão pendente'),
+  edits: mark('Revisar alterações'),
+  applied: mark('Alterações aplicadas'),
+  mailbox: mark('Orientação disponível para leitura'),
+  read: mark('Lida pelo especialista'),
+  unavailable: mark('Indisponível'),
+  budget: mark('Limite de consumo atingido'),
 }
 export const metrics = {
-  inputTokens: 'Entrada',
-  outputTokens: 'Saída',
-  cacheTokens: 'Cache',
-  totalTokens: 'Total reportado',
-  toolCalls: 'Chamadas de ferramentas',
+  inputTokens: mark('Entrada'),
+  outputTokens: mark('Saída'),
+  cacheTokens: mark('Cache'),
+  totalTokens: mark('Total reportado'),
+  toolCalls: mark('Chamadas de ferramentas'),
 }
 const metricKeys = Object.keys(metrics)
 const count = value => Number.isSafeInteger(value) && value >= 0
@@ -287,8 +289,8 @@ export function jobSummary(job) {
     progress: progressOf(steps),
     // Ondas da rota só com as etapas visíveis: a lista desenha uma coluna por onda.
     waves: (job.waves ?? []).map(group => group.filter(id => shown.has(id))).filter(group => group.length),
-    decisions: job.state === 'decision' && job.gate ? [job.gate === 'branches' ? 'Confirmar branches' :
-      ({commit:'Autorizar commits',push:'Autorizar push',pr:'Autorizar PRs'})[job.publication?.phase] || 'Revisar código'] :
+    decisions: job.state === 'decision' && job.gate ? [job.gate === 'branches' ? t('Confirmar branches') :
+      t(({commit:mark('Autorizar commits'),push:mark('Autorizar push'),pr:mark('Autorizar PRs')})[job.publication?.phase] || mark('Revisar código'))] :
       job.decisions.filter(d => d.state === 'open').map(d => d.question),
     blocked: job.nodes.filter(n => ['failed', 'blocked', 'unknown'].includes(n.state)).length,
   }
@@ -332,26 +334,29 @@ export function reportFor(job, format) {
     String(text)
       .replace(/[\r\n]+/g, ' ')
       .replace(/[\\\x60*_\[\]<>#|!]/g, c => '\\' + c)
+  // O relatório é gerado na hora, no idioma do painel. As mensagens dos eventos
+  // ficam como foram registradas.
+  const label = key => labels[key] ? t(labels[key]) : labels[key]
   return [
     '# ' + literal(data.title),
     '',
-    labels[job.state] + ' · ' + literal(data.route),
+    label(job.state) + ' · ' + literal(data.route),
     '',
-    '## Etapas',
-    ...data.steps.map(n => '- ' + literal(n.label) + ' — ' + labels[n.state]),
+    '## ' + t('Etapas'),
+    ...data.steps.map(n => '- ' + literal(n.label) + ' — ' + label(n.state)),
     '',
-    '## Atividade',
+    '## ' + t('Atividade'),
     ...data.events.map(
       e =>
-        '- ' + new Date(e.at).toISOString() + ' · ' + literal(labels[e.kind] || e.kind) + ' ' + literal(e.message)
+        '- ' + new Date(e.at).toISOString() + ' · ' + literal(label(e.kind) || e.kind) + ' ' + literal(e.message)
     ),
     '',
-    '## Evidências',
+    '## ' + t('Evidências'),
     ...data.artifacts.map(a => '- ' + literal(a.label) + ' · ' + literal(a.reference)),
     '',
-    '## Consumo observado',
+    '## ' + t('Consumo observado'),
     ...Object.entries(data.performance.totals).map(
-      ([k, total]) => '- ' + metrics[k] + ' · ' + (total.value ?? 'Indisponível')
+      ([k, total]) => '- ' + (metrics[k] ? t(metrics[k]) : metrics[k]) + ' · ' + (total.value ?? t('Indisponível'))
     ),
   ].join('\n')
 }

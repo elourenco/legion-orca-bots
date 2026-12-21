@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { createHash } from 'node:crypto'
 import { containsCredential } from './profiles.mjs'
+import { t, tn } from './i18n.mjs'
 
 // Only an owner-managed file may nominate executables. The panel and model
 // choose from the allowlist and cannot provide commands, credentials or paths.
@@ -99,7 +100,7 @@ async function resolveGrant(name, profile, workspace, servers) {
 export async function diagnoseMcp(profile, { workspace, env = process.env, load = registry }) {
   const issues = [],
     grants = []
-  if (profile.herdar_mcp !== false) return { issues: ['Desative a herança de MCPs.'], grants }
+  if (profile.herdar_mcp !== false) return { issues: [t('Desative a herança de MCPs.')], grants }
   if (!profile.mcp.length) return { issues, grants }
   const config = await load(env).catch(() => [])
   const root = await realpath(workspace).catch(() => null)
@@ -110,7 +111,7 @@ export async function diagnoseMcp(profile, { workspace, env = process.env, load 
       if (grants.some(g => g.id === grant.id)) fail()
       grants.push(grant)
     } catch {
-      issues.push(name + ' · falta uma política de leitura local para o perfil e o checkout.')
+      issues.push(t('{name} · falta uma política de leitura local para o perfil e o checkout.', { name }))
     }
   }
   return { issues, grants }
@@ -295,7 +296,7 @@ export async function openMcp(grants, { workspace, env = process.env, signal, lo
 export async function probeIntegration(profile, name, workspace, signal, options = {}) {
   signal?.throwIfAborted()
   if (!profile?.mcp?.includes(name)) {
-    return { status: 'unavailable', message: 'Integração sem vínculo com este perfil.' }
+    return { status: 'unavailable', message: t('Integração sem vínculo com este perfil.') }
   }
   const { grants, issues } = await diagnoseMcp({ ...profile, mcp: [name] }, { ...options, workspace })
   signal?.throwIfAborted()
@@ -304,17 +305,17 @@ export async function probeIntegration(profile, name, workspace, signal, options
   try {
     broker = await openMcp(grants, { ...options, workspace, signal })
     if (await broker.probe(grants[0].id)) {
-      return { status: 'operational', message: 'A consulta de verificação autorizada foi concluída.' }
+      return { status: 'operational', message: t('A consulta de verificação autorizada foi concluída.') }
     }
     return {
       status: 'unknown',
-      message:
-        broker.tools.length +
-        ' ferramentas listadas. Configure uma consulta de verificação para confirmar a operação.',
+      message: tn(broker.tools.length,
+        '{n} ferramenta listada. Configure uma consulta de verificação para confirmar a operação.',
+        '{n} ferramentas listadas. Configure uma consulta de verificação para confirmar a operação.'),
     }
   } catch {
     signal?.throwIfAborted()
-    return { status: 'error', message: 'O MCP falhou ao iniciar ou concluir a consulta de verificação.' }
+    return { status: 'error', message: t('O MCP falhou ao iniciar ou concluir a consulta de verificação.') }
   } finally {
     await broker?.cleanup()
   }

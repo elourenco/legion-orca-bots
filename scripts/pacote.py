@@ -56,8 +56,10 @@ def plugin_files(sha):
         path = PurePosixPath(entry)
         if entry in guides:
             files.append(entry)
-        elif (path.parent == PurePosixPath("plugin")
+        elif ((path.parent == PurePosixPath("plugin")
                 and path.suffix in {".mjs", ".html", ".css", ".png", ".py"}
+                # Catálogos de tradução da interface (plugin/i18n.mjs).
+                or path.parent == PurePosixPath("plugin/locales") and path.suffix == ".mjs")
                 and not path.name.startswith(("test_", "fixture", "."))
                 and not path.name.endswith((".test.mjs", ".spec.mjs"))):
             files.append(f":(literal){entry}")

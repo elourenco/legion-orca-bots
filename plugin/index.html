@@ -27,79 +27,79 @@
   </svg>
   <header class="bar">
     <strong class="brand"><svg width="29" height="29" aria-hidden="true"><use href="#legion-mark"/></svg><span>Legion</span></strong>
-    <nav aria-label="Seções">
-      <button id="flowTab" aria-pressed="true">Fluxo</button>
-      <button id="teamTab" aria-pressed="false" disabled>Equipe</button>
+    <nav aria-label="Seções" data-i18n-label>
+      <button id="flowTab" aria-pressed="true" data-i18n>Fluxo</button>
+      <button id="teamTab" aria-pressed="false" disabled data-i18n>Equipe</button>
     </nav>
     <div class="barActions">
-      <button class="icon" id="expanded" aria-label="Visão ampliada" aria-pressed="false" title="Visão ampliada">
+      <button class="icon" id="expanded" aria-label="Visão ampliada" aria-pressed="false" title="Visão ampliada" data-i18n-label data-i18n-title>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M8 20H4v-4m12 4h4v-4"/></svg>
       </button>
-      <button class="icon" id="refresh" title="Atualizar" aria-label="Atualizar">
+      <button class="icon" id="refresh" title="Atualizar" aria-label="Atualizar" data-i18n-label data-i18n-title>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg>
       </button>
-      <button class="icon" id="settingsTab" aria-pressed="false" aria-label="Configuração" title="Configuração"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M10 2h4l.7 2.6 2 .85 2.4-1.3 2.8 3-1.4 2.2.7 2.1 2 1-.7 3.7-2.6.3-1.4 1.8.4 2.4-3.6 1.6-1.7-1.9h-3.2l-1.7 1.9-3.6-1.6.4-2.4-1.4-1.8-2.6-.3-.7-3.7 2-1 .7-2.1-1.4-2.2 2.8-3 2.4 1.3 2-.85Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+      <button class="icon" id="settingsTab" aria-pressed="false" aria-label="Configuração" title="Configuração" data-i18n-label data-i18n-title><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M10 2h4l.7 2.6 2 .85 2.4-1.3 2.8 3-1.4 2.2.7 2.1 2 1-.7 3.7-2.6.3-1.4 1.8.4 2.4-3.6 1.6-1.7-1.9h-3.2l-1.7 1.9-3.6-1.6.4-2.4-1.4-1.8-2.6-.3-.7-3.7 2-1 .7-2.1-1.4-2.2 2.8-3 2.4 1.3 2-.85Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
     </div>
   </header>
   <div id="refreshFeedback" role="status" aria-atomic="true"></div>
   <main>
-    <p class="hint" id="wideHelp" hidden>Para abrir em uma aba central, escolha <b>+ → Legion · Visão ampliada</b> no workspace. Não é preciso salvar o arquivo.</p>
+    <p class="hint" id="wideHelp" hidden data-i18n>Para abrir em uma aba central, escolha <b>+ → Legion · Visão ampliada</b> no workspace. Não é preciso salvar o arquivo.</p>
     <p id="platformFeedback" role="status" hidden></p>
-    <p id="inventoryWarning" class="warning" role="status" hidden>Leitura parcial dos cadastros. Confira os arquivos locais e clique em Atualizar. Só os bots confirmados estão disponíveis.</p>
+    <p id="inventoryWarning" class="warning" role="status" hidden data-i18n>Leitura parcial dos cadastros. Confira os arquivos locais e clique em Atualizar. Só os bots confirmados estão disponíveis.</p>
     <div id="notice" role="alert" hidden></div>
-    <section id="flow" data-state="loading" aria-busy="true" aria-label="Carregando o fluxo">
-      <div id="deliveries"><p class="hint" role="status">Lendo domínios…</p></div>
+    <section id="flow" data-state="loading" aria-busy="true" aria-label="Carregando o fluxo" data-i18n-label>
+      <div id="deliveries"><p class="hint" role="status" data-i18n>Lendo domínios…</p></div>
       <details id="legacy" hidden>
-      <div id="intro"><p class="hint" role="status">Lendo os perfis locais…</p></div>
+      <div id="intro"><p class="hint" role="status" data-i18n>Lendo os perfis locais…</p></div>
       <div id="board" hidden>
         <div class="scope">
           <label class="picker"><span class="avatar" aria-hidden="true" id="initials"></span>
-            <select id="bot" aria-label="Bot acompanhado"></select>
+            <select id="bot" aria-label="Bot acompanhado" data-i18n-label></select>
           </label>
-          <button id="live" aria-pressed="true"><i></i><span>Ao vivo</span></button>
+          <button id="live" aria-pressed="true"><i></i><span data-i18n>Ao vivo</span></button>
         </div>
         <div class="switcher">
-          <button id="active" aria-pressed="true">Em aberto <span id="count"></span></button>
-          <button id="closed" aria-pressed="false">Encerrados</button>
+          <button id="active" aria-pressed="true"><span data-i18n>Em aberto</span> <span id="count"></span></button>
+          <button id="closed" aria-pressed="false" data-i18n>Encerrados</button>
         </div>
         <div id="items"></div>
         <footer><span id="fresh" role="status"></span><span id="version"></span></footer>
       </div>
       </details>
     </section>
-    <section id="team" aria-label="Configuração da equipe" hidden></section>
+    <section id="team" aria-label="Configuração da equipe" hidden data-i18n-label></section>
     <section id="settings" aria-labelledby="settingsTitle" hidden>
-      <h1 id="settingsTitle">Configuração</h1>
+      <h1 id="settingsTitle" data-i18n>Configuração</h1>
       <div id="domainSettingsRoot"></div>
-      <details id="panelPrefs"><summary>Preferências do painel</summary>
-      <p class="hint">Valem para todos os bots nesta instalação do Legion.</p>
+      <details id="panelPrefs"><summary data-i18n>Preferências do painel</summary>
+      <p class="hint" data-i18n>Valem para todos os bots nesta instalação do Legion.</p>
       <fieldset id="preferences" disabled>
-        <legend>Itens em aberto</legend>
+        <legend data-i18n>Itens em aberto</legend>
         <label class="preference">
-          <span>Atualização automática</span>
+          <span data-i18n>Atualização automática</span>
           <input type="checkbox" role="switch" id="autoRefresh" aria-describedby="refreshHelp">
         </label>
-        <p class="hint" id="refreshHelp">Só funciona com a aba Fluxo visível e na primeira página.</p>
+        <p class="hint" id="refreshHelp" data-i18n>Só funciona com a aba Fluxo visível e na primeira página.</p>
         <label class="preference" id="intervalRow">
-          <span>Intervalo entre consultas</span>
+          <span data-i18n>Intervalo entre consultas</span>
           <select id="interval">
-            <option value="30">30 segundos</option>
-            <option value="60">1 minuto</option>
-            <option value="120">2 minutos</option>
+            <option value="30" data-i18n>30 segundos</option>
+            <option value="60" data-i18n>1 minuto</option>
+            <option value="120" data-i18n>2 minutos</option>
           </select>
         </label>
       </fieldset>
       <div>
-        <h2><label for="activity">Atividade ao abrir um item</label></h2>
+        <h2><label for="activity" data-i18n>Atividade ao abrir um item</label></h2>
         <select id="activity" aria-describedby="activityHelp" disabled>
-          <option value="auto">Aberta se não houver marcos</option>
-          <option value="open">Sempre aberta</option>
-          <option value="closed">Sempre recolhida</option>
+          <option value="auto" data-i18n>Aberta se não houver marcos</option>
+          <option value="open" data-i18n>Sempre aberta</option>
+          <option value="closed" data-i18n>Sempre recolhida</option>
         </select>
-        <p class="hint" id="activityHelp">Você pode expandir ou recolher o histórico a qualquer momento.</p>
+        <p class="hint" id="activityHelp" data-i18n>Você pode expandir ou recolher o histórico a qualquer momento.</p>
       </div>
       <div class="preferenceActions">
-        <button id="defaults" class="link" disabled>Restaurar padrões</button>
+        <button id="defaults" class="link" disabled data-i18n>Restaurar padrões</button>
         <small id="saveFeedback" role="status"></small>
       </div>
       </details>
@@ -107,23 +107,23 @@
   </main>
   <section id="documentReader" aria-labelledby="documentDemand" hidden>
     <header class="readerTop">
-      <button class="link" id="documentExit" type="button">‹ Fluxo</button>
-      <strong id="documentDemand">Documentos</strong>
-      <select id="documentVersion" aria-label="Histórico de versões" hidden></select>
+      <button class="link" id="documentExit" type="button" data-i18n>‹ Fluxo</button>
+      <strong id="documentDemand" data-i18n>Documentos</strong>
+      <select id="documentVersion" aria-label="Histórico de versões" hidden data-i18n-label></select>
     </header>
-    <div class="readerTabs" role="tablist" aria-label="Documentos" hidden>
-      <button type="button" role="tab" id="documentSpec" aria-controls="documentPane" aria-selected="false">Especificação</button>
-      <button type="button" role="tab" id="documentPlan" aria-controls="documentPane" aria-selected="false">Plano</button>
+    <div class="readerTabs" role="tablist" aria-label="Documentos" hidden data-i18n-label>
+      <button type="button" role="tab" id="documentSpec" aria-controls="documentPane" aria-selected="false" data-i18n>Especificação</button>
+      <button type="button" role="tab" id="documentPlan" aria-controls="documentPane" aria-selected="false" data-i18n>Plano</button>
     </div>
     <div id="documentControls" class="readerControls" hidden>
-      <select id="documentSummary" aria-label="Sumário"></select>
-      <button type="button" id="documentSource" aria-pressed="false">Fonte</button>
-      <button type="button" id="documentSize" aria-pressed="false" aria-label="Leitura ampliada">A+</button>
+      <select id="documentSummary" aria-label="Sumário" data-i18n-label></select>
+      <button type="button" id="documentSource" aria-pressed="false" data-i18n>Fonte</button>
+      <button type="button" id="documentSize" aria-pressed="false" aria-label="Leitura ampliada" data-i18n-label>A+</button>
     </div>
-    <progress id="documentProgress" max="100" value="0" aria-label="Progresso de leitura" hidden></progress>
+    <progress id="documentProgress" max="100" value="0" aria-label="Progresso de leitura" hidden data-i18n-label></progress>
     <div id="documentPane" class="readerPane" tabindex="0">
       <p class="hint" role="status" id="documentStatus"></p>
-      <button class="link" id="documentRetry" type="button" hidden>Tentar novamente</button>
+      <button class="link" id="documentRetry" type="button" hidden data-i18n>Tentar novamente</button>
       <article id="documentArticle" hidden></article>
     </div>
     <footer class="readerBottom" id="documentBottom" hidden>

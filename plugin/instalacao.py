@@ -705,7 +705,9 @@ def main():
                             raise InstallError("O cadastro mudou. Abra o instalador novamente.")
                         folders[role] = folder
                     if args.worker_db:
-                        if not args.aplicar or args.substituir or args.reatribuir:
+                        # O painel só repassa --substituir e --reatribuir depois que a pessoa confirma
+                        # a prévia com esse mesmo hash; offline_selection confere cada caminho.
+                        if not args.aplicar:
                             raise InstallError("Confirmação inválida.")
                         meta = json.loads(content["orchestrator", "legion-domain.json"])
                         db = sqlite3.connect(args.worker_db.as_uri() + "?mode=rw", uri=True, timeout=0)

@@ -1,8 +1,9 @@
 import { $, errorMessage, request } from './ui.mjs'
 import { renderMarkdown } from './reader-markdown.mjs'
 import { mountDiscussion } from './discussion.mjs'
+import { mark, t } from './i18n.mjs'
 
-const labels = { spec: 'Especificação', plan: 'Plano' }
+const labels = { spec: mark('Especificação'), plan: mark('Plano') }
 const tabs = { spec: 'documentSpec', plan: 'documentPlan' }
 const checkpoint = 'reader-view-v1'
 const sha = /^[a-f0-9]{64}$/
@@ -108,7 +109,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     const range = pane.scrollHeight - pane.clientHeight
     const value = range > 0 ? Math.round(100 * Math.min(range, Math.max(0, pane.scrollTop)) / range) : 100
     progress.value = value
-    $('documentPercent').textContent = value + '% · ' + labels[loaded.target.kind]
+    $('documentPercent').textContent = value + '% · ' + t(labels[loaded.target.kind])
   }
   pane.addEventListener('scroll', () => {
     updateProgress()
@@ -119,8 +120,8 @@ export function mountReader({ onOpen, onClose, onDecision }) {
 
   function optionsFor(revision) {
     versionSelect.replaceChildren(...index.versions.map(v =>
-      new Option('Versão ' + v.version + (v.decisionId ? ' · Decisão' : ''), String(v.revision))))
-    if (index.nextBefore) versionSelect.add(new Option('Carregar versões anteriores…', 'earlier'))
+      new Option(v.decisionId ? t('Versão {n} · Decisão', { n: v.version }) : t('Versão {n}', { n: v.version }), String(v.revision))))
+    if (index.nextBefore) versionSelect.add(new Option(t('Carregar versões anteriores…'), 'earlier'))
     versionSelect.hidden = false
     versionSelect.value = String(revision)
   }
@@ -168,16 +169,16 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     pane.setAttribute('aria-labelledby', tabs[target.kind])
     const other = version.documents.find(doc => doc.kind !== target.kind)
     next.hidden = !other
-    next.textContent = other ? (other.kind === 'spec' ? '‹ Especificação' : 'Ver plano ›') : ''
+    next.textContent = other ? (other.kind === 'spec' ? t('‹ Especificação') : t('Ver plano ›')) : ''
     next.dataset.kind = other?.kind ?? ''
   }
 
   function decisionView(decision) {
     if (!decision || !(decision.question || decision.label)) return
     const detail = textNode('details', '', 'readerDecision')
-    detail.append(textNode('summary', 'Decisão desta versão'), textNode('p', decision.question || decision.label))
+    detail.append(textNode('summary', t('Decisão desta versão')), textNode('p', decision.question || decision.label))
     if (typeof decision.result === 'string') detail.append(textNode('p', decision.result))
-    if (typeof decision.origin === 'string') detail.append(textNode('p', 'Origem: ' + decision.origin))
+    if (typeof decision.origin === 'string') detail.append(textNode('p', t('Origem: {origin}', { origin: decision.origin })))
     body.append(detail)
   }
 
@@ -195,7 +196,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     content.append(result.content)
     body.replaceChildren(...(hasTitle ? [content] : [textNode('h1', metadata.title), content]))
     decisionView(data.decision)
-    summary.replaceChildren(new Option('Sumário', ''), new Option('Início', 'top'))
+    summary.replaceChildren(new Option(t('Sumário'), ''), new Option(t('Início'), 'top'))
     if (!source) {
       const options = document.createDocumentFragment()
       headings.forEach(({ level, node }, i) => options.append(new Option('  '.repeat(level - 1) + node.textContent, String(i))))
@@ -248,11 +249,11 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     show(focus)
     if (!index) {
       versionSelect.hidden = tablist.hidden = true
-      $('documentDemand').textContent = 'Documentos'
+      $('documentDemand').textContent = t('Documentos')
       pane.removeAttribute('role')
       pane.removeAttribute('aria-labelledby')
     }
-    clearReading('Carregando documento…')
+    clearReading(t('Carregando documento…'))
     try {
       if (!index) {
         const first = await readIndex(target, signal)
@@ -261,7 +262,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
       }
       $('documentDemand').textContent = index.title
       if (!index.versions.length && !target.revision) {
-        status.textContent = 'Esta demanda não tem documentos versionados. Consulte o resumo original no Fluxo.'
+        status.textContent = t('Esta demanda não tem documentos versionados. Consulte o resumo original no Fluxo.')
         void saveView(scopeOf(target))
         return
       }
@@ -299,7 +300,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
       }
     } catch (error) {
       if (signal.aborted) return
-      status.textContent = errorMessage(error) + ' Você também pode abrir Documentos pela demanda no Fluxo.'
+      status.textContent = errorMessage(error) + ' ' + t('Você também pode abrir Documentos pela demanda no Fluxo.')
       $('documentRetry').hidden = false
     } finally {
       if (!signal.aborted) root.removeAttribute('aria-busy')

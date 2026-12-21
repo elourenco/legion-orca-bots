@@ -1,14 +1,19 @@
 import { esc, duration } from './ui.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
 import { executionProjection, labels, metrics } from './observability.mjs'
+import { localeTag, mark, t, tn } from './i18n.mjs'
 
-const date = new Intl.DateTimeFormat('pt-BR', { day:'2-digit', month:'short', year:'numeric' })
-const hour = new Intl.DateTimeFormat('pt-BR', { hour:'2-digit', minute:'2-digit', second:'2-digit' })
-const elapsed = ms => ms == null ? 'Indisponível' : duration(ms)
+// Formatos no idioma ativo, criados a cada renderização (o idioma é definido depois dos imports).
+const formats = () => ({
+  date: new Intl.DateTimeFormat(localeTag(), { day:'2-digit', month:'short', year:'numeric' }),
+  hour: new Intl.DateTimeFormat(localeTag(), { hour:'2-digit', minute:'2-digit', second:'2-digit' }),
+})
+const elapsed = ms => ms == null ? t('Indisponível') : duration(ms)
+const label = key => labels[key] ? t(labels[key]) : key
 const eventNames = new Map(Object.entries({
-  requested:'Entrega solicitada', documents:'Documentos atualizados', replan:'Replanejamento',
-  running:'Execução iniciada', starting:'Preparando execução', decision:'Decisão solicitada',
-  approve:'Aprovação registrada', adjust:'Ajustes solicitados', failed:'Falha na etapa',
+  requested:mark('Entrega solicitada'), documents:mark('Documentos atualizados'), replan:mark('Replanejamento'),
+  running:mark('Execução iniciada'), starting:mark('Preparando execução'), decision:mark('Decisão solicitada'),
+  approve:mark('Aprovação registrada'), adjust:mark('Ajustes solicitados'), failed:mark('Falha na etapa'),
 }))
 const symbols = {
   success:'M5 12l4 4L19 6', action:'M12 5v8m0 5v.2', error:'M7 7l10 10M17 7L7 17',
@@ -27,7 +32,7 @@ function current(job) {
   const active = job.nodes.filter(n => ['running','starting','stopping','decision'].includes(n.state))
   const ready = job.nodes.filter(n => n.state === 'ready')
   const live = job.state === 'running' && active.length > 0
-  const title = live ? 'Em andamento' : labels[job.state] || job.state
+  const title = live ? t('Em andamento') : label(job.state)
   const steps = active.length ? active : job.state === 'running' ? ready : []
   return `<section class="lg-now" data-key="now" data-tone="${tone(job.state)}" role="status">
     <div class="lg-heading"><b>${esc(title)}</b><small>${esc(job.request.repos.join(' · '))}</small></div>
@@ -35,8 +40,8 @@ function current(job) {
       const attempt = n.attempts.at(-1)
       const edit = attempt && job.decisions.find(d => d.type === 'edits' && d.attemptId === attempt.id)
       const note = edit?.state === 'approved' && !attempt.applied
-        ? attempt.applying ? 'Aplicando alterações' : 'Arquivos aprovados · aplicação pendente'
-        : edit?.state === 'changes' ? 'Ajustes solicitados' : n.state !== 'running' ? labels[n.state] : ''
+        ? attempt.applying ? t('Aplicando alterações') : t('Arquivos aprovados · aplicação pendente')
+        : edit?.state === 'changes' ? t('Ajustes solicitados') : n.state !== 'running' ? labels[n.state] && t(labels[n.state]) : ''
       return `<div data-key="current-${esc(n.id)}"><strong>${describe(n)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div>`
     }).join('')}
   </section>`
@@ -45,13 +50,15 @@ function current(job) {
 export function activityView(job) {
   const { events, performance: perf } = executionProjection(job)
   const nodes = new Map(job.nodes.map(n => [n.id,n]))
+  const { date, hour } = formats()
   const readings = [
-    ['Duração',elapsed(perf.elapsed)], ['Primeiro resultado',elapsed(perf.first)],
-    ['Espera por decisões',elapsed(perf.decisionWaiting)], ['Sessões ativas',perf.simultaneous],
-    ['Repetições',perf.retries], ['Reaberturas',perf.reopens],
-    ...Object.entries(metrics).map(([key,label]) => {
+    [t('Duração'),elapsed(perf.elapsed)], [t('Primeiro resultado'),elapsed(perf.first)],
+    [t('Espera por decisões'),elapsed(perf.decisionWaiting)], [t('Sessões ativas'),perf.simultaneous],
+    [t('Repetições'),perf.retries], [t('Reaberturas'),perf.reopens],
+    ...Object.entries(metrics).map(([key,name]) => {
       const m = perf.totals[key]
-      return [label,m.value == null ? 'Indisponível' : m.value.toLocaleString('pt-BR') + ' · ' + m.count + '/' + m.expected + ' tentativas']
+      return [t(name),m.value == null ? t('Indisponível') : m.value.toLocaleString(localeTag()) + ' · ' +
+        t('{count}/{expected} tentativas', { count: m.count, expected: m.expected })]
     }),
   ]
   let lastDay
@@ -63,22 +70,22 @@ export function activityView(job) {
     const style = tone(e.kind)
     return heading + `<article class="lg-event" data-key="event-${esc(key)}" data-tone="${style}">
       <span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${symbols[style]}"/></svg></span>
-      <div><div class="lg-heading"><b>${esc(eventNames.get(e.kind) || labels[e.kind] || e.kind)}</b><time>${hour.format(e.at)}</time></div>
+      <div><div class="lg-heading"><b>${esc(eventNames.has(e.kind) ? t(eventNames.get(e.kind)) : label(e.kind))}</b><time>${hour.format(e.at)}</time></div>
       ${node ? `<small>${describe(node)}</small>` : esc(e.profileId)}
-      ${e.message ? `<p>${esc(e.message)}</p>` : ''}</div></article>`
+      ${e.message ? `<p>${esc(t(e.message))}</p>` : ''}</div></article>`
   })
   return `<div class="lg-activity" data-key="activity-${esc(job.id)}">
     ${current(job)}
-    <details class="lg-performance" data-key="performance"><summary>Desempenho</summary>
+    <details class="lg-performance" data-key="performance"><summary>${esc(t('Desempenho'))}</summary>
       <dl>${readings.map(([k,v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-      ${perf.steps.map(t => `<div class="lg-entry"><b>${esc(t.step)}</b> · ${esc(t.provider || 'Legion')} · ${esc(labels[t.status] || t.status)}
-        <small>${elapsed(t.duration)} · fila ${elapsed(t.queue)}</small></div>`).join('')}
+      ${perf.steps.map(s => `<div class="lg-entry"><b>${esc(s.step)}</b> · ${esc(s.provider || 'Legion')} · ${esc(label(s.status))}
+        <small>${elapsed(s.duration)} · ${esc(t('fila {time}', { time: elapsed(s.queue) }))}</small></div>`).join('')}
     </details>
-    ${Object.entries(perf.failures).map(([p,count]) => `<p class="warning">${esc(p)} · ${count} ${count === 1 ? 'falha' : 'falhas'}</p>`).join('')}
-    ${job.messages.length ? `<details class="lg-performance" data-key="messages"><summary>Comunicações (${job.messages.length})</summary>
-      ${job.messages.map(m => `<div class="lg-entry"><b>${esc(m.stepId)}</b> · ${esc(labels[m.state] || m.state)}<p>${esc(m.note)}</p></div>`).join('')}</details>` : ''}
-    <div class="lg-heading"><h2>Atividade recente</h2><small>${events.length} ${events.length === 1 ? 'evento' : 'eventos'}</small></div>
-    <div class="lg-stream" data-key="stream" role="log" aria-relevant="additions">${rows.join('') || '<p class="hint">Nenhuma atividade registrada.</p>'}</div>
+    ${Object.entries(perf.failures).map(([p,count]) => `<p class="warning">${esc(p)} · ${tn(count, '{n} falha', '{n} falhas')}</p>`).join('')}
+    ${job.messages.length ? `<details class="lg-performance" data-key="messages"><summary>${esc(t('Comunicações ({n})', { n: job.messages.length }))}</summary>
+      ${job.messages.map(m => `<div class="lg-entry"><b>${esc(m.stepId)}</b> · ${esc(label(m.state))}<p>${esc(m.note)}</p></div>`).join('')}</details>` : ''}
+    <div class="lg-heading"><h2>${esc(t('Atividade recente'))}</h2><small>${tn(events.length, '{n} evento', '{n} eventos')}</small></div>
+    <div class="lg-stream" data-key="stream" role="log" aria-relevant="additions">${rows.join('') || `<p class="hint">${esc(t('Nenhuma atividade registrada.'))}</p>`}</div>
   </div>`
 }
 

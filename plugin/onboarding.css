@@ -303,3 +303,10 @@
 
 /* Primeiro uso: abas e ações do cabeçalho só depois da primeira equipe. */
 body.lg-first-run:has(#flow:not([hidden])) .bar :is(nav, .barActions) { visibility: hidden; }
+
+/* Bot em uso: o que a ativação substitui, com confirmação explícita. */
+.sv-takeover p { margin: 0; }
+.sv-takeover .de-list { margin: 0; padding-inline-start: 18px; font-size: 12px; }
+.sv-takeover .de-hint { color: var(--muted); font-size: 12px; }
+.sv-check { display: flex; align-items: start; gap: 8px; font-size: 13px; }
+.sv-check input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--sea); }

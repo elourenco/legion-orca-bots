@@ -1,4 +1,7 @@
-export const AGENTS = Object.freeze(['claude', 'codex', 'antigravity'])
+import { AGENTS, isAgentId, requiresModel } from './agents.mjs'
+import { t } from './i18n.mjs'
+
+export { AGENTS }
 export const EFFORTS = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 export const LIMITS = Object.freeze({ skills: 40, mcp: 24, tools: 24, paths: 32,
   commands: 32, alternativas: 5, soul: 65536, skillMarkdown: 65536 })
@@ -53,7 +56,7 @@ function model(value, required) {
 }
 
 function selection(item, required) {
-  return plain(item) && AGENTS.includes(item.agente) && model(item.modelo, required) &&
+  return plain(item) && isAgentId(item.agente) && model(item.modelo, required && requiresModel(item.agente)) &&
     EFFORTS.includes(item.esforco)
 }
 
@@ -91,7 +94,7 @@ export function newProfile(id, template) {
   return {
     id,
     chave: id,
-    nome: template ? `${template.nome.slice(0, 63)} (cópia)` : '',
+    nome: template ? t('{name} (cópia)', { name: template.nome.slice(0, 63) }) : '',
     funcao: template?.funcao ?? '',
     avatar: template?.avatar ?? '',
     agente: template?.agente ?? 'codex',
@@ -122,45 +125,45 @@ function validateEntries(profiles, allowedIds, draft) {
   const seen = new Set()
   for (const [index, item] of profiles.entries()) {
     if (!plain(item) || !isProfileId(item.id) || item.id !== item.chave) {
-      issues.push(`Perfil ${index + 1} com identificador inválido.`)
+      issues.push(t('Perfil {n} com identificador inválido.', { n: index + 1 }))
       continue
     }
     const fail = (valid, field) => {
       if (!valid) issues.push(`${item.id} · ${field}`)
     }
     const required = !draft && item.enabled
-    fail(!seen.has(item.id), 'identificador duplicado')
+    fail(!seen.has(item.id), t('identificador duplicado'))
     seen.add(item.id)
-    fail(onlyKeys(item, profileKeys), 'campos desconhecidos')
+    fail(onlyKeys(item, profileKeys), t('campos desconhecidos'))
     fail(typeof item.enabled === 'boolean' && (draft || item.id !== 'orchestrator' || item.enabled),
-      'ativação inválida')
-    fail(string(item.nome, 80, { required }), 'nome inválido')
-    fail(string(item.funcao, 320), 'função inválida')
-    fail(string(item.avatar ?? '', 32), 'ícone inválido')
-    fail(selection(item, required), 'agente, modelo ou esforço inválido')
+      t('ativação inválida'))
+    fail(string(item.nome, 80, { required }), t('nome inválido'))
+    fail(string(item.funcao, 320), t('função inválida'))
+    fail(string(item.avatar ?? '', 32), t('ícone inválido'))
+    fail(selection(item, required), t('agente, modelo ou esforço inválido'))
     const alternatives = item.alternativas ?? []
     fail(Array.isArray(alternatives) && alternatives.length <= LIMITS.alternativas &&
       Array.from(alternatives).every(candidate => selection(candidate, true) && onlyKeys(candidate, selectionKeys)),
-      'alternativas inválidas')
-    fail(string(item.soul, LIMITS.soul, { required, multiline: true }), 'instruções inválidas ou com credenciais')
+      t('alternativas inválidas'))
+    fail(string(item.soul, LIMITS.soul, { required, multiline: true }), t('instruções inválidas ou com credenciais'))
     for (const field of ['skills', 'mcp', 'tools']) {
-      fail(safeList(item[field], LIMITS[field], isCatalogName), `${field} inválidos ou com credenciais`)
+      fail(safeList(item[field], LIMITS[field], isCatalogName), t('{field} inválidos ou com credenciais', { field }))
     }
     fail(item.herdar_mcp === false && typeof item.github_leitura === 'boolean' &&
       (item.github_leitura || !Array.isArray(item.mcp) || !item.mcp.includes('GitHub')),
-      'MCPs devem ser explícitos e o GitHub somente leitura')
+      t('MCPs devem ser explícitos e o GitHub somente leitura'))
     const toolsets = item.github_toolsets
     fail(string(toolsets, 320, { pattern: /^[a-z_]+(?:,[a-z_]+)*$/ }) &&
       (toolsets === '' || (Array.isArray(item.mcp) && item.mcp.includes('GitHub'))),
-      'toolsets do GitHub exigem o MCP GitHub')
+      t('toolsets do GitHub exigem o MCP GitHub'))
     const grant = item.permissions
     fail(plain(grant) && onlyKeys(grant, permissionKeys) && typeof grant.write === 'boolean' &&
       typeof grant.network === 'boolean' && safeList(grant.paths, LIMITS.paths, relativePath) &&
       (!grant.write || grant.paths.length > 0) && safeList(grant.commands, LIMITS.commands, explicitCommand),
-      'permissões inválidas. A escrita exige ao menos um caminho relativo ao repositório')
+      t('permissões inválidas. A escrita exige ao menos um caminho relativo ao repositório'))
     fail(safeList(item.communication ?? [], allowedIds.size,
-      id => isProfileId(id) && id !== item.id && allowedIds.has(id)), 'comunicação com perfil inválido')
-    fail(typeof (item.memory ?? false) === 'boolean', 'configuração de memória inválida')
+      id => isProfileId(id) && id !== item.id && allowedIds.has(id)), t('comunicação com perfil inválido'))
+    fail(typeof (item.memory ?? false) === 'boolean', t('configuração de memória inválida'))
   }
   return issues
 }
@@ -170,22 +173,22 @@ function idsOf(profiles) {
 }
 
 export function validateProfiles(profiles) {
-  if (!Array.isArray(profiles)) return ['Lista de perfis inválida.']
+  if (!Array.isArray(profiles)) return [t('Lista de perfis inválida.')]
   const ids = idsOf(profiles)
   const issues = validateEntries(profiles, ids, false)
-  if (!ids.has('orchestrator')) issues.push('O domínio precisa de um orquestrador ativo.')
+  if (!ids.has('orchestrator')) issues.push(t('O domínio precisa de um orquestrador ativo.'))
   return issues
 }
 
 export function validateDraftProfiles(drafts, profiles) {
-  if (!Array.isArray(drafts) || !Array.isArray(profiles)) return ['Lista de rascunhos inválida.']
+  if (!Array.isArray(drafts) || !Array.isArray(profiles)) return [t('Lista de rascunhos inválida.')]
   const ids = idsOf([...(profiles ?? []), ...drafts])
   return validateEntries(drafts, ids, true)
 }
 
 export function profileForExport(profile) {
   const portable = newProfile(isProfileId(profile.id) ? profile.id : 'novo-perfil')
-  if (AGENTS.includes(profile.agente)) portable.agente = profile.agente
+  if (isAgentId(profile.agente)) portable.agente = profile.agente
   if (model(profile.modelo, true)) portable.modelo = profile.modelo
   if (EFFORTS.includes(profile.esforco)) portable.esforco = profile.esforco
   if (string(profile.nome, 80)) portable.nome = profile.nome
@@ -200,7 +203,7 @@ export function profileForExport(profile) {
 
 export function validateSkillMarkdown(value) {
   if (!string(value, LIMITS.skillMarkdown, { required: true, multiline: true })) {
-    return 'Use Markdown não vazio, com até 64 mil caracteres e sem credenciais.'
+    return t('Use Markdown não vazio, com até 64 mil caracteres e sem credenciais.')
   }
   return ''
 }

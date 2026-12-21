@@ -32,12 +32,12 @@ Use o **Orca Desktop 1.4.313 ou posterior**, a CLI local do Orca, Git, Python 3.
 > **Atualizando da série 0.x?** Antes de salvar a primeira equipe com raízes explícitas, reconcilie tentativas pendentes, faça um backup consistente do SQLite com o WAL e atualize o plugin e os coordenadores em conjunto. Essa gravação ativa o formato v2. Para voltar ao binário anterior, será preciso restaurar uma cópia compatível e reconciliar os efeitos posteriores. [Migração e recuperação](docs/compatibilidade.md#seleção-de-projetos-e-banco-v2)
 
 1. No Orca, abra **Plugins → Buscar plugins** e instale **Legion**, de **elourenco**. Confira os acessos solicitados pelo worker local. Também é possível [instalar por pasta ou URL Git](docs/plugin.md#instalação).
-2. O setup confere sozinho projetos, grupos, equipes e bots, em três etapas: **Projetos → Orquestrador → Resumo**. Sem nenhuma escolha pendente, ele abre direto no Resumo. Sem projetos, mostra como adicionar um no Orca. Sem bot livre, explica por que cada bot ficou de fora e oferece o pedido de criação.
+2. O setup confere sozinho projetos, grupos, equipes e bots, em três etapas: **Projetos → Orquestrador → Resumo**. Sem nenhuma escolha pendente, ele abre direto no Resumo. Sem projetos, mostra como adicionar um no Orca. Sem bot livre, explica por que cada bot ficou de fora e oferece o pedido de criação. Um bot que já tem identidade própria pode ser assumido depois de confirmar os arquivos que vão para o backup.
 3. No Resumo, confira os projetos, a equipe (reutilizada se já existir com os mesmos projetos, ou a padrão de 8 perfis) e o bot. **Personalizar** edita modelo, esforço, skills e integrações de cada papel.
 4. Com o bot ocioso, escolha **Configurar tudo**. O Legion salva a equipe, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores. Ao terminar, **Abrir conversa com o bot**. Para conflitos e recuperação, use a [prévia e o instalador offline](docs/instalacao-dominio.md).
 5. Em **Equipe → Diagnóstico**, valide os projetos e os provedores. Para exibir documentos no chat, configure a [integração MCP do orquestrador](docs/mcp-app.md#ativar-no-bot).
 
-Os especialistas rodam como workers nativos do Orca, com a conta que o Orca já usa para Codex, Claude e Antigravity. O Legion não pede chave de API. [Provedores](docs/provedores.md) · [Política de MCPs](docs/politica-mcp.md)
+Os especialistas rodam como workers nativos do Orca, com a conta que o Orca já usa para cada agente: Claude, Codex, Antigravity, Grok, OpenCode ou qualquer outro que o Orca saiba iniciar. O Legion não pede chave de API. O painel e os cartões do chat seguem o idioma do Orca, nos mesmos 11 idiomas. [Provedores](docs/provedores.md) · [Política de MCPs](docs/politica-mcp.md)
 
 ## Primeira demanda
 

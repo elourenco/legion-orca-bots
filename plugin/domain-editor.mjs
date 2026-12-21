@@ -3,6 +3,8 @@ import { mountProfiles } from './profile-editor.mjs'
 import { mountRoutes } from './route-editor.mjs'
 import { errorMessage, esc, icon, patchView, request } from './ui.mjs'
 import { teamCard } from './team-cards.mjs'
+import { agentLabel, isAgentId } from './agents.mjs'
+import { compare as byName, localeTag, mark, t, tn } from './i18n.mjs'
 
 const panes = [
   ['profiles', 'Perfis e acessos'],
@@ -10,12 +12,12 @@ const panes = [
   ['diagnosis', 'Diagnóstico'],
   ['activation', 'Ativação'],
   ['migration', 'Migração'],
+  ['remove', 'Excluir equipe'],
 ]
-const knownAgents = new Map([['claude', 'Claude'], ['codex', 'Codex'], ['antigravity', 'Antigravity']])
 const maxArchive = 8 * 1024 * 1024
 const partSize = 384 * 1024
 const hashPattern = /^[0-9a-f]{64}$/
-const labels = { create: 'Criar', update: 'Atualizar', same: 'Igual', conflict: 'Divergente' }
+const labels = { create: mark('Criar'), update: mark('Atualizar'), same: mark('Igual'), conflict: mark('Divergente') }
 const domainErrors = new Map([
   ['conflict', 'A revisão mudou ou já existe um domínio com este nome e workspace. Confira os dados e recarregue a versão antes de tentar novamente.'],
   ['binding', 'Não foi possível confirmar o vínculo. Confira se o cadastro local está disponível e livre para este domínio.'],
@@ -26,8 +28,10 @@ const domainErrors = new Map([
   ['busy', 'O bot está ocupado ou há sessões sem confirmação. Aguarde a conclusão e confira novamente.'],
   ['bootstrap', 'Ativação sem confirmação. Confira a prévia antes de retomar. Em caso de divergência, verifique o backup local.'],
   ['capacity', 'O conteúdo excedeu o limite de armazenamento ou de transferência do painel.'],
+  ['deleteBusy', 'A equipe tem entregas em andamento ou sessões reservadas. Conclua ou cancele antes de excluir.'],
 ])
-export const problem = error => domainErrors.get(error?.message) || errorMessage(error instanceof Error ? error : new Error())
+export const problem = error => domainErrors.has(error?.message) ? t(domainErrors.get(error.message)) :
+  errorMessage(error instanceof Error ? error : new Error())
 const option = (value, label, selected, disabled) => '<option value="' + esc(value) + '"' +
   (value === selected ? ' selected' : '') + (disabled ? ' disabled' : '') + '>' + esc(label) + '</option>'
 const action = (name, title, primary = false, disabled = false) =>
@@ -42,12 +46,12 @@ const operationId = () => crypto.randomUUID?.() ??
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 
 const reasonText = {
-  remote: () => 'está em outro computador; o Legion só usa bots locais',
-  agent: bot => 'usa o agente ' + (bot.agent || 'desconhecido') + ', sem suporte no Legion',
-  metadata: () => 'o bot.json não confere com o cadastro do Orca',
-  duplicate: () => 'aparece mais de uma vez no Orca',
+  remote: () => t('está em outro computador; o Legion só usa bots locais'),
+  agent: bot => t('o Orca informou um agente inválido ({agent})', { agent: bot.agent || t('desconhecido') }),
+  metadata: () => t('o bot.json não confere com o cadastro do Orca'),
+  duplicate: () => t('aparece mais de uma vez no Orca'),
 }
-const fold = value => String(value ?? '').trim().toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{M}/gu, '')
+const fold = value => String(value ?? '').trim().toLocaleLowerCase(localeTag()).normalize('NFD').replace(/\p{M}/gu, '')
 
 // Explains every bot the orchestrator picker leaves out. A bot already bound
 // to another team stays out: store.saveDomain refuses a second binding.
@@ -57,7 +61,7 @@ export function botChoices({ bots = [], skipped = [], domains = [], ownId = null
   const ignored = []
   for (const bot of bots) {
     if (owners.has(bot.id)) ignored.push({ id: bot.id, name: bot.label || bot.name, agent: bot.agent, reason: 'bound', team: owners.get(bot.id) })
-    else if (!knownAgents.has(bot.agent)) ignored.push({ id: bot.id, name: bot.label || bot.name, agent: bot.agent, reason: 'agent' })
+    else if (!isAgentId(bot.agent)) ignored.push({ id: bot.id, name: bot.label || bot.name, agent: bot.agent, reason: 'agent' })
     else available.push(bot)
   }
   for (const row of skipped) {
@@ -67,8 +71,8 @@ export function botChoices({ bots = [], skipped = [], domains = [], ownId = null
 }
 
 export function ignoredReason(row) {
-  if (row.reason === 'bound') return 'já coordena a equipe ' + row.team
-  return Object.hasOwn(reasonText, row.reason) ? reasonText[row.reason](row) : 'indisponível para o Legion'
+  if (row.reason === 'bound') return t('já coordena a equipe {team}. Exclua essa equipe para usar o bot aqui.', { team: row.team })
+  return Object.hasOwn(reasonText, row.reason) ? reasonText[row.reason](row) : t('indisponível para o Legion')
 }
 
 // Same name as the team first, then a bot that already carries a Legion skill.
@@ -82,9 +86,7 @@ export function recommendBot(available, teamName = '') {
   return { bot: null, why: '' }
 }
 
-export function agentLabel(agent) {
-  return knownAgents.get(agent) ?? agent ?? ''
-}
+export { agentLabel }
 
 export function parseDomainFields({ name = '', workspace = '', repos = '', botId = '' }) {
   const parsed = {
@@ -93,10 +95,10 @@ export function parseDomainFields({ name = '', workspace = '', repos = '', botId
     repos: [...new Set(String(repos).split(/[,\n]/).map(value => value.trim()).filter(Boolean))],
   }
   const issues = []
-  if (!safeName(parsed.name)) issues.push('Informe um nome de domínio com até 128 caracteres.')
-  if (!/^(?:\/|~\/)[^\x00\r\n]*$/.test(parsed.workspace)) issues.push('Informe o caminho do workspace iniciado por / ou ~/.')
+  if (!safeName(parsed.name)) issues.push(t('Informe um nome de domínio com até 128 caracteres.'))
+  if (!/^(?:\/|~\/)[^\x00\r\n]*$/.test(parsed.workspace)) issues.push(t('Informe o caminho do workspace iniciado por / ou ~/.'))
   if (!parsed.repos.length || parsed.repos.some(name => !safeName(name))) {
-    issues.push('Informe os nomes das pastas dos repositórios, separados por vírgula ou por linha.')
+    issues.push(t('Informe os nomes das pastas dos repositórios, separados por vírgula ou por linha.'))
   }
   if (botId) parsed.botId = String(botId)
   return { parsed, issues }
@@ -131,18 +133,18 @@ export function mapLegacySelection(rows, inventory, roles) {
   for (const [role, id] of Object.entries(rows ?? {})) {
     if (!id || !isProfileId(role) || !allowed.has(role)) continue
     const bot = candidates.get(id)
-    if (!bot || !knownAgents.has(bot.agent) || (bot.role && bot.role !== role)) {
-      issues.push(role + ' · Cadastro fora do inventário confirmado para este papel.')
+    if (!bot || !isAgentId(bot.agent) || (bot.role && bot.role !== role)) {
+      issues.push(t('{role} · Cadastro fora do inventário confirmado para este papel.', { role }))
       continue
     }
     if (used.has(id)) {
-      issues.push(role + ' · Cada cadastro pode ser importado para um papel.')
+      issues.push(t('{role} · Cada cadastro pode ser importado para um papel.', { role }))
       continue
     }
     used.add(id)
     selection[role] = id
   }
-  if (!used.size && !issues.length) issues.push('Escolha pelo menos um cadastro de origem.')
+  if (!used.size && !issues.length) issues.push(t('Escolha pelo menos um cadastro de origem.'))
   return { selection, issues }
 }
 
@@ -151,18 +153,18 @@ function compare(before, after) {
   const proposed = safeText(after)
   if (!previous && !proposed) return ''
   return '<div class="de-compare">' +
-    '<div><b>Atual</b><pre>' + esc(previous || 'Sem conteúdo exibível') + '</pre></div>' +
-    '<div><b>Proposta</b><pre>' + esc(proposed || 'Sem conteúdo exibível') + '</pre></div></div>'
+    '<div><b>' + esc(t('Atual')) + '</b><pre>' + esc(previous || t('Sem conteúdo exibível')) + '</pre></div>' +
+    '<div><b>' + esc(t('Proposta')) + '</b><pre>' + esc(proposed || t('Sem conteúdo exibível')) + '</pre></div></div>'
 }
 
-function botOptions(inventory, selected, { label = 'Selecione o cadastro local', short = false } = {}) {
+function botOptions(inventory, selected, { label = t('Selecione o cadastro local'), short = false } = {}) {
   return option('', label, selected) + inventory.map(bot => option(bot.id,
-    bot.name + (short ? '' : ' · ' + (knownAgents.get(bot.agent) ?? bot.agent)), selected)).join('')
+    bot.name + (short ? '' : ' · ' + agentLabel(bot.agent)), selected)).join('')
 }
 
 function registrationHelp() {
-  return '<details class="de-details"><summary>Cadastrar outro bot no Orca</summary>' +
-    help('Em Espaços de Trabalho → Bots → + → Novo bot, selecione a máquina local e crie o cadastro individual. Atualize o painel para escolher o bot aqui.') +
+  return '<details class="de-details"><summary>' + esc(t('Cadastrar outro bot no Orca')) + '</summary>' +
+    help(t('Em Espaços de Trabalho → Bots → + → Novo bot, selecione a máquina local e crie o cadastro individual. Atualize o painel para escolher o bot aqui.')) +
     '</details>'
 }
 
@@ -181,12 +183,22 @@ function activationDiagram(done) {
   const nodes = points.map(([x,y],i) =>
     '<g transform="translate(' + x + ' ' + y + ')"><circle r="22"/><path transform="translate(-12 -12)" d="' +
     (done ? 'M4 12l5 5L20 6' : icons[i]) + '"/>' +
-    (i < 2 ? '<text y="42">' + (i ? 'Equipe' : 'Bot Orca') + '</text>' : '') + '</g>').join('')
+    (i < 2 ? '<text y="42">' + esc(i ? t('Equipe') : t('Bot Orca')) + '</text>' : '') + '</g>').join('')
   return '<div class="de-orbit" aria-hidden="true"><svg viewBox="0 0 420 202"><g class="de-links">' +
     lines + '</g>' + nodes + '</svg><img alt="" src="icone.png"></div>'
 }
 
-export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], domains = [], onChange, onSelect, onProjects, onExpand, getHostLimit, onVerified } = {}) {
+// Bot em uso: SOUL.md própria (ou outro arquivo editado) e/ou vínculo com outra
+// equipe. Mostra o que muda; a confirmação vai junto com o hash da prévia.
+export function takeoverNotice(preview) {
+  const files = preview?.requiresReplacements ?? []
+  return (files.length ? '<p>' + esc(t('Estes arquivos do bot têm conteúdo próprio e serão substituídos:')) + '</p>' +
+      '<ul class="de-list">' + files.map(path => '<li><b>' + esc(path) + '</b></li>').join('') + '</ul>' : '') +
+    (preview?.requiresRebind ? '<p>' + esc(t('O bot estava vinculado a outra equipe. O vínculo passa para esta.')) + '</p>' : '') +
+    help(t('Antes de gravar, o Legion salva um backup dos arquivos atuais em ~/.orca. Servidores MCP e outras skills do bot são preservados.'))
+}
+
+export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], domains = [], onChange, onDeleted, onSelect, onProjects, onExpand, getHostLimit, onVerified } = {}) {
   let current = domain
   let inventory = bots
   let skipped = ignoredBots
@@ -217,9 +229,9 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   const inFlight = new Map()
   const shell = document.createElement('section')
   shell.className = 'legion-domains'
-  shell.setAttribute('aria-label', 'Equipe Legion')
+  shell.setAttribute('aria-label', t('Equipe Legion'))
   shell.innerHTML = '<div data-de-list></div><div data-de-header></div><p class="de-feedback" role="status"></p>' +
-    '<div data-de-tasks></div><dialog class="de-dialog" aria-label="Criar domínio"></dialog>'
+    '<div data-de-tasks></div><dialog class="de-dialog" aria-label="' + esc(t('Criar domínio')) + '"></dialog>'
   const list = shell.querySelector('[data-de-list]')
   const header = shell.querySelector('[data-de-header]')
   const status = shell.querySelector('.de-feedback')
@@ -247,25 +259,25 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
 
   function drawList() {
     const add = onProjects ? 'projects' : 'create'
-    patchView(list, '<header class="lg-teams-head"><h1>Equipes</h1>' +
-      '<p class="hint">Toque em uma equipe para configurar perfis, rotas e ativação.</p></header>' +
+    patchView(list, '<header class="lg-teams-head"><h1>' + t('Equipes') + '</h1>' +
+      '<p class="hint">' + t('Toque em uma equipe para configurar perfis, rotas e ativação.') + '</p></header>' +
       '<div class="lg-teams">' + roster.map((item, index) =>
-        teamCard(item, index, { open: 'data-de-team', label: 'Configurar', manage: false })).join('') +
+        teamCard(item, index, { open: 'data-de-team', label: t('Configurar'), manage: false })).join('') +
       '<button type="button" data-de-action="' + add + '" class="lg-team-new" style="--i:' + roster.length + '">' +
-      icon('plus') + 'Configurar outra equipe</button></div>')
+      icon('plus') + t('Configurar outra equipe') + '</button></div>')
   }
 
   function drawHeader() {
     const back = current && roster.length ? '<button type="button" class="lg-team-back" data-de-action="teams">' +
-      icon('back') + 'Equipes<span class="lg-crumb">' + esc(current.name) + '</span></button>' : ''
-    const menu = current ? field('Gerenciar', '<select name="de-pane" aria-label="Gerenciar domínio">' +
-      panes.map(([key,title])=>option(key,title,activePane)).join('') + '</select>') : ''
+      icon('back') + t('Equipes') + '<span class="lg-crumb">' + esc(current.name) + '</span></button>' : ''
+    const menu = current ? field(t('Gerenciar'), '<select name="de-pane" aria-label="' + esc(t('Gerenciar domínio')) + '">' +
+      panes.map(([key,title])=>option(key,t(title),activePane)).join('') + '</select>') : ''
     const lead = inventory.find(bot => bot.id === current?.botId)
-    const binding = current && (lead ? 'Bot · ' + lead.name : current.botId ?
-      'Cadastro vinculado fora do inventário' : 'Domínio sem bot vinculado')
-    header.innerHTML = back + '<div class="de-heading"><div><h1>' + (current ? esc(current.name) : 'Equipe') + '</h1>' +
+    const binding = current && (lead ? t('Bot · {name}', { name: lead.name }) : current.botId ?
+      t('Cadastro vinculado fora do inventário') : t('Domínio sem bot vinculado'))
+    header.innerHTML = back + '<div class="de-heading"><div><h1>' + (current ? esc(current.name) : t('Equipe')) + '</h1>' +
       (binding ? '<p class="de-meta">' + esc(binding) + '</p>' : '') + '</div>' +
-      (onProjects ? action('projects', 'Nova equipe') : current ? action('create', 'Novo domínio') : '') + '</div>' +
+      (onProjects ? action('projects', t('Nova equipe')) : current ? action('create', t('Novo domínio')) : '') + '</div>' +
       (menu ? '<div class="de-selector">' + menu + '</div>' : '')
   }
 
@@ -273,9 +285,9 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     tasks.querySelector('.de-empty')?.remove()
     const empty = document.createElement('div')
     empty.className = 'de-empty'
-    empty.innerHTML = '<h2>Configure um domínio Legion</h2>' +
-      help('Reúna repositórios, perfis e rotas. Vincule um orquestrador local quando quiser atender demandas pelo Orca.') +
-      action('create', 'Criar domínio', true)
+    empty.innerHTML = '<h2>' + esc(t('Configure um domínio Legion')) + '</h2>' +
+      help(t('Reúna repositórios, perfis e rotas. Vincule um orquestrador local quando quiser atender demandas pelo Orca.')) +
+      action('create', esc(t('Criar domínio')), true)
     tasks.append(empty)
   }
 
@@ -352,7 +364,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
           (payload.domainId && payload.domainId !== data.id) ||
           (current?.id === data.id && current.revision > data.revision)) throw new Error('conflict')
       receipt = undefined
-      roster = [...roster.filter(item => item.id !== data.id), data].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+      roster = [...roster.filter(item => item.id !== data.id), data].sort((a, b) => byName(a.name, b.name))
       assign(data, origin)
       onChange?.(data)
       return data
@@ -385,14 +397,14 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     const panel = panels.get('profiles')
     if (profileDispose || panel.getAttribute('aria-busy') === 'true') return
     panel.setAttribute('aria-busy', 'true')
-    panel.innerHTML = help('Carregando perfis e catálogos…')
+    panel.innerHTML = help(t('Carregando perfis e catálogos…'))
     const signal = scope.signal
     try {
       const data = await teamCatalog()
       signal.throwIfAborted()
       profileDispose = mountProfiles(panel, {
         domain: current, roles: data.roles, skills: data.skills, integrations: data.integrations,
-        versions: data.versions, models: data.models,
+        versions: data.versions, models: data.models, agents: data.agents,
         onSave: ({ profiles, draftProfiles }) => patchDomain({ profiles, draftProfiles }, { origin: 'profiles' }),
         onSkill: ({ name, content }) => patchDomain({ skillOverrides: {
           ...current.skillOverrides, [name]: content,
@@ -406,7 +418,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         onRoutes: () => selectPane('routes'),
       })
     } catch (error) {
-      if (!signal.aborted) panel.innerHTML = help(problem(error)) + action('retry-catalog', 'Tentar novamente')
+      if (!signal.aborted) panel.innerHTML = help(problem(error)) + action('retry-catalog', esc(t('Tentar novamente')))
     } finally {
       if (!signal.aborted) panel.removeAttribute('aria-busy')
     }
@@ -421,16 +433,16 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     const panel = panels.get('diagnosis')
     const profiles = current.profiles
     if (!profiles.some(profile => profile.id === diagnosticId)) diagnosticId = profiles[0]?.id
-    panel.innerHTML = '<h2>Verificar configuração</h2>' +
-      help('Confira a prontidão do perfil salvo e o vínculo dos repositórios com o inventário do Orca.') +
-      field('Perfil', '<select name="de-diagnostic">' + profiles.map(profile =>
+    panel.innerHTML = '<h2>' + esc(t('Verificar configuração')) + '</h2>' +
+      help(t('Confira a prontidão do perfil salvo e o vínculo dos repositórios com o inventário do Orca.')) +
+      field(esc(t('Perfil')), '<select name="de-diagnostic">' + profiles.map(profile =>
         option(profile.id, profile.nome || profile.id, diagnosticId)).join('') + '</select>') +
-      field('Repositório', '<select name="de-repo">' + current.repos.map(repo=>option(repo,repo,current.repos[0])).join('')+'</select>') +
-      field('Worktree de execução', '<input name="de-workspace" placeholder="Caminho absoluto opcional">') +
-      help('Cada worktree precisa de acesso próprio. Sem um caminho, a verificação só cobre o checkout principal.') +
-      '<div class="de-actions">' + action('diagnose', 'Testar perfil', true, !diagnosticId) +
-      action('coverage', 'Conferir projetos') + action('catalog-models','Conferir modelos') + '</div>' +
-      help('Conferir modelos pode iniciar uma sessão temporária de descoberta no provedor.') +
+      field(esc(t('Repositório')), '<select name="de-repo">' + current.repos.map(repo=>option(repo,repo,current.repos[0])).join('')+'</select>') +
+      field(esc(t('Worktree de execução')), '<input name="de-workspace" placeholder="' + esc(t('Caminho absoluto opcional')) + '">') +
+      help(t('Cada worktree precisa de acesso próprio. Sem um caminho, a verificação só cobre o checkout principal.')) +
+      '<div class="de-actions">' + action('diagnose', esc(t('Testar perfil')), true, !diagnosticId) +
+      action('coverage', esc(t('Conferir projetos'))) + action('catalog-models', esc(t('Conferir modelos'))) + '</div>' +
+      help(t('Conferir modelos pode iniciar uma sessão temporária de descoberta no provedor.')) +
       '<div data-de-diagnostic-results aria-live="polite"></div>' +
       (coverage?.revision === current.revision ? '<ul class="de-list">' + coverage.results.map(([name, state]) =>
         '<li><b>' + esc(name) + '</b><span>' + esc(state) + '</span></li>').join('') + '</ul>' : '')
@@ -440,12 +452,12 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     const panel = panels.get('activation')
     if (!current.botId) {
       const { available, ignored } = botChoices({ bots: inventory, skipped, domains: roster, ownId: current.id })
-      panel.innerHTML = '<div class="de-card"><h2>Vincular orquestrador</h2>' +
-        help('Escolha o cadastro individual que receberá a identidade Legion. O domínio já pode ser simulado.') +
-        field('Cadastro no Orca', '<select name="de-bind-bot"' + (available.length ? '' : ' disabled') + '>' +
-          botOptions(available, '') + '</select>') + action('bind', 'Vincular bot', true, !available.length) +
+      panel.innerHTML = '<div class="de-card"><h2>' + esc(t('Vincular orquestrador')) + '</h2>' +
+        help(t('Escolha o cadastro individual que receberá a identidade Legion. O domínio já pode ser simulado.')) +
+        field(esc(t('Cadastro no Orca')), '<select name="de-bind-bot"' + (available.length ? '' : ' disabled') + '>' +
+          botOptions(available, '') + '</select>') + action('bind', esc(t('Vincular bot')), true, !available.length) +
         (ignored.length ? '<details class="de-details"' + (available.length ? '' : ' open') + '><summary>' +
-          (ignored.length === 1 ? '1 bot não aparece na lista' : ignored.length + ' bots não aparecem na lista') +
+          esc(tn(ignored.length, '{n} bot não aparece na lista', '{n} bots não aparecem na lista')) +
           '</summary><ul class="de-list">' + ignored.map(row => '<li><b>' + esc(row.name) + '</b><span>' +
           esc(ignoredReason(row)) + '</span></li>').join('') + '</ul></details>' : '') +
         registrationHelp() + '</div>'
@@ -455,7 +467,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     const preview = activationPreview?.revision === current.revision ? activationPreview.value : null
     const changes = preview?.changes ?? []
     const items = changes.map(row => '<li><b>' + esc(row.path) + '</b><span>' +
-      esc(Object.hasOwn(labels, row.status) ? labels[row.status] : 'Conferir') + '</span></li>').join('')
+      esc(t(Object.hasOwn(labels, row.status) ? labels[row.status] : mark('Conferir'))) + '</span></li>').join('')
     const soul = changes.find(row => row.path === 'SOUL.md')
     const command = catalog?.command?.command ?? catalog?.command
     const reviewed = hashPattern.test(preview?.hash) ? 'python3 legion.pyz --aplicar ' + preview.hash +
@@ -463,48 +475,51 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       (preview.requiresRebind ? ' --reatribuir' : '') : ''
     const done = preview?.verified
     const conflict = preview?.requiresRebind || preview?.requiresReplacements?.length
-    const title = done ? 'Orquestrador configurado' : conflict ? 'Revisão necessária' :
-      activationPhase === -1 || preview?.pending ? 'Ativação pendente' : 'Ative o orquestrador'
-    const steps = ['Conferir cadastro e vínculo', 'Aplicar perfil e skill com backup', 'Verificar os quatro arquivos']
-    const phase = activationPhase > 0 ? steps[activationPhase - 1] : done ? '4 arquivos conferidos' :
-      conflict ? 'Alterações preservadas' : preview?.pending || activationPhase === -1 ? 'Confira antes de retomar' :
-      live ? 'Bot local selecionado' : 'Cadastro indisponível'
-    panel.innerHTML = '<section class="de-activation"><h2>' + title + '</h2>' + activationDiagram(done) +
-      '<div class="de-phase" role="status">' + phase + '</div>' +
+    const title = done ? t('Orquestrador configurado') : conflict ? t('O bot já está em uso') :
+      activationPhase === -1 || preview?.pending ? t('Ativação pendente') : t('Ative o orquestrador')
+    const steps = [t('Conferir cadastro e vínculo'), t('Aplicar perfil e skill com backup'), t('Verificar os quatro arquivos')]
+    const phase = activationPhase > 0 ? steps[activationPhase - 1] : done ? t('4 arquivos conferidos') :
+      conflict ? t('Alterações preservadas') : preview?.pending || activationPhase === -1 ? t('Confira antes de retomar') :
+      live ? t('Bot local selecionado') : t('Cadastro indisponível')
+    panel.innerHTML = '<section class="de-activation"><h2>' + esc(title) + '</h2>' + activationDiagram(done) +
+      '<div class="de-phase" role="status">' + esc(phase) + '</div>' +
       (activationPhase > 0 ? '<ol class="de-card de-steps">' + steps.map((label,i) =>
         '<li class="' + (i + 1 === activationPhase ? 'current' : '') + '">' +
-        (i + 1 < activationPhase ? '✓' : i + 1) + ' · ' + label + '</li>').join('') + '</ol>' :
+        (i + 1 < activationPhase ? '✓' : i + 1) + ' · ' + esc(label) + '</li>').join('') + '</ol>' :
       '<div class="de-card"><b>' + esc(live?.name ?? current.botName) + '</b>' +
-      help(live ? 'Bot local do Orca · ' + knownAgents.get(live.agent) : 'Atualize o inventário do Orca.') +
-      (done ? '<strong>Confira em uma nova conversa</strong>' +
-        help('Os arquivos e o vínculo foram verificados. Abra um novo chat para confirmar a identidade e a skill carregadas.') :
-        help(conflict ? 'O vínculo anterior ou as edições locais precisam de revisão no instalador offline.' :
-          preview?.coordinatorChanged ? 'O coordenador passou a usar um caminho fixo. Reative uma vez; as próximas atualizações do plugin não pedem nova ativação.' :
-          preview?.pending ? 'Retome com a mesma revisão. Em caso de divergência, confira o backup local.' :
-          'O Legion cria um backup e aplica a identidade e a skill. Conversas abertas mantêm o contexto atual.') +
-        '<details class="de-details"><summary>O que será alterado?</summary>' +
-        help('SOUL.md, legion-domain.json, SKILL.md e subagentes.md da skill legion-domain. Servidores MCP e outras skills são preservados.') +
+      help(live ? t('Bot local do Orca · {agent}', { agent: agentLabel(live.agent) }) : t('Atualize o inventário do Orca.')) +
+      (done ? '<strong>' + esc(t('Confira em uma nova conversa')) + '</strong>' +
+        help(t('Os arquivos e o vínculo foram verificados. Abra um novo chat para confirmar a identidade e a skill carregadas.')) :
+        (conflict ? takeoverNotice(preview) :
+          esc(preview?.coordinatorChanged ? t('O coordenador passou a usar um caminho fixo. Reative uma vez; as próximas atualizações do plugin não pedem nova ativação.') :
+          preview?.pending ? t('Retome com a mesma revisão. Em caso de divergência, confira o backup local.') :
+          t('O Legion cria um backup e aplica a identidade e a skill. Conversas abertas mantêm o contexto atual.'))) +
+        '<details class="de-details"><summary>' + esc(t('O que será alterado?')) + '</summary>' +
+        help(t('SOUL.md, legion-domain.json, SKILL.md e subagentes.md da skill legion-domain. Servidores MCP e outras skills são preservados.')) +
         '</details>') + '</div>' +
-      (done || conflict ? '' : action('activate', preview?.pending || activationPhase === -1 ?
-        'Retomar ativação' : 'Ativar orquestrador', true, !live)) +
-      (done ? '' : action('later', 'Ativar depois'))) + '</section>' +
+      (conflict ? '<label class="de-check"><input type="checkbox" name="de-takeover-confirm">' +
+        esc(t('Entendi: os arquivos atuais vão para o backup e o bot passa a coordenar esta equipe.')) + '</label>' +
+        action('takeover', esc(t('Substituir e ativar')), true, true) : '') +
+      (done || conflict ? '' : action('activate', esc(preview?.pending || activationPhase === -1 ?
+        t('Retomar ativação') : t('Ativar orquestrador')), true, !live)) +
+      (done ? '' : action('later', esc(t('Ativar depois'))))) + '</section>' +
       '<details class="de-details de-card"' + (conflict || archive || (preview && !done) ? ' open' : '') +
-      '><summary>Prévia e instalador offline</summary>' +
-      action('activation-preview', preview ? 'Atualizar prévia' : 'Conferir prévia', false, !live) +
+      '><summary>' + esc(t('Prévia e instalador offline')) + '</summary>' +
+      action('activation-preview', esc(preview ? t('Atualizar prévia') : t('Conferir prévia')), false, !live) +
       (preview ? '<ul class="de-list">' + items + '</ul>' +
-        (soul ? '<details class="de-details" open><summary>Comparar SOUL.md</summary>' +
-          (compare(soul.beforeText, soul.afterText) || help('A comparação de conteúdo está disponível no pacote.')) +
+        (soul ? '<details class="de-details" open><summary>' + esc(t('Comparar SOUL.md')) + '</summary>' +
+          (compare(soul.beforeText, soul.afterText) || help(t('A comparação de conteúdo está disponível no pacote.'))) +
           '</details>' : '') +
-        (preview.requiresRebind ? '<p class="de-inline-warning">O instalador pedirá confirmação para transferir o vínculo anterior.</p>' : '') +
-        (preview.requiresReplacements?.length ? '<p class="de-inline-warning">O instalador pedirá confirmação dos arquivos divergentes.</p>' : '') +
-        '<div class="de-actions">' + action('prepare', archive ? 'Preparar novamente' : 'Preparar instalador', !archive) +
-          (archive ? action('download', 'Salvar legion.pyz', true) : '') + '</div>' +
-        (archive ? help('Depois de salvar, feche o Orca e execute o comando na pasta do arquivo.') +
+        (preview.requiresRebind ? '<p class="de-inline-warning">' + esc(t('O instalador pedirá confirmação para transferir o vínculo anterior.')) + '</p>' : '') +
+        (preview.requiresReplacements?.length ? '<p class="de-inline-warning">' + esc(t('O instalador pedirá confirmação dos arquivos divergentes.')) + '</p>' : '') +
+        '<div class="de-actions">' + action('prepare', esc(archive ? t('Preparar novamente') : t('Preparar instalador')), !archive) +
+          (archive ? action('download', esc(t('Salvar legion.pyz')), true) : '') + '</div>' +
+        (archive ? help(t('Depois de salvar, feche o Orca e execute o comando na pasta do arquivo.')) +
           '<code class="de-code">python3 legion.pyz</code>' +
-          (reviewed ? '<details class="de-details"><summary>Comando para esta prévia</summary>' +
+          (reviewed ? '<details class="de-details"><summary>' + esc(t('Comando para esta prévia')) + '</summary>' +
             '<code class="de-code">' + esc(reviewed) + '</code></details>' : '') : '') : '') + '</details>' +
-      (safeText(command) ? '<details class="de-details de-card"><summary>Integração MCP opcional</summary>' +
-        help('Use o comando no ambiente local do orquestrador caso queira exibir o acompanhamento no chat.') +
+      (safeText(command) ? '<details class="de-details de-card"><summary>' + esc(t('Integração MCP opcional')) + '</summary>' +
+        help(t('Use o comando no ambiente local do orquestrador caso queira exibir o acompanhamento no chat.')) +
         '<code class="de-code" tabindex="0">' + esc(command) + '</code></details>' : '')
   }
 
@@ -514,28 +529,43 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     const drafts = Array.isArray(legacyDrafts) ? legacyDrafts : []
     const review = legacyPreview?.revision === current.revision ? legacyPreview.value : null
     const roleFields = roles.map(role => {
-      const available = inventory.filter(bot => knownAgents.has(bot.agent) && (!bot.role || bot.role === role.chave))
+      const available = inventory.filter(bot => isAgentId(bot.agent) && (!bot.role || bot.role === role.chave))
       return field(esc(role.nome || role.chave), '<select name="' + esc(role.chave) + '" data-de-legacy-role>' +
-        botOptions(available, legacySelection[role.chave], { label: 'Não importar este papel' }) + '</select>')
+        botOptions(available, legacySelection[role.chave], { label: t('Não importar este papel') }) + '</select>')
     }).join('')
-    const differences = review ? '<div class="de-card" data-de-migration-review><h3>Comparar alterações</h3>' + review.changes.map(item =>
+    const differences = review ? '<div class="de-card" data-de-migration-review><h3>' + esc(t('Comparar alterações')) + '</h3>' + review.changes.map(item =>
       '<details class="de-details"><summary>' + esc(item.role + ' · ' + item.source) + '</summary>' +
       help([item.agent, item.beforeModel && item.model && item.beforeModel !== item.model ?
         item.beforeModel + ' → ' + item.model : item.model].filter(Boolean).join(' · ')) +
-      (item.skills?.length ? help('Skills locais · ' + item.skills.join(', ')) : '') +
-      (compare(item.beforeSoul, item.afterSoul) || help('Identidade proposta · ' + (item.soulHash ?? 'sem texto para comparar'))) +
+      (item.skills?.length ? help(t('Skills locais · {skills}', { skills: item.skills.join(', ') })) : '') +
+      (compare(item.beforeSoul, item.afterSoul) || help(t('Identidade proposta · {hash}', { hash: item.soulHash ?? t('sem texto para comparar') }))) +
       '</details>').join('') +
       (review.warnings?.length ? '<ul class="de-inline-warning">' + review.warnings.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul>' : '') +
-      help('A importação atualiza os perfis selecionados. Salve as edições pendentes no editor antes de confirmar.') +
-      '<label class="de-check"><input type="checkbox" name="de-import-confirm">Confirmei os perfis selecionados e as versões propostas</label>' +
-      action('apply-legacy', 'Importar perfis revisados', true, true) + '</div>' : ''
-    panel.innerHTML = '<h2>Importar perfis legados</h2>' +
-      help('Selecione os cadastros de origem. A prévia compara as instruções e skills que serão salvas neste domínio.') +
-      (drafts.length ? field('Usar seleção salva anteriormente', '<select name="de-legacy-draft">' +
-        option('', 'Selecionar cadastros manualmente', legacyDraftId) + drafts.map(item =>
+      help(t('A importação atualiza os perfis selecionados. Salve as edições pendentes no editor antes de confirmar.')) +
+      '<label class="de-check"><input type="checkbox" name="de-import-confirm">' + esc(t('Confirmei os perfis selecionados e as versões propostas')) + '</label>' +
+      action('apply-legacy', esc(t('Importar perfis revisados')), true, true) + '</div>' : ''
+    panel.innerHTML = '<h2>' + esc(t('Importar perfis legados')) + '</h2>' +
+      help(t('Selecione os cadastros de origem. A prévia compara as instruções e skills que serão salvas neste domínio.')) +
+      (drafts.length ? field(esc(t('Usar seleção salva anteriormente')), '<select name="de-legacy-draft">' +
+        option('', t('Selecionar cadastros manualmente'), legacyDraftId) + drafts.map(item =>
           option(item.id, item.fields.grupo + ' · ' + item.fields.workspace, legacyDraftId)).join('') + '</select>') : '') +
       (roles.length ? '<div class="de-grid">' + roleFields + '</div>' +
-        action('preview-legacy', 'Comparar perfis selecionados', true) : help('Carregando papéis de referência…')) + differences
+        action('preview-legacy', esc(t('Comparar perfis selecionados')), true) : help(t('Carregando papéis de referência…'))) + differences
+  }
+
+  function drawRemove() {
+    const panel = panels.get('remove')
+    panel.innerHTML = '<section class="de-card de-danger"><h2>' + esc(t('Excluir a equipe {name}', { name: current.name })) + '</h2>' +
+      '<p>' + esc(t('A equipe sai das listas do Legion e o bot {bot} fica livre para coordenar outra equipe.', {
+        bot: current.botName || t('vinculado') })) + '</p>' +
+      '<ul class="de-list">' +
+        '<li>' + esc(t('O histórico de entregas e os documentos publicados ficam guardados no banco local, só para consulta.')) + '</li>' +
+        '<li>' + esc(t('Os arquivos instalados no bot continuam lá até ele ser ativado em outra equipe.')) + '</li>' +
+        '<li>' + esc(t('Entregas em andamento impedem a exclusão. Conclua ou cancele antes.')) + '</li>' +
+      '</ul>' +
+      field(esc(t('Digite o nome da equipe para confirmar')),
+        '<input name="de-remove-name" autocomplete="off" spellcheck="false" placeholder="' + esc(current.name) + '">') +
+      action('delete-team', esc(t('Excluir equipe')), true, true) + '</section>'
   }
 
   function draw(origin) {
@@ -569,6 +599,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       }
     }
     if (activePane === 'migration') drawMigration()
+    if (activePane === 'remove') drawRemove()
   }
 
   function selectPane(pane) {
@@ -607,13 +638,13 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   }
 
   function showCreate() {
-    dialog.innerHTML = '<form data-de-create><h2>Criar domínio Legion</h2>' +
-      field('Nome do domínio', '<input name="name" maxlength="128" required placeholder="Ex. Produto Atlas">') +
-      field('Pasta dos repositórios', '<input name="workspace" required placeholder="~/Workspace/Atlas">') +
-      field('Repositórios · um por linha', '<textarea name="repos" rows="3" required placeholder="atlas-app&#10;atlas-api"></textarea>') +
-      field('Orquestrador no Orca', '<select name="botId">' + botOptions(availableBots(), '', { label: 'Vincular depois' }) + '</select>') +
+    dialog.innerHTML = '<form data-de-create><h2>' + esc(t('Criar domínio Legion')) + '</h2>' +
+      field(esc(t('Nome do domínio')), '<input name="name" maxlength="128" required placeholder="' + esc(t('Ex. Produto Atlas')) + '">') +
+      field(esc(t('Pasta dos repositórios')), '<input name="workspace" required placeholder="~/Workspace/Atlas">') +
+      field(esc(t('Repositórios · um por linha')), '<textarea name="repos" rows="3" required placeholder="atlas-app&#10;atlas-api"></textarea>') +
+      field(esc(t('Orquestrador no Orca')), '<select name="botId">' + botOptions(availableBots(), '', { label: t('Vincular depois') }) + '</select>') +
       registrationHelp() + '<p data-de-form-feedback class="de-feedback" role="status"></p><div class="de-actions">' +
-      action('close', 'Cancelar') + '<button class="de-primary" type="submit">Criar domínio</button></div></form>'
+      action('close', esc(t('Cancelar'))) + '<button class="de-primary" type="submit">' + esc(t('Criar domínio')) + '</button></div></form>'
     dialog.showModal()
   }
 
@@ -648,11 +679,17 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     }
     const submit = form.querySelector('[type=submit]')
     submit.disabled = true
-    errors.textContent = 'Criando domínio…'
+    errors.textContent = t('Criando domínio…')
     void write('createDomain', parsed, 'create').then(() => {
       dialog.close()
-      feedback('Domínio criado.')
+      feedback(t('Domínio criado.'))
     }).catch(error => { errors.textContent = problem(error) }).finally(() => { submit.disabled = false })
+  })
+
+  shell.addEventListener('input', event => {
+    if (event.target.name !== 'de-remove-name' || !current) return
+    const button = panels.get('remove').querySelector('[data-de-action=delete-team]')
+    if (button) button.disabled = event.target.value.trim().toLocaleLowerCase() !== current.name.toLocaleLowerCase()
   })
 
   shell.addEventListener('change', event => {
@@ -672,6 +709,9 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       legacySelection[input.name] = input.value
       legacyPreview = undefined
       panels.get('migration').querySelector('[data-de-migration-review]')?.remove()
+    }
+    if (input.name === 'de-takeover-confirm') {
+      panels.get('activation').querySelector('[data-de-action=takeover]').disabled = !input.checked
     }
     if (input.name === 'de-import-confirm') {
       panels.get('migration').querySelector('[data-de-action=apply-legacy]').disabled = !input.checked
@@ -694,7 +734,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       draw()
       return
     }
-    feedback('Carregando equipe…')
+    feedback(t('Carregando equipe…'))
     void Promise.resolve().then(() => onSelect?.(id)).then(value => {
       if (generation !== selectionGeneration || value?.id !== id) return
       listing = false
@@ -725,34 +765,34 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         const profile=current.profiles.find(item=>item.id===diagnosticId)
         if (!profile) return
         const result=panels.get('diagnosis').querySelector('[data-de-diagnostic-results]')
-        void scoped(signal=>request('providerModels',{agent:profile.agente},signal),control,'Lendo o catálogo…',ids=>{
+        void scoped(signal=>request('providerModels',{agent:profile.agente},signal),control,t('Lendo o catálogo…'),ids=>{
           if (profile.id!==diagnosticId) return
           feedback()
-          result.innerHTML=help(ids.includes(profile.modelo)?'Modelo encontrado. Confira login e quota separadamente.':
-            'Modelo não encontrado no catálogo deste host.') + '<ul class="de-list">'+ids.map(id=>'<li>'+esc(id)+'</li>').join('')+'</ul>'
+          result.innerHTML=help(ids.includes(profile.modelo)?t('Modelo encontrado. Confira login e quota separadamente.'):
+            t('Modelo não encontrado no catálogo deste host.')) + '<ul class="de-list">'+ids.map(id=>'<li>'+esc(id)+'</li>').join('')+'</ul>'
         })
         return
       }
       case 'retry-catalog': void drawProfiles(); return
       case 'bind': {
         const botId = panels.get('activation').querySelector('[name=de-bind-bot]').value
-        if (!botId) { feedback('Escolha o cadastro que será vinculado.', true); return }
-        void scoped(() => patchDomain({}, { botId }), control, 'Confirmando cadastro…', () => feedback('Bot vinculado ao domínio.'))
+        if (!botId) { feedback(t('Escolha o cadastro que será vinculado.'), true); return }
+        void scoped(() => patchDomain({}, { botId }), control, t('Confirmando cadastro…'), () => feedback(t('Bot vinculado ao domínio.')))
         return
       }
       case 'diagnose': {
         const profile = current.profiles.find(item => item.id === diagnosticId)
         if (!profile) return
         if (profile.id === 'orchestrator' && !current.botId) {
-          return feedback('Vincule um cadastro na aba Ativação para verificar o orquestrador no Orca.', true)
+          return feedback(t('Vincule um cadastro na aba Ativação para verificar o orquestrador no Orca.'), true)
         }
         const resultPanel = panels.get('diagnosis').querySelector('[data-de-diagnostic-results]')
         const repo = panels.get('diagnosis').querySelector('[name=de-repo]').value
         const workspace = panels.get('diagnosis').querySelector('[name=de-workspace]').value.trim()
-        void scoped(signal => request('profileDiagnosis', envelope({ profile,repo,workspace }), signal), control, 'Verificando perfil…', result => {
+        void scoped(signal => request('profileDiagnosis', envelope({ profile,repo,workspace }), signal), control, t('Verificando perfil…'), result => {
           feedback()
           const issues = Array.isArray(result?.issues) ? result.issues : []
-          resultPanel.innerHTML = help(issues.length?'Revise a configuração deste checkout.':safeText(result?.message) || 'Verificação concluída.') +
+          resultPanel.innerHTML = help(issues.length?t('Revise a configuração deste checkout.'):safeText(result?.message) || t('Verificação concluída.')) +
             (issues.length ? '<ul class="de-inline-warning">' + issues.map(issue => '<li>' + esc(safeText(issue)) + '</li>').join('') + '</ul>' : '')
         })
         return
@@ -772,14 +812,66 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
             results.push(...names.map((name, index) => [name, rows[index]]))
           }
           return results
-        }, control, 'Consultando projetos no Orca…', results => {
+        }, control, t('Consultando projetos no Orca…'), results => {
           coverage = { revision: snapshot.revision, results }
           feedback()
           if (activePane === 'diagnosis') drawDiagnosis()
         })
         return
       }
-      case 'later': selectPane('profiles'); feedback('Você pode voltar à aba Ativação quando quiser.'); return
+      case 'delete-team': {
+        const typed = panels.get('remove').querySelector('[name=de-remove-name]')?.value ?? ''
+        if (typed.trim().toLocaleLowerCase() !== current.name.toLocaleLowerCase()) {
+          return feedback(t('Digite o nome da equipe para confirmar.'), true)
+        }
+        const removed = current
+        const requestId = operationId()
+        void scoped(signal => request('deleteDomain', envelope({ name: typed.trim(), requestId }), signal)
+          .catch(error => { throw error?.message === 'busy' ? new Error('deleteBusy') : error }), control,
+          t('Excluindo a equipe…'), () => {
+            roster = roster.filter(item => item.id !== removed.id)
+            current = null
+            listing = true
+            resetPanels()
+            feedback(t('Equipe {name} excluída.', { name: removed.name }))
+            onDeleted?.(removed)
+            draw()
+          })
+        return
+      }
+      case 'takeover': {
+        const shown = activationPreview?.revision === current.revision ? activationPreview.value : null
+        if (!shown?.hash || !panels.get('activation').querySelector('[name=de-takeover-confirm]')?.checked) {
+          return feedback(t('Confirme a substituição antes de ativar.'), true)
+        }
+        const snapshot = envelope()
+        void scoped(async signal => {
+          activationPhase = 1
+          drawActivation()
+          const preview = await request('bootstrapPreview', snapshot, signal)
+          // A prévia mudou desde a confirmação: mostra a nova e pede outra confirmação.
+          if (preview.hash !== shown.hash) return { preview, changed: true }
+          activationPhase = 2
+          drawActivation()
+          await request('activateDomain', { ...snapshot, hash: preview.hash,
+            replacements: preview.requiresReplacements ?? [], rebind: Boolean(preview.requiresRebind) }, signal)
+          activationPhase = 3
+          drawActivation()
+          const receipt = await request('bootstrapPreview', snapshot, signal)
+          if (!receipt.verified) throw new Error('bootstrap')
+          return { preview: receipt }
+        }, control, '', ({ preview, changed }) => {
+          activationPhase = 0
+          activationPreview = { revision: snapshot.revision, value: preview }
+          onVerified?.(current.id, preview.verified ? current.revision : null)
+          feedback(changed ? t('A prévia mudou. Confira e confirme de novo.') : t('Bot ativado nesta equipe.'), Boolean(changed))
+          if (activePane === 'activation') drawActivation()
+        }).finally(() => {
+          if (activationPhase > 0) { activationPhase = 0; if (activePane === 'activation') drawActivation() }
+        })
+        return
+      }
+      case 'later': selectPane('profiles'); feedback(t('Você pode voltar à aba Ativação quando quiser.')); return
       case 'activate':
       case 'activation-preview': {
         if (inFlight.has('activate') || inFlight.has('activation-preview')) return
@@ -811,7 +903,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
           }
         }, control, '', preview => {
           activationPhase = 0
-          if (snapshot.revision !== current.revision) return feedback('A revisão mudou. Atualize a prévia.', true)
+          if (snapshot.revision !== current.revision) return feedback(t('A revisão mudou. Atualize a prévia.'), true)
           activationPreview = { revision: snapshot.revision, value: preview }
           onVerified?.(current.id, preview.verified ? current.revision : null)
           feedback()
@@ -820,15 +912,15 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         return
       }
       case 'prepare': {
-        if (activationPreview?.revision !== current.revision) return feedback('Atualize a prévia antes de preparar o instalador.', true)
+        if (activationPreview?.revision !== current.revision) return feedback(t('Atualize a prévia antes de preparar o instalador.'), true)
         const snapshot = envelope()
         void scoped(async signal => {
           const info = await request('prepareBootstrap', snapshot, signal)
           return receiveBootstrap(info, (part, signal) => request('part', part, signal), signal)
-        }, control, 'Preparando instalador…', bytes => {
-          if (snapshot.revision !== current.revision) return feedback('A revisão mudou. Prepare o instalador novamente.', true)
+        }, control, t('Preparando instalador…'), bytes => {
+          if (snapshot.revision !== current.revision) return feedback(t('A revisão mudou. Prepare o instalador novamente.'), true)
           archive = bytes
-          feedback('Instalador pronto para salvar.')
+          feedback(t('Instalador pronto para salvar.'))
           if (activePane === 'activation') drawActivation()
         })
         return
@@ -836,20 +928,20 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       case 'download':
         if (!archive) return
         void scoped(() => orca.files.saveAs({ suggestedName: 'legion.pyz', data: archive.buffer,
-          mimeType: 'application/octet-stream' }), control, 'Abrindo destino…', result =>
-          feedback(result?.status === 'saved' ? 'Instalador salvo.' : 'Seleção de arquivo cancelada.'))
+          mimeType: 'application/octet-stream' }), control, t('Abrindo destino…'), result =>
+          feedback(result?.status === 'saved' ? t('Instalador salvo.') : t('Seleção de arquivo cancelada.')))
         return
       case 'preview-legacy': {
         const { selection, issues } = mapLegacySelection(legacySelection, inventory, catalog.roles)
         if (issues.length) return feedback(issues.join('\n'), true)
         const snapshot = envelope({ selection })
-        void scoped(signal => request('previewLegacy', snapshot, signal), control, 'Comparando perfis legados…', preview => {
+        void scoped(signal => request('previewLegacy', snapshot, signal), control, t('Comparando perfis legados…'), preview => {
           const latest = mapLegacySelection(legacySelection, inventory, catalog.roles).selection
           if (snapshot.revision !== current.revision || JSON.stringify(latest) !== JSON.stringify(selection)) {
-            return feedback('A seleção ou revisão mudou. Gere uma nova prévia.', true)
+            return feedback(t('A seleção ou revisão mudou. Gere uma nova prévia.'), true)
           }
           if (!hashPattern.test(preview?.hash) || !Array.isArray(preview.changes)) {
-            return feedback('Não foi possível confirmar a comparação.', true)
+            return feedback(t('Não foi possível confirmar a comparação.'), true)
           }
           legacyPreview = { revision: snapshot.revision, selection, value: preview }
           feedback()
@@ -861,11 +953,12 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         const preview = legacyPreview
         if (preview?.revision !== current.revision ||
             !panels.get('migration').querySelector('[name=de-import-confirm]')?.checked) {
-          return feedback('Compare a seleção e confirme as alterações antes de importar.', true)
+          return feedback(t('Compare a seleção e confirme as alterações antes de importar.'), true)
         }
         const snapshot = envelope({ selection: preview.selection, hash: preview.value.hash })
-        void scoped(() => write('importLegacy', snapshot, 'migration'), control, 'Importando perfis…', () => {
-          feedback('Perfis importados no domínio.')
+        void scoped(() => write('importLegacy', snapshot, 'migration'), control, t('Importando perfis…'), () => {
+          feedback(t('Perfis importados no domínio.'))
+
         })
       }
     }

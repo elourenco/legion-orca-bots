@@ -17,6 +17,8 @@ CUSTOM_FIELDS = {
 INPUT_LIMIT = 32 * 1024
 DOMAIN_INPUT_LIMIT = 512 * 1024
 DOMAIN_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# Qualquer agente que o Orca saiba iniciar, como em plugin/agents.mjs.
+AGENT_ID = re.compile(r"[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*")
 PACKAGE_LICENSES = ("LICENSE", "skills/NOTICE.md", "skills/diagram-design/LICENSE")
 
 # Python -I retira o diretório do script da busca por módulos.
@@ -165,7 +167,7 @@ def build_domain(request):
         raise ValueError
     if not isinstance(soul, str) or not soul.strip() or len(soul) > 65536 or "\0" in soul:
         raise ValueError
-    if not isinstance(request["binding"], dict) or request["binding"].get("agent") not in ("claude", "codex", "antigravity"):
+    if not isinstance(request["binding"], dict) or not isinstance(request["binding"].get("agent"), str) or len(request["binding"]["agent"]) > 48 or not AGENT_ID.fullmatch(request["binding"]["agent"]):
         raise ValueError
     role = "orchestrator"
     bindings = bindings_by_role({role: request["binding"]}, {role: True})

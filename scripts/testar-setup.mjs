@@ -97,6 +97,8 @@ async function open(fixture, { width = 410, dark = true, welcome = false } = {})
   })
   await page.addInitScript(dark => {
     window.orca = {
+      // Os testes conferem os textos em português, a língua-fonte do painel.
+      locale: 'pt-BR',
       plugin: { request: (name, input) => window.invoke(name, input), on: (name, fn) => { (window.events ??= {})[name] = fn } },
       storage: { get: async key => JSON.parse(localStorage.getItem(key) || 'null'),
         set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)) },

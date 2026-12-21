@@ -6,6 +6,8 @@ import { expandCoverage, assertCoverage } from './coverage.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { defaultHostLimit, executionCapacity } from './capacity.mjs'
 import { documentBody, documentPublication, planningStep, publishDocuments } from './documents.mjs'
+// Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
+import { mark } from './i18n.mjs'
 
 const completed = step => step.state === 'done'
 const terminal = ['done', 'cancelled']
@@ -243,12 +245,12 @@ export function advance(job) {
     const step = job.nodes.find(n => n.id === id)
     if (step.state !== 'pending' || !dependencies(job, step).every(completed)) continue
     if (job.managedDelivery && job.approval && !job.branchReady) {
-      if (!job.gate) event(job,'decision',step,'Confirme as branches antes de implementar.')
+      if (!job.gate) event(job,'decision',step,mark('Confirme as branches antes de implementar.'))
       job.gate = 'branches'
       continue
     }
     if (job.managedDelivery && step.type === 'finish' && job.publication?.phase !== 'done') {
-      if (!job.gate) event(job,'decision',step,'Revise os arquivos da entrega.')
+      if (!job.gate) event(job,'decision',step,mark('Revise os arquivos da entrega.'))
       job.gate = 'publication'
       continue
     }
@@ -688,7 +690,7 @@ export function finishStep(store, job, step, report) {
       .reduce((sum, t) => sum + (t.metrics?.inputTokens || 0) + (t.metrics?.outputTokens || 0), 0) >= limit
   ) {
     job.budgetAt = Date.now()
-    event(job, 'budget', step, 'Limite de tokens observados atingido. Revise o limite antes de novos despachos.')
+    event(job, 'budget', step, mark('Limite de tokens observados atingido. Revise o limite antes de novos despachos.'))
   }
   store.put(job)
 }

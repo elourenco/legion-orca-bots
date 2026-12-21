@@ -1,18 +1,18 @@
 import { mountSuggestedTeam } from './team-suggestion.mjs'
 import { errorMessage, esc, icon } from './ui.mjs'
+import { localeTag, mark, t, tn } from './i18n.mjs'
 
 const projectIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19V5q0-2 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6"/></svg>'
 const groupIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v12H3z"/></svg>'
 const points = [[28, 105], [66, 48], [139, 26], [210, 24], [281, 26], [354, 48], [392, 105], [333, 164], [255, 182], [165, 182], [87, 164]]
 export const messages = {
-  partial: 'O Orca retornou um inventário parcial. Confira os projetos disponíveis e a composição abaixo.',
-  empty: 'O Orca não encontrou projetos locais neste contexto.',
-  remote: 'O projeto em foco está em outro host. Confira os projetos deste host.',
-  ambiguous: 'O Orca não conseguiu identificar um único projeto em foco. Escolha os projetos abaixo.',
-  unavailable: 'O inventário de projetos do Orca está indisponível.',
+  partial: mark('O Orca retornou um inventário parcial. Confira os projetos disponíveis e a composição abaixo.'),
+  empty: mark('O Orca não encontrou projetos locais neste contexto.'),
+  remote: mark('O projeto em foco está em outro host. Confira os projetos deste host.'),
+  ambiguous: mark('O Orca não conseguiu identificar um único projeto em foco. Escolha os projetos abaixo.'),
+  unavailable: mark('O inventário de projetos do Orca está indisponível.'),
 }
-const count = (n, singular, plural = singular + 's') => n + ' ' + (n === 1 ? singular : plural)
-const projectCount = n => count(n, 'projeto')
+const projectCount = n => tn(n, '{n} projeto', '{n} projetos')
 const validName = name => /^[\p{L}\d][\p{L}\d._ -]{0,127}$/u.test(name.trim())
 const groupKey = id => 'group:' + id
 const projectKey = id => 'project:' + id
@@ -35,14 +35,14 @@ export function createProjectSelection({ projects = [], focusId, status = 'ok', 
   }
   for (const group of groups.values()) {
     group.hasOfficialName = !!group.name
-    group.name ||= 'Grupo de ' + group.projects[0].name
+    group.name ||= t('Grupo de {name}', { name: group.projects[0].name })
   }
   const options = new Map([
     ...[...groups.values()].map(group => [groupKey(group.id), group]),
     ...standalone.map(project => [projectKey(project.id), { id: null, name: project.name, projects: [project] }]),
   ])
   const sections = [...groups.values()]
-  if (standalone.length) sections.push({ id: null, name: 'Avulsos', projects: standalone })
+  if (standalone.length) sections.push({ id: null, name: t('Avulsos'), projects: standalone })
 
   const suggested = status === 'ok' || status === 'partial' ? byId.get(focusId) : null
   let mode = 'group'
@@ -114,12 +114,12 @@ export function suggestProjects(model) {
 }
 
 export function teamName(selection, teams = []) {
-  const raw = selection.name || (selection.projects.length === 1 ? selection.projects[0].name : '') || 'Equipe Legion'
+  const raw = selection.name || (selection.projects.length === 1 ? selection.projects[0].name : '') || t('Equipe Legion')
   let base = raw.replace(/[^\p{L}\d._ -]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
-  if (!validName(base)) base = 'Equipe Legion'
-  const taken = new Set(teams.map(team => team.name.toLocaleLowerCase('pt-BR')))
+  if (!validName(base)) base = t('Equipe Legion')
+  const taken = new Set(teams.map(team => team.name.toLocaleLowerCase(localeTag())))
   let name = base
-  for (let n = 2; taken.has(name.toLocaleLowerCase('pt-BR')); n++) name = base + ' ' + n
+  for (let n = 2; taken.has(name.toLocaleLowerCase(localeTag())); n++) name = base + ' ' + n
   return name
 }
 
@@ -147,8 +147,8 @@ function diagram(projects, page) {
   })
   return `<div class="lp-sky"><svg aria-hidden="true" class="lp-wires" viewBox="0 0 420 208">${links.join('')}</svg>
     ${nodes.join('')}<div class="lp-core"><img src="./icone.png" alt=""></div></div>
-    ${page ? `<div class="lp-diagram-navigation"><button type="button" data-action="prev" aria-label="Projetos anteriores">‹</button>
-      <p data-legend aria-live="polite"></p><button type="button" data-action="next" aria-label="Próximos projetos">›</button></div>`
+    ${page ? `<div class="lp-diagram-navigation"><button type="button" data-action="prev" aria-label="${esc(t('Projetos anteriores'))}">‹</button>
+      <p data-legend aria-live="polite"></p><button type="button" data-action="next" aria-label="${esc(t('Próximos projetos'))}">›</button></div>`
       : '<p data-legend aria-live="polite"></p>'}`
 }
 
@@ -168,16 +168,16 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
   const opened = new Set()
   const query = selector => root.querySelector(selector)
   const all = selector => root.querySelectorAll(selector)
-  const advanced = '<button type="button" class="lp-secondary" data-action="advanced" data-setup>Configuração avançada</button>'
+  const advanced = '<button type="button" class="lp-secondary" data-action="advanced" data-setup>' + esc(t('Configuração avançada')) + '</button>'
   const submitError = '<p class="lp-warning" role="alert" data-error hidden></p>'
-  const back = onBack ? '<button type="button" class="lp-secondary" data-action="leave">← Voltar à sugestão</button>' : ''
+  const back = onBack ? '<button type="button" class="lp-secondary" data-action="leave">← ' + esc(t('Voltar à sugestão')) + '</button>' : ''
 
   const projectLabel = project => {
     if (model.names.get(project.name) > 1) return project.name + ' · ' + project.root
     return project.name
   }
   const projectTitle = project => `<span><b>${esc(project.name)}</b>${model.names.get(project.name) > 1 ? '<small>' + esc(project.root) + '</small>' : ''}</span>`
-  const groupOf = project => model.groups.get(project.groupId)?.name || 'Avulsos'
+  const groupOf = project => model.groups.get(project.groupId)?.name || t('Avulsos')
   const groupMembers = group => {
     if (group.hasOfficialName) return ''
     const labels = group.projects.slice(0, 2).map(projectLabel)
@@ -215,7 +215,7 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
       node.setAttribute('aria-label', groupOf(project) + ' · ' + projectLabel(project))
     }
     diagramRoot.classList.toggle('lp-idle', !ids.size)
-    const totals = [model.groups.size ? count(model.groups.size, 'grupo') : '', projectCount(model.byId.size)].filter(Boolean).join(' · ')
+    const totals = [model.groups.size ? tn(model.groups.size, '{n} grupo', '{n} grupos') : '', projectCount(model.byId.size)].filter(Boolean).join(' · ')
     const text = preview ? groupOf(preview) + ' · ' + projectLabel(preview)
       : ids.size ? [selected.groupId && selected.name, projectCount(ids.size)].filter(Boolean).join(' · ') : totals
     const pages = Math.ceil(model.byId.size / points.length)
@@ -242,14 +242,14 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
     const selected = new Set(projects.map(project => project.id))
     const cta = query('[data-action="review"]')
     cta.disabled = !selected.size
-    cta.firstElementChild.textContent = selected.size ? 'Continuar com ' + projectCount(selected.size) : 'Continuar'
+    cta.firstElementChild.textContent = selected.size ? tn(selected.size, 'Continuar com {n} projeto', 'Continuar com {n} projetos') : t('Continuar')
     for (const input of all('[data-project]')) input.checked = selected.has(input.dataset.project)
     for (const input of all('[data-choice]')) input.checked = input.dataset.choice === model.single
     for (const section of all('[data-section]')) {
       const projectsInSection = model.sections[Number(section.dataset.section)].projects
       const total = projectsInSection.filter(project => selected.has(project.id)).length
       const tag = section.querySelector('.lp-count')
-      tag.textContent = total + ' de ' + projectsInSection.length
+      tag.textContent = t('{selected} de {total}', { selected: total, total: projectsInSection.length })
       tag.classList.toggle('lp-has-selection', !!total)
     }
     const focusNote = query('[data-suggestion]')
@@ -261,7 +261,7 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
     const multi = model.mode === 'multi'
     query('.lp-modes').classList.toggle('lp-multi', multi)
     for (const button of all('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === model.mode))
-    query('[data-help]').textContent = multi ? 'Combine projetos de um ou mais grupos.' : 'Escolha um grupo ou um projeto avulso.'
+    query('[data-help]').textContent = multi ? t('Combine projetos de um ou mais grupos.') : t('Escolha um grupo ou um projeto avulso.')
     const list = query('[data-list]')
     if (multi) {
       list.innerHTML = model.sections.map((section, index) => `<details data-section="${index}" ${opened.has(index) ? 'open' : ''}>
@@ -272,7 +272,7 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
       list.innerHTML = [...model.options].map(([key, option]) => `<label class="lp-row" data-hint="${esc(option.projects[0].id)}">
         ${option.id ? groupIcon : projectIcon}
         ${option.id ? `<span><b>${esc(option.name)}</b><small>${projectCount(option.projects.length)}</small>${groupMembers(option)}</span>`
-          : `<span>${projectTitle(option.projects[0])}<small>Avulso</small></span>`}
+          : `<span>${projectTitle(option.projects[0])}<small>${esc(t('Avulso'))}</small></span>`}
         <input type="radio" name="lp-choice" data-choice="${esc(key)}"></label>`).join('')
     }
     updateSelection()
@@ -284,18 +284,18 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
 
   function renderSelection({ focus = false } = {}) {
     revision = null
-    root.innerHTML = `${model.byId.size ? '<div class="lp-diagram"></div>' : ''}${heading('Onde vamos trabalhar?')}
+    root.innerHTML = `${model.byId.size ? '<div class="lp-diagram"></div>' : ''}${heading(esc(t('Onde vamos trabalhar?')))}
       <p class="lp-help" data-help></p>
-      <p class="lp-suggestion" data-suggestion hidden>Sugestão pelo projeto em foco${model.suggested ? ' · ' + esc(projectLabel(model.suggested)) : ''}</p>
-      ${messages[inventory.status] ? `<p class="lp-warning" role="status">${messages[inventory.status]}</p>` : ''}
-      ${inventory.unavailableFolders?.length ? `<p class="lp-warning" role="status">Sem raiz Git elegível: ${esc(inventory.unavailableFolders.join(', '))}</p>` : ''}
-      ${model.byId.size ? `<div class="lp-modes" role="group" aria-label="Tipo de seleção">
-        <button type="button" data-action="mode" data-mode="group">Um grupo</button>
-        <button type="button" data-action="mode" data-mode="multi">Vários projetos</button>
+      <p class="lp-suggestion" data-suggestion hidden>${esc(t('Sugestão pelo projeto em foco'))}${model.suggested ? ' · ' + esc(projectLabel(model.suggested)) : ''}</p>
+      ${messages[inventory.status] ? `<p class="lp-warning" role="status">${esc(t(messages[inventory.status]))}</p>` : ''}
+      ${inventory.unavailableFolders?.length ? `<p class="lp-warning" role="status">${esc(t('Sem raiz Git elegível: {folders}', { folders: inventory.unavailableFolders.join(', ') }))}</p>` : ''}
+      ${model.byId.size ? `<div class="lp-modes" role="group" aria-label="${esc(t('Tipo de seleção'))}">
+        <button type="button" data-action="mode" data-mode="group">${esc(t('Um grupo'))}</button>
+        <button type="button" data-action="mode" data-mode="multi">${esc(t('Vários projetos'))}</button>
       </div>
       <div class="lp-list" data-list></div>
-      <div class="lp-bar"><button class="lp-primary" data-action="review" type="button"><span>Continuar</span>${icon('arrow')}</button>${back}${advanced}</div>`
-        : `<div class="lp-bar"><button type="button" class="lp-secondary" data-action="retry">Atualizar projetos</button>${back}${advanced}</div>`}`
+      <div class="lp-bar"><button class="lp-primary" data-action="review" type="button"><span>${esc(t('Continuar'))}</span>${icon('arrow')}</button>${back}${advanced}</div>`
+        : `<div class="lp-bar"><button type="button" class="lp-secondary" data-action="retry">${esc(t('Atualizar projetos'))}</button>${back}${advanced}</div>`}`
     if (model.byId.size) {
       renderDiagram()
       renderMode()
@@ -327,31 +327,31 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
     }
     const choices = exact.length > 1 || changed.length
     root.innerHTML = `<div class="lp-diagram"></div>
-      ${heading('Confira sua seleção')}<p class="lp-help">${projectCount(projects.length)}</p>
+      ${heading(esc(t('Confira sua seleção')))}<p class="lp-help">${projectCount(projects.length)}</p>
       <div class="lp-list lp-composition">${[...bySection.values()].map(members => `<section class="lp-review-group">
         <h2>${esc(groupOf(members[0]))}</h2>
         <ul>${members.map(project => `<li>${esc(projectLabel(project))}</li>`).join('')}</ul></section>`).join('')}</div>
-      ${changed.length ? `<div class="lp-warning"><p>A composição atual do grupo mudou desde a revisão salva.</p>
+      ${changed.length ? `<div class="lp-warning"><p>${esc(t('A composição atual do grupo mudou desde a revisão salva.'))}</p>
         ${changed.map(team => team.projectIds.length && team.projectIds.every(id => model.byId.has(id))
-          ? `<button type="button" class="lp-secondary" data-action="saved" data-team-id="${esc(team.id)}">Usar projetos salvos de ${esc(team.name)}</button>`
-          : `<p>${esc(team.name)} tem projetos salvos indisponíveis neste host.</p>`).join('')}</div>` : ''}
-      ${choices ? `<label class="lp-field">Equipe<select data-team>
-        ${exact.length > 1 ? '<option value="">Escolha uma equipe</option>' : ''}
-        ${!exact.length ? '<option value="">Criar equipe</option>' : ''}
-        ${exact.map((team, index) => `<option value="exact:${index}">Reutilizar ${esc(team.name)}</option>`).join('')}
-        ${changed.map((team, index) => `<option value="update:${index}">Atualizar composição de ${esc(team.name)}</option>`).join('')}
+          ? `<button type="button" class="lp-secondary" data-action="saved" data-team-id="${esc(team.id)}">${esc(t('Usar projetos salvos de {name}', { name: team.name }))}</button>`
+          : `<p>${esc(t('{name} tem projetos salvos indisponíveis neste host.', { name: team.name }))}</p>`).join('')}</div>` : ''}
+      ${choices ? `<label class="lp-field">${esc(t('Equipe'))}<select data-team>
+        ${exact.length > 1 ? `<option value="">${esc(t('Escolha uma equipe'))}</option>` : ''}
+        ${!exact.length ? `<option value="">${esc(t('Criar equipe'))}</option>` : ''}
+        ${exact.map((team, index) => `<option value="exact:${index}">${esc(t('Reutilizar {name}', { name: team.name }))}</option>`).join('')}
+        ${changed.map((team, index) => `<option value="update:${index}">${esc(t('Atualizar composição de {name}', { name: team.name }))}</option>`).join('')}
       </select></label>` : ''}
       <p class="lp-suggestion" data-reuse hidden></p>
-      <label class="lp-field" data-name-field>Nome da equipe<input type="text" data-name placeholder="Nome da equipe" value="${esc(revision.newName)}" maxlength="128">
-        <small data-name-error hidden>Comece com uma letra ou número. Use letras, números, espaços, ponto, hífen ou sublinhado.</small></label>
-      <label class="lp-field">Projeto principal<select data-primary aria-required="true">
-        <option value="">Escolha o projeto principal</option>
+      <label class="lp-field" data-name-field>${esc(t('Nome da equipe'))}<input type="text" data-name placeholder="${esc(t('Nome da equipe'))}" value="${esc(revision.newName)}" maxlength="128">
+        <small data-name-error hidden>${esc(t('Comece com uma letra ou número. Use letras, números, espaços, ponto, hífen ou sublinhado.'))}</small></label>
+      <label class="lp-field">${esc(t('Projeto principal'))}<select data-primary aria-required="true">
+        <option value="">${esc(t('Escolha o projeto principal'))}</option>
         ${projects.map(project => `<option value="${esc(project.id)}">${esc(projectLabel(project))}</option>`).join('')}
       </select></label>
       ${submitError}
       <div class="lp-bar">
-        <button type="button" class="lp-primary" data-action="confirm"><span>Confirmar seleção</span>${icon('arrow')}</button>
-        <button type="button" class="lp-secondary" data-action="back">Voltar à seleção</button>
+        <button type="button" class="lp-primary" data-action="confirm"><span>${esc(t('Confirmar seleção'))}</span>${icon('arrow')}</button>
+        <button type="button" class="lp-secondary" data-action="back">${esc(t('Voltar à seleção'))}</button>
       </div>`
     if (choices && revision.team) query('[data-team]').value = 'exact:' + exact.indexOf(revision.team)
     renderDiagram()
@@ -372,12 +372,12 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
     const reuse = query('[data-reuse]')
     reuse.hidden = !team
     reuse.textContent = team ? (update
-      ? 'Uma nova revisão será criada, preservando os perfis e as configurações de ' + team.name + '.'
-      : 'Equipe existente · ' + team.name) : ''
+      ? t('Uma nova revisão será criada, preservando os perfis e as configurações de {name}.', { name: team.name })
+      : t('Equipe existente · {name}', { name: team.name })) : ''
     const button = query('[data-action="confirm"]')
     button.disabled = busy || !primary.value || (!team && (exact.length > 1 || !validName(newName)))
-    button.firstElementChild.textContent = busy ? 'Confirmando…' : update ? 'Atualizar composição'
-      : team ? 'Usar equipe' : 'Confirmar seleção'
+    button.firstElementChild.textContent = busy ? t('Confirmando…') : update ? t('Atualizar composição')
+      : team ? t('Usar equipe') : t('Confirmar seleção')
   }
 
   function selectTeam(value) {
@@ -437,14 +437,14 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
       target.hidden = false
       const failure = error instanceof Error ? error : new Error(String(error))
       target.textContent = failure.message === 'binding'
-        ? 'Não foi possível confirmar a raiz Git ou o vínculo de um projeto. Confira os projetos selecionados.'
+        ? t('Não foi possível confirmar a raiz Git ou o vínculo de um projeto. Confira os projetos selecionados.')
         : errorMessage(failure)
       if (['changed', 'conflict', 'partial', 'binding'].includes(failure.message)) {
         const reload = document.createElement('button')
         reload.type = 'button'
         reload.className = 'lp-secondary'
         reload.dataset.action = 'retry'
-        reload.textContent = 'Atualizar projetos e revisar'
+        reload.textContent = t('Atualizar projetos e revisar')
         target.append(reload)
       }
     } finally {
@@ -460,7 +460,7 @@ export function mountPicker(host, { load, onContinue, onAdvanced, suggestedTeam,
   }
 
   async function read() {
-    root.innerHTML = `${heading('Onde vamos trabalhar?')}<p class="lp-help" role="status">Carregando projetos do Orca…</p><div class="lp-bar">${advanced}</div>`
+    root.innerHTML = `${heading(esc(t('Onde vamos trabalhar?')))}<p class="lp-help" role="status">${esc(t('Carregando projetos do Orca…'))}</p><div class="lp-bar">${advanced}</div>`
     try {
       inventory = await load()
     } catch {

@@ -1,6 +1,6 @@
 # Cartão Legion no chat
 
-O cartão mostra as etapas da execução, plano, decisões, evidências, diagnóstico e consumo observado. Expanda os detalhes, filtre por pendências ou use tela cheia quando o host oferecer esse modo. O retorno textual acompanha toda consulta da ferramenta.
+O cartão mostra as etapas da execução, plano, decisões, evidências, diagnóstico e consumo observado. Expanda os detalhes, filtre por pendências ou use tela cheia quando o host oferecer esse modo. O retorno textual acompanha toda consulta da ferramenta. O cartão e o retorno seguem o idioma que o painel guardou ao abrir; antes da primeira abertura do painel, ficam em português. Os pedidos que o cartão envia ao orquestrador continuam em português.
 
 ## Ativar no bot
 

@@ -9,13 +9,16 @@ Os especialistas rodam como workers nativos do Orca. O Legion não guarda, não 
 3. O Legion inicia o worker com `orchestration worker-start --agent <agente> --model <modelo> --effort <esforço> --worktree path:<checkout> --item <n>`. O Orca abre o agente na worktree certa e vincula o worker ao item do bot.
 4. O worker termina com `worker_done`. O Legion lê o desfecho e o resumo na caixa da Run e, no planejamento, os documentos `plano.md` e `especificacao.md` gravados no contexto da tentativa.
 
-| Agente do perfil | Agente no Orca | Conta usada |
-| --- | --- | --- |
-| Claude | `claude` | A conta do Claude selecionada no Orca |
-| Codex | `codex` | A conta do Codex selecionada no Orca |
-| Antigravity | `antigravity` | A conta do Antigravity selecionada no Orca |
+O perfil aceita qualquer agente que o Orca saiba iniciar: o editor lista primeiro os agentes instalados neste computador (`orca agent installed`) e o id vai direto para `--agent`. Um bot orquestrador também pode usar qualquer um deles.
 
-Para trocar a conta, use `orca account list` e `orca account select`, ou as configurações de contas do Orca. O modelo e o esforço vêm do perfil. Um modelo que o agente não conhece faz o `worker-start` falhar com a mensagem do Orca, e a etapa fica como falha para nova tentativa.
+| Agente do perfil | Agente no Orca | Modelo no perfil |
+| --- | --- | --- |
+| Claude | `claude` | Obrigatório |
+| Codex | `codex` | Obrigatório |
+| Antigravity | `antigravity` | Obrigatório |
+| Grok, OpenCode, Copilot, Cursor e os demais | o id do Orca (`grok`, `opencode`, `copilot`…) | Opcional: sem modelo, vale o padrão do agente no Orca |
+
+Cada worker usa a conta selecionada no Orca para o agente. Para trocar a conta, use `orca account list` e `orca account select`, ou as configurações de contas do Orca. O modelo e o esforço vêm do perfil. Os níveis de esforço conhecidos são conferidos para Claude, Codex e Antigravity; nos outros agentes, o Orca decide. Um modelo que o agente não conhece faz o `worker-start` falhar com a mensagem do Orca, e a etapa fica como falha para nova tentativa.
 
 ## Acesso e limites
 

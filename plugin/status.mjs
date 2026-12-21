@@ -1,6 +1,7 @@
 import { activeRepository } from './workspace.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { focusedBot, readLocal } from './orca.mjs'
+import { mark, t, tn } from './i18n.mjs'
 
 export function activeDomain(domains, repo) {
   const matches = repo ? domains.filter(d => repositoryTargets(d).some(target => target.root === repo)) : []
@@ -46,12 +47,12 @@ export function counts(store, domainId = null) {
 }
 
 const titles = {
-  decision: 'Há uma decisão pendente',
-  blocked: 'Especialista bloqueado',
-  failed: 'Falha na execução',
-  review: 'Parecer recebido',
-  done: 'Entrega concluída',
-  budget: 'Limite de consumo atingido',
+  decision: mark('Há uma decisão pendente'),
+  blocked: mark('Especialista bloqueado'),
+  failed: mark('Falha na execução'),
+  review: mark('Parecer recebido'),
+  done: mark('Entrega concluída'),
+  budget: mark('Limite de consumo atingido'),
 }
 export function registerStatus(orca, getStore, read = readLocal, pluginId = 'legion') {
   let pending,
@@ -77,12 +78,13 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       postFocus(team)
       const active = team.domain
       const totals = counts(store, active?.id || null)
-      const label = active?.name || 'Legion global'
-      const tail = [totals.running + ' em execução', totals.decisions + ' decisões']
-      if (totals.blocked) tail.push(totals.blocked + ' bloqueios')
+      const label = active?.name || t('Legion global')
+      const tail = [tn(totals.running, '{n} em execução', '{n} em execução'), tn(totals.decisions, '{n} decisão', '{n} decisões')]
+      if (totals.blocked) tail.push(tn(totals.blocked, '{n} bloqueio', '{n} bloqueios'))
       const text = label + ' · ' + tail.join(' · ')
       const tone = totals.blocked ? 'danger' : totals.decisions ? 'warning' : 'neutral'
-      const tooltip = `${text} · ${totals.queued} na fila · ${totals.paused} em pausa. Abrir decisões.`
+      const tooltip = t('{status} · {queued} na fila · {paused} em pausa. Abrir decisões.',
+        { status: text, queued: totals.queued, paused: totals.paused })
       if (tooltip !== last) {
         await host.call('statusBar.update', { id: 'flow', text, tone, tooltip })
         last = tooltip
@@ -93,9 +95,9 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       await host
         .call('statusBar.update', {
           id: 'flow',
-          text: 'Legion · indisponível',
+          text: t('Legion · indisponível'),
           tone: 'warning',
-          tooltip: 'Não foi possível atualizar o estado. Abra o Legion para diagnosticar.',
+          tooltip: t('Não foi possível atualizar o estado. Abra o Legion para diagnosticar.'),
         })
         .catch(() => {})
     }
@@ -139,11 +141,11 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       await Promise.resolve(orca.panels.post('navigate', resolved.request)).catch(() => {})
       return 'Legion'
     } catch {
-      return 'Abra Legion na lateral do bot individual ou de um workspace de projeto.'
+      return t('Abra Legion na lateral do bot individual ou de um workspace de projeto.')
     }
   }
   for (const view of ['flow', 'decisions', 'new']) orca.commands.register(view, () => navigate(view))
-  orca.commands.register('status', async () => (await update()) || 'Estado indisponível.')
+  orca.commands.register('status', async () => (await update()) || t('Estado indisponível.'))
   const changed = () => {
     generation++
     if (pending) pending.then(update)
@@ -184,7 +186,7 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       store.setFlag(key, e.seq)
       sent.add(row.domain + kind)
       await host
-        .call('notifications.show', { title: 'Legion · ' + domain.name, body: titles[kind] })
+        .call('notifications.show', { title: 'Legion · ' + domain.name, body: t(titles[kind]) })
         .catch(() => {})
     }
   }
