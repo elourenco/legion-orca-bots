@@ -75,7 +75,8 @@ export function ignoredReason(row) {
 }
 
 // Same name as the team first, then a bot that already carries a Legion skill.
-export function recommendBot(available, teamName = '') {
+export function recommendBot(all, teamName = '') {
+  const available = all.filter(bot => !bot.inUse)
   const name = fold(teamName)
   const same = name ? available.filter(bot => fold(bot.name) === name) : []
   if (same.length === 1) return { bot: same[0], why: 'Mesmo nome' }
@@ -421,6 +422,8 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       profileDispose = mountProfiles(panel, {
         domain: current, roles: data.roles, skills: data.skills, integrations: data.integrations,
         versions: data.versions, models: data.models, agents: data.agents,
+        integrationsFailed: data.integrationsFailed,
+        loadBotIntegrations: current.botId ? () => request('botIntegrations', { domainId: current.id }, signal) : undefined,
         onSave: ({ profiles, draftProfiles }) => patchDomain({ profiles, draftProfiles }, { origin: 'profiles' }),
         onSkill: ({ name, content }) => patchDomain({ skillOverrides: {
           ...current.skillOverrides, [name]: content,

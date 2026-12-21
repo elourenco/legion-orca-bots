@@ -10,4 +10,16 @@ Em **Equipe**, abra um domínio para editar o orquestrador e os subagentes. A ab
 
 Em **Biblioteca**, consulte o Markdown local como texto, filtre por integridade ou perfil e confira quais perfis referenciam a skill. Para trazer uma versão do seu computador, use **Importar Markdown**, informe o identificador, escolha um arquivo ou cole o conteúdo e selecione **Comparar versão**. **Ativar versão revisada** salva o override do domínio. Perfis que já referenciam aquela skill passam a usar o conteúdo aprovado.
 
-Em **Integrações**, **Catalogado** indica que o Orca conhece o servidor. **Teste local** verifica a política do broker para o perfil e o checkout. Nenhum desses estados confirma acesso no chat. A seleção em **Perfis → MCP** registra a intenção de uso. O Legion não injeta esses servidores nos workers nativos. Se a tarefa exigir um deles, o especialista deve informar o bloqueio. Para o orquestrador, consulte `orca bot tools --bot 'Nome do bot' --json`, diferencie servidores próprios dos herdados e confirme uma chamada de leitura no chat antes de depender da integração.
+A lista de **MCP** mostra o que existe neste computador, com a origem: **Cadastrado no Orca**, **Configurado no agente do bot** ou **Próprio do bot**. Os dois últimos aparecem depois que o Orca responde, em cerca de 30 segundos. No orquestrador, a linha também diz se o MCP chega ao bot. Um MCP marcado que não aparece mais fica como **Não encontrado no Orca**. Falha de leitura aparece como aviso, e não como lista vazia.
+
+Em **Integrações**, **Testar** depende do perfil: no orquestrador, consulta os MCPs que o Orca entrega ao bot; nos especialistas, verifica a [política local](politica-mcp.md) para o perfil e o checkout. Confirme o acesso com uma leitura no chat. Nos especialistas, a seleção em **Perfis → MCP** é a autorização: o briefing permite consultar só os MCPs marcados, em leitura, e proíbe os demais. O Legion não conecta servidores aos workers. Se o Orca não entregar um MCP que a etapa exige, o especialista informa o bloqueio.
+
+## Conectar um MCP ao orquestrador
+
+1. Cadastre o servidor no Orca. `orca mcp list` mostra os que o Legion lista como **Cadastrado no Orca**.
+2. Libere o acesso ao bot. Na página do bot no Orca, permita os MCPs deste computador (a permissão começa desligada e só uma pessoa pode ligá-la). Outra opção é dar o servidor só ao bot com `orca bot tools add <url ou comando> --name <nome> --bot 'Nome do bot'` e, se ele pedir login, `orca bot tools connect <nome> --bot 'Nome do bot'`.
+3. Em **Perfis → Orquestrador → MCP**, marque o servidor e salve o perfil.
+4. Em **Integrações**, escolha o orquestrador e use **Testar**. O Orca testa os servidores antes de responder, o que pode levar 30 segundos.
+5. No chat do bot, peça uma leitura simples para confirmar.
+
+Para chamados do Jira, o caminho mais curto é conectar o Jira nas integrações do Orca. O orquestrador lê o chamado por `orca jira issue`, sem MCP. `orca jira connection` mostra as conexões salvas. Sem nenhum acesso, cole o texto do chamado no chat: a entrega começa do mesmo jeito.

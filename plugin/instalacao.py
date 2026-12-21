@@ -461,6 +461,28 @@ def domain_preview(previous, state, teams, destination, changes, targets, profil
     }
 
 
+def only_revision_changed(change):
+    # Editar a equipe sobe o número da revisão. Com identidade e skill iguais, o bot não precisa de nova ativação.
+    if change.path.as_posix() != "legion-domain.json" or change.status != "atualizar":
+        return False
+    try:
+        installed, proposed = json.loads(change.before.content), json.loads(change.content)
+        older = installed.pop("bootstrapRevision") <= proposed.pop("bootstrapRevision")
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
+    return older and installed == proposed
+
+
+def installed_now(change, known):
+    if change.status == "igual":
+        current = change.content
+    elif only_revision_changed(change):
+        current = change.before.content
+    else:
+        return False
+    return known.get(str(change.path)) == digest(current)
+
+
 def offline_selection(preview, expected_hash, replacements, rebind, changes):
     if len(expected_hash) != 64 or not expected_hash.isascii() or not compare_digest(preview["hash"], expected_hash):
         raise InstallError("A prévia mudou. Gere outra confirmação antes de aplicar.")
@@ -727,8 +749,7 @@ def main():
                         bot = profiles["orchestrator"]["id"]
                         preview["pending"] = bool(get_file(orca, PENDING))
                         preview["verified"] = not preview["pending"] and teams.get(bot) == dest and all(
-                            c.status == "igual" and state.get("orchestrator", {}).get(bot, {}).get(str(c.path)) == digest(c.content)
-                            for c in changes)
+                            installed_now(c, state.get("orchestrator", {}).get(bot, {})) for c in changes)
                         print(json.dumps(preview, ensure_ascii=False))
                     else:
                         apply(home, orca, bots, targets, folders, profiles, content, context, expected_hash=args.aplicar,

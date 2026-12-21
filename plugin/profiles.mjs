@@ -38,8 +38,8 @@ export function verifierIndependence(profiles = []) {
 
 export function profileMcpNotice(profile) {
   return profile.id === 'orchestrator'
-    ? t('A seleção registra os MCPs do perfil. Verifique o acesso efetivo no chat do Orquestrador.')
-    : t('A seleção registra os MCPs do perfil. O worker nativo do Orca não recebe esses MCPs pelo Legion.')
+    ? t('A seleção registra os MCPs do perfil, mas não os conecta ao bot. O Orca libera o acesso. Salve o perfil e teste em Integrações.')
+    : t('O especialista pode consultar só os MCPs marcados, em leitura, quando o Orca os entrega ao agente dele.')
 }
 
 export const LIMITS = Object.freeze({ skills: 40, mcp: 24, tools: 24, paths: 32,
@@ -247,14 +247,15 @@ export function validateSkillMarkdown(value) {
   return ''
 }
 
-// Contextual editing may narrow integration access. The full editor owns grants.
+// A seleção de MCPs é livre: ela não altera escrita, rede, caminhos nem comandos.
 export function contextualProfile(base, values) {
   if (!plain(values) || Object.keys(values).length !== 5 ||
       !['agente', 'modelo', 'esforco', 'skills', 'mcp'].every(key => Object.hasOwn(values, key)) ||
       !selection(values, base.enabled) || !safeList(values.skills, LIMITS.skills, isCatalogName) ||
-      !safeList(values.mcp, LIMITS.mcp, name => base.mcp.includes(name))) throw new Error('profile')
+      !safeList(values.mcp, LIMITS.mcp, isCatalogName)) throw new Error('profile')
   return {
     ...base, ...values,
+    github_leitura: base.github_leitura || values.mcp.includes('GitHub'),
     github_toolsets: values.mcp.includes('GitHub') ? base.github_toolsets : '',
   }
 }

@@ -31,7 +31,8 @@ function inventory(roots) {
     }
     return data[method]
   } },
-    read: async ([key]) => key === 'repo' ? { repos } : { projects } }
+    read: async ([key]) => key === 'repo' ? { repos }
+      : key === 'mcp' ? { servers: [{ name: 'GitHub' }, { name: 'codegraph' }] } : { projects } }
 }
 
 test('pasta em foco sem host ou projeto mantém o inventário local sem sugerir outro host', async () => {
@@ -192,9 +193,16 @@ test('rascunho contextual concorre por revisão, materializa uma vez e preserva 
   assert.deepEqual(updated.settings, created.settings)
   assert.deepEqual(await ask('saveContextualProfile', editExisting), updated)
   assert.equal((await rpc('saveContextualProfile', { ...editExisting, requestId: randomUUID() })).error, 'conflict')
-  assert.equal((await rpc('saveContextualProfile', { ...editExisting, revision: 2, requestId: randomUUID(),
-    values: { ...editExisting.values, mcp: ['GitHub'] } })).error, 'profile')
-  assert.deepEqual(await ask('confirmProjects', { ...choice, teamId: created.id, revision: 2 }), updated)
+  // A pessoa pode marcar qualquer MCP do computador. As outras permissões não mudam.
+  const linked = await ask('saveContextualProfile', { ...editExisting, revision: 2, requestId: randomUUID(),
+    values: { ...editExisting.values, mcp: ['jira', 'GitHub'] } })
+  const developer = linked.profiles.find(p => p.id === 'developer')
+  assert.deepEqual(developer.mcp, ['jira', 'GitHub'])
+  assert.equal(developer.github_leitura, true)
+  assert.deepEqual(developer.permissions, permissions)
+  assert.equal((await rpc('saveContextualProfile', { ...editExisting, revision: 3, requestId: randomUUID(),
+    values: { ...editExisting.values, mcp: ['../fora'] } })).error, 'profile')
+  assert.deepEqual(await ask('confirmProjects', { ...choice, teamId: created.id, revision: 3 }), linked)
 })
 
 test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe existente; bots trazem motivos', async t => {

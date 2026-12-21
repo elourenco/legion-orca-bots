@@ -1,3 +1,4 @@
+import { hasOwnIdentity } from './bot-identity.mjs'
 import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -15,11 +16,11 @@ const python = process.platform === 'win32' ? 'python' : 'python3'
 const limit = 8 * 1024 * 1024
 
 // Only fixed executables and argument lists. Never pass command strings or child output to the frame.
-function execute(program, args, signal, input) {
+function execute(program, args, signal, input, timeout = 12000) {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = execFile(program, args, {
-      cwd: root, signal, timeout: 12000, maxBuffer: limit, encoding: 'buffer', windowsHide: true,
+      cwd: root, signal, timeout, maxBuffer: limit, encoding: 'buffer', windowsHide: true,
     }, (error, data) => {
       if (error) {
         const missing = program === python ? 'python' : 'cli'
@@ -36,8 +37,8 @@ function orcaRead(args, signal) {
   return readLocal(['bot', ...args], signal)
 }
 
-export async function readLocal(args, signal) {
-  const data = await execute(cli, [...args, '--environment', 'local', '--json'], signal)
+export async function readLocal(args, signal, { timeout } = {}) {
+  const data = await execute(cli, [...args, '--environment', 'local', '--json'], signal, undefined, timeout)
   const reply = JSON.parse(data.toString())
   if (reply.ok !== true || !reply.result) throw new Error('unavailable')
   return reply.result
@@ -147,6 +148,17 @@ async function localRoster(read, signal) {
   return { local, remote, duplicates }
 }
 
+// Um bot com SOUL.md própria já tem uma função. Sem conseguir ler, o aviso também vale.
+async function ownIdentity(path, name, signal) {
+  try {
+    const { size } = await fs.stat(path)
+    return size > 256 * 1024 || hasOwnIdentity(name, await fs.readFile(path, { encoding: 'utf8', signal }))
+  } catch (error) {
+    signal?.throwIfAborted()
+    return error?.code !== 'ENOENT'
+  }
+}
+
 function skippedRow(row, reason) {
   const name = typeof row?.name === 'string' && row.name.trim() ? row.name.trim().slice(0, 128) : String(row.id).slice(0, 128)
   const entry = { id: String(row.id).slice(0, 128), name, reason }
@@ -248,6 +260,7 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
     }
     const entry = { id: bot.id, name: bot.name, agent: bot.agent, role: installed.length === 1 ? installed[0] : null }
     if (legion) entry.legion = true
+    else if (await ownIdentity(join(path, 'SOUL.md'), bot.name, signal)) entry.inUse = true
     for (const field of ['model', 'effort']) {
       const value = current[field]
       if (typeof value === 'string' && value.trim() && value.length <= 128) entry[field] = value.trim()

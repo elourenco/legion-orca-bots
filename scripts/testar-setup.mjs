@@ -17,15 +17,19 @@ const tmp = await mkdtemp(join(tmpdir(), 'legion-setup-'))
 const output = process.env.LEGION_PREVIEWS
 const originalHome = process.env.HOME
 const errors = []
+// LEGION_SITUACOES=6,7 roda só essas situações, para dividir a suíte em paralelo.
+const only = process.env.LEGION_SITUACOES?.split(',').map(Number)
+const runs = number => !only || only.includes(number)
 const chatId = randomUUID()
 
 // Cada situação tem o próprio banco, projetos e bots.
-async function situation(name, { repos = [], focus = null, bots = [], remote = [], domains = [] } = {}) {
+async function situation(name, { repos = [], focus = null, bots = [], remote = [], domains = [],
+  agents = ['claude', 'codex', 'antigravity'], servers = [], tools = null } = {}) {
   const root = join(tmp, name)
   const base = join(root, '.orca', 'bots')
   // O instalador do Legion lê os bots em $HOME/.orca/bots.
   process.env.HOME = root
-  const state = { repos, focus, bots, remote, idle: true }
+  const state = { repos, focus, bots, remote, agents, servers, tools, storage: {}, idle: true }
   for (const repo of repos) {
     repo.path = join(root, repo.folder)
     execFileSync('git', ['init', '-q', repo.path])
@@ -42,14 +46,17 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
     projectGroupId: r.group ?? null, projectGroupName: r.group ? r.groupName : undefined }))
   const app = registerHandlers({
     panels: { handle: (key, fn) => handlers.set(key, fn) },
-    host: { call: async method => {
+    host: { call: async (method, input) => {
       if (method === 'project.list') return { projects: entries() }
       // botFocus simula o chat de um bot aberto: o workspace ativo é a pasta da casa dele.
       if (method === 'workspace.readContext') return state.botFocus ? { workspaceId: 'bot-home' } : state.focus ? { workspaceId: 'active' } : {}
       if (method === 'workspace.list') return { workspaces: [{ id: 'active', hostId: 'local', projectId: state.focus },
         ...state.botFocus ? [{ id: 'bot-home', kind: 'folder', hostId: null, path: join(base, state.botFocus) }] : []] }
-      if (method === 'storage.get') return { value: null }
-      if (method === 'storage.set') return { ok: true }
+      if (method === 'storage.get') return { value: structuredClone(state.storage[input.key] ?? null) }
+      if (method === 'storage.set') {
+        state.storage[input.key] = structuredClone(input.value)
+        return { ok: true }
+      }
       return null
     } },
   }, {
@@ -63,7 +70,11 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
       const line = args.join(' ')
       if (args[0] === 'repo') return { repos: entries() }
       if (args[0] === 'project') return { projects: entries().map(r => ({ id: r.id, sourceRepoIds: [r.id] })) }
-      if (args[0] === 'mcp') return { servers: [] }
+      if (args[0] === 'mcp' && state.servers) return { servers: state.servers.map(name => ({ name })) }
+      if (line === 'agent installed' && state.agents) return { agents: state.agents.map(id => ({ id })) }
+      if (args[0] === 'agent' && args[1] === 'models') return { models: state.models?.[args[3]] ?? [] }
+      if (args[0] === 'bot' && args[1] === 'tools' && state.tools) return state.tools
+      if (['mcp', 'agent installed', 'bot tools'].some(name => line.startsWith(name))) throw Error('timeout')
       if (line === 'bot list') return { bots: listed().map(bot => ({ ...bot, paused: false, chats: { count: 1 } })) }
       if (line === 'agent list') return { truncated: false, agents: [{ orcaSessionId: chatId, state: state.idle ? 'done' : 'working' }] }
       if (args[0] === 'bot' && args[1] === 'chats' && args[2] === 'open') return { opened: true }
@@ -141,7 +152,7 @@ try {
   if (output) await mkdir(output, { recursive: true })
 
   // 1 · Nenhum projeto: explica como adicionar e detecta sozinho.
-  {
+  if (runs(1)) {
     const f = await situation('sem-projetos', { bots: [botDona] })
     // Boas-vindas: aparecem uma vez, antes do setup, e o botão abre a etapa Projetos.
     const first = await open(f, { welcome: true })
@@ -183,7 +194,7 @@ try {
   }
 
   // 2 · Grupo em foco, nenhum bot livre: motivos e pedido de criação.
-  {
+  if (runs(2)) {
     const atlas = { id: 'bot-atlas', name: 'Atlas Orq', agent: 'claude' }
     const f = await situation('sem-bot', {
       repos: structuredClone(dona), focus: 'r-app', bots: [],
@@ -216,7 +227,7 @@ try {
   }
 
   // 3 · Vários bots: recomenda o de mesmo nome; o ocupado fica no <details>.
-  {
+  if (runs(3)) {
     const f = await situation('varios-bots', {
       repos: structuredClone(dona), focus: 'r-bff',
       bots: [botDona, { id: 'bot-helper', name: 'Assistente', agent: 'codex', model: 'gpt-6.2-sol' },
@@ -269,7 +280,7 @@ try {
   }
 
   // 4 · Equipe salva sem bot: o Fluxo mostra o passo que falta e o setup retoma no Orquestrador.
-  {
+  if (runs(4)) {
     const f = await situation('depois', { repos: structuredClone(dona).slice(0, 2), focus: 'r-app',
       bots: [botDona, { id: 'bot-helper', name: 'Assistente', agent: 'codex' }] })
     const setupPage = await open(f)
@@ -298,7 +309,7 @@ try {
     f.app.dispose()
   }
   // 5 · Reinstalação: equipe com bot vinculado e ativação pendente.
-  {
+  if (runs(5)) {
     const f = await situation('reinstalar', { repos: structuredClone(dona).slice(0, 2), focus: 'r-app', bots: [botDona] })
     const rpc = async (key, input) => {
       const result = await f.handlers.get(key)(input, { signal: AbortSignal.timeout(20000) })
@@ -350,6 +361,134 @@ try {
     await page.close()
     f.app.dispose()
   }
+  const call = async (f, key, input = {}) => {
+    const result = await f.handlers.get(key)(input, { signal: AbortSignal.timeout(20000) })
+    assert.equal(result.ok, true, key + ' ' + result.error)
+    return result.data
+  }
+  const app = [{ id: 'r-loja', folder: 'loja', name: 'loja' }]
+  const claude = { claude: [{ id: 'claude-local', isDefault: true, efforts: [] }] }
+  const mcpRows = page => page.locator('[data-st-option]').evaluateAll(rows => rows.map(row =>
+    [row.dataset.stOption, row.querySelector('input').checked, row.querySelector('input').disabled, row.querySelector('small').textContent]))
+
+  // 6 · Orca recém-instalado: só o Claude e nenhum MCP. O bot nasce do pedido de criação do Legion.
+  if (runs(6)) {
+    const f = await situation('novo-dev', { repos: structuredClone(app), agents: ['claude'] })
+    f.state.models = claude
+    const page = await open(f)
+    await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
+    const request = await page.locator('[data-sv-request]').inputValue()
+    const { purpose } = JSON.parse(request.split('\n').find(line => line.startsWith('{')))
+    const bot = { id: 'bot-loja', name: 'loja', agent: 'claude' }
+    await f.register(bot)
+    await writeFile(join(f.base, bot.id, 'SOUL.md'), `# loja\n\n${purpose}\n\n## How I work\n\nI read the project.\n`)
+    f.state.bots.push(bot)
+    await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor({ timeout: 9000 })
+    const notes = page.locator('[data-sv-readiness=ok]')
+    await notes.waitFor()
+    assert.match(await notes.textContent(), /porque o Antigravity não está instalado aqui.*Planner e Developer vão usar o Claude, porque o Codex não está instalado aqui.*Nenhum MCP cadastrado no Orca/s)
+    await shot(page, 'novo-dev-resumo')
+    await page.getByRole('button', { name: 'Configurar tudo' }).click()
+    await page.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor({ timeout: 30000 })
+    assert.match(await page.locator('.sv-summary').textContent(), /8 perfis prontos/)
+    const { domains } = await call(f, 'overview')
+    const team = await call(f, 'domain', { domainId: domains[0].id })
+    assert.deepEqual([...new Set(team.profiles.map(profile => profile.agente))], ['claude'])
+    assert.deepEqual(team.profiles.flatMap(profile => profile.mcp), [])
+
+    // Depois, o agente some do computador: a conclusão não diz que os perfis estão prontos.
+    f.state.agents = ['codex']
+    const readiness = await call(f, 'teamReadiness', { domainId: team.id })
+    assert.equal(readiness.gaps.length, 7)
+    await page.close()
+    f.app.dispose()
+  }
+
+  // 7 · Orca em uso, sem o Legion: bot com função própria e MCPs da pessoa.
+  if (runs(7)) {
+    const personal = { id: 'bot-agenda', name: 'Agenda', agent: 'claude' }
+    const f = await situation('orca-em-uso', { repos: structuredClone(app), agents: ['claude'], bots: [personal],
+      servers: ['jira', 'notion', 'sentry'],
+      tools: { own: [], inherited: [{ name: 'figma-dev' }], hostMcpServers: false, problems: { 'figma-dev': { kind: 'sign-in' } } } })
+    f.state.models = claude
+    await writeFile(join(f.base, personal.id, 'SOUL.md'), '# Agenda\n\nCuido dos meus compromissos.\n')
+    const page = await open(f)
+    await page.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
+    assert.match(await page.locator('.sv-lead').textContent(), /Recomendamos criar um bot só para o Legion/)
+    assert.equal(await page.locator('[data-sv-create]').isVisible(), true)
+    assert.equal(await page.locator('input[name=sv-bot]:checked').count(), 0)
+    assert.match(await page.locator('.sv-bot .sv-badge').textContent(), /Em uso/)
+    await shot(page, 'bot-em-uso')
+    await page.locator('input[name=sv-bot]').check({ force: true })
+    await page.locator('.sv-warning').getByText('Agenda já tem instruções próprias', { exact: false }).waitFor()
+    await page.getByRole('button', { name: 'Continuar com Agenda' }).click()
+    await page.locator('[data-sv-readiness=ok]').getByText('MCPs marcados: sentry.').waitFor()
+
+    // A montagem mostra o que existe: só o sugerido vem marcado, e nada fica travado.
+    await page.getByRole('button', { name: 'Personalizar' }).click()
+    await page.locator('[data-st-role=orchestrator]').click()
+    await page.locator('[data-st-tab=mcp]').click()
+    await page.locator('[data-st-option="figma-dev"]').waitFor()
+    const rows = await mcpRows(page)
+    assert.deepEqual(rows.map(([name]) => name).sort(), ['figma-dev', 'jira', 'notion', 'sentry'])
+    assert.ok(rows.every(([, , disabled]) => !disabled))
+    assert.match(rows.find(([name]) => name === 'jira')[3], /Cadastrado no Orca · não chega ao bot/)
+    assert.match(rows.find(([name]) => name === 'figma-dev')[3], /Configurado no agente do bot · falta entrar na conta/)
+    await page.locator('[data-st-option=jira] input').check()
+    if (output) await page.screenshot({ path: join(output, 'setup-mcps-reais.png'), fullPage: true })
+    await page.locator('[data-st=save]').click()
+    await page.locator('[data-st-status]').getByText('Perfil salvo no rascunho da equipe.').waitFor()
+
+    // Falha de leitura aparece como falha, com nova tentativa.
+    f.state.servers = null
+    await page.locator('[data-st=finish]').click()
+    await page.locator('[data-sv-readiness=warn]').getByText('Não foi possível ler os MCPs do Orca.').waitFor()
+    await page.getByRole('button', { name: 'Personalizar' }).click()
+    await page.locator('[data-st-role=researcher]').click()
+    await page.locator('[data-st-tab=mcp]').click()
+    f.state.servers = ['jira', 'notion', 'sentry']
+    await page.locator('[data-st=retry-mcp]').click()
+    await page.locator('[data-st-option=notion]').waitFor()
+    await page.locator('[data-st=cancel]').click()
+    await page.locator('[data-st=finish]').click()
+
+    // Usar o bot em uso continua possível, com confirmação.
+    await page.getByRole('button', { name: 'Configurar tudo' }).click()
+    await page.locator('.sv-takeover').getByText('SOUL.md').waitFor({ timeout: 20000 })
+    await page.locator('input[name=sv-takeover]').check()
+    await page.getByRole('button', { name: 'Substituir e ativar' }).click()
+    await page.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor({ timeout: 30000 })
+    const { domains } = await call(f, 'overview')
+    const team = await call(f, 'domain', { domainId: domains[0].id })
+    assert.ok(team.profiles.find(profile => profile.id === 'orchestrator').mcp.includes('jira'))
+    await page.close()
+
+    // 8 · Já com o Legion: editar a equipe não pede nova ativação; trocar as instruções pede.
+    const verified = async domain => (await call(f, 'bootstrapPreview', { domainId: domain.id, revision: domain.revision })).verified
+    f.state.botFocus = personal.id
+    const edit = await open(f)
+    await edit.locator('#teamTab').click()
+    await edit.locator('[data-de-team]').first().click()
+    await edit.locator('.lp-team [data-st-role=planner]').click()
+    await edit.locator('[data-lp-tab=mcp]').click()
+    await edit.locator('.lp-fields label', { hasText: 'figma-dev' }).waitFor()
+    await edit.locator('.lp-fields label', { hasText: 'notion' }).locator('input').check()
+    await edit.getByRole('button', { name: 'Salvar perfil' }).click()
+    await edit.locator('.lp-notice').getByText('Perfil salvo').waitFor()
+    const edited = await call(f, 'domain', { domainId: team.id })
+    assert.deepEqual(edited.profiles.find(profile => profile.id === 'planner').mcp.includes('notion'), true)
+    assert.equal(await verified(edited), true)
+    await edit.reload()
+    await edit.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    await edit.waitForTimeout(500)
+    assert.equal(await edit.locator('[data-setup-notice]').isHidden(), true)
+    const changed = await call(f, 'saveDomain', { domainId: team.id, revision: edited.revision, requestId: randomUUID(),
+      patch: { profiles: edited.profiles.map(profile => profile.id === 'orchestrator' ? { ...profile, soul: profile.soul + '\n\nNova regra.' } : profile) } })
+    assert.equal(await verified(changed), false)
+    await edit.close()
+    f.app.dispose()
+  }
+
   assert.deepEqual(errors, [])
   console.log('Setup v2: situações conferidas.')
 } finally {

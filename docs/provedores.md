@@ -24,7 +24,7 @@ Cada worker usa a conta selecionada no Orca para o agente. Para trocar a conta, 
 
 - **Leitura ou escrita**: o briefing diz se a etapa é somente leitura ou quais caminhos podem ser alterados. A escrita só acontece em etapas de escrita, depois da aprovação do plano. Commit, push e publicação continuam com o Legion e com a sua aprovação.
 - **Permissões do agente**: o worker segue a configuração do Orca para novos agentes. Quando o agente pede uma permissão, o Fluxo mostra que o Orca aguarda sua resposta na sessão.
-- **MCPs**: o worker usa os servidores MCP configurados no Orca. O briefing lista os MCPs que o perfil pode usar.
+- **MCPs**: o briefing autoriza só os MCPs marcados no perfil, em leitura, e proíbe os demais, inclusive os herdados. O Legion não conecta servidores: o worker usa o que o Orca entrega ao agente dele. Se faltar um MCP de que a etapa depende, ele informa o bloqueio. A restrição é uma instrução do briefing, não um bloqueio técnico.
 - **Tempo máximo**: o Legion pede ao Orca que pare o worker que passa do tempo máximo da etapa.
 - **Orientações**: mensagens entre especialistas e do responsável chegam ao worker por `orchestration send` no mesmo despacho.
 

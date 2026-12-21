@@ -79,6 +79,7 @@ const app = registerHandlers(orca, {
     if (args.join(' ') === 'agent list') return { truncated: false, agents: [
       { orcaSessionId: chatId, state: occupied ? 'working' : 'done' },
     ] }
+    if (args[0] === 'bot' && args[1] === 'tools') return { own: [], inherited: [], hostMcpServers: false, problems: {} }
     if (args[0] === 'bot' && args[1] === 'chats')
       return { bot: bot.name, chats: [{ id: 'orca_session_id:' + chatId, home: true }] }
     const address = 'orca_session_id:' + chatId
@@ -367,6 +368,14 @@ try {
     await shot('equipe')
     // A edição mostra a mesma equipe da montagem, e a exclusão fica no cabeçalho.
     assert.equal(await loc('.lp-team [data-st-role]').count(), 8)
+    // Marcar o MCP não o conecta: o teste do orquestrador mostra o que o Orca entrega ao bot.
+    await click('.lp-team [data-st-role=orchestrator]')
+    await click('[data-lp-tab=mcp]')
+    await loc('.lp-fields').getByText('mas não os conecta ao bot').waitFor()
+    await loc('.lp-fields').getByRole('button', { name: 'Abrir Integrações' }).click()
+    await loc('.lp-integrations').getByRole('button', { name: 'Testar GitHub' }).click()
+    await loc('.lp-probe').getByText('O Orca não entrega GitHub a este bot').waitFor()
+    await shot('integracoes')
     await click('[data-de-action=remove]')
     assert.ok(await loc('dialog [data-de-action=delete-team]').isDisabled())
     await click('dialog [data-de-action=close]')
