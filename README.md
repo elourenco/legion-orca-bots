@@ -25,6 +25,14 @@ Com um pedido assim, você pode escolher quem participa da entrega, comentar a r
 
 **[Experimente com uma primeira demanda](#primeira-demanda)** · [Veja como revisar o código e abrir PRs](#revisão-e-publicação)
 
+## O dia a dia
+
+Você entra em quatro momentos: faz o pedido, aprova o plano, revisa o diff e autoriza a publicação. Entre um e outro, o Legion coordena os especialistas e avisa em **Fluxo → Precisa de você** quando depende de uma decisão sua.
+
+[![Uma entrega no dia a dia, em nove passos: você faz o pedido, o Legion escolhe a rota, os especialistas escrevem a especificação e o plano, você aprova, eles implementam, QA e revisão avaliam em paralelo, você revisa o diff e autoriza os PRs, e o Legion abre um por projeto](docs/assets/dia-a-dia.svg)](docs/assets/dia-a-dia.svg)
+
+O diagrama mostra um pedido de **Entrega**. Uma **Consulta** termina com a resposta e um **Plano** termina com os documentos para revisão. [Versão HTML offline](docs/dia-a-dia.html) · [Formatos de pedido](#primeira-demanda)
+
 ## Instalação
 
 Use o **Orca Desktop 1.4.313 ou posterior**, a CLI local do Orca, Git, Python 3.9+ para ativação e Node.js com suporte a `node:sqlite` para o coordenador. A ativação atende macOS e Linux. O despacho de especialistas no Linux permanece bloqueado até a validação do isolamento nesse sistema.
