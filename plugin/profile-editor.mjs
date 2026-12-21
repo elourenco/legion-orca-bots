@@ -1,6 +1,9 @@
-import { agentLabel, agentOptions } from './agents.mjs'
-import { localeTag, mark, t } from './i18n.mjs'
-import { EFFORTS, LIMITS, containsCredential, defaultProfiles, isCatalogName, isProfileId,
+import { agentLabel } from './agents.mjs'
+import { localeTag, mark, t, tn } from './i18n.mjs'
+import { esc } from './ui.mjs'
+import { avatarMarkup, diagramMarkup, extraProfiles, roleButton } from './team-diagram.mjs'
+import { modelPicker } from './model-picker.mjs'
+import { LIMITS, containsCredential, defaultProfiles, isCatalogName, isProfileId,
   newProfile, profileForExport, validateDraftProfiles, validateProfiles, validateSkillMarkdown } from './profiles.mjs'
 
 const views = [
@@ -8,8 +11,6 @@ const views = [
   ['skills', mark('Biblioteca')],
   ['integrations', mark('Integrações')],
 ]
-const efforts = { minimal: mark('Mínimo'), low: mark('Baixo'), medium: mark('Médio'), high: mark('Alto'),
-  xhigh: mark('Muito alto'), max: mark('Máximo'), ultra: mark('Ultra') }
 const fieldNames = { nome: mark('Nome'), funcao: mark('Função'), avatar: mark('Ícone'), agente: mark('Agente'), modelo: mark('Modelo'),
   esforco: mark('Esforço'), alternativas: mark('Alternativas'), soul: mark('Instruções'), skills: mark('Skills'), mcp: mark('MCPs'),
   github_toolsets: mark('Toolsets do GitHub'), tools: mark('Ferramentas'), permissions: mark('Permissões'),
@@ -18,7 +19,6 @@ const probeStatus = { operational: mark('Operacional'), unavailable: mark('Indis
   error: mark('Falha no teste') }
 const catalogStatus = { available: mark('Disponível'), unavailable: mark('Indisponível'), missing: mark('Ausente'),
   unknown: mark('Sem confirmação'), invalid: mark('Inválida'), unverified: mark('Sem confirmação') }
-let modelListSequence = 0
 
 function el(tag, className, ...children) {
   const node = document.createElement(tag)
@@ -86,11 +86,6 @@ function fold(title, ...content) {
 
 function narrowText(value, max = 240) {
   return typeof value === 'string' && !containsCredential(value) ? value.slice(0, max) : ''
-}
-
-function initials(profile) {
-  const custom = profile.avatar?.startsWith('mascot:') ? profile.avatar.slice(7) : profile.avatar
-  return custom || (profile.nome || profile.id).split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
 }
 
 function entriesByName(entries = []) {
@@ -162,7 +157,10 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
   section, models = {}, agents = [], onSave, onDiagnose, onSkill, onSkillRead, onProbe, onExport = exportFile, onRoutes }) {
   let current = domain
   let area = views.some(([id]) => id === section) ? section : 'profiles'
-  let selected = 'orchestrator'
+  // A aba abre com a equipe inteira à vista; tocar num perfil abre o editor.
+  let selected = null
+  let editorTab = 'model'
+  let settled = false
   let selectedSkill = ''
   let creating = false
   let beforeSave = false
@@ -248,47 +246,38 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     }
   }
 
-  function modelField(profile, change) {
-    const ids = (models?.[profile.agente] ?? []).flatMap(item => {
-      if (typeof item === 'string') return [item]
-      return item?.id ? [item.id] : []
-    })
-    if (!ids.length) return field(t('Modelo'), input(profile.modelo, change, { maxlength: 100 }))
-    const list = el('datalist')
-    list.id = 'legion-models-' + ++modelListSequence
-    for (const id of ids) {
-      const option = el('option')
-      option.value = id
-      list.append(option)
-    }
-    const control = input(profile.modelo, change, { maxlength: 100 })
-    control.setAttribute('list', list.id)
-    const label = field(t('Modelo'), control)
-    label.append(list)
-    return label
-  }
-
-  function modelFields(profile, change, rerender) {
-    return el('div', 'lp-grid',
-      field(t('Agente'), choice(profile.agente, agentOptions(agents, profile.agente), value => {
-        change('agente', value)
-        change('modelo', '')
-        rerender()
-      })),
-      modelField(profile, value => change('modelo', value.trim())),
-      field(t('Esforço'), choice(profile.esforco, EFFORTS.map(id => [id, t(efforts[id])]), value => change('esforco', value))))
-  }
-
-  function checkList(items, get, change, empty) {
+  // Lista marcável com busca opcional, no mesmo visual da montagem da equipe.
+  function pickList(items, get, change, { empty, search = false, label = '' } = {}) {
     if (!items.length) return hint(empty)
-    const counts = el('div', 'lp-choices')
-    for (const [id, label] of items) {
-      counts.append(toggle(label, get().includes(id), checked => {
+    const box = el('div', 'st-checks')
+    const rows = items.map(([id, title, detail, disabled]) => {
+      const box = el('input')
+      box.type = 'checkbox'
+      box.checked = get().includes(id)
+      box.disabled = Boolean(disabled)
+      box.addEventListener('change', () => {
         const list = get()
-        change(checked ? [...list, id] : list.filter(entry => entry !== id))
-      }))
-    }
-    return counts
+        change(box.checked ? [...list, id] : list.filter(entry => entry !== id))
+      })
+      const row = el('label', '', box, el('span', '', title, detail && el('small', '', detail)))
+      row.dataset.lpOption = (title + ' ' + (detail ?? '')).toLocaleLowerCase(localeTag())
+      return row
+    })
+    box.append(...rows)
+    if (!search || items.length < 6) return box
+    const finder = el('label', 'st-search')
+    finder.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6"/></svg>'
+    const query = el('input')
+    query.type = 'search'
+    query.autocomplete = 'off'
+    query.placeholder = t('Buscar {name}', { name: label })
+    query.setAttribute('aria-label', query.placeholder)
+    query.addEventListener('input', () => {
+      const term = query.value.trim().toLocaleLowerCase(localeTag())
+      for (const row of rows) row.hidden = !row.dataset.lpOption.includes(term)
+    })
+    finder.append(query)
+    return el('div', 'lp-pick', finder, box)
   }
 
   function listField(name, value, update, help) {
@@ -302,7 +291,18 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     creating = false
     setStatus()
     render()
-    stage.querySelector('.lp-editor h2, .lp-editor h1')?.focus()
+    const heading = stage.querySelector('.lp-editor h2')
+    heading?.focus({ preventScroll: true })
+    heading?.closest('.lp-editor')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }
+
+  function closeProfile() {
+    const id = selected
+    selected = null
+    creating = false
+    setStatus()
+    render()
+    stage.querySelector(`[data-st-role="${CSS.escape(id ?? '')}"]`)?.focus()
   }
 
   function openLibrary(name = '') {
@@ -310,31 +310,63 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     go('skills')
   }
 
-  function renderProfileList() {
-    const list = el('div', 'lp-profile-list')
+  // A equipe aparece como na montagem: o orquestrador no centro, os
+  // especialistas em volta e os perfis adicionais logo abaixo.
+  function renderTeam() {
     const items = listed()
-    for (const item of items) {
-      const isOrch = item.id === 'orchestrator'
-      const draft = !profiles().some(profile => profile.id === item.id)
-      const row = button('', () => openProfile(item.id), { kind: 'lp-person' })
-      row.setAttribute('aria-pressed', String(item.id === selected && !creating))
-      const avatar = el('span', 'lp-avatar', initials(item))
-      avatar.setAttribute('aria-hidden', 'true')
-      row.append(avatar, el('span', 'lp-person-text', el('b', '', item.nome || item.id),
-        el('small', '', draft ? t('Rascunho') : (isOrch ? t('Orquestrador') : agentLabel(item.agente) || t('Subagente')))),
-      pending(item.id) ? tag(t('Rascunho'), 'lp-draft') : tag(item.enabled ? t('Ativo') : t('Inativo'), item.enabled ? 'lp-good' : ''))
-      list.append(row)
+    const extra = extraProfiles(items)
+    const scene = el('div', 'st-scene' + (selected || creating ? ' st-compact' : ''))
+    scene.innerHTML = diagramMarkup(items) +
+      '<section class="st-extra lp-extra">' + (extra.length ? '<h2>' + esc(t('Perfis adicionais')) + '</h2>' : '') +
+      extra.map((item, index) => roleButton(item, null, index)).join('') +
+      '<button type="button" class="lp-add" data-lp-new aria-pressed="' + creating + '">' +
+      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>' + esc(t('Novo perfil')) + '</button></section>' +
+      '<p class="st-legend" aria-live="polite"></p>'
+    for (const row of scene.querySelectorAll('[data-st-role]')) {
+      const id = row.dataset.stRole
+      const item = items.find(entry => entry.id === id)
+      const draft = !profiles().some(profile => profile.id === id)
+      const changed = edits.has(id)
+      const open = id === selected && !creating
+      row.setAttribute('aria-pressed', String(open))
+      row.classList.toggle('st-dirty', changed)
+      row.classList.toggle('st-saved', !changed && (draft || drafts().some(entry => entry.id === id)))
+      row.querySelector('[data-st-mark]').textContent = changed ? t('Pendente') : pending(id) ? t('Rascunho') :
+        id === 'orchestrator' ? '' : agentLabel(item?.agente)
+      scene.querySelector(`[data-st-wire="${CSS.escape(id)}"]`)?.classList.toggle('st-lit', open)
     }
-    const compact = choice(creating ? '' : selected, [['', t('Selecione um perfil')],
-      ...items.map(item => [item.id, (item.nome || item.id) + (pending(item.id) ? ' · ' + t('Rascunho') :
-        !item.enabled ? ' · ' + t('Inativo') : '')])], id => { if (id) openProfile(id) }, t('Perfil para editar'))
-    return el('aside', 'lp-roster', el('div', 'lp-roster-head', el('h2', '', t('Equipe')),
-      button(t('Novo perfil'), () => {
+    const changed = [...edits.keys()].length
+    const legend = scene.querySelector('.st-legend')
+    legend.textContent = changed ? tn(changed, '{n} com alterações pendentes', '{n} com alterações pendentes') :
+      selected || creating ? '' : t('Toque em um perfil para ajustar modelo, skills e MCP.')
+    legend.classList.toggle('st-dirty', Boolean(changed))
+    scene.addEventListener('click', event => {
+      if (beforeSave) return
+      const role = event.target.closest('[data-st-role]')
+      if (role) {
+        if (role.dataset.stRole === selected && !creating) closeProfile()
+        else openProfile(role.dataset.stRole)
+        return
+      }
+      if (event.target.closest('[data-lp-new]')) {
+        selected = null
         creating = true
         setStatus()
         render()
         stage.querySelector('.lp-new input')?.focus()
-      }, { kind: 'lp-strong' })), el('div', 'lp-roster-compact', compact), list)
+      }
+    })
+    // Passar o mouse num perfil acende a linha que o liga ao orquestrador.
+    const peek = (event, on) => {
+      const id = event.target.closest?.('[data-st-role]')?.dataset.stRole
+      if (id) scene.querySelector(`[data-st-wire="${CSS.escape(id)}"]`)?.classList.toggle('st-peek', on)
+    }
+    scene.addEventListener('pointerover', event => peek(event, true))
+    scene.addEventListener('pointerout', event => peek(event, false))
+    const team = el('div', 'st-team lp-team' + (settled ? ' st-settled' : ''), scene,
+      creating ? renderNew() : selected ? renderEditor() : null)
+    settled = true
+    return team
   }
 
   function renderNew() {
@@ -357,15 +389,16 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       openProfile(id)
     }
     const idInput = input('', value => { id = value.trim() }, { maxlength: 48, placeholder: t('ex. especialista-ios') })
-    return el('div', 'lp-new lp-editor', el('h2', '', t('Novo subagente')),
+    const heading = el('h2', '', t('Novo subagente'))
+    heading.tabIndex = -1
+    const avatar = el('span', 'st-avatar')
+    avatar.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'
+    return el('section', 'st-editor lp-editor lp-new', el('header', 'st-ed-head', avatar, heading),
       hint(t('O perfil começa desativado. Revise as instruções e conceda apenas os acessos necessários.')),
       field(t('Origem'), choice('', sources, value => { source = value })),
       field(t('Identificador'), idInput, t('Usado pelas rotas e pela comunicação entre perfis.')),
-      buttons(button(t('Cancelar'), () => {
-        creating = false
-        render()
-      }),
-        button(t('Editar rascunho'), create, { kind: 'lp-strong' })))
+      el('div', 'st-actions', button(t('Cancelar'), closeProfile, { kind: 'st-cancel' }),
+        button(t('Editar rascunho'), create, { kind: 'st-save' })))
   }
 
   function profileHistory(profile, published) {
@@ -373,7 +406,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       const earlier = (version.profiles ?? version.domain?.profiles ?? []).find(item => item.id === profile.id)
       return earlier ? [{ version, earlier }] : []
     }).filter(({ version }) => version.revision !== current.revision)
-    if (!history.length) return fold(t('Histórico'), hint(t('Nenhuma revisão anterior deste perfil.')))
+    if (!history.length) return hint(t('Nenhuma revisão anterior deste perfil.'))
     const compareView = el('div', 'lp-history-change')
     const picker = choice('', [['', t('Selecione uma revisão')],
       ...history.map(({ version }, index) => [String(index), version.updatedAt
@@ -391,78 +424,181 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
         render()
       }))
     })
-    return fold(t('Histórico'), field(t('Comparar com a versão em uso'), picker), compareView)
+    return el('div', 'lp-history', field(t('Comparar com a versão em uso'), picker), compareView)
   }
 
   function renderEditor() {
-    if (creating) return renderNew()
     const published = profiles().find(item => item.id === selected)
     const baseline = pending(selected) ?? published
-    if (!baseline) return el('div', 'lp-editor', hint(t('Escolha um perfil para editar.')))
+    if (!baseline) return el('div', 'st-editor lp-editor', hint(t('Escolha um perfil para editar.')))
     const profile = edits.get(selected) ?? structuredClone(baseline)
+    const isOrch = profile.id === 'orchestrator'
+    let editor
     const remember = () => {
+      const first = !edits.has(profile.id)
       edits.set(profile.id, profile)
-      editor.querySelector('.lp-edit-state').textContent = t('Alterações pendentes')
+      const state = editor.querySelector('.lp-edit-state')
+      state.textContent = t('Alterações pendentes')
+      state.dataset.state = 'pending'
+      if (first) {
+        const node = stage.querySelector(`[data-st-role="${CSS.escape(profile.id)}"]`)
+        node?.classList.add('st-dirty')
+        const mark = node?.querySelector('[data-st-mark]')
+        if (mark) mark.textContent = t('Pendente')
+      }
     }
     const update = (key, value) => {
       profile[key] = value
       remember()
     }
-    const rerender = () => render()
     const statusName = edits.has(profile.id) ? t('Alterações pendentes') :
       drafts().some(item => item.id === profile.id) ? t('Rascunho salvo') : t('Revisão {n}', { n: current.revision })
     const heading = el('h2', '', profile.nome || t('Novo subagente'))
     heading.tabIndex = -1
-    const headingText = el('div', '', heading, el('div', 'lp-meta', el('code', '', profile.id),
-      el('small', 'lp-edit-state', statusName)))
-    const header = el('div', 'lp-editor-header', el('span', 'lp-avatar lp-avatar-lg', initials(profile)), headingText)
-    const isOrch = profile.id === 'orchestrator'
-    const identity = el('div', 'lp-grid',
-      field(t('Nome'), input(profile.nome, value => update('nome', value), { maxlength: 80 })),
-      field(t('Ícone'), input(profile.avatar, value => update('avatar', value), { maxlength: 32, placeholder: t('Ex. 🧭') })),
-      field(t('Função'), input(profile.funcao, value => update('funcao', value), { maxlength: 320 })))
-    const alternatives = profile.alternativas ?? (profile.alternativas = [])
-    const alternativeFields = alternatives.map((entry, i) => el('div', 'lp-alternative',
-      modelFields(entry, (key, value) => {
-        entry[key] = value
-        remember()
-      }, rerender),
-      button(t('Remover alternativa {n}', { n: i + 1 }), () => {
-        alternatives.splice(i, 1)
-        remember()
-        rerender()
-      })))
-    const modelsFold = fold(t('Modelos alternativos'),
-      hint(t('Ordem de preferência após o modelo principal.')), ...alternativeFields,
-      button(t('Adicionar alternativa'), () => {
-        alternatives.push({ agente: profile.agente, modelo: '', esforco: profile.esforco })
-        remember()
-        rerender()
-      }, { disabled: alternatives.length >= LIMITS.alternativas }))
-    const permission = (key, value) => {
-      profile.permissions[key] = value
-      remember()
+    // Estado da edição numa linha própria, com um ponto colorido: pendente, rascunho ou publicado.
+    const stateLine = el('small', 'lp-edit-state', statusName)
+    stateLine.dataset.state = edits.has(profile.id) ? 'pending' : drafts().some(item => item.id === profile.id) ? 'draft' : 'saved'
+    const avatar = el('span', 'st-avatar')
+    avatar.setAttribute('aria-hidden', 'true')
+    avatar.innerHTML = avatarMarkup(profile)
+    const agentChip = el('span', '', agentLabel(profile.agente))
+    const active = toggle(t('Ativo'), profile.enabled, value => update('enabled', value), isOrch)
+    active.classList.add('lp-switch')
+    active.title = t('Perfil ativo para chamadas')
+    const header = el('header', 'st-ed-head', avatar,
+      el('div', '', heading, el('p', 'st-ed-meta', el('span', '', profile.id), agentChip),
+        stateLine), active)
+
+    // Cada aba monta seu conteúdo na hora; a escolha fica guardada entre perfis.
+    const counts = {}
+    const count = (key, list) => {
+      counts[key] ??= el('span', 'st-count')
+      counts[key].textContent = list.length
+      return counts[key]
     }
-    const selectedMcp = profile.mcp ?? []
-    const toolsets = field(t('Toolsets do GitHub'), input(profile.github_toolsets, value => update('github_toolsets', value.trim()),
-      { maxlength: 320, placeholder: 'repos,issues,pull_requests,actions' }), t('Acesso somente leitura.'))
-    toolsets.hidden = !selectedMcp.includes('GitHub')
-    const mcpChoices = checkList(integrationCatalog().map(item => [item.name, item.name + ' · ' + statusText(item.status)]),
-      () => profile.mcp, value => {
-        update('mcp', value)
-        const github = value.includes('GitHub')
-        update('github_leitura', github)
-        toolsets.hidden = !github
-        if (toolsets.hidden) {
-          update('github_toolsets', '')
-          toolsets.querySelector('input').value = ''
+    const panes = {
+      model() {
+        const alternatives = profile.alternativas ?? (profile.alternativas = [])
+        const box = el('div', 'lp-alternatives')
+        const drawAlternatives = () => {
+          box.replaceChildren(...alternatives.map((entry, i) => el('div', 'lp-alternative',
+            el('div', 'lp-alternative-head', el('b', '', t('Alternativa {n}', { n: i + 1 })),
+              button(t('Remover alternativa {n}', { n: i + 1 }), () => {
+                alternatives.splice(i, 1)
+                remember()
+                drawAlternatives()
+              }, { kind: 'lp-link' })),
+            modelPicker({ agents, known: models, value: entry, compact: true, onChange: next => {
+              Object.assign(entry, next)
+              remember()
+            } }))),
+          button(t('Adicionar alternativa'), () => {
+            alternatives.push({ agente: profile.agente, modelo: profile.modelo, esforco: profile.esforco })
+            remember()
+            drawAlternatives()
+          }, { kind: 'lp-add-alt', disabled: alternatives.length >= LIMITS.alternativas }))
         }
-      }, t('Nenhum MCP listado no domínio.'))
-    const skillChoices = checkList(skillCatalog().map(item => [item.name, item.name]),
-      () => profile.skills, value => update('skills', value), t('Nenhuma skill listada no domínio.'))
-    const communication = checkList(listed().filter(item => item.id !== profile.id)
-      .map(item => [item.id, item.nome || item.id]), () => profile.communication ?? [],
-    value => update('communication', value), t('Adicione outro perfil para permitir comunicação.'))
+        drawAlternatives()
+        return [modelPicker({ agents, known: models, value: profile, onChange: next => {
+          for (const [key, value] of Object.entries(next)) profile[key] = value
+          agentChip.textContent = agentLabel(profile.agente)
+          remember()
+        } }), fold(t('Modelos alternativos'), hint(t('Ordem de preferência após o modelo principal.')), box)]
+      },
+      soul() {
+        return [el('div', 'lp-grid',
+          field(t('Nome'), input(profile.nome, value => {
+            update('nome', value)
+            heading.textContent = value || t('Novo subagente')
+          }, { maxlength: 80 })),
+          field(t('Ícone'), input(profile.avatar, value => update('avatar', value), { maxlength: 32, placeholder: t('Ex. 🧭') }))),
+        field(t('Função'), input(profile.funcao, value => update('funcao', value), { maxlength: 320 })),
+        field(t('Instruções · SOUL.md'), Object.assign(input(profile.soul, value => update('soul', value), {
+          multiline: true, maxlength: LIMITS.soul, rows: 12,
+        }), { className: 'lp-control lp-soul' }), t('Markdown carregado como instruções do perfil.'))]
+      },
+      skills() {
+        return [el('div', 'lp-pane-head', hint(t('Skills')),
+          button(t('Consultar biblioteca'), () => openLibrary(), { kind: 'lp-link' })),
+        pickList(skillCatalog().map(item => [item.name, item.name]), () => profile.skills, value => {
+          update('skills', value)
+          count('skills', value)
+        }, { empty: t('Nenhuma skill listada no domínio.'), search: true, label: t('Skills') })]
+      },
+      mcp() {
+        const selectedMcp = profile.mcp ?? []
+        const toolsets = field(t('Toolsets do GitHub'), input(profile.github_toolsets, value => update('github_toolsets', value.trim()),
+          { maxlength: 320, placeholder: 'repos,issues,pull_requests,actions' }), t('Acesso somente leitura.'))
+        toolsets.hidden = !selectedMcp.includes('GitHub')
+        return [hint(t('O especialista usa os MCPs configurados no Orca. Os marcados aqui entram no briefing como os que ele pode usar.')),
+          !isOrch && button(t('Desmarcar todos os MCPs'), () => {
+            update('mcp', [])
+            update('github_leitura', false)
+            update('github_toolsets', '')
+            showPane('mcp')
+          }, { kind: 'lp-link', disabled: !selectedMcp.length }),
+          pickList(integrationCatalog().map(item => [item.name, item.name, statusText(item.status)]), () => profile.mcp, value => {
+            update('mcp', value)
+            count('mcp', value)
+            const github = value.includes('GitHub')
+            update('github_leitura', github)
+            toolsets.hidden = !github
+            if (toolsets.hidden) {
+              update('github_toolsets', '')
+              toolsets.querySelector('input').value = ''
+            }
+          }, { empty: t('Nenhum MCP listado no domínio.'), search: true, label: 'MCP' }), toolsets]
+      },
+      access() {
+        const permission = (key, value) => {
+          profile.permissions[key] = value
+          remember()
+        }
+        const flag = (label, checked, change) => {
+          const node = toggle(label, checked, change)
+          node.classList.add('lp-switch', 'lp-switch-row')
+          return node
+        }
+        return [el('div', 'lp-switches',
+          flag(t('Permitir escrita'), profile.permissions.write, value => permission('write', value)),
+          flag(t('Permitir acesso à rede'), profile.permissions.network, value => permission('network', value)),
+          flag(t('Habilitar memória do perfil'), profile.memory, value => update('memory', value))),
+        listField(t('Ferramentas'), profile.tools ?? [], value => update('tools', value),
+          t('Use read para leitura ou write para alterar arquivos em etapas de escrita.')),
+        listField(t('Caminhos permitidos'), profile.permissions.paths, value => permission('paths', value),
+          t('Um caminho relativo ao repositório por linha.')),
+        listField(t('Comandos permitidos'), profile.permissions.commands, value => permission('commands', value),
+          t('Entram no briefing do especialista. Sem lista, ele roda só o que a etapa exige, como testes e lint.')),
+        el('h3', '', t('Comunicação')), hint(t('Escolha os perfis para os quais este perfil pode enviar mensagens.')),
+        pickList(listed().filter(item => item.id !== profile.id).map(item => [item.id, item.nome || item.id]),
+          () => profile.communication ?? [], value => update('communication', value),
+          { empty: t('Adicione outro perfil para permitir comunicação.') })]
+      },
+      history() {
+        return [profileHistory(profile, published)]
+      },
+    }
+    const names = [['model', t('Modelo')], ['soul', t('Instruções')], ['skills', t('Skills'), profile.skills ?? []],
+      ['mcp', 'MCP', profile.mcp ?? []], ['access', t('Permissões')], ['history', t('Histórico')]]
+    const tabs = el('div', 'st-tabs lp-tabs')
+    tabs.setAttribute('role', 'group')
+    tabs.setAttribute('aria-label', t('Campos do perfil'))
+    const body = el('div', 'st-fields lp-fields')
+    function showPane(key) {
+      editorTab = key
+      for (const item of tabs.children) item.setAttribute('aria-pressed', String(item.dataset.lpTab === key))
+      body.replaceChildren(...panes[key]().filter(Boolean))
+      body.classList.remove('lp-enter')
+      void body.offsetWidth
+      body.classList.add('lp-enter')
+    }
+    for (const [key, label, list] of names) {
+      const tab = button(label, () => showPane(key))
+      tab.dataset.lpTab = key
+      if (list) tab.append(count(key, list))
+      tabs.append(tab)
+    }
+    if (!Object.hasOwn(panes, editorTab)) editorTab = 'model'
     const diagnose = button(t('Testar configuração'), async () => {
       if (beforeSave) return
       diagnose.disabled = true
@@ -484,43 +620,23 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       } finally {
         diagnose.disabled = false
       }
-    })
-    const editor = el('div', 'lp-editor', header, identity,
-      toggle(t('Perfil ativo para chamadas'), profile.enabled, value => update('enabled', value), isOrch),
-      el('div', 'lp-block', el('h3', '', t('Execução')), modelFields(profile, update, rerender), modelsFold),
-      el('div', 'lp-block',
-        field(t('Instruções · SOUL.md'), input(profile.soul, value => update('soul', value), {
-          multiline: true, maxlength: LIMITS.soul, rows: 9,
-        }), t('Markdown carregado como instruções do perfil.'))),
-      fold(t('Skills e integrações'), el('h3', '', t('Skills')),
-        button(t('Consultar biblioteca'), () => openLibrary(), { kind: 'lp-link' }), skillChoices,
-        el('h3', '', t('MCPs explícitos')),
-        hint(t('O especialista usa os MCPs configurados no Orca. Os marcados aqui entram no briefing como os que ele pode usar.')),
-        !isOrch && button(t('Desmarcar todos os MCPs'), () => {
-          update('mcp', [])
-          update('github_leitura', false)
-          update('github_toolsets', '')
-          rerender()
-        }, { kind: 'lp-link', disabled: !selectedMcp.length }),
-        mcpChoices, toolsets),
-      fold(t('Ferramentas e permissões'), listField(t('Ferramentas'), profile.tools ?? [], value => update('tools', value),
-        t('Use read para leitura ou write para alterar arquivos em etapas de escrita.')),
-      toggle(t('Permitir escrita'), profile.permissions.write, value => permission('write', value)),
-      toggle(t('Permitir acesso à rede'), profile.permissions.network, value => permission('network', value)),
-      listField(t('Caminhos permitidos'), profile.permissions.paths, value => permission('paths', value),
-        t('Um caminho relativo ao repositório por linha.')),
-      listField(t('Comandos permitidos'), profile.permissions.commands, value => permission('commands', value),
-        t('Entram no briefing do especialista. Sem lista, ele roda só o que a etapa exige, como testes e lint.'))),
-      fold(t('Comunicação e memória'), hint(t('Escolha os perfis para os quais este perfil pode enviar mensagens.')),
-        communication, toggle(t('Habilitar memória do perfil'), profile.memory, value => update('memory', value))),
-      profileHistory(profile, published),
-      el('div', 'lp-editor-actions', buttons(diagnose, onRoutes && !isOrch && button(t('Ver rotas'), () => onRoutes({ profileId: profile.id })),
-        button(t('Exportar perfil'), async () => {
-          try { await onExport(profileForExport(profile)) }
-          catch { setStatus(t('Falha ao exportar o perfil.'), 'lp-warn') }
-        })),
-      buttons(button(t('Salvar rascunho'), () => save(profile, true), { disabled: !onSave }),
-        button(t('Salvar perfil'), () => save(profile, false), { kind: 'lp-strong', disabled: !onSave }))))
+    }, { kind: 'lp-ghost' })
+    const tools = el('div', 'lp-tools', diagnose,
+      onRoutes && !isOrch && button(t('Ver rotas'), () => onRoutes({ profileId: profile.id }), { kind: 'lp-ghost' }),
+      button(t('Exportar perfil'), async () => {
+        try { await onExport(profileForExport(profile)) }
+        catch { setStatus(t('Falha ao exportar o perfil.'), 'lp-warn') }
+      }, { kind: 'lp-ghost' }))
+    const actions = el('div', 'st-actions lp-editor-actions', tools,
+      button(t('Cancelar'), () => {
+        edits.delete(profile.id)
+        closeProfile()
+      }, { kind: 'st-cancel' }),
+      button(t('Salvar rascunho'), () => save(profile, true), { kind: 'lp-ghost', disabled: !onSave }),
+      button(t('Salvar perfil'), () => save(profile, false), { kind: 'st-save', disabled: !onSave }))
+    editor = el('section', 'st-editor lp-editor', header,
+      profile.funcao && el('p', 'st-ed-role', profile.funcao), tabs, body, status, actions)
+    showPane(editorTab)
     return editor
   }
 
@@ -789,8 +905,10 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       header.append(tab)
     }
     shell.replaceChildren(header, status, stage)
-    if (area === 'profiles') stage.replaceChildren(el('div', 'lp-workspace', renderProfileList(), renderEditor()))
+    if (area === 'profiles') stage.replaceChildren(renderTeam())
     else stage.replaceChildren(area === 'skills' ? renderSkills() : renderIntegrations())
+    // O aviso de gravação acompanha o editor aberto, perto dos botões de salvar.
+    if (!stage.contains(status)) shell.insertBefore(status, stage)
     for (const details of stage.querySelectorAll('details.lp-fold')) {
       details.open = openDetails.has(details.firstChild.textContent)
     }

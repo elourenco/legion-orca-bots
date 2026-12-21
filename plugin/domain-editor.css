@@ -16,7 +16,6 @@
 .legion-domains .de-heading h1 { margin: 0; }
 .legion-domains .de-meta, .legion-domains .de-hint { color: var(--muted); font-size: 12px; }
 .legion-domains .de-meta { margin-top: 3px; }
-.legion-domains .de-selector { margin-top: 9px; }
 /* A lista de equipes e o voltar usam o visual dos cartões da aba Fluxo. */
 .legion-domains > [data-de-list] { min-width: 0; }
 .legion-domains button:is([data-de-action], .de-primary):not(.lg-team-back, .lg-team-new) {
@@ -164,9 +163,6 @@
   font-size: 12px;
 }
 .legion-domains .de-check input { width: 14px; height: 14px; margin: 2px 0 0; flex: none; accent-color: var(--sea); }
-@container (max-width: 400px) {
-  .legion-domains .de-selector { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-}
 
 .de-activation { display: grid; gap: 10px; min-width: 0; }
 .de-activation h2 { margin: 0; font-size: 17px; letter-spacing: -.3px; }
@@ -192,7 +188,75 @@
 .legion-domains .de-activation > button.de-primary { min-height: 39px; }
 
 /* Excluir equipe: ação destrutiva, confirmada pelo nome digitado. */
-.legion-domains .de-danger { border-inline-start: 3px solid var(--amber); display: grid; gap: 10px; }
-.legion-domains .de-danger h2 { margin: 0; }
+.legion-domains { --de-danger: light-dark(#b4233a, #ff8597); }
+.legion-domains .de-danger { display: grid; gap: 10px; justify-items: start; }
+.legion-domains .de-danger > * { justify-self: stretch; }
+.legion-domains .de-danger h2 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
 .legion-domains .de-danger p { margin: 0; }
-.legion-domains .de-danger .de-list { user-select: text; padding-inline-start: 18px; font-size: 12px; }
+.legion-domains .de-danger .de-list {
+  user-select: text; display: grid; gap: 7px; padding: 10px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg)); color: var(--muted);
+}
+.legion-domains .de-danger .de-list > li { display: grid; grid-template-columns: auto 1fr; gap: 9px; border: 0; padding: 0; }
+.legion-domains .de-danger .de-list > li::before {
+  content: ""; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.legion-domains .de-danger .de-list > li:last-child::before { background: var(--amber); }
+.legion-domains .de-danger-icon {
+  justify-self: start !important; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 30%;
+  color: var(--de-danger); background: color-mix(in srgb, var(--de-danger) 13%, var(--panel));
+  animation: de-shake .5s cubic-bezier(.36, .07, .19, .97) .15s both;
+}
+.legion-domains .de-danger-icon svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.legion-domains .de-danger input[name=de-remove-name] {
+  width: 100%; height: 38px; padding: 0 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--soft);
+}
+.legion-domains .de-danger input[name=de-remove-name]:focus-visible { outline: none; border-color: var(--de-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--de-danger) 18%, transparent); }
+.legion-domains .de-danger .de-actions { justify-content: flex-end; width: 100%; }
+.legion-domains .de-danger button.de-primary { background: var(--de-danger); border-color: var(--de-danger); color: #fff; }
+.legion-domains .de-danger button.de-primary:not(:disabled):hover { background: color-mix(in srgb, var(--de-danger) 85%, var(--fg)); color: #fff; }
+.legion-domains .de-danger .de-feedback:empty { display: none; }
+.legion-domains .de-dialog[open] { animation: de-pop .26s cubic-bezier(.2, .9, .3, 1.15); }
+.legion-domains .de-dialog[open]::backdrop { animation: de-fade .2s ease; backdrop-filter: blur(2px); }
+@keyframes de-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+@keyframes de-fade { from { opacity: 0; } }
+@keyframes de-shake { 20%, 60% { rotate: -9deg; } 40%, 80% { rotate: 9deg; } }
+
+/* Cabeçalho da equipe: ações à direita e as áreas em abas, uma linha só. */
+.legion-domains .de-head-actions { display: flex; align-items: center; gap: 6px; }
+.legion-domains button.de-remove {
+  width: 32px; padding: 0 !important; color: var(--muted);
+  transition: color .18s, background .18s, border-color .18s;
+}
+.legion-domains button.de-remove svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.legion-domains button.de-remove:not(:disabled):hover {
+  color: var(--de-danger); border-color: color-mix(in srgb, var(--de-danger) 45%, var(--border));
+  background: color-mix(in srgb, var(--de-danger) 10%, transparent);
+}
+.legion-domains button.de-remove:not(:disabled):hover svg { animation: de-shake .45s ease; }
+.legion-domains .de-tabs {
+  position: relative; display: flex; gap: 2px; margin-top: 12px; padding: 3px;
+  overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity;
+  border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+}
+.legion-domains .de-tabs::-webkit-scrollbar { display: none; }
+.legion-domains .de-tabs.de-more-end { mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.legion-domains .de-tabs.de-more-start { mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.legion-domains .de-tabs.de-more-start.de-more-end { mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.legion-domains .de-tabs button {
+  position: relative; flex: 1 0 auto; padding: 7px 11px; border-radius: 9px; white-space: nowrap; scroll-snap-align: start;
+  color: var(--muted); font-size: 12.5px; font-weight: 570; transition: color .18s, background .18s;
+}
+.legion-domains .de-tabs button:not(:disabled):hover { color: var(--fg); background: none; }
+.legion-domains .de-tabs button[aria-selected=true] {
+  color: var(--sea); background: var(--panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 22%, transparent), inset 0 0 0 1px var(--border);
+  animation: de-tab .3s cubic-bezier(.2, .9, .3, 1.2);
+}
+.legion-domains [data-de-tasks] > [data-de-pane]:not([hidden]) { animation: de-pane .28s cubic-bezier(.2, .8, .2, 1); }
+@keyframes de-tab { from { transform: scale(.92); opacity: .6; } }
+@keyframes de-pane { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .legion-domains .de-tabs button, .legion-domains [data-de-pane], .legion-domains .de-dialog[open],
+  .legion-domains .de-danger-icon, .legion-domains button.de-remove svg { animation: none !important; }
+}

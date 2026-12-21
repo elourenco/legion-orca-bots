@@ -577,6 +577,8 @@
 .st-save { background: var(--sea); color: var(--bg); }
 .st-save:enabled:hover { background: color-mix(in srgb, var(--sea) 85%, var(--fg)); }
 .st-team :focus-visible { outline: 2px solid var(--sea); outline-offset: 2px; }
+/* O título recebe foco ao abrir o editor (leitores de tela), sem contorno visível. */
+.st-team .st-editor h2[tabindex="-1"]:focus-visible { outline: none; }
 @keyframes st-enter { from { opacity: 0; transform: translateY(5px); } }
 @media (prefers-reduced-motion: reduce) {
   .st-team * { animation: none; transition: none; }

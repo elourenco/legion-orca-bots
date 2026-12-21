@@ -1,6 +1,19 @@
 .legion-profiles { display: grid; gap: 14px; container-type: inline-size; }
-.legion-profiles .lp-switcher { gap: 3px; }
-.legion-profiles .lp-switcher button { border-color: transparent; }
+/* Segundo nível (Perfis, Biblioteca, Integrações): abas sublinhadas, mais leves que as de cima. */
+.legion-profiles .lp-switcher {
+  gap: 18px; padding: 0 2px; background: none; border-radius: 0; border-bottom: 1px solid var(--border);
+}
+.legion-profiles .lp-switcher button {
+  position: relative; flex: none; padding: 8px 1px; border: 0; border-radius: 0; font-size: 12.5px;
+}
+.legion-profiles .lp-switcher button:not(:disabled):hover { background: none; color: var(--fg); }
+.legion-profiles .lp-switcher button[aria-pressed=true] { color: var(--fg); background: none; box-shadow: none; }
+.legion-profiles .lp-switcher button::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px;
+  background: var(--sea); scale: 0 1; transition: scale .25s cubic-bezier(.2, .9, .3, 1.2);
+}
+.legion-profiles .lp-switcher button[aria-pressed=true]::after { scale: 1 1; animation: lp-underline .3s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes lp-underline { from { scale: 0 1; } }
 .legion-profiles .lp-notice:empty { display: none; }
 .legion-profiles .lp-notice {
   padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r);
@@ -9,50 +22,25 @@
 .legion-profiles .lp-notice.lp-good { border-color: var(--sea); background: var(--tint); }
 .legion-profiles .lp-notice.lp-warn { border-color: var(--amber); }
 .legion-profiles .lp-stage[aria-busy=true] { opacity: .78; }
-.legion-profiles .lp-workspace { display: grid; gap: 14px; align-items: start; }
-.legion-profiles .lp-roster, .legion-profiles .lp-editor, .legion-profiles .lp-skill-detail {
-  border: 1px solid var(--border); border-radius: calc(var(--r) + 4px);
-  background: var(--panel); color: var(--orca-card-foreground, var(--fg));
-}
 .legion-profiles .lp-roster-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
-.legion-profiles .lp-roster > .lp-roster-head { padding: 11px 12px; }
-.legion-profiles .lp-roster-compact { padding: 0 12px 11px; }
-.legion-profiles .lp-profile-list { display: none; overflow: auto; border-top: 1px solid var(--border); }
+.legion-profiles .lp-skill-detail {
+  border: 1px solid var(--border); border-radius: calc(var(--r) + 4px);
+  background: var(--panel); color: var(--orca-card-foreground, var(--fg));
+}
 .legion-profiles .lp-button { border: 1px solid var(--border); font-size: 12px; font-weight: 550; }
 .legion-profiles .lp-button.lp-strong { background: var(--sea); color: var(--bg); border-color: var(--sea); }
 .legion-profiles .lp-button.lp-strong:not(:disabled):hover {
   background: color-mix(in srgb, var(--sea) 85%, var(--fg)); color: var(--bg);
 }
 .legion-profiles .lp-button.lp-link { border-color: transparent; padding-inline: 0; color: var(--sea); }
-.legion-profiles .lp-person {
-  width: 100%; min-height: 47px; justify-content: start; text-align: start;
-  padding: 7px 10px; border: 1px solid transparent; border-radius: 0;
-}
-.legion-profiles .lp-person[aria-pressed=true] { background: var(--tint); border-inline-start: 2px solid var(--sea); }
-.legion-profiles .lp-person:focus-visible, .legion-profiles .lp-catalog-row:focus-visible { outline-offset: -3px; }
-.legion-profiles .lp-person-text { display: grid; gap: 1px; margin-right: auto; }
-.legion-profiles .lp-person-text small { font-size: 11px; }
-.legion-profiles .lp-avatar {
-  width: 30px; height: 30px; display: grid; place-items: center; flex: none;
-  overflow: hidden; border-radius: var(--r); background: var(--tint); color: var(--sea);
-  font: 650 11px/1 var(--mono);
-}
-.legion-profiles .lp-avatar-lg { width: 42px; height: 42px; font-size: 15px; }
 .legion-profiles .lp-tag {
   border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px;
   font-size: 11px; font-weight: 520; color: var(--muted); width: fit-content;
 }
 .legion-profiles .lp-tag.lp-good { border-color: transparent; color: var(--sea); background: var(--tint); }
 .legion-profiles .lp-tag.lp-draft { border-color: transparent; color: var(--amber); background: var(--soft); }
-.legion-profiles .lp-editor { display: grid; gap: 12px; padding: clamp(11px, 3cqi, 18px); }
-.legion-profiles .lp-editor-header { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
-.legion-profiles .lp-editor-header h2 { font-size: 17px; }
-.legion-profiles .lp-meta { display: flex; gap: 3px 9px; align-items: baseline; flex-wrap: wrap; }
-.legion-profiles .lp-meta code { color: var(--sea); font-size: 11px; }
-.legion-profiles .lp-edit-state { font-size: 11px; }
-.legion-profiles .lp-block { display: grid; gap: 9px; border-top: 1px solid var(--border); padding-top: 10px; }
 .legion-profiles .lp-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); gap: 8px 10px;
   align-items: start;
@@ -67,18 +55,11 @@
 .legion-profiles textarea.lp-control { min-height: 64px; resize: vertical; font: 11.5px/1.55 var(--mono); }
 .legion-profiles .lp-hint { color: var(--muted); font-size: 12px; }
 .legion-profiles .lp-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
-.legion-profiles .lp-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
 .legion-profiles .lp-fold { border: 1px solid var(--border); border-radius: var(--r); }
 .legion-profiles .lp-fold > summary { padding: 8px 10px; }
 .legion-profiles .lp-fold-body { border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 8px; }
 .legion-profiles .lp-check { display: flex; align-items: baseline; gap: 7px; font-size: 12px; cursor: pointer; }
 .legion-profiles .lp-check input { accent-color: var(--sea); width: 14px; height: 14px; flex: none; margin: 0; align-self: center; }
-.legion-profiles .lp-choices {
-  padding: 8px; border: 1px solid var(--border); border-radius: var(--r); max-height: 176px;
-  overflow: auto; display: grid; gap: 7px; align-content: start;
-}
-.legion-profiles .lp-alternative { display: grid; gap: 6px; align-items: start; justify-items: start; padding-bottom: 8px; }
-.legion-profiles .lp-alternative > .lp-grid { width: 100%; }
 .legion-profiles .lp-history-change, .legion-profiles .lp-library, .legion-profiles .lp-integrations,
 .legion-profiles .lp-import-review { display: grid; gap: 10px; }
 .legion-profiles .lp-history-change:empty, .legion-profiles .lp-skill-panel:empty { display: none; }
@@ -116,8 +97,203 @@
 .legion-profiles .lp-matrix th[scope=col] { background: var(--soft); }
 .legion-profiles .lp-matrix .lp-matrix-mark { color: var(--muted); font-size: 11px; }
 .legion-profiles .lp-probe { display: grid; justify-items: start; gap: 4px; }
-@container (min-width: 640px) {
-  .legion-profiles .lp-workspace { grid-template-columns: minmax(190px, 1fr) minmax(380px, 2fr); }
-  .legion-profiles .lp-roster-compact { display: none; }
-  .legion-profiles .lp-profile-list { display: block; max-height: min(70vh, 540px); }
+
+/* Perfis e acessos: a mesma cena da montagem da equipe, com o editor em abas. */
+.legion-profiles .lp-team { gap: 0; }
+.legion-profiles .lp-team.st-settled :is(.st-role, .st-wire) { animation: none; }
+.legion-profiles .lp-team .st-diagram { max-height: 380px; }
+.legion-profiles .lp-extra { align-items: flex-start; gap: 10px 14px; }
+.legion-profiles .lp-extra .st-role { --st-size: 40px; animation: st-pop .4s cubic-bezier(.2, .9, .3, 1.3) backwards; animation-delay: calc(.9s + var(--i) * 60ms); }
+.legion-profiles .lp-team.st-settled .lp-extra .st-role { animation: none; }
+.legion-profiles .lp-add {
+  align-self: center; gap: 6px; padding: 7px 13px; border: 1px dashed color-mix(in srgb, var(--sea) 45%, var(--border));
+  border-radius: 999px; color: var(--sea); font-size: 12.5px; font-weight: 600;
+  transition: background .18s, border-color .18s, transform .18s;
+}
+.legion-profiles .lp-add svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.legion-profiles .lp-add:not(:disabled):hover, .legion-profiles .lp-add[aria-pressed=true] {
+  color: var(--sea); background: var(--tint); border-style: solid; transform: translateY(-1px);
+}
+.legion-profiles .lp-team .lp-editor {
+  gap: 14px; padding: 18px; border-radius: 16px; position: relative;
+  animation: lp-rise .32s cubic-bezier(.2, .8, .2, 1) both;
+}
+.legion-profiles .lp-team .lp-editor::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--sea) 30%, transparent), transparent 38%) border-box;
+  mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0);
+  border: 1px solid transparent;
+}
+.legion-profiles .lp-team .st-ed-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.legion-profiles .lp-team .st-ed-head .st-avatar { font: 650 14px/1 var(--mono); }
+.legion-profiles .lp-team .st-ed-meta { margin: 5px 0 0; }
+.legion-profiles .lp-team .st-ed-meta span:first-child { color: var(--sea); font-family: var(--mono); font-size: 11px; }
+.legion-profiles .lp-team .lp-edit-state {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--muted); font-size: 11.5px;
+}
+.legion-profiles .lp-team .lp-edit-state::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.legion-profiles .lp-team .lp-edit-state[data-state=pending] { color: var(--st-dirty); }
+.legion-profiles .lp-team .lp-edit-state[data-state=pending]::before { background: var(--st-dirty); animation: lp-blink 1.6s ease-in-out infinite; }
+.legion-profiles .lp-team .lp-edit-state[data-state=draft] { color: var(--st-saved); }
+.legion-profiles .lp-team .lp-edit-state[data-state=draft]::before { background: var(--st-saved); }
+@keyframes lp-blink { 50% { opacity: .35; scale: .8; } }
+.legion-profiles .lp-team .lp-editor { container: lp-editor / inline-size; }
+.legion-profiles .lp-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.legion-profiles .lp-tabs button { padding: 7px 6px; border: 0; font-size: 12.5px; min-height: 0; white-space: nowrap; }
+@container lp-editor (min-width: 540px) { .legion-profiles .lp-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.legion-profiles .lp-team .lp-editor h2:focus { outline: none; }
+.legion-profiles .lp-fields { gap: 12px; }
+.legion-profiles .lp-fields.lp-enter { animation: lp-fade .24s ease both; }
+.legion-profiles .lp-pane-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.legion-profiles .lp-pick { display: grid; gap: 8px; }
+.legion-profiles .lp-fields h3 { font-size: 13px; margin-top: 4px; }
+.legion-profiles .lp-team textarea.lp-control { min-height: 76px; }
+.legion-profiles .lp-team textarea.lp-soul { min-height: 260px; }
+.legion-profiles .lp-team .lp-control { border-radius: 10px; background: var(--st-field); min-height: 38px; padding: 8px 11px; }
+.legion-profiles .lp-history { display: grid; gap: 10px; }
+
+/* Interruptor: o checkbox vira uma chave deslizante. */
+.legion-profiles .lp-switch { align-items: center; gap: 8px; font-weight: 560; color: var(--muted); }
+.legion-profiles .lp-switch input {
+  appearance: none; position: relative; width: 32px; height: 18px; border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--muted) 35%, var(--border)); transition: background .2s;
+}
+.legion-profiles .lp-switch input::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--panel); box-shadow: 0 1px 2px color-mix(in srgb, #000 30%, transparent);
+  transition: translate .22s cubic-bezier(.3, 1.4, .5, 1);
+}
+.legion-profiles .lp-switch input:checked { background: var(--sea); }
+.legion-profiles .lp-switch input:checked::after { translate: 14px 0; }
+.legion-profiles .lp-switch input:disabled { opacity: .55; cursor: default; }
+.legion-profiles .lp-switch:has(input:checked) { color: var(--sea); }
+.legion-profiles .lp-switches { display: grid; border: 1px solid var(--border); border-radius: 12px; background: var(--st-field); }
+.legion-profiles .lp-switch-row { justify-content: space-between; flex-direction: row-reverse; padding: 10px 12px; color: var(--fg); font-weight: 520; }
+.legion-profiles .lp-switch-row + .lp-switch-row { border-top: 1px solid var(--border); }
+.legion-profiles .lp-switch-row:has(input:checked) { color: var(--fg); }
+
+/* Ações do editor: ferramentas à esquerda, gravação à direita. */
+.legion-profiles .lp-team .lp-editor-actions { flex-wrap: wrap; }
+.legion-profiles .lp-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-end: auto; }
+.legion-profiles .lp-button.lp-ghost { border-color: var(--border); background: none; }
+.legion-profiles .lp-tools .lp-button.lp-ghost { border-color: transparent; color: var(--muted); padding-inline: 8px; font-size: 12px; }
+.legion-profiles .lp-tools .lp-button.lp-ghost:not(:disabled):hover { color: var(--sea); background: var(--tint); }
+.legion-profiles .lp-button.st-save { border-color: var(--sea); }
+.legion-profiles .lp-button.st-cancel { border-color: transparent; }
+.legion-profiles .lp-team .lp-notice { margin: 0; }
+.legion-profiles .lp-alternatives { display: grid; gap: 12px; }
+.legion-profiles .lp-alternative { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--border); border-radius: 12px; }
+.legion-profiles .lp-alternative-head { display: flex; justify-content: space-between; align-items: center; }
+.legion-profiles .lp-add-alt { justify-self: start; border-style: dashed; color: var(--sea); }
+@keyframes lp-rise { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes lp-fade { from { opacity: 0; transform: translateY(4px); } }
+
+/* Seletor de modelo: agente, modelos do Orca em cartões e esforço em pílulas. */
+.mp { --mp-field: var(--st-field, var(--soft)); display: grid; gap: 14px; }
+.mp-field { display: grid; gap: 6px; min-width: 0; }
+.mp-label { font-size: 12px; font-weight: 560; color: var(--muted); }
+.mp-select, .mp-custom {
+  display: block; width: 100%; height: 38px; margin: 0; padding: 0 11px; font-size: 13.5px; color: var(--fg);
+  background-color: var(--mp-field); border: 1px solid var(--border); border-radius: 10px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.mp-select {
+  appearance: none; padding-inline-end: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23889' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 15px;
+}
+.mp-custom {
+  font-family: var(--mono); font-size: 12.5px; animation: mp-in .25s ease both;
+  border-inline-start: 2px solid var(--sea);
+}
+.mp-select:hover, .mp-custom:hover { border-color: color-mix(in srgb, var(--sea) 35%, var(--border)); }
+.mp-select:focus-visible, .mp-custom:focus-visible {
+  outline: none; border-color: var(--sea); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sea) 20%, transparent);
+}
+.mp-model-box { display: grid; gap: 8px; }
+.mp-models { display: grid; gap: 6px; }
+/* Só rola quando o agente oferece muitos modelos; o respiro guarda a sombra do cartão escolhido. */
+.mp-models.mp-scroll { max-height: 316px; overflow-y: auto; padding: 4px; margin: -4px; overscroll-behavior: contain; }
+.mp-compact .mp-models.mp-scroll { max-height: 214px; }
+.mp-card {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 46px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 11px;
+  background: var(--mp-field); cursor: pointer; text-align: start;
+  transition: border-color .18s, background .18s, box-shadow .2s, transform .18s;
+  animation: mp-in .32s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i, 0) * 45ms);
+}
+.mp-card input { position: absolute; opacity: 0; pointer-events: none; }
+.mp-card:hover { border-color: color-mix(in srgb, var(--sea) 40%, var(--border)); transform: translateY(-1px); }
+.mp-card:has(input:checked) {
+  border-color: var(--sea); background: color-mix(in srgb, var(--sea) 10%, var(--mp-field));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sea) 14%, transparent);
+}
+.mp-card:has(input:focus-visible) { outline: 2px solid var(--sea); outline-offset: 2px; }
+.mp-card-text { display: grid; gap: 1px; min-width: 0; }
+.mp-card-text b { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 610; }
+.mp-card-text > small { color: var(--muted); font-size: 11.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.mp-badge {
+  padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 620; line-height: 17px;
+  color: var(--sea); background: var(--tint);
+}
+.mp-tick {
+  position: relative; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--border);
+  transition: background .2s, border-color .2s;
+}
+.mp-card:has(input:checked) .mp-tick { border-color: var(--sea); background: var(--sea); }
+.mp-card:has(input:checked) .mp-tick::after {
+  content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px;
+  border: solid var(--bg); border-width: 0 2px 2px 0; rotate: 45deg;
+  animation: mp-check .28s cubic-bezier(.3, 1.6, .5, 1) both;
+}
+.mp-ghost {
+  cursor: default; border-color: transparent;
+  background: linear-gradient(100deg, var(--mp-field) 30%, color-mix(in srgb, var(--sea) 10%, var(--mp-field)) 50%, var(--mp-field) 70%) 0 0 / 300% 100%;
+  animation: mp-in .3s backwards, mp-shimmer 1.3s linear infinite; animation-delay: calc(var(--i) * 60ms), 0s;
+}
+.mp-ghost:hover { transform: none; border-color: transparent; }
+.mp-note { margin: 0; color: var(--muted); font-size: 11.5px; }
+.mp-note:empty { display: none; }
+.mp-note.mp-warn { color: var(--amber); }
+.mp-efforts {
+  position: relative; display: flex; flex-wrap: wrap; gap: 2px; padding: 3px 3px 8px;
+  border: 1px solid var(--border); border-radius: 11px; background: var(--mp-field);
+}
+.mp-efforts::after {
+  content: ""; position: absolute; left: 8px; bottom: 3px; height: 2px; border-radius: 2px;
+  width: calc((100% - 16px) * var(--level, 0));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sea) 25%, transparent), var(--sea));
+  transition: width .4s cubic-bezier(.2, .9, .3, 1.1);
+}
+.mp-pill {
+  position: relative; flex: 1 1 auto; padding: 6px 5px; border-radius: 8px; cursor: pointer; text-align: center;
+  color: var(--muted); font-size: 12.5px; font-weight: 560; white-space: nowrap;
+  transition: background .18s, color .18s, box-shadow .2s;
+  animation: mp-in .28s ease backwards; animation-delay: calc(var(--i, 0) * 35ms);
+}
+.mp-pill input { position: absolute; opacity: 0; pointer-events: none; }
+.mp-pill:hover { color: var(--fg); }
+.mp-pill:has(input:checked) {
+  color: var(--sea); background: var(--panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 22%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--sea) 40%, var(--border));
+}
+.mp-pill:has(input:focus-visible) { outline: 2px solid var(--sea); outline-offset: 1px; }
+.mp-pill.mp-off { text-decoration: line-through; color: var(--amber); }
+@keyframes mp-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes mp-check { from { scale: 0; } }
+@keyframes mp-shimmer { to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mp *, .legion-profiles .lp-team *, .legion-profiles .lp-team { animation: none !important; transition: none !important; }
+}
+
+/* Visão ampliada: a equipe fica fixa à esquerda e o editor abre ao lado. */
+@container (min-width: 700px) {
+  .legion-profiles .lp-team:has(> .lp-editor) {
+    display: grid; grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.25fr); gap: 20px; align-items: start;
+  }
+  .legion-profiles .lp-team:has(> .lp-editor) > .st-scene { position: sticky; top: 64px; }
+  .legion-profiles .lp-team:has(> .lp-editor) .st-compact .st-diagram { width: 100%; }
+  .legion-profiles .lp-team > .lp-editor { margin-block: 0; }
 }
