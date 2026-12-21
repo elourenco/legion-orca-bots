@@ -34,6 +34,8 @@ import {
   verifyBranchCheckout,
   applicationIntent,
 } from './revisions.mjs'
+// Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
+import { mark } from './i18n.mjs'
 
 const run = promisify(execFile)
 const handle = value => typeof value === 'string' && /^[a-z0-9][a-z0-9:._-]{0,255}$/i.test(value)
@@ -153,7 +155,7 @@ export async function bindItem(store, domainId, id, number, call = native) {
     inJob(store, domainId, id, job => {
       job.start.receipt = error.requestId
       if (job.state === 'queued') job.state = 'unknown'
-      event(job, 'unknown', null, 'Verificar a Run antes de repetir.')
+      event(job, 'unknown', null, mark('Verificar a Run antes de repetir.'))
     })
     throw error
   }
@@ -464,8 +466,8 @@ export async function startWorker(
         t.state,
         n,
         ambiguous
-          ? 'Conferir recibo e processo no Orca.'
-          : why || 'Preparação interrompida. Confira o diagnóstico do perfil.'
+          ? mark('Conferir recibo e processo no Orca.')
+          : why || mark('Preparação interrompida. Confira o diagnóstico do perfil.')
       )
       advance(j)
     })
@@ -551,7 +553,7 @@ export async function observeWorker(
     if (info.observation?.agentWait && !task.attention)
       return update((j, n, t) => {
         t.attention = true
-        event(j, 'permission', n, 'O Orca aguarda sua resposta na sessão.')
+        event(j, 'permission', n, mark('O Orca aguarda sua resposta na sessão.'))
       })
     return job
   }
@@ -608,7 +610,7 @@ export async function observeWorker(
           at: Date.now(),
           plan: report.proposedEdits.map(e => ({ id: e.path, summary: e.beforeHash ? 'Atualizar arquivo' : 'Novo arquivo' })),
         })
-        event(j, 'decision', n, 'Revisar alterações no checkout autorizado.')
+        event(j, 'decision', n, mark('Revisar alterações no checkout autorizado.'))
         advance(j)
       })
     }
@@ -662,7 +664,7 @@ export async function observeWorker(
             t.applyFinished = Date.now()
             if (error.recoveryDir) t.recoveryDir = error.recoveryDir
             if (Array.isArray(error.pending)) t.recoveryPending = error.pending
-            event(j, 'unknown', n, 'Confira os arquivos e a recuperação antes de prosseguir.')
+            event(j, 'unknown', n, mark('Confira os arquivos e a recuperação antes de prosseguir.'))
             advance(j)
           })
           throw new Error('unknown')

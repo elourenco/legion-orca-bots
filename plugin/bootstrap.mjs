@@ -4,18 +4,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pack, root } from './orca.mjs'
 import { launcherPath, refreshLauncher } from './launcher.mjs'
-import { AGENTS, containsCredential, validateSkillMarkdown } from './profiles.mjs'
+import { containsCredential, validateSkillMarkdown } from './profiles.mjs'
+import { isAgentId } from './agents.mjs'
+import { mark, t } from './i18n.mjs'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const sha256 = /^[0-9a-f]{64}$/
-const offline = 'Para usar o instalador offline, feche o Orca antes de aplicar.'
+const offline = mark('Para usar o instalador offline, feche o Orca antes de aplicar.')
+// Arquivos que a ativação de um domínio grava na pasta do bot.
+export const activationFiles = Object.freeze(['SOUL.md', 'legion-domain.json',
+  'skills/legion-domain/SKILL.md', 'skills/legion-domain/subagentes.md'])
 
 export async function bootstrap(domain, bot, signal) {
   // A SOUL.md cita o launcher estável. Garante que ele aponte para esta instalação.
   await refreshLauncher()
   signal?.throwIfAborted()
   const profile = domain?.profiles?.find(item => item.id === 'orchestrator')
-  if (!bot?.id || domain?.botId !== bot.id || !AGENTS.includes(bot.agent) || !profile?.enabled) {
+  if (!bot?.id || domain?.botId !== bot.id || !isAgentId(bot.agent) || !profile?.enabled) {
     throw new Error('binding')
   }
   if (!uuid.test(domain.id) || !Number.isSafeInteger(domain.revision) || domain.revision < 0 ||
@@ -64,7 +69,7 @@ export async function previewBootstrap(domain, bot, signal) {
       beforeText: containsCredential(row.beforeText) ? undefined : row.beforeText,
       afterText: containsCredential(row.afterText) ? undefined : row.afterText,
     }))
-    return { ...preview, changes, message: offline,
+    return { ...preview, changes, message: t(offline),
       coordinatorChanged: changes.some(row => row.path === 'SOUL.md' && row.beforeText?.includes('coordinator.mjs') &&
         !row.beforeText.includes(coordinator)) }
   } finally {
@@ -90,15 +95,22 @@ export async function assertIdle(read, bot, signal) {
   })) throw new Error('busy')
 }
 
-export async function applyBootstrap(domain, bot, hash, database, read, signal) {
+// Um bot em uso (SOUL.md própria ou vínculo com outra equipe) só é ativado com a
+// confirmação explícita da prévia: os caminhos substituídos e a transferência.
+// O instalador confere essa lista contra a prévia do mesmo hash e faz backup.
+export async function applyBootstrap(domain, bot, hash, database, read, signal, { replacements = [], rebind = false } = {}) {
   if (typeof hash !== 'string' || !sha256.test(hash)) throw new Error('confirmation')
+  if (!Array.isArray(replacements) || replacements.length > activationFiles.length ||
+      new Set(replacements).size !== replacements.length || replacements.some(path => !activationFiles.includes(path)) ||
+      typeof rebind !== 'boolean') throw new Error('confirmation')
   const archive = await bootstrap(domain, bot, signal)
   const temp = await mkdtemp(join(tmpdir(), 'legion-activate-'))
   try {
     const path = join(temp, 'legion.pyz')
     await writeFile(path, archive, { mode: 0o600, flag: 'wx', signal })
     await assertIdle(read, bot, signal)
-    await runInstaller(path, signal, ['--aplicar', hash, '--worker-db', database])
+    await runInstaller(path, signal, ['--aplicar', hash, ...replacements.flatMap(file => ['--substituir', file]),
+      ...(rebind ? ['--reatribuir'] : []), '--worker-db', database])
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

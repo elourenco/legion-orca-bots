@@ -242,6 +242,28 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse(self.soul.exists())
         self.assert_installed(self.run_install(*args))
 
+    def test_worker_takes_over_bot_in_use_only_with_confirmed_paths(self):
+        # Bot em uso: SOUL.md própria. O painel repassa a confirmação da prévia.
+        import sqlite3
+        self.build_domain()
+        db = self.home / "state.sqlite"
+        conn = sqlite3.connect(db)
+        self.addCleanup(conn.close)
+        conn.executescript("CREATE TABLE domains(id,revision,bot); CREATE TABLE claims(domain);")
+        conn.execute("INSERT INTO domains VALUES (?,1,?)", (DOMAIN_ID, REGISTRY["id"]))
+        conn.commit()
+        self.soul.write_bytes(b"# Bot em uso")
+        preview = self.domain_preview()
+        self.assertEqual(preview["requiresReplacements"], ["SOUL.md"])
+        worker = ("--aplicar", preview["hash"], "--worker-db", str(db))
+        self.assertNotEqual(self.run_install(*worker).returncode, 0)
+        self.assertNotEqual(self.run_install(*worker, "--substituir", "legion-domain.json").returncode, 0)
+        self.assertEqual(self.soul.read_bytes(), b"# Bot em uso")
+        self.assert_installed(self.run_install(*worker, "--substituir", "SOUL.md"))
+        self.assertTrue(self.domain_preview()["verified"])
+        backup = next(self.orca.glob("legion-backup-*"))
+        self.assertIn(b"# Bot em uso", b"".join(path.read_bytes() for path in backup.rglob("*") if path.is_file()))
+
     def test_resume_interrupted_domain_and_reject_manual_drift(self):
         self.build_domain()
         module = self.load_installer()

@@ -13,6 +13,8 @@ import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { probeIntegration } from './mcp-broker.mjs'
 import { launcherPath } from './launcher.mjs'
+import { isAgentId } from './agents.mjs'
+import { setLocale, t } from './i18n.mjs'
 import { chatKey, native, resolveWorkspace } from './runtime.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
@@ -210,6 +212,18 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       ? registerStatus(orca, store, read, JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).id)
       : null
   const get = id => store().domain(id)
+  // Idioma do Orca: o painel informa ao abrir. Fica guardado para o worker já
+  // começar no idioma certo e para os cartões do chat (outro processo).
+  try {
+    const saved = store().flag('locale', null)
+    if (typeof saved === 'string') void setLocale(saved)
+  } catch {}
+  handle('locale', async ({ tag }) => {
+    requireState(typeof tag === 'string' && tag.length <= 64)
+    const id = await setLocale(tag)
+    if (store().flag('locale', null) !== id) store().setFlag('locale', id)
+    return { locale: id }
+  })
   const assigned = async (domain, signal) => {
     const bot = await localBot(domain.botId, signal)
     requireState(bot.name === domain.botName, 'binding')
@@ -290,6 +304,15 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const bot = botId ? await localBot(botId, signal) : null
     return save(updateDomain(domain, patch, bot), requestId)
   })
+  // Excluir a equipe pede o nome digitado, como confirmação. O bot fica livre
+  // para outra equipe; os arquivos instalados nele continuam até a próxima ativação.
+  handle('deleteDomain', ({ domainId, revision, name, requestId }) => {
+    const domain = owner(get(domainId), revision)
+    requireState(typeof name === 'string' && name.trim().toLocaleLowerCase() === domain.name.toLocaleLowerCase(), 'confirmation')
+    const result = store().deleteDomain({ id: domain.id, revision, requestId })
+    changed()
+    return result
+  })
   handle('saveContextualProfile', ({ domainId, revision, profileId, values, requestId }) => {
     const current = store().domain(domainId, revision)
     const profile = current.profiles.find(item => item.id === profileId)
@@ -332,10 +355,11 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const domain = domainId
       ? get(domainId)
       : await newDomain({ name: 'Legion', workspace: '~/Workspace', repos: ['exemplo'] })
-    const [roles, skills, mcp] = await Promise.all([
+    const [roles, skills, mcp, installed] = await Promise.all([
       templates(domain),
       catalog(domain),
       read(['mcp', 'list'], signal).catch(() => null),
+      read(['agent', 'installed'], signal).catch(() => null),
     ])
     const versions = domainId
       ? db
@@ -366,10 +390,13 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       versions,
       command,
       integrations: (mcp?.servers || []).map(server => ({ name: server.name, status: 'available' })),
+      // Agentes que o Orca sabe iniciar neste computador, para o seletor de agente.
+      agents: (Array.isArray(installed?.agents) ? installed.agents : [])
+        .map(row => row?.id).filter(isAgentId).slice(0, 64),
     }
   })
   handle('providerModels', async ({ agent }, signal) => {
-    requireState(['claude', 'codex', 'antigravity'].includes(agent), 'profile')
+    requireState(isAgentId(agent), 'profile')
     const { agents } = await read(['agent', 'installed'], signal)
     requireState(
       agents.some(row => row.id === agent),
@@ -401,12 +428,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         (bot.model && bot.model !== profile.modelo) ||
         (bot.effort && bot.effort !== profile.esforco)
       )
-        issues.push('A configuração do bot difere da referência.')
-      if (unavailable.length) issues.push('Confira as skills adicionais no bot.')
+        issues.push(t('A configuração do bot difere da referência.'))
+      if (unavailable.length) issues.push(t('Confira as skills adicionais no bot.'))
       return {
         ready: false,
         issues,
-        message: 'Cadastro local localizado. Verifique login, modelo e acesso no chat do Legion.',
+        message: t('Cadastro local localizado. Verifique login, modelo e acesso no chat do Legion.'),
       }
     }
     const { diagnoseProfile } = await import('./providers.mjs')
@@ -418,7 +445,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const result = await diagnoseProfile(profile, { workspace: target, signal, skillOverrides: d.skillOverrides })
     if (!workspace && profile.permissions.write && d.settings.strategy === 'isolated') {
       result.ready = false
-      result.issues.push('Confira a worktree isolada da entrega em Equipe → Diagnóstico.')
+      result.issues.push(t('Confira a worktree isolada da entrega em Equipe → Diagnóstico.'))
     }
     // O worker nativo usa o agente do Orca: o modelo e o esforço precisam existir nele.
     const offered = await read(['agent', 'models', '--agent', profile.agente], signal).catch(() => null)
@@ -426,16 +453,16 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (Array.isArray(catalog)) {
       const model = catalog.find(row => row.id === profile.modelo || row.resolvedModel === profile.modelo)
       const efforts = model?.efforts?.map(row => row.value) ?? []
-      if (!model) result.issues.push(`O Orca não oferece o modelo ${profile.modelo} para este agente.`)
+      if (!model) result.issues.push(t('O Orca não oferece o modelo {model} para este agente.', { model: profile.modelo }))
       else if (efforts.length && !efforts.includes(profile.esforco)) {
-        result.issues.push(`O modelo ${profile.modelo} não aceita o esforço ${profile.esforco} no Orca.`)
+        result.issues.push(t('O modelo {model} não aceita o esforço {effort} no Orca.', { model: profile.modelo, effort: profile.esforco }))
       }
       result.ready = result.issues.length === 0
     }
     return {
       ...result,
       message: result.ready
-        ? 'Perfil pronto. O especialista usa a conta do Orca para este agente.'
+        ? t('Perfil pronto. O especialista usa a conta do Orca para este agente.')
         : result.issues.join(' '),
     }
   })
@@ -452,7 +479,9 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       const { bots } = await inventory(signal)
       const preview = await legacyPreview(domain, input.selection, bots, base)
       const hash = digest(preview)
-      if (method === 'previewLegacy') return { hash, changes: preview.changes, warnings: preview.warnings }
+      // O hash cobre os nomes; o aviso é montado no idioma do painel só na resposta.
+      if (method === 'previewLegacy') return { hash, changes: preview.changes,
+        warnings: preview.missingModels.map(name => t('{name} · confirmar o modelo no Orca', { name })) }
       requireState(input.hash === hash, 'changed')
       return save(preview.domain, input.requestId)
     })
@@ -460,10 +489,11 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const domain = owner(get(domainId), revision)
     return previewBootstrap(domain, await assigned(domain, signal), signal)
   })
-  handle('activateDomain', async ({ domainId, revision, hash }, signal) => {
+  handle('activateDomain', async ({ domainId, revision, hash, replacements = [], rebind = false }, signal) => {
     const domain = owner(get(domainId), revision)
     const bot = await assigned(domain, signal)
-    const receipt = await applyBootstrap(domain, bot, hash, join(folder ?? home, 'state.sqlite'), read, signal)
+    const receipt = await applyBootstrap(domain, bot, hash, join(folder ?? home, 'state.sqlite'), read, signal,
+      { replacements, rebind })
     owner(get(domainId), revision)
     return receipt
   })

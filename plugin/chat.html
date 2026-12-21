@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>Execução Legion</title>
+<title data-i18n>Execução Legion</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -64,25 +64,25 @@
 </style>
 <main>
   <header class="summary">
-    <div class="heading"><h1>Execução Legion</h1><span class="state" hidden></span></div>
-    <small id="context">Aguardando a execução…</small>
+    <div class="heading"><h1 data-i18n>Execução Legion</h1><span class="state" hidden></span></div>
+    <small id="context" data-i18n>Aguardando a execução…</small>
     <div class="toolbar" id="controls" hidden>
-      <button id="refresh" type="button">Atualizar</button>
-      <button id="review" type="button">Revisar</button>
-      <button id="filter" type="button" aria-pressed="false">Só pendências</button>
-      <button id="expand" type="button" aria-pressed="false">Expandir detalhes</button>
-      <button id="fullscreen" type="button" hidden>Tela cheia</button>
+      <button id="refresh" type="button" data-i18n>Atualizar</button>
+      <button id="review" type="button" data-i18n>Revisar</button>
+      <button id="filter" type="button" aria-pressed="false" data-i18n>Só pendências</button>
+      <button id="expand" type="button" aria-pressed="false" data-i18n>Expandir detalhes</button>
+      <button id="fullscreen" type="button" hidden data-i18n>Tela cheia</button>
     </div>
   </header>
-  <section id="cards" hidden aria-label="Detalhes da execução"></section>
+  <section id="cards" hidden aria-label="Detalhes da execução" data-i18n-label></section>
   <form id="action" hidden>
-    <h2>Solicitar ação</h2>
-    <label>Ação<select id="intent" aria-label="Ação"></select></label>
-    <label id="target-field" hidden>Etapa<select id="target" aria-label="Etapa"></select></label>
-    <label id="orientation-field" hidden>Orientação<textarea id="orientation" maxlength="600" rows="3"></textarea></label>
-    <button id="send" type="button">Enviar pedido no chat</button>
+    <h2 data-i18n>Solicitar ação</h2>
+    <label><span data-i18n>Ação</span><select id="intent" aria-label="Ação" data-i18n-label></select></label>
+    <label id="target-field" hidden><span data-i18n>Etapa</span><select id="target" aria-label="Etapa" data-i18n-label></select></label>
+    <label id="orientation-field" hidden><span data-i18n>Orientação</span><textarea id="orientation" maxlength="600" rows="3"></textarea></label>
+    <button id="send" type="button" data-i18n>Enviar pedido no chat</button>
   </form>
-  <div id="fallback" hidden><label>Texto do pedido<textarea id="copy-text" rows="4" readonly></textarea></label></div>
+  <div id="fallback" hidden><label><span data-i18n>Texto do pedido</span><textarea id="copy-text" rows="4" readonly></textarea></label></div>
   <p role="status" id="feedback"></p>
 </main>
 <script>
@@ -101,21 +101,35 @@
   const pending = new Map()
   const openCards = new Map()
   const securityId = /^[a-z0-9][a-z0-9_-]{0,95}$/
-  const labels = {
-    queued: 'Na fila', running: 'Em execução', paused: 'Pausada', decision: 'Aguardando decisão',
-    blocked: 'Bloqueada', unknown: 'Estado a confirmar', cancelling: 'Cancelando', cancelled: 'Cancelada', done: 'Concluída',
-    pending: 'Aguardando dependências', ready: 'Pronta', starting: 'Iniciando', stopping: 'Interrompendo', failed: 'Falhou',
-    open: 'Pendente', approved: 'Aprovada', changes: 'Ajustes solicitados', obsolete: 'Obsoleta',
-  }
+  const lang = window.legionI18n?.lang || 'pt-BR'
+  // Rótulos traduzidos na hora de exibir: o t() global vem do idioma embutido no HTML.
+  const labels = () => ({
+    queued: t('Na fila'), running: t('Em execução'), paused: t('Pausada'), decision: t('Aguardando decisão'),
+    blocked: t('Bloqueada'), unknown: t('Estado a confirmar'), cancelling: t('Cancelando'), cancelled: t('Cancelada'), done: t('Concluída'),
+    pending: t('Aguardando dependências'), ready: t('Pronta'), starting: t('Iniciando'), stopping: t('Interrompendo'), failed: t('Falhou'),
+    open: t('Pendente'), approved: t('Aprovada'), changes: t('Ajustes solicitados'), obsolete: t('Obsoleta'),
+  })
+  // A descrição entra no pedido enviado ao orquestrador e fica em português.
   const intents = {
-    orient: ['Orientar etapa em execução', 'avaliação de orientação para a etapa'],
-    inspect: ['Consultar decisão pendente', 'conferência da decisão e do plano atual'],
-    pause: ['Solicitar pausa', 'análise do pedido de pausa'],
-    resume: ['Solicitar retomada', 'análise do pedido de retomada'],
-    retry: ['Solicitar nova tentativa', 'análise de recuperação ou nova tentativa da etapa'],
-    cancel: ['Solicitar cancelamento', 'análise do pedido de cancelamento'],
+    orient: 'avaliação de orientação para a etapa',
+    inspect: 'conferência da decisão e do plano atual',
+    pause: 'análise do pedido de pausa',
+    resume: 'análise do pedido de retomada',
+    retry: 'análise de recuperação ou nova tentativa da etapa',
+    cancel: 'análise do pedido de cancelamento',
   }
-  const keyState = value => Object.hasOwn(labels, value) ? labels[value] : 'A conferir'
+  const intentLabel = key => ({
+    orient: t('Orientar etapa em execução'),
+    inspect: t('Consultar decisão pendente'),
+    pause: t('Solicitar pausa'),
+    resume: t('Solicitar retomada'),
+    retry: t('Solicitar nova tentativa'),
+    cancel: t('Solicitar cancelamento'),
+  })[key]
+  const keyState = value => {
+    const names = labels()
+    return Object.hasOwn(names, value) ? names[value] : t('A conferir')
+  }
   const getOptions = () => ({
     orient: data?.steps.filter(step => step.state === 'running') ?? [],
     retry: data?.steps.filter(step => ['failed', 'blocked', 'cancelled'].includes(step.state)) ?? [],
@@ -176,7 +190,7 @@
     if (active) keys.push(data.execution.state === 'paused' ? 'resume' : 'pause')
     if (active && options.retry.length) keys.push('retry')
     if (active) keys.push('cancel')
-    selectOptions(intent, keys.map(key => [key, intents[key][0]]))
+    selectOptions(intent, keys.map(key => [key, intentLabel(key)]))
     form.hidden = keys.length === 0
     updateTarget()
   }
@@ -210,7 +224,7 @@
     state.dataset.status = execution.state
     state.hidden = false
     document.querySelector('h1').textContent = execution.title
-    const timestamp = new Date(execution.updatedAt).toLocaleString('pt-BR')
+    const timestamp = new Date(execution.updatedAt).toLocaleString(lang)
     find('context').textContent = [data.domain, execution.route + ' v' + execution.routeVersion, timestamp].join(' · ')
     controls.hidden = false
     const only = filter.getAttribute('aria-pressed') === 'true'
@@ -218,38 +232,38 @@
     const visibleSteps = only ? steps.filter(step => !['done', 'cancelled'].includes(step.state)) : steps
     cards.hidden = false
     cards.replaceChildren()
-    section('steps', 'Execução · ' + visibleSteps.length + (visibleSteps.length === 1 ? ' etapa' : ' etapas'), list(visibleSteps.map(step => [
+    section('steps', tn(visibleSteps.length, 'Execução · {n} etapa', 'Execução · {n} etapas'), list(visibleSteps.map(step => [
       step.label, [step.profile, keyState(step.state), step.summary].filter(Boolean).join(' · '),
-    ]), 'Nenhuma etapa nesta visão.', true), true)
-    section('plan', 'Plano', list(steps.filter(step => step.plan).map(step =>
-      [step.label, step.summary || keyState(step.state)]), 'Nenhuma etapa de plano nesta execução.'))
-    section('decisions', 'Decisões · ' + pendingDecisions.length + (pendingDecisions.length === 1 ? ' pendente' : ' pendentes'), list(
+    ]), t('Nenhuma etapa nesta visão.'), true), true)
+    section('plan', t('Plano'), list(steps.filter(step => step.plan).map(step =>
+      [step.label, step.summary || keyState(step.state)]), t('Nenhuma etapa de plano nesta execução.')))
+    section('decisions', tn(pendingDecisions.length, 'Decisões · {n} pendente', 'Decisões · {n} pendentes'), list(
       (only ? pendingDecisions : decisions).map(decision => [decision.question, keyState(decision.state)]),
-      'Nenhuma decisão nesta visão.'), pendingDecisions.length > 0)
+      t('Nenhuma decisão nesta visão.')), pendingDecisions.length > 0)
     if (!only) {
       const evidenceList = list(evidence.map(item =>
-        [item.label, item.revision ? 'Revisão ' + item.revision : '']), 'Nenhuma evidência registrada.')
+        [item.label, item.revision ? t('Revisão {revision}', { revision: item.revision }) : '']), t('Nenhuma evidência registrada.'))
       const revision = element('div')
-      if (execution.revision) revision.append(element('p', 'Revisão da execução ' + execution.revision))
+      if (execution.revision) revision.append(element('p', t('Revisão da execução {revision}', { revision: execution.revision })))
       revision.append(evidenceList)
-      section('evidence', 'Evidências · ' + evidence.length, revision)
+      section('evidence', t('Evidências · {n}', { n: evidence.length }), revision)
     }
-    section('diagnostics', 'Diagnóstico · ' + diagnostics.length, list(diagnostics.map(item => [
-      steps.find(step => step.id === item.stepId)?.label ?? 'Etapa',
+    section('diagnostics', t('Diagnóstico · {n}', { n: diagnostics.length }), list(diagnostics.map(item => [
+      steps.find(step => step.id === item.stepId)?.label ?? t('Etapa'),
       keyState(item.state) + ' · ' + item.label,
-    ]), 'Nenhum bloqueio ou falha registrada.'), diagnostics.length > 0)
+    ]), t('Nenhum bloqueio ou falha registrada.')), diagnostics.length > 0)
     if (!only) {
       const stats = element('dl')
       for (const [name, value] of [
-        ['Tentativas', usage.attempts], ['Tentativas com métricas', usage.observedAttempts],
-        ['Tokens de entrada', usage.inputTokens], ['Tokens de saída', usage.outputTokens],
-        ['Tokens em cache', usage.cacheTokens], ['Chamadas de ferramentas', usage.toolCalls],
+        [t('Tentativas'), usage.attempts], [t('Tentativas com métricas'), usage.observedAttempts],
+        [t('Tokens de entrada'), usage.inputTokens], [t('Tokens de saída'), usage.outputTokens],
+        [t('Tokens em cache'), usage.cacheTokens], [t('Chamadas de ferramentas'), usage.toolCalls],
       ]) {
         const row = element('div')
-        row.append(element('dt', name), element('dd', value === null ? 'Indisponível' : value.toLocaleString('pt-BR')))
+        row.append(element('dt', name), element('dd', value === null ? t('Indisponível') : value.toLocaleString(lang)))
         stats.append(row)
       }
-      section('usage', 'Consumo observado', stats)
+      section('usage', t('Consumo observado'), stats)
     }
     actionOptions()
   }
@@ -258,8 +272,8 @@
     find('copy-text').value = message
     find('fallback').hidden = false
     feedback.textContent = uncertain
-      ? 'O Orca ainda não confirmou o recebimento. Confira o chat antes de reenviar.'
-      : 'Envie este pedido no chat do orquestrador.'
+      ? t('O Orca ainda não confirmou o recebimento. Confira o chat antes de reenviar.')
+      : t('Envie este pedido no chat do orquestrador.')
   }
 
   function sendRequest(event, description, stepId, note = '') {
@@ -276,11 +290,11 @@
     }
     waiting = true
     for (const id of ['refresh', 'review', 'send']) find(id).disabled = true
-    feedback.textContent = 'Aguardando recebimento pelo Orca…'
+    feedback.textContent = t('Aguardando recebimento pelo Orca…')
     request('ui/message', { role: 'user', content: [{ type: 'text', text: message }] }, (reply, timedOut) => {
       waiting = false
       for (const id of ['refresh', 'review', 'send']) find(id).disabled = false
-      if (reply?.result && reply.result.isError !== true) feedback.textContent = 'Pedido recebido pelo Orca. Acompanhe a resposta no chat.'
+      if (reply?.result && reply.result.isError !== true) feedback.textContent = t('Pedido recebido pelo Orca. Acompanhe a resposta no chat.')
       else showFallback(message, timedOut)
     })
   }
@@ -295,10 +309,10 @@
     if (allowed && !allowed.some(step => step.id === target.value)) return
     const note = chosen === 'orient' ? orientation.value.trim() : ''
     if (chosen === 'orient' && (!note || note.length > 600 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note))) {
-      feedback.textContent = 'Informe uma orientação de até 600 caracteres.'
+      feedback.textContent = t('Informe uma orientação de até 600 caracteres.')
       return
     }
-    sendRequest(event, intents[chosen][1], allowed ? target.value : '', note)
+    sendRequest(event, intents[chosen], allowed ? target.value : '', note)
   })
   filter.addEventListener('click', () => {
     filter.setAttribute('aria-pressed', String(filter.getAttribute('aria-pressed') !== 'true'))
@@ -307,7 +321,7 @@
   expand.addEventListener('click', () => {
     const next = expand.getAttribute('aria-pressed') !== 'true'
     expand.setAttribute('aria-pressed', String(next))
-    expand.textContent = next ? 'Recolher detalhes' : 'Expandir detalhes'
+    expand.textContent = next ? t('Recolher detalhes') : t('Expandir detalhes')
     for (const details of cards.querySelectorAll('details')) {
       details.open = next
       openCards.set(details.dataset.section, next)
@@ -321,7 +335,7 @@
     request('ui/request-display-mode', { mode }, reply => {
       fullscreen.disabled = false
       if (reply?.result?.mode) applyContext({ displayMode: reply.result.mode })
-      if (reply?.result?.mode !== mode) feedback.textContent = 'O Orca manteve o modo de exibição atual.'
+      if (reply?.result?.mode !== mode) feedback.textContent = t('O Orca manteve o modo de exibição atual.')
     })
   })
 
@@ -331,7 +345,7 @@
     if (['light', 'dark'].includes(context.theme)) document.documentElement.dataset.theme = context.theme
     const choices = Array.isArray(context.availableDisplayModes) ? context.availableDisplayModes : []
     fullscreen.hidden = !choices.includes('fullscreen') || !choices.includes('inline')
-    fullscreen.textContent = context.displayMode === 'fullscreen' ? 'Sair da tela cheia' : 'Tela cheia'
+    fullscreen.textContent = context.displayMode === 'fullscreen' ? t('Sair da tela cheia') : t('Tela cheia')
   }
 
   function canRender(snapshot) {
@@ -362,9 +376,9 @@
       if (!message.params?.isError && canRender(snapshot)) {
         data = snapshot
         draw()
-      } else feedback.textContent = 'Consulta indisponível. Confira o retorno textual.'
+      } else feedback.textContent = t('Consulta indisponível. Confira o retorno textual.')
     } else if (message.method === 'ui/notifications/tool-cancelled') {
-      feedback.textContent = 'A consulta foi cancelada.'
+      feedback.textContent = t('A consulta foi cancelada.')
     } else if (message.method === 'ui/resource-teardown') {
       if (message.id !== undefined) signal({ id: message.id, result: {} })
       closed = true
@@ -388,7 +402,7 @@
     protocolVersion: '2026-01-26',
   }, reply => {
     if (!reply?.result) {
-      feedback.textContent = 'Cartão indisponível neste host. Confira o retorno textual.'
+      feedback.textContent = t('Cartão indisponível neste host. Confira o retorno textual.')
       return
     }
     initialized = true

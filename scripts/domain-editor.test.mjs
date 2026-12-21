@@ -77,7 +77,7 @@ const group = { plan: { kind: 'group' } }
 
 test('setup: nenhum bot livre explica por que cada bot ficou de fora', () => {
   const roster = {
-    bots: [{ id: 'atlas-orq', name: 'Atlas Orq', agent: 'claude' }, { id: 'custom', name: 'Custom', agent: 'gpt-cli' }],
+    bots: [{ id: 'atlas-orq', name: 'Atlas Orq', agent: 'claude' }, { id: 'custom', name: 'Custom', agent: 'GPT CLI!' }],
     skipped: [
       { id: 'server', name: 'Servidor Dona', reason: 'remote' },
       { id: 'stale', name: 'Antigo', reason: 'metadata' },
@@ -91,14 +91,22 @@ test('setup: nenhum bot livre explica por que cada bot ficou de fora', () => {
   assert.equal(step.pending, true)
   assert.equal(firstStep({ ...group, bots: step }), 'bot')
   assert.deepEqual(step.ignored.map(row => [row.name, ignoredReason(row)]), [
-    ['Atlas Orq', 'já coordena a equipe Atlas'],
-    ['Custom', 'usa o agente gpt-cli, sem suporte no Legion'],
+    ['Atlas Orq', 'já coordena a equipe Atlas. Exclua essa equipe para usar o bot aqui.'],
+    ['Custom', 'o Orca informou um agente inválido (GPT CLI!)'],
     ['Servidor Dona', 'está em outro computador; o Legion só usa bots locais'],
     ['Antigo', 'o bot.json não confere com o cadastro do Orca'],
     ['Gêmeo', 'aparece mais de uma vez no Orca'],
   ])
   // The team that owns a bot still sees it as available.
   assert.deepEqual(botChoices({ bots: roster.bots, domains, ownId: 'atlas' }).available.map(bot => bot.id), ['atlas-orq'])
+})
+
+test('setup: aceita qualquer agente que o Orca saiba iniciar', () => {
+  const grok = { id: 'capgemini', name: 'Capgemini', agent: 'grok' }
+  const step = botStep({ roster: { bots: [grok, { id: 'oc', name: 'OC', agent: 'opencode2' }], skipped: [] }, teamName: 'Capgemini' })
+  assert.deepEqual(step.available.map(bot => bot.id), ['capgemini', 'oc'])
+  assert.deepEqual(step.ignored, [])
+  assert.equal(step.recommended.bot, grok)
 })
 
 test('setup: um bot livre é pré-selecionado e o setup abre no Resumo', () => {

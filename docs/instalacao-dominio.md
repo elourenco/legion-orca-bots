@@ -1,6 +1,6 @@
 # Ativação do orquestrador de um domínio
 
-Em **Equipe → Gerenciar → Ativação**, vincule o cadastro individual e escolha **Ativar orquestrador**. Mantenha o bot ocioso. O worker confirma o cadastro, as sessões, a revisão e os arquivos. A identidade inicial padrão do Orca só é substituída quando coincide byte a byte com o modelo do cadastro novo. Alterações manuais e transferências exigem revisão. **Ativar depois** mantém o vínculo sem instalar.
+Em **Equipe → Gerenciar → Ativação**, vincule o cadastro individual e escolha **Ativar orquestrador**. Mantenha o bot ocioso. O worker confirma o cadastro, as sessões, a revisão e os arquivos. A identidade inicial padrão do Orca só é substituída quando coincide byte a byte com o modelo do cadastro novo. Alterações manuais e transferências exigem revisão: com o bot já em uso, a Ativação mostra **O bot já está em uso**, lista os arquivos que serão substituídos e só oferece **Substituir e ativar** depois que você marca a confirmação. O conteúdo atual vai para o backup. Se a prévia mudar antes de gravar, a nova aparece para revisão. **Ativar depois** mantém o vínculo sem instalar.
 
 Quando aparecer **Ativação verificada**, abra uma conversa nova. O indicador confirma os quatro arquivos e o registro local. Provedor, modelo e MCP de documentos têm diagnóstico separado. A ativação não muda os servidores MCP.
 

@@ -1,9 +1,11 @@
 import { errorMessage, request } from './ui.mjs'
+import { localeTag, mark, t, tn } from './i18n.mjs'
 
-const labels = { spec: 'Especificação', plan: 'Plano' }
-const filters = { all: 'Todos', open: 'Abertos', resolved: 'Resolvidos' }
-const actions = { comment: 'Comentou', reply: 'Respondeu', resolve: 'Resolveu', reopen: 'Reabriu' }
-const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+// A referência copiada para o chat é lida pelo bot: fica em português, como a do worker.
+const labels = { spec: mark('Especificação'), plan: mark('Plano') }
+const filters = { all: mark('Todos'), open: mark('Abertos'), resolved: mark('Resolvidos') }
+const actions = { comment: mark('Comentou'), reply: mark('Respondeu'), resolve: mark('Resolveu'), reopen: mark('Reabriu') }
+const date = time => new Intl.DateTimeFormat(localeTag(), { dateStyle: 'short', timeStyle: 'short' }).format(time)
 const pollInterval = 6000
 
 function node(tag, text = '', attrs = {}) {
@@ -74,22 +76,22 @@ function locatePassage(content, offset, quote) {
 
 function renderComment(comment, locate) {
   const thread = node('article', '', { class: 'discussionThread' })
-  const state = comment.resolved ? 'Resolvido' : 'Aberto'
+  const state = comment.resolved ? t('Resolvido') : t('Aberto')
   const meta = ['v' + comment.revision]
-  if (comment.batchRevision) meta.push('Revisado na v' + comment.batchRevision)
+  if (comment.batchRevision) meta.push(t('Revisado na v{revision}', { revision: comment.batchRevision }))
   thread.append(node('header'), node('p', meta.join(' · '), { class: 'hint' }))
-  thread.firstChild.append(node('strong', comment.section || 'Início'), node('span', state, {
+  thread.firstChild.append(node('strong', comment.section || t('Início')), node('span', state, {
     class: 'discussionState', 'data-resolved': String(Boolean(comment.resolved)),
   }))
-  thread.append(node('p', comment.text || 'Aguardando comentário no chat', { class: 'discussionMessage' }))
+  thread.append(node('p', comment.text || t('Aguardando comentário no chat'), { class: 'discussionMessage' }))
   if (comment.anchorStatus === 'manual') {
-    thread.append(node('p', 'O trecho mudou e precisa ser localizado manualmente.', { class: 'hint' }))
+    thread.append(node('p', t('O trecho mudou e precisa ser localizado manualmente.'), { class: 'hint' }))
   }
   const origin = node('details')
-  origin.append(node('summary', 'Comentário de origem'), node('blockquote', comment.quote),
-    node('p', 'ID ' + comment.id, { class: 'hint' }))
+  origin.append(node('summary', t('Comentário de origem')), node('blockquote', comment.quote),
+    node('p', t('ID {id}', { id: comment.id }), { class: 'hint' }))
   if (locate) {
-    const link = button('Localizar trecho no documento', { class: 'link' })
+    const link = button(t('Localizar trecho no documento'), { class: 'link' })
     link.onclick = locate
     origin.append(link)
   }
@@ -101,12 +103,12 @@ function renderComment(comment, locate) {
     for (const event of history) {
       if (!Object.hasOwn(actions, event?.action)) continue
       const time = new Date(event.at)
-      const head = actions[event.action] + (Number.isFinite(time.valueOf()) ? ' · ' + date.format(time) : '')
+      const head = t(actions[event.action]) + (Number.isFinite(time.valueOf()) ? ' · ' + date(time) : '')
       const line = node('li', head)
       if (event.text && event.text !== comment.text) line.append(node('p', event.text, { class: 'discussionMessage' }))
       entries.append(line)
     }
-    detail.append(node('summary', 'Histórico'), entries)
+    detail.append(node('summary', t('Histórico')), entries)
     thread.append(detail)
   }
   return thread
@@ -175,8 +177,8 @@ async function renderComparison(parent, changes, current, signal) {
   }
   signal.throwIfAborted()
   if (sections.length > 1) {
-    const nav = node('select', '', { 'aria-label': 'Seções da comparação' })
-    nav.append(new Option('Seções da comparação', ''))
+    const nav = node('select', '', { 'aria-label': t('Seções da comparação') })
+    nav.append(new Option(t('Seções da comparação'), ''))
     sections.forEach((heading, index) => nav.append(new Option(heading.getAttribute('aria-label'), String(index))))
     nav.onchange = () => {
       const heading = nav.value && sections[Number(nav.value)]
@@ -192,31 +194,31 @@ async function renderComparison(parent, changes, current, signal) {
 export function mountDiscussion({ root, pane, article, progress, onVersion, onMode }) {
   const toolbar = node('div', '', { class: 'readerDiscussionBar', hidden: '' })
   const controls = node('div', '', { class: 'discussionControls' })
-  const comments = button('Comentários', { 'aria-expanded': 'false', 'aria-controls': 'readerComments' })
-  const compare = button('Comparar versões', { 'aria-pressed': 'false', 'aria-controls': 'readerComparison' })
-  const cite = button('Comentar no chat', { 'aria-describedby': 'readerCitationHelp' })
+  const comments = button(t('Comentários'), { 'aria-expanded': 'false', 'aria-controls': 'readerComments' })
+  const compare = button(t('Comparar versões'), { 'aria-pressed': 'false', 'aria-controls': 'readerComparison' })
+  const cite = button(t('Comentar no chat'), { 'aria-describedby': 'readerCitationHelp' })
   const messages = node('div', '', { class: 'discussionMessages' })
   const help = node('small', '', { class: 'hint', id: 'readerCitationHelp' })
   const feedback = node('p', '', { class: 'hint', role: 'status' })
   const fallback = node('div', '', { class: 'discussionFallback', hidden: '' })
-  const reference = node('textarea', '', { rows: '3', readonly: '', 'aria-label': 'Referência para o chat' })
-  const copy = button('Copiar referência')
+  const reference = node('textarea', '', { rows: '3', readonly: '', 'aria-label': t('Referência para o chat') })
+  const copy = button(t('Copiar referência'))
   fallback.append(reference, copy)
   controls.append(comments, compare, cite)
   messages.append(help, feedback)
   toolbar.append(controls, messages, fallback)
   progress.before(toolbar)
   const panel = node('section', '', { id: 'readerComments', 'aria-labelledby': 'readerCommentTitle', hidden: '' })
-  const listTitle = node('h2', 'Comentários do documento', { id: 'readerCommentTitle' })
-  const guide = node('p', 'Peça a revisão no chat quando terminar de comentar. Resolva ou reabra cada comentário por lá.',
+  const listTitle = node('h2', t('Comentários do documento'), { id: 'readerCommentTitle' })
+  const guide = node('p', t('Peça a revisão no chat quando terminar de comentar. Resolva ou reabra cada comentário por lá.'),
     { class: 'hint' })
-  const filterGroup = node('div', '', { class: 'discussionControls', role: 'group', 'aria-label': 'Filtrar comentários' })
+  const filterGroup = node('div', '', { class: 'discussionControls', role: 'group', 'aria-label': t('Filtrar comentários') })
   const filterButtons = new Map()
   const threads = node('div', '', { class: 'discussionThreads' })
   const listNote = node('p', '', { class: 'hint', role: 'status' })
-  const refresh = button('Atualizar comentários', { class: 'link', hidden: '' })
+  const refresh = button(t('Atualizar comentários'), { class: 'link', hidden: '' })
   const diff = node('section', '', { id: 'readerComparison', 'aria-labelledby': 'readerComparisonTitle', hidden: '' })
-  const diffTitle = node('h2', 'Comparação de versões', { id: 'readerComparisonTitle' })
+  const diffTitle = node('h2', t('Comparação de versões'), { id: 'readerComparisonTitle' })
   const diffNote = node('p', '', { role: 'status', class: 'hint' })
   const diffBody = node('div')
   diff.append(diffTitle, diffNote, diffBody)
@@ -228,7 +230,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
   const commentNodes = new Map()
 
   for (const [value, label] of Object.entries(filters)) {
-    const control = button(label, { 'aria-pressed': String(value === filter) })
+    const control = button(t(label), { 'aria-pressed': String(value === filter) })
     control.onclick = () => {
       filter = value
       updateList(view?.rows ?? [])
@@ -242,12 +244,12 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
     const counts = { all: rows.length, open, resolved: rows.length - open }
     for (const [value, control] of filterButtons) {
       control.setAttribute('aria-pressed', String(value === filter))
-      const label = filters[value] + ' ' + counts[value]
+      const label = t(filters[value]) + ' ' + counts[value]
       if (control.textContent !== label) control.textContent = label
     }
     if (!listOpen) return
     const visible = rows.filter(row => filter === 'all' || row.resolved === (filter === 'resolved'))
-    const note = visible.length ? '' : filter === 'all' ? 'Nenhum comentário registrado.' : 'Nenhum comentário neste filtro.'
+    const note = visible.length ? '' : filter === 'all' ? t('Nenhum comentário registrado.') : t('Nenhum comentário neste filtro.')
     if (listNote.textContent !== note) listNote.textContent = note
     const currentRows = new Set(rows.map(row => row.id))
     for (const id of commentNodes.keys()) if (!currentRows.has(id)) commentNodes.delete(id)
@@ -283,7 +285,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
     if (comparing) compare.click()
     const range = locatePassage(view.content, offset, row.quote)
     if (!range) {
-      feedback.textContent = 'O trecho precisa ser localizado manualmente.'
+      feedback.textContent = t('O trecho precisa ser localizado manualmente.')
       return
     }
     if (globalThis.CSS?.highlights && globalThis.Highlight)
@@ -291,16 +293,15 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
     const node = range.startContainer.parentElement
     const block = node.closest('p, h1, h2, h3, h4, h5, h6, li, td, th, pre') ?? node
     block.scrollIntoView({ block: 'center' })
-    feedback.textContent = 'Trecho de origem do comentário ' + row.id + '.'
+    feedback.textContent = t('Trecho de origem do comentário {id}.', { id: row.id })
   }
 
   function setTabCounts(counts) {
     for (const tab of root.querySelectorAll('.readerTabs [role=tab]')) {
       const kind = tab.id === 'documentSpec' ? 'spec' : 'plan'
       const count = counts?.[kind]?.open
-      const label = labels[kind]
       if (Number.isSafeInteger(count) && count > 0) {
-        tab.setAttribute('aria-label', label + ' · ' + count + (count === 1 ? ' comentário aberto' : ' comentários abertos'))
+        tab.setAttribute('aria-label', t(labels[kind]) + ' · ' + tn(count, '{n} comentário aberto', '{n} comentários abertos'))
         let badge = tab.querySelector('.discussionBadge')
         if (!badge) {
           badge = node('span', '', { class: 'discussionBadge', 'aria-hidden': 'true' })
@@ -332,7 +333,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
       context.rows = data.comments
       setTabCounts(data.counts)
       const open = data.counts?.[context.target.kind]?.open
-      const label = open > 0 ? 'Comentários · ' + open : 'Comentários'
+      const label = open > 0 ? t('Comentários · {n}', { n: open }) : t('Comentários')
       if (comments.textContent !== label) comments.textContent = label
       updateList(context.rows)
       refresh.hidden = true
@@ -340,7 +341,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
         onVersion?.(context.target, data.latestRevision, context.signal)
     } catch {
       if (view === context && !context.signal.aborted) {
-        listNote.textContent = 'Não foi possível atualizar os comentários.'
+        listNote.textContent = t('Não foi possível atualizar os comentários.')
         refresh.hidden = false
       }
     } finally {
@@ -363,10 +364,10 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
 
   function updateHelp() {
     cite.disabled = !passage?.quote || comparing || !view?.content || Boolean(view?.sending)
-    if (comparing || !view?.content) help.textContent = 'Use a leitura do documento para selecionar um trecho.'
-    else if (passage?.tooLong) help.textContent = 'Selecione um trecho com até 2.048 caracteres.'
-    else if (passage?.quote) help.textContent = 'Ao clicar, a referência será enviada ao chat para você comentar.'
-    else help.textContent = 'Selecione um trecho para comentar no chat.'
+    if (comparing || !view?.content) help.textContent = t('Use a leitura do documento para selecionar um trecho.')
+    else if (passage?.tooLong) help.textContent = t('Selecione um trecho com até 2.048 caracteres.')
+    else if (passage?.quote) help.textContent = t('Ao clicar, a referência será enviada ao chat para você comentar.')
+    else help.textContent = t('Selecione um trecho para comentar no chat.')
   }
 
   document.addEventListener('selectionchange', () => {
@@ -384,7 +385,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
     if (!event.isTrusted || !context || !anchor?.quote || cite.disabled) return
     context.sending = true
     fallback.hidden = true
-    feedback.textContent = 'Enviando a referência…'
+    feedback.textContent = t('Enviando a referência…')
     updateHelp()
     let sent = false
     try {
@@ -393,16 +394,16 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
       sent = data?.sent === true
       if (!sent && typeof data?.reference === 'string' && data.reference) reference.value = data.reference
       else reference.value = formatReference(context.target, anchor)
-      feedback.textContent = sent ? 'Referência enviada. Escreva o comentário na conversa.' :
+      feedback.textContent = sent ? t('Referência enviada. Escreva o comentário na conversa.') :
         ['unknown', 'pending'].includes(data?.delivery) ?
-          'Envio sem confirmação. Confira a conversa antes de colar a referência novamente.' :
-          'Envio indisponível. Copie a referência e cole no chat com o comentário.'
+          t('Envio sem confirmação. Confira a conversa antes de colar a referência novamente.') :
+          t('Envio indisponível. Copie a referência e cole no chat com o comentário.')
     } catch (error) {
       if (view !== context || context.signal.aborted) return
       reference.value = formatReference(context.target, anchor)
       feedback.textContent = error.message === 'unknown' ?
-        'Envio sem confirmação. Confira a conversa antes de colar a referência novamente.' :
-        'Não foi possível enviar. Copie a referência e cole no chat com o comentário.'
+        t('Envio sem confirmação. Confira a conversa antes de colar a referência novamente.') :
+        t('Não foi possível enviar. Copie a referência e cole no chat com o comentário.')
     } finally {
       if (view === context) {
         fallback.hidden = sent
@@ -420,12 +421,12 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
     const context = view
     try {
       await navigator.clipboard.writeText(reference.value)
-      if (view === context) feedback.textContent = 'Referência copiada. Cole no chat com o comentário.'
+      if (view === context) feedback.textContent = t('Referência copiada. Cole no chat com o comentário.')
     } catch {
       if (view !== context) return
       reference.focus()
       reference.select()
-      feedback.textContent = 'Selecione e copie a referência com o atalho do seu sistema.'
+      feedback.textContent = t('Selecione e copie a referência com o atalho do seu sistema.')
     }
   }
 
@@ -436,7 +437,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
     if (listOpen) {
       updateList(view?.rows ?? [])
       if (view && !view.rows) {
-        listNote.textContent = 'Carregando comentários…'
+        listNote.textContent = t('Carregando comentários…')
         void load(view)
       }
       const top = pane.scrollTop
@@ -462,7 +463,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
       return
     }
     diffBody.replaceChildren()
-    diffNote.textContent = 'Carregando comparação…'
+    diffNote.textContent = t('Carregando comparação…')
     context.comparison?.abort()
     const generation = context.comparison = new AbortController()
     const signal = AbortSignal.any([context.signal, generation.signal])
@@ -470,16 +471,16 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
       const result = await request('review.diff', context.target, signal)
       if (view !== context || !comparing || signal.aborted) return
       if (result?.changes == null) {
-        diffNote.textContent = 'Não há versão anterior deste documento para comparar.'
+        diffNote.textContent = t('Não há versão anterior deste documento para comparar.')
         return
       }
       const candidate = document.createDocumentFragment()
       await renderComparison(candidate, result.changes, context.markdown, signal)
       if (view !== context || !comparing || signal.aborted) return
-      const previous = Number.isSafeInteger(result.previousRevision) ? 'v' + result.previousRevision + ' → ' : 'Versão anterior → '
+      const previous = Number.isSafeInteger(result.previousRevision) ? 'v' + result.previousRevision : t('Versão anterior')
       const changed = result.changes.some(({ type }) => type !== 'equal')
-      diffNote.textContent = previous + 'v' + context.target.revision +
-        (changed ? ' · Adições sublinhadas. Remoções tachadas.' : ' · Nenhuma mudança neste documento.')
+      diffNote.textContent = previous + ' → v' + context.target.revision + ' · ' +
+        (changed ? t('Adições sublinhadas. Remoções tachadas.') : t('Nenhuma mudança neste documento.'))
       diffBody.replaceChildren(candidate)
     } catch (error) {
       if (view === context && comparing && !signal.aborted) diffNote.textContent = errorMessage(error)
@@ -507,7 +508,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
     threads.replaceChildren()
     commentNodes.clear()
     compare.setAttribute('aria-pressed', 'false')
-    comments.textContent = 'Comentários'
+    comments.textContent = t('Comentários')
     setTabCounts()
   }
 
@@ -519,7 +520,7 @@ export function mountDiscussion({ root, pane, article, progress, onVersion, onMo
       toolbar.hidden = false
       panel.hidden = !listOpen
       comments.setAttribute('aria-expanded', String(listOpen))
-      listNote.textContent = 'Carregando comentários…'
+      listNote.textContent = t('Carregando comentários…')
       updateHelp()
       void load(view)
     },

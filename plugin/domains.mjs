@@ -15,6 +15,7 @@ import {
 } from './profiles.mjs'
 import { defaultRoutes, maintenanceRoutes, validateRoute } from './routes.mjs'
 import { defaultTeamLimit, routeLimits, validTeamLimit } from './capacity.mjs'
+import { t } from './i18n.mjs'
 
 const safeName = s => typeof s === 'string' && /^[\p{L}\d][\p{L}\d._ -]{0,127}$/u.test(s) && s.trim() === s
 export const defaults = {
@@ -237,7 +238,7 @@ export async function catalog(domain) {
     .map(row => row.name)
   return Promise.all(
     [...new Set([...names, ...Object.keys(domain.skillOverrides)])].sort().map(async name => {
-      const location = Object.hasOwn(domain.skillOverrides, name) ? 'Domínio' : 'Legion'
+      const location = Object.hasOwn(domain.skillOverrides, name) ? t('Domínio') : 'Legion'
       try {
         const content = await skillRead(name, domain)
         const description = content.match(/^description:\s*(.+)$/m)?.[1]?.slice(0, 200) || ''
@@ -287,7 +288,7 @@ export async function legacyPreview(domain, selection, bots, base = join(homedir
     byId.set(bot.id, { path, actual })
   }
   const changes = [],
-    warnings = []
+    missingModels = []
   const next = structuredClone(domain)
   for (const profile of next.profiles) {
     const id = selection[profile.id]
@@ -303,7 +304,7 @@ export async function legacyPreview(domain, selection, bots, base = join(homedir
     profile.soul = soul
     profile.agente = actual.agent
     if (actual.model) profile.modelo = actual.model
-    else warnings.push(profile.nome + ' · confirmar o modelo no Orca')
+    else missingModels.push(profile.nome)
     if (actual.effort) profile.esforco = actual.effort
     const imported = []
     const dir = join(path, 'skills')
@@ -345,5 +346,5 @@ export async function legacyPreview(domain, selection, bots, base = join(homedir
     })
   }
   requireState(changes.length === chosen.length && changes.length, 'binding')
-  return { domain: validateDomain(next), changes, warnings }
+  return { domain: validateDomain(next), changes, missingModels }
 }

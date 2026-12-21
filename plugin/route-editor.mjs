@@ -1,27 +1,29 @@
 import { executionGraph } from './execution-graph.mjs'
 import { esc } from './ui.mjs'
 import { conditionFields, defaultRoutes, maintenanceRoutes, nodeTypes, simulate, validateRoute } from './routes.mjs'
+import { mark, t, tn } from './i18n.mjs'
 
 const attrs = (key, matches) => matches ? ' ' + key : ''
 const selected = (value, current) => attrs('selected', value === current)
 const disabled = value => attrs('disabled', value)
-const field = (name, content) => '<label><span>' + name + '</span>' +
+const field = (name, content) => '<label><span>' + esc(name) + '</span>' +
   content.replace(/^<(input|select) /, '<$1 aria-label="' + esc(name) + '" ') + '</label>'
-const button = (action, label, off = false, extra = '') => `<button type="button" data-route-action="${action}"${disabled(off)}${extra}>${label}</button>`
+const button = (action, label, off = false, extra = '') => `<button type="button" data-route-action="${action}"${disabled(off)}${extra}>${esc(label)}</button>`
 const option = (value, name, current, off = false) => `<option value="${esc(value)}"${selected(value, current)}${disabled(off)}>${esc(name)}</option>`
 const comma = value => [...new Set(String(value).split(',').map(part => part.trim()).filter(Boolean))]
-const levelNames = ['Consulta', 'Simples', 'Média', 'Complexa', 'Crítica']
+const levelNames = [mark('Consulta'), mark('Simples'), mark('Média'), mark('Complexa'), mark('Crítica')]
+const stageNames = { consulta: mark('consulta'), plano: mark('plano'), entrega: mark('entrega') }
 const statusLabels = {
-  ready: 'Pronta', running: 'Em execução', completed: 'Concluída', approved: 'Aprovada',
-  failed: 'Falhou', blocked: 'Bloqueada', waiting: 'Aguardando', pending: 'Aguardando dependências',
-  done: 'Concluída', unknown: 'Estado a confirmar', stopping: 'Interrompendo', starting: 'Iniciando',
-  decision: 'Aguardando decisão', cancelled: 'Cancelada',
+  ready: mark('Pronta'), running: mark('Em execução'), completed: mark('Concluída'), approved: mark('Aprovada'),
+  failed: mark('Falhou'), blocked: mark('Bloqueada'), waiting: mark('Aguardando'), pending: mark('Aguardando dependências'),
+  done: mark('Concluída'), unknown: mark('Estado a confirmar'), stopping: mark('Interrompendo'), starting: mark('Iniciando'),
+  decision: mark('Aguardando decisão'), cancelled: mark('Cancelada'),
 }
 const rows = values => values.map(value => '<li>' + esc(value) + '</li>').join('')
 const meta = entry => {
   const type = nodeTypes[entry.type] ?? entry.type
   const status = statusLabels[entry.status] ?? statusLabels[entry.state]
-  return [type !== entry.label ? type : '', status].filter(Boolean).map(esc).join(' · ')
+  return [type !== entry.label ? (nodeTypes[entry.type] ? t(type) : type) : '', status && t(status)].filter(Boolean).map(esc).join(' · ')
 }
 
 function graphWaves(nodes, provided) {
@@ -44,7 +46,7 @@ function graphWaves(nodes, provided) {
   return waves
 }
 
-export function renderGraph(host, { nodes = [], waves, onSelect, selectedId, label = 'Grafo da rota' } = {}) {
+export function renderGraph(host, { nodes = [], waves, onSelect, selectedId, label = t('Grafo da rota') } = {}) {
   const groups = graphWaves(nodes, waves)
   if (nodes.length && host.hasAttribute("data-execution-graph")) return executionGraph(host, groups, selectedId, onSelect)
   const cardWidth = 184
@@ -75,32 +77,32 @@ export function renderGraph(host, { nodes = [], waves, onSelect, selectedId, lab
     const offset = Math.max(12, Math.abs(toX - startX) / 2)
     return `<path d="M${startX} ${startY} C${startX + offset} ${startY} ${toX - offset} ${endY} ${toX} ${endY}"/>`
   })).join('')
-  const ordered = groups.map((group, index) => `<li><small>Onda ${index + 1}</small>
+  const ordered = groups.map((group, index) => `<li><small>${esc(t('Onda {n}', { n: index + 1 }))}</small>
     <ul>${group.map(entry => {
       const from = (entry.deps ?? []).map(id => nodes.find(candidate => candidate.id === id)?.label ?? id)
       const detail = meta(entry)
       return `<li><button type="button" data-graph-node="${esc(entry.id)}" aria-pressed="${entry.id === selectedId}">
         <strong>${esc(entry.label)}</strong>
         ${detail ? '<small>' + detail + '</small>' : ''}
-        ${from.length ? '<small>Após ' + esc(from.join(', ')) + '</small>' : ''}
+        ${from.length ? '<small>' + esc(t('Após {steps}', { steps: from.join(', ') })) + '</small>' : ''}
       </button></li>`
     }).join('')}</ul></li>`).join('')
 
   host.innerHTML = `<div class="route-graph" role="group" aria-label="${esc(label)}">
-    ${nodes.length ? `<div class="route-graph-toolbar" aria-label="Zoom do grafo">
-      <button type="button" aria-label="Reduzir zoom" data-graph-zoom="out">−</button>
-      <output aria-label="Zoom">100%</output>
-      <button type="button" aria-label="Ampliar zoom" data-graph-zoom="in">+</button>
-      <button type="button" data-graph-zoom="fit">Ajustar à largura</button>
+    ${nodes.length ? `<div class="route-graph-toolbar" aria-label="${esc(t('Zoom do grafo'))}">
+      <button type="button" aria-label="${esc(t('Reduzir zoom'))}" data-graph-zoom="out">−</button>
+      <output aria-label="${esc(t('Zoom'))}">100%</output>
+      <button type="button" aria-label="${esc(t('Ampliar zoom'))}" data-graph-zoom="in">+</button>
+      <button type="button" data-graph-zoom="fit">${esc(t('Ajustar à largura'))}</button>
       <button type="button" data-graph-zoom="reset">100%</button>
     </div>
-    <div class="route-graph-viewport" tabindex="0" aria-label="Área rolável do grafo">
+    <div class="route-graph-viewport" tabindex="0" aria-label="${esc(t('Área rolável do grafo'))}">
       <div class="route-graph-size"><div class="route-graph-stage" style="width:${width}px;height:${height}px">
         <svg aria-hidden="true" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${paths}</svg>
         ${cards}
       </div></div>
     </div>
-    <ol class="route-graph-list" aria-label="Etapas por onda">${ordered}</ol>` : '<p class="hint">Nenhuma etapa para exibir.</p>'}
+    <ol class="route-graph-list" aria-label="${esc(t('Etapas por onda'))}">${ordered}</ol>` : '<p class="hint">' + esc(t('Nenhuma etapa para exibir.')) + '</p>'}
   </div>`
 
   const viewport = host.querySelector('.route-graph-viewport')
@@ -167,41 +169,46 @@ function changes(before, after) {
   const oldNodes = new Map(before.nodes.map(entry => [entry.id, entry]))
   const newNodes = new Map(after.nodes.map(entry => [entry.id, entry]))
   const result = []
-  if (before.name !== after.name) result.push('Nome: ' + before.name + ' → ' + after.name)
-  if (before.level !== after.level) result.push('Nível: ' + levelNames[before.level] + ' → ' + levelNames[after.level])
-  if (before.maxParallel !== after.maxParallel) result.push('Paralelismo: ' + before.maxParallel + ' → ' + after.maxParallel)
-  if (hash(before.corrections ?? []) !== hash(after.corrections ?? [])) result.push('Regras de correção alteradas')
+  const level = value => levelNames[value] ? t(levelNames[value]) : value
+  if (before.name !== after.name) result.push(t('Nome: {before} → {after}', { before: before.name, after: after.name }))
+  if (before.level !== after.level) result.push(t('Nível: {before} → {after}', { before: level(before.level), after: level(after.level) }))
+  if (before.maxParallel !== after.maxParallel) {
+    result.push(t('Paralelismo: {before} → {after}', { before: before.maxParallel, after: after.maxParallel }))
+  }
+  if (hash(before.corrections ?? []) !== hash(after.corrections ?? [])) result.push(t('Regras de correção alteradas'))
   for (const entry of before.nodes) {
-    if (!newNodes.has(entry.id)) result.push('Removida: ' + entry.label)
+    if (!newNodes.has(entry.id)) result.push(t('Removida: {name}', { name: entry.label }))
   }
   for (const entry of after.nodes) {
     const old = oldNodes.get(entry.id)
-    if (!old) result.push('Adicionada: ' + entry.label)
+    if (!old) result.push(t('Adicionada: {name}', { name: entry.label }))
     else {
       const fields = {
-        label: 'nome', type: 'tipo', profileId: 'perfil', deps: 'dependências', when: 'condições',
-        reads: 'recursos de leitura', writes: 'recursos de escrita', access: 'acesso', inputs: 'entradas',
-        outputs: 'resultados', revisionFrom: 'origem da revisão', exclusive: 'execução exclusiva',
+        label: mark('nome'), type: mark('tipo'), profileId: mark('perfil'), deps: mark('dependências'), when: mark('condições'),
+        reads: mark('recursos de leitura'), writes: mark('recursos de escrita'), access: mark('acesso'), inputs: mark('entradas'),
+        outputs: mark('resultados'), revisionFrom: mark('origem da revisão'), exclusive: mark('execução exclusiva'),
       }
       const changed = Object.keys(fields).filter(key => hash(old[key]) !== hash(entry[key]))
       if (changed.length) {
-        const former = old.label === entry.label ? '' : old.label + ' → '
-        result.push('Alterada: ' + former + entry.label + ' · ' + changed.map(key => fields[key]).join(', '))
+        const names = changed.map(key => t(fields[key])).join(', ')
+        result.push(old.label === entry.label
+          ? t('Alterada: {name} · {fields}', { name: entry.label, fields: names })
+          : t('Alterada: {before} → {after} · {fields}', { before: old.label, after: entry.label, fields: names }))
       }
     }
   }
   const commonBefore = before.nodes.filter(entry => newNodes.has(entry.id)).map(entry => entry.id)
   const commonAfter = after.nodes.filter(entry => oldNodes.has(entry.id)).map(entry => entry.id)
-  if (hash(commonBefore) !== hash(commonAfter)) result.push('Ordem de etapas alterada')
+  if (hash(commonBefore) !== hash(commonAfter)) result.push(t('Ordem de etapas alterada'))
   return result
 }
 
 function inspector(entry, route, profiles) {
-  if (!entry) return '<p class="hint">Selecione uma etapa para editar.</p>'
+  if (!entry) return '<p class="hint">' + esc(t('Selecione uma etapa para editar.')) + '</p>'
   const structural = ['approval', 'start', 'finish'].includes(entry.type)
   const revision = ['qa', 'review', 'design-review', 'verify'].includes(entry.type)
   const profile = profiles.find(value => value.id === entry.profileId)
-  const choices = profile || !entry.profileId ? '' : option(entry.profileId, entry.profileId + ' (indisponível)', entry.profileId)
+  const choices = profile || !entry.profileId ? '' : option(entry.profileId, t('{id} (indisponível)', { id: entry.profileId }), entry.profileId)
   const text = (key, label, value) => field(label, `<input data-node-field="${key}" value="${esc(value)}" maxlength="500">`)
   const list = (key, label) => text(key, label, (entry[key] ?? []).join(', '))
   const deps = route.nodes.filter(node => node.id !== entry.id).map(node => `<label class="route-check">
@@ -210,61 +217,61 @@ function inspector(entry, route, profiles) {
   </label>`).join('')
 
   return `<div class="route-inspector">
-    <h3>Editar etapa</h3>
-    ${text('label', 'Nome', entry.label)}
-    ${field('Tipo', `<select data-node-field="type">${Object.entries(nodeTypes).map(([id, name]) => option(id, name, entry.type)).join('')}</select>`)}
+    <h3>${esc(t('Editar etapa'))}</h3>
+    ${text('label', t('Nome'), entry.label)}
+    ${field(t('Tipo'), `<select data-node-field="type">${Object.entries(nodeTypes).map(([id, name]) => option(id, t(name), entry.type)).join('')}</select>`)}
     ${structural ? '' : `
-      ${field('Perfil', `<select data-node-field="profileId">${option('', 'Selecione', entry.profileId ?? '')}${choices}
-        ${profiles.map(item => option(item.id, (item.nome ?? item.id) + (item.enabled ? '' : ' (inativo)'), entry.profileId, item.enabled !== true)).join('')}
+      ${field(t('Perfil'), `<select data-node-field="profileId">${option('', t('Selecione'), entry.profileId ?? '')}${choices}
+        ${profiles.map(item => option(item.id, item.enabled ? item.nome ?? item.id : t('{name} (inativo)', { name: item.nome ?? item.id }), entry.profileId, item.enabled !== true)).join('')}
       </select>`)}
       ${profile ? `<p class="hint">${esc([profile.agente, profile.modelo, profile.esforco].filter(Boolean).join(' · '))}</p>` : ''}
-      ${field('Acesso', `<select data-node-field="access">${option('read', 'Leitura', entry.access)}${option('write', 'Escrita', entry.access)}</select>`)}
+      ${field(t('Acesso'), `<select data-node-field="access">${option('read', t('Leitura'), entry.access)}${option('write', t('Escrita'), entry.access)}</select>`)}
     `}
-    ${revision ? field('Origem da revisão', `<select data-node-field="revisionFrom">${option('', 'Selecione', entry.revisionFrom ?? '')}
+    ${revision ? field(t('Origem da revisão'), `<select data-node-field="revisionFrom">${option('', t('Selecione'), entry.revisionFrom ?? '')}
       ${route.nodes.filter(node => node.type === 'freeze-revision').map(node => option(node.id, node.label, entry.revisionFrom)).join('')}
     </select>`) : ''}
-    <details open><summary>Dependências (${entry.deps.length})</summary>
-      <div class="route-deps">${deps || '<p class="hint">Nenhuma outra etapa.</p>'}</div>
+    <details open><summary>${esc(t('Dependências ({n})', { n: entry.deps.length }))}</summary>
+      <div class="route-deps">${deps || '<p class="hint">' + esc(t('Nenhuma outra etapa.')) + '</p>'}</div>
     </details>
-    <details><summary>Condições</summary>
-      <fieldset><legend>Quando executar</legend>
+    <details><summary>${esc(t('Condições'))}</summary>
+      <fieldset><legend>${esc(t('Quando executar'))}</legend>
         ${['consulta', 'plano', 'entrega'].map(stage => `<label class="route-check">
-          <input type="checkbox" data-node-stage="${stage}"${attrs('checked', !entry.when?.stages || entry.when.stages.includes(stage))}> ${stage}
+          <input type="checkbox" data-node-stage="${stage}"${attrs('checked', !entry.when?.stages || entry.when.stages.includes(stage))}> ${esc(t(stageNames[stage]))}
         </label>`).join('')}
       </fieldset>
-      ${Object.entries(conditionFields).map(([key, label]) => field(label, `<select data-node-when="${key}">
-        ${option('', 'Qualquer', String(entry.when?.[key] ?? ''))}
-        ${option('true', 'Sim', String(entry.when?.[key] ?? ''))}
-        ${option('false', 'Não', String(entry.when?.[key] ?? ''))}
+      ${Object.entries(conditionFields).map(([key, label]) => field(t(label), `<select data-node-when="${key}">
+        ${option('', t('Qualquer'), String(entry.when?.[key] ?? ''))}
+        ${option('true', t('Sim'), String(entry.when?.[key] ?? ''))}
+        ${option('false', t('Não'), String(entry.when?.[key] ?? ''))}
       </select>`)).join('')}
-      ${field('Capacidade mínima', `<select data-node-when="minCapacity">
+      ${field(t('Capacidade mínima'), `<select data-node-when="minCapacity">
         ${[1, 2, 3].map(limit => option(limit, limit, entry.when?.minCapacity ?? 1)).join('')}
       </select>`)}
     </details>
-    <details><summary>Entradas, resultados e recursos</summary>
-      <p class="hint">Separe os nomes por vírgula. Use o mesmo nome de recurso para operações que precisam ser serializadas.</p>
-      ${list('inputs', 'Entradas')}${list('outputs', 'Resultados')}
-      ${structural ? '' : list('reads', 'Recursos de leitura')}
-      ${entry.access === 'write' ? list('writes', 'Recursos de escrita') : ''}
-      <label class="route-check"><input type="checkbox" data-node-field="exclusive"${attrs('checked', entry.exclusive)}> Executar sem etapas em paralelo</label>
+    <details><summary>${esc(t('Entradas, resultados e recursos'))}</summary>
+      <p class="hint">${esc(t('Separe os nomes por vírgula. Use o mesmo nome de recurso para operações que precisam ser serializadas.'))}</p>
+      ${list('inputs', t('Entradas'))}${list('outputs', t('Resultados'))}
+      ${structural ? '' : list('reads', t('Recursos de leitura'))}
+      ${entry.access === 'write' ? list('writes', t('Recursos de escrita')) : ''}
+      <label class="route-check"><input type="checkbox" data-node-field="exclusive"${attrs('checked', entry.exclusive)}> ${esc(t('Executar sem etapas em paralelo'))}</label>
     </details>
-    ${button('remove', 'Remover etapa')}
+    ${button('remove', t('Remover etapa'))}
   </div>`
 }
 
 function corrections(route) {
-  const targets = (id, filter) => option('', 'Selecione', id) + route.nodes.filter(filter).map(entry => option(entry.id, entry.label, id)).join('')
-  return `<details class="route-box"><summary>Correções (${route.corrections.length})</summary>
-    <p class="hint">Uma falha pode encaminhar a uma etapa anterior com limite explícito de tentativas.</p>
+  const targets = (id, filter) => option('', t('Selecione'), id) + route.nodes.filter(filter).map(entry => option(entry.id, entry.label, id)).join('')
+  return `<details class="route-box"><summary>${esc(t('Correções ({n})', { n: route.corrections.length }))}</summary>
+    <p class="hint">${esc(t('Uma falha pode encaminhar a uma etapa anterior com limite explícito de tentativas.'))}</p>
     ${route.corrections.map((entry, index) => `<fieldset data-correction-index="${index}">
-      <legend>${esc(entry.label || 'Correção')}</legend>
-      ${field('Nome', `<input data-correction="label" value="${esc(entry.label)}" maxlength="160">`)}
-      ${field('Após falha em', `<select data-correction="from">${targets(entry.from, node => !['start', 'finish', 'approval'].includes(node.type))}</select>`)}
-      ${field('Retornar a', `<select data-correction="to">${targets(entry.to, node => node.id !== entry.from && !['start', 'finish', 'approval'].includes(node.type))}</select>`)}
-      ${field('Máximo de tentativas', `<select data-correction="maxAttempts">${option(1, 1, entry.maxAttempts)}${option(2, 2, entry.maxAttempts)}</select>`)}
-      ${button('remove-correction', 'Remover correção', false, ' data-index="' + index + '"')}
+      <legend>${esc(entry.label || t('Correção'))}</legend>
+      ${field(t('Nome'), `<input data-correction="label" value="${esc(entry.label)}" maxlength="160">`)}
+      ${field(t('Após falha em'), `<select data-correction="from">${targets(entry.from, node => !['start', 'finish', 'approval'].includes(node.type))}</select>`)}
+      ${field(t('Retornar a'), `<select data-correction="to">${targets(entry.to, node => node.id !== entry.from && !['start', 'finish', 'approval'].includes(node.type))}</select>`)}
+      ${field(t('Máximo de tentativas'), `<select data-correction="maxAttempts">${option(1, 1, entry.maxAttempts)}${option(2, 2, entry.maxAttempts)}</select>`)}
+      ${button('remove-correction', t('Remover correção'), false, ' data-index="' + index + '"')}
     </fieldset>`).join('')}
-    ${button('add-correction', 'Adicionar correção')}
+    ${button('add-correction', t('Adicionar correção'))}
   </details>`
 }
 
@@ -312,7 +319,7 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
     if (!result.failures.some(failure => failure.nodeId === failedId)) failedId = ''
   }
   const validationHTML = validation => validation.valid ? '' :
-    '<ul class="route-issues" aria-label="Impedimentos para publicar">' + rows(validation.issues) + '</ul>'
+    '<ul class="route-issues" aria-label="' + esc(t('Impedimentos para publicar')) + '">' + rows(validation.issues) + '</ul>'
 
   function draw(focus) {
     if (disposed) return
@@ -326,92 +333,92 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
     const compare = comparison === 'published' ? route : versions.find(version => String(version.version) === comparison)?.snapshot
     const delta = compare ? changes(compare, working) : []
     const validation = validateRoute(working, { profiles })
-    const versionLabel = route.version ? 'Versão ' + route.version : 'Ainda sem versão publicada'
+    const versionLabel = route.version ? t('Versão {n}', { n: route.version }) : t('Ainda sem versão publicada')
     const list = working.nodes.map((item, index) => `<li draggable="true" data-route-order="${esc(item.id)}">
       <button type="button" aria-pressed="${item.id === nodeId}" data-route-action="select-node" data-node-id="${esc(item.id)}">
-        <span>${esc(item.label)}</span><small>${esc(nodeTypes[item.type])}</small>
+        <span>${esc(item.label)}</span><small>${esc(nodeTypes[item.type] ? t(nodeTypes[item.type]) : '')}</small>
       </button>
-      ${button('move-up', '↑', index === 0, ` data-node-id="${esc(item.id)}" aria-label="Subir ${esc(item.label)}"`)}
-      ${button('move-down', '↓', index === working.nodes.length - 1, ` data-node-id="${esc(item.id)}" aria-label="Descer ${esc(item.label)}"`)}
+      ${button('move-up', '↑', index === 0, ` data-node-id="${esc(item.id)}" aria-label="${esc(t('Subir {name}', { name: item.label }))}"`)}
+      ${button('move-down', '↓', index === working.nodes.length - 1, ` data-node-id="${esc(item.id)}" aria-label="${esc(t('Descer {name}', { name: item.label }))}"`)}
     </li>`).join('')
     const failure = result?.failures.find(entry => entry.nodeId === failedId)
     const failureLabels = result ? new Map(result.nodes.map(item => [item.id, item.label])) : new Map()
     const simulationResult = result ? `
-      <p class="hint">${result.waves.length} ondas · Até ${result.limit} ${result.limit === 1 ? 'etapa' : 'etapas'} em paralelo</p>
-      ${result.reclassify ? '<p class="hint">Reclassifique a demanda depois de esclarecer a lacuna.</p>' : ''}
+      <p class="hint">${esc(tn(result.waves.length, '{n} onda', '{n} ondas'))} · ${esc(tn(result.limit, 'Até {n} etapa em paralelo', 'Até {n} etapas em paralelo'))}</p>
+      ${result.reclassify ? '<p class="hint">' + esc(t('Reclassifique a demanda depois de esclarecer a lacuna.')) + '</p>' : ''}
       ${result.issues.length ? '<ul class="route-issues">' + rows(result.issues) + '</ul>' : ''}
-      ${result.conflicts.length ? '<h3>Conflitos serializados</h3><ul class="route-conflicts">' + rows(result.conflicts.map(conflict =>
+      ${result.conflicts.length ? '<h3>' + esc(t('Conflitos serializados')) + '</h3><ul class="route-conflicts">' + rows(result.conflicts.map(conflict =>
         conflict.nodes.map(id => failureLabels.get(id)).join(' / ') + ' · ' + conflict.resources.join(', '))) + '</ul>' : ''}
-      ${field('Simular falha em', `<select data-route-failure>${option('', 'Selecione uma etapa', failedId)}
+      ${field(t('Simular falha em'), `<select data-route-failure>${option('', t('Selecione uma etapa'), failedId)}
         ${result.failures.map(path => option(path.nodeId, failureLabels.get(path.nodeId), failedId)).join('')}
       </select>`)}
       ${failure ? `<p>${failure.recoveries.length ? failure.recoveries.map(path =>
-        'Retorno a ' + esc(failureLabels.get(path.to)) + ' · até ' + path.maxAttempts + (path.maxAttempts === 1 ? ' tentativa' : ' tentativas')
-      ).join('<br>') : 'A rota fica bloqueada para intervenção.'}</p>
-      <p class="hint">Etapas bloqueadas: ${esc(failure.blocked.map(id => failureLabels.get(id)).join(', ') || 'nenhuma')}</p>` : ''}
+        esc(tn(path.maxAttempts, 'Retorno a {name} · até {n} tentativa', 'Retorno a {name} · até {n} tentativas', { name: failureLabels.get(path.to) }))
+      ).join('<br>') : esc(t('A rota fica bloqueada para intervenção.'))}</p>
+      <p class="hint">${esc(t('Etapas bloqueadas: {steps}', { steps: failure.blocked.map(id => failureLabels.get(id)).join(', ') || t('nenhuma') }))}</p>` : ''}
     ` : ''
-    host.innerHTML = `<section class="routes-view" aria-label="Rotas">
+    host.innerHTML = `<section class="routes-view" aria-label="${esc(t('Rotas'))}">
       <div class="route-heading">
-        <div><h1>Rotas</h1><p class="hint">${esc(versionLabel)}${route.draft ? ' · Rascunho salvo' : ''}${changed() ? ' · Alterações locais' : ''}</p></div>
+        <div><h1>${esc(t('Rotas'))}</h1><p class="hint">${esc(versionLabel)}${route.draft ? ' · ' + esc(t('Rascunho salvo')) : ''}${changed() ? ' · ' + esc(t('Alterações locais')) : ''}</p></div>
         <div class="route-actions">
-          ${missingTemplates().length ? button('templates', 'Adicionar rotas de manutenção', saving || !onSave) : ''}
-          ${button('duplicate', 'Duplicar', saving || !onSave)}
+          ${missingTemplates().length ? button('templates', t('Adicionar rotas de manutenção'), saving || !onSave) : ''}
+          ${button('duplicate', t('Duplicar'), saving || !onSave)}
         </div>
       </div>
       <fieldset class="route-workspace"${disabled(saving)}>
-        ${field('Rota', `<select data-route-select>${saved.map(item => option(item.id, item.draft?.name ?? item.name, routeId)).join('')}</select>`)}
+        ${field(t('Rota'), `<select data-route-select>${saved.map(item => option(item.id, item.draft?.name ?? item.name, routeId)).join('')}</select>`)}
         <div class="route-actions">
-          ${button('undo', 'Desfazer', !edit.past.length)}
-          ${button('redo', 'Refazer', !edit.next.length)}
-          ${button('toggle-simulation', simulation ? 'Voltar à edição' : 'Simular')}
-          ${button('expand', 'Expandir grafo')}
+          ${button('undo', t('Desfazer'), !edit.past.length)}
+          ${button('redo', t('Refazer'), !edit.next.length)}
+          ${button('toggle-simulation', simulation ? t('Voltar à edição') : t('Simular'))}
+          ${button('expand', t('Expandir grafo'))}
         </div>
-        ${simulation ? `<section class="route-box routes-simulation" aria-label="Simulação">
-          <h2>Simulação</h2>
+        ${simulation ? `<section class="route-box routes-simulation" aria-label="${esc(t('Simulação'))}">
+          <h2>${esc(t('Simulação'))}</h2>
           <div class="route-settings">
-            ${field('Etapa', `<select data-route-scenario="stage"${disabled(working.level === 0)}>
-              ${option('consulta', 'Consulta', working.level === 0 ? 'consulta' : scenario.stage)}
-              ${option('plano', 'Plano', scenario.stage)}${option('entrega', 'Entrega', scenario.stage)}
+            ${field(t('Etapa'), `<select data-route-scenario="stage"${disabled(working.level === 0)}>
+              ${option('consulta', t('Consulta'), working.level === 0 ? 'consulta' : scenario.stage)}
+              ${option('plano', t('Plano'), scenario.stage)}${option('entrega', t('Entrega'), scenario.stage)}
             </select>`)}
-            ${field('Capacidade', `<select data-route-scenario="capacity">${[1, 2, 3].map(value => option(value, value, scenario.capacity)).join('')}</select>`)}
+            ${field(t('Capacidade'), `<select data-route-scenario="capacity">${[1, 2, 3].map(value => option(value, value, scenario.capacity)).join('')}</select>`)}
           </div>
           ${Object.entries(conditionFields).map(([id, name]) => `
-            <label class="route-check"><input type="checkbox" data-route-scenario="${id}"${attrs('checked', scenario[id])}> ${name}</label>
+            <label class="route-check"><input type="checkbox" data-route-scenario="${id}"${attrs('checked', scenario[id])}> ${esc(t(name))}</label>
           `).join('')}
           ${simulationResult}
         </section>` : `<div class="route-settings">
-          ${field('Nome da rota', `<input data-route-field="name" value="${esc(working.name)}" maxlength="160">`)}
-          ${field('Limite de paralelismo', `<select data-route-field="maxParallel">${Array.from({ length: limitOf(working.level) },
+          ${field(t('Nome da rota'), `<input data-route-field="name" value="${esc(working.name)}" maxlength="160">`)}
+          ${field(t('Limite de paralelismo'), `<select data-route-field="maxParallel">${Array.from({ length: limitOf(working.level) },
             (_, i) => option(i + 1, i + 1, working.maxParallel)).join('')}</select>`)}
         </div>`}
         <div data-route-graph></div>
         ${simulation ? '' : `<div class="route-edit-body">
           <section class="route-box">
-            <h2>Etapas</h2>
+            <h2>${esc(t('Etapas'))}</h2>
             <ol class="route-order">${list}</ol>
-            ${button('add', 'Adicionar etapa', working.nodes.length >= 100)}
+            ${button('add', t('Adicionar etapa'), working.nodes.length >= 100)}
           </section>
           <section class="route-box">${inspector(entry, working, profiles)}</section>
         </div>
         ${corrections(working)}
         <details class="route-box" data-route-history${attrs('open', comparison)}>
-          <summary>Versões</summary>
-          ${field('Comparar edição com', `<select data-route-compare>${option('', 'Selecione uma versão', comparison)}
-            ${route.version ? option('published', 'Versão ' + route.version + ' · publicada', comparison) : ''}
-            ${[...versions].reverse().map(item => option(String(item.version), 'Versão ' + item.version, comparison)).join('')}
+          <summary>${esc(t('Versões'))}</summary>
+          ${field(t('Comparar edição com'), `<select data-route-compare>${option('', t('Selecione uma versão'), comparison)}
+            ${route.version ? option('published', t('Versão {n} · publicada', { n: route.version }), comparison) : ''}
+            ${[...versions].reverse().map(item => option(String(item.version), t('Versão {n}', { n: item.version }), comparison)).join('')}
           </select>`)}
-          ${compare ? (delta.length ? '<ul>' + rows(delta) + '</ul>' : '<p class="hint">Sem diferenças.</p>') : ''}
-          ${compare ? button('restore', 'Restaurar como rascunho') : ''}
+          ${compare ? (delta.length ? '<ul>' + rows(delta) + '</ul>' : '<p class="hint">' + esc(t('Sem diferenças.')) + '</p>') : ''}
+          ${compare ? button('restore', t('Restaurar como rascunho')) : ''}
         </details>
         <div data-route-validation>${validationHTML(validation)}</div>
         <div class="route-actions">
-          ${button('save', 'Salvar rascunho', !onSave)}
-          ${button('publish', 'Publicar versão', !validation.valid || !onSave, ' class="route-publish"')}
+          ${button('save', t('Salvar rascunho'), !onSave)}
+          ${button('publish', t('Publicar versão'), !validation.valid || !onSave, ' class="route-publish"')}
         </div>`}
       </fieldset>
       <p class="${error ? 'route-error' : 'hint'}" data-route-feedback role="status">${esc(feedback)}</p>
       <dialog class="route-dialog">
-        <div class="route-heading"><h2>${esc(working.name)}</h2>${button('close-expand', 'Fechar')}</div>
+        <div class="route-heading"><h2>${esc(working.name)}</h2>${button('close-expand', t('Fechar'))}</div>
         <div data-route-expanded></div>
       </dialog>
     </section>`
@@ -464,7 +471,7 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
   async function persist(next, id, message) {
     if (saving || !onSave) return
     saving = true
-    feedback = 'Salvando…'
+    feedback = t('Salvando…')
     error = false
     draw()
     try {
@@ -476,7 +483,7 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
       routeId = id
       feedback = message
     } catch (failure) {
-      feedback = failure?.message ? 'A alteração não foi salva. ' + failure.message : 'A alteração não foi salva.'
+      feedback = failure?.message ? t('A alteração não foi salva. {reason}', { reason: failure.message }) : t('A alteração não foi salva.')
       error = true
     } finally {
       saving = false
@@ -517,7 +524,7 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
           const start = value.nodes.find(item => item.type === 'start')
           const deps = previous.length ? [...previous] : start ? [start.id] : []
           const entry = {
-            id: nodeId, type: 'task', label: 'Nova etapa', profileId: null, deps, access: 'read',
+            id: nodeId, type: 'task', label: t('Nova etapa'), profileId: null, deps, access: 'read',
             when: {}, reads: [], writes: [], inputs: [], outputs: [],
           }
           if (end) {
@@ -545,7 +552,7 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
       case 'add-correction':
         edit(value => value.corrections.push({
           id: newId('correcao', new Set(value.corrections.map(item => item.id))),
-          label: 'Nova correção', from: '', to: '', maxAttempts: 1,
+          label: t('Nova correção'), from: '', to: '', maxAttempts: 1,
         }), { focus: () => {
           const details = host.querySelector('fieldset[data-correction-index]:last-of-type')?.closest('details')
           if (details) details.open = true
@@ -583,15 +590,15 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
         if (!added.length) return
         simulation = false
         result = null
-        return persist([...saved, ...added], added[0].id, 'Rotas de manutenção salvas como rascunho. Revise e publique cada uma.')
+        return persist([...saved, ...added], added[0].id, t('Rotas de manutenção salvas como rascunho. Revise e publique cada uma.'))
       }
       case 'duplicate': {
         const newRoute = newId(route.id.slice(0, 75) + '-copia', new Set(saved.map(item => item.id)))
-        const draft = { ...snapshot(working), id: newRoute, name: working.name + ' (cópia)' }
+        const draft = { ...snapshot(working), id: newRoute, name: t('{name} (cópia)', { name: working.name }) }
         const base = { ...snapshot(route), id: newRoute, name: draft.name }
         simulation = false
         result = null
-        return persist([...saved, { ...base, version: 0, history: [], draft }], newRoute, 'Cópia salva como rascunho.')
+        return persist([...saved, { ...base, version: 0, history: [], draft }], newRoute, t('Cópia salva como rascunho.'))
       }
       case 'restore': {
         const version = comparison === 'published' ? route : route.history?.find(item => String(item.version) === comparison)?.snapshot
@@ -599,17 +606,17 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
         comparison = ''
         const restored = snapshot(version)
         edit(value => Object.assign(value, restored))
-        return persist(saved.map(item => item.id === routeId ? { ...item, draft: restored } : item), routeId, 'Versão restaurada como rascunho.')
+        return persist(saved.map(item => item.id === routeId ? { ...item, draft: restored } : item), routeId, t('Versão restaurada como rascunho.'))
       }
       case 'save':
         next = { ...route, draft: snapshot(working) }
-        return persist(saved.map(item => item.id === routeId ? next : item), routeId, 'Rascunho salvo.')
+        return persist(saved.map(item => item.id === routeId ? next : item), routeId, t('Rascunho salvo.'))
       case 'publish': {
         if (!validateRoute(working, { profiles }).valid) return
         const history = [...(route.history ?? [])]
         if (route.version) history.push({ version: route.version, publishedAt: route.publishedAt ?? null, snapshot: snapshot(route) })
         next = { ...snapshot(working), version: (route.version ?? 0) + 1, history, draft: null, publishedAt: new Date().toISOString() }
-        return persist(saved.map(item => item.id === routeId ? next : item), routeId, 'Versão ' + next.version + ' publicada.')
+        return persist(saved.map(item => item.id === routeId ? next : item), routeId, t('Versão {n} publicada.', { n: next.version }))
       }
     }
   }
@@ -704,8 +711,8 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
         const controls = [...host.querySelectorAll('[data-node-id]')].filter(item => item.dataset.nodeId === nodeId)
         for (const control of controls) {
           if (control.dataset.routeAction === 'select-node') control.querySelector('span').textContent = target.value
-          if (control.dataset.routeAction === 'move-up') control.setAttribute('aria-label', 'Subir ' + target.value)
-          if (control.dataset.routeAction === 'move-down') control.setAttribute('aria-label', 'Descer ' + target.value)
+          if (control.dataset.routeAction === 'move-up') control.setAttribute('aria-label', t('Subir {name}', { name: target.value }))
+          if (control.dataset.routeAction === 'move-down') control.setAttribute('aria-label', t('Descer {name}', { name: target.value }))
         }
         for (const control of host.querySelectorAll('[data-graph-node]')) {
           if (control.dataset.graphNode !== nodeId) continue

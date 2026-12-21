@@ -7,10 +7,10 @@ import { mountDeliveries } from './deliveries.mjs'
 import { panelSync } from './panel-sync.mjs'
 import { teamCard } from './team-cards.mjs'
 import { idleView } from './idle.mjs'
+import { localeTag, t } from './i18n.mjs'
 
 const key = 'navigation-v1'
 const modes = ['last', 'decisions', 'list']
-const syncTime = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' })
 
 export function shell({ view, preferences, legacy }) {
   let overview = { domains: [], hostLimit: 3 },
@@ -54,7 +54,7 @@ export function shell({ view, preferences, legacy }) {
   const auto = () => initialized && preferences().auto && !document.hidden && !$('flow').hidden
   function synced() {
     if (welcoming) return
-    const label = 'Última sincronização às ' + syncTime.format(Date.now())
+    const label = t('Última sincronização às {time}', { time: new Intl.DateTimeFormat(localeTag(), { timeStyle: 'medium' }).format(Date.now()) })
     fresh.hidden = false
     if (fresh.textContent !== label) fresh.textContent = label
   }
@@ -76,7 +76,7 @@ export function shell({ view, preferences, legacy }) {
     const snapshot = { ...options }
     const write = saved
       .then(() => orca.storage.set(key, snapshot))
-    saved = write.catch(() => feedback('Preferências válidas até fechar o painel.', true))
+    saved = write.catch(() => feedback(t('Preferências válidas até fechar o painel.'), true))
     return write
   }
   function teamPane(pane) {
@@ -191,10 +191,10 @@ export function shell({ view, preferences, legacy }) {
     $('flow').dataset.activation = !d ? '' : !d.botId ? 'missing' : state?.revision === d.revision ? state.state : 'checking'
     pending.hidden = !show
     if (!show) return
-    patchView(pending, `<h2>Falta 1 passo para usar a equipe</h2>
-      <p class="hint">${d.botId ? 'Ative o orquestrador ' + esc(d.botName || '') + ' para ele coordenar os pedidos desta equipe. Leva menos de um minuto.'
-        : 'Escolha o bot do Orca que vai coordenar os pedidos. Leva menos de um minuto.'}</p>
-      <button type="button" class="lg-accent" data-setup-resume>${d.botId ? 'Ativar o orquestrador' : 'Escolher o orquestrador'}</button>`)
+    patchView(pending, `<h2>${t('Falta 1 passo para usar a equipe')}</h2>
+      <p class="hint">${d.botId ? esc(t('Ative o orquestrador {name} para ele coordenar os pedidos desta equipe. Leva menos de um minuto.', { name: d.botName || '' }))
+        : t('Escolha o bot do Orca que vai coordenar os pedidos. Leva menos de um minuto.')}</p>
+      <button type="button" class="lg-accent" data-setup-resume>${d.botId ? t('Ativar o orquestrador') : t('Escolher o orquestrador')}</button>`)
     pending.querySelector('[data-setup-resume]').onclick = () => projects(domain)
   }
   // One read-only preview per team revision. Errors keep the notice hidden.
@@ -256,10 +256,10 @@ export function shell({ view, preferences, legacy }) {
       return
     }
     const filtered = visibleDomains()
-    patchView(host, `<header class="lg-teams-head"><h1>${intent === 'decisions' ? 'Decisões pendentes' : 'Equipes'}</h1>
-      <p class="hint">${filtered.length ? 'Toque em uma equipe para ver o fluxo das entregas.' : 'Nenhuma decisão esperando você.'}</p></header>
+    patchView(host, `<header class="lg-teams-head"><h1>${intent === 'decisions' ? t('Decisões pendentes') : t('Equipes')}</h1>
+      <p class="hint">${filtered.length ? t('Toque em uma equipe para ver o fluxo das entregas.') : t('Nenhuma decisão esperando você.')}</p></header>
       <div class="lg-teams">${filtered.map((d, i) => teamCard(d, i)).join('')}
-      <button data-projects class="lg-team-new" style="--i:${filtered.length}">${icon('plus')}Configurar outra equipe</button></div>`)
+      <button data-projects class="lg-team-new" style="--i:${filtered.length}">${icon('plus')}${t('Configurar outra equipe')}</button></div>`)
     bindList(host)
   }
   function bindList(host) {
@@ -319,7 +319,7 @@ export function shell({ view, preferences, legacy }) {
   let focusPending = null
   function follow(frame) {
     if (!frame || typeof frame !== 'object') return
-    const bot = frame.bot && typeof frame.bot.id === 'string' ? { id: frame.bot.id, name: String(frame.bot.name || 'Este bot') } : null
+    const bot = frame.bot && typeof frame.bot.id === 'string' ? { id: frame.bot.id, name: String(frame.bot.name || t('Este bot')) } : null
     const id = typeof frame.domainId === 'string' ? frame.domainId : ''
     overview.bot = bot
     overview.active = id || null
@@ -353,8 +353,24 @@ export function shell({ view, preferences, legacy }) {
         onVerified: (id, revision) => { verified.set(id, revision); configure() },
         onProjects: () => projects(),
         onChange: changed,
+        onDeleted: removed,
         onSelect: id => select(id, null, true),
       })
+  }
+  // Equipe excluída no editor: sai do overview, das preferências e do foco.
+  function removed(team_) {
+    overview = { ...overview, domains: overview.domains.filter(d => d.id !== team_.id) }
+    verified.delete(team_.id)
+    activation.delete(team_.id)
+    if (domain?.id === team_.id) domain = null
+    if (options.defaultDomain === team_.id) void settings({ defaultDomain: null }).catch(() => {})
+    team?.update({ domains: overview.domains })
+    if (!overview.domains.length) {
+      view('flow')
+      list()
+      return
+    }
+    void refresh().catch(error)
   }
   function setBots(next, ignored = []) {
     const changed = JSON.stringify([bots, skipped]) !== JSON.stringify([next, ignored])
@@ -438,7 +454,7 @@ export function shell({ view, preferences, legacy }) {
   const ready = init().catch(e => {
     error(e)
     $('deliveries').innerHTML =
-      '<p class="hint">O banco de entregas está indisponível. Confira o acesso ao armazenamento local.</p>'
+      '<p class="hint">' + esc(t('O banco de entregas está indisponível. Confira o acesso ao armazenamento local.')) + '</p>'
     configure()
   }).finally(() => { initialized = true })
   // The .legion document opens the desk. Its bytes never authorize a delivery.

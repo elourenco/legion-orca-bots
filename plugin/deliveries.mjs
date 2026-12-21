@@ -9,6 +9,7 @@ import { labels, metrics, reportFor } from './observability.mjs'
 import { renderGraph } from './route-editor.mjs'
 import { downloadFile } from './settings.mjs'
 import { initials } from './team-cards.mjs'
+import { list, localeTag, mark, t, tn } from './i18n.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -18,45 +19,45 @@ const check = (key, label, value = 'yes', { checked = false, required = false } 
 function reviewConfirmation(reviews) {
   if (!reviews?.count) return ''
   const resolved = reviews.count - reviews.open
-  const summary = resolved === 1 ? 'Ao aprovar, você confirma a resolução de 1 comentário no chat.'
-    : `Ao aprovar, você confirma a resolução de ${resolved} comentários no chat.`
-  const label = reviews.open === 1 ? 'Aprovar sem resolver 1 comentário aberto'
-    : `Aprovar sem resolver ${reviews.open} comentários abertos`
+  const summary = tn(resolved, 'Ao aprovar, você confirma a resolução de {n} comentário no chat.',
+    'Ao aprovar, você confirma a resolução de {n} comentários no chat.')
+  const label = tn(reviews.open, 'Aprovar sem resolver {n} comentário aberto', 'Aprovar sem resolver {n} comentários abertos')
   return (resolved ? `<p class="hint">${esc(summary)}</p>` : '') +
     (reviews.open ? check('waive', label, 'on', { required: true }) : '')
 }
 
 const status = state =>
-  `<span class="lg-status" data-status="${esc(state)}"><i></i>${esc(labels[state] || state)}</span>`
-const back = label => action('back', '← ' + label, 'link')
-const fmt = val => (val == null ? 'Indisponível' : duration(val))
+  `<span class="lg-status" data-status="${esc(state)}"><i></i>${esc(stateLabel(state))}</span>`
+const stateLabel = state => labels[state] ? t(labels[state]) : state
+const back = label => action('back', '← ' + esc(label), 'link')
+const fmt = val => (val == null ? t('Indisponível') : duration(val))
 // Pareceres da revisão final que a pessoa pode contestar ou dispensar.
 const blindTypes = new Set(['qa', 'review', 'design-review'])
 const controlNames = {
-  approve: 'Aprovar',
-  adjust: 'Solicitar ajustes',
-  pause: 'Pausar novos despachos',
-  resume: 'Retomar',
-  cancel: 'Cancelar entrega',
-  stop: 'Cancelar etapa',
-  retry: 'Repetir etapa',
-  reassign: 'Reatribuir',
-  contest: 'Contestar parecer',
-  waive: 'Dispensar achado',
-  orient: 'Orientar especialista',
-  wake: 'Avisar o Legion',
+  approve: mark('Aprovar'),
+  adjust: mark('Solicitar ajustes'),
+  pause: mark('Pausar novos despachos'),
+  resume: mark('Retomar'),
+  cancel: mark('Cancelar entrega'),
+  stop: mark('Cancelar etapa'),
+  retry: mark('Repetir etapa'),
+  reassign: mark('Reatribuir'),
+  contest: mark('Contestar parecer'),
+  waive: mark('Dispensar achado'),
+  orient: mark('Orientar especialista'),
+  wake: mark('Avisar o Legion'),
 }
-const tabs = { monitor: 'Painel', summary: 'Resumo', graph: 'Grafo', activity: 'Atividade', evidence: 'Evidências' }
-const intakeLabels = new Map([['consulta', 'Consulta'], ['planejamento', 'Planejamento'], ['entrega', 'Entrega']])
+const tabs = { monitor: mark('Painel'), summary: mark('Resumo'), graph: mark('Grafo'), activity: mark('Atividade'), evidence: mark('Evidências') }
+const intakeLabels = new Map([['consulta', mark('Consulta')], ['planejamento', mark('Planejamento')], ['entrega', mark('Entrega')]])
 const noticeStatus = new Map([
-  ['unknown', 'Não foi possível confirmar o aviso. Confira a conversa e use “Avisar o Legion” para consultar o recibo sem repetir a ação.'],
-  ['accepted', 'O Orca aceitou o aviso. Aguarde a resposta do Legion.'],
-  ['timed_out', 'O Orca ainda aguarda o resultado do aviso. Confira a conversa para acompanhar.'],
-  ['reconciled', 'O aviso está na conversa. Aguarde a resposta do Legion.'],
-  ['answered', 'O Legion respondeu na conversa.'],
-  ['fenced', 'A sessão do aviso mudou. Confira o Home do responsável.'],
-  ['refused', 'O Orca recusou o aviso. Confira a conversa.'],
-  ['failed', 'O aviso terminou com falha. Confira a conversa.'],
+  ['unknown', mark('Não foi possível confirmar o aviso. Confira a conversa e use “Avisar o Legion” para consultar o recibo sem repetir a ação.')],
+  ['accepted', mark('O Orca aceitou o aviso. Aguarde a resposta do Legion.')],
+  ['timed_out', mark('O Orca ainda aguarda o resultado do aviso. Confira a conversa para acompanhar.')],
+  ['reconciled', mark('O aviso está na conversa. Aguarde a resposta do Legion.')],
+  ['answered', mark('O Legion respondeu na conversa.')],
+  ['fenced', mark('A sessão do aviso mudou. Confira o Home do responsável.')],
+  ['refused', mark('O Orca recusou o aviso. Confira a conversa.')],
+  ['failed', mark('O aviso terminou com falha. Confira a conversa.')],
 ])
 const warningNotice = new Set(['fenced', 'refused', 'failed', 'unproven', 'unknown'])
 
@@ -64,32 +65,34 @@ const warningNotice = new Set(['fenced', 'refused', 'failed', 'unproven', 'unkno
 function chatEntry(linked) {
   if (!linked) return ''
   return `<section class="lg-box" data-key="chat-entry" aria-labelledby="lg-chat-entry-title">
-    <h2 id="lg-chat-entry-title">Inicie no chat do Legion</h2>
-    <p class="hint">No Orca, abra o Home do responsável e envie sua consulta, pedido de planejamento ou entrega. O Fluxo acompanha a execução registrada pelo Legion.</p>
+    <h2 id="lg-chat-entry-title">${esc(t('Inicie no chat do Legion'))}</h2>
+    <p class="hint">${esc(t('No Orca, abra o Home do responsável e envie sua consulta, pedido de planejamento ou entrega. O Fluxo acompanha a execução registrada pelo Legion.'))}</p>
   </section>`
 }
 
 // Pedidos de exemplo do primeiro uso. A consulta só lê o projeto.
 export const examples = {
-  consulta: { stage: 'consulta', title: 'Resuma o README e a estrutura do projeto' },
-  plano: { stage: 'plano', title: 'Proponha testes automatizados para o fluxo mais usado' },
-  entrega: { stage: 'entrega', title: 'Corrija erros de digitação na documentação de instalação' },
+  consulta: { stage: 'consulta', title: mark('Resuma o README e a estrutura do projeto') },
+  plano: { stage: 'plano', title: mark('Proponha testes automatizados para o fluxo mais usado') },
+  entrega: { stage: 'entrega', title: mark('Corrija erros de digitação na documentação de instalação') },
 }
+// O exemplo entra no formulário no idioma de quem vai enviar o pedido.
+const example = key => examples[key] ? { ...examples[key], title: t(examples[key].title) } : {}
 const stageCopy = [
-  ['consulta', 'Consulta', 'Responde em leitura'],
-  ['plano', 'Plano', 'Para antes de alterar'],
-  ['entrega', 'Entrega', 'Implementa após sua aprovação'],
+  ['consulta', mark('Consulta'), mark('Responde em leitura')],
+  ['plano', mark('Plano'), mark('Para antes de alterar')],
+  ['entrega', mark('Entrega'), mark('Implementa após sua aprovação')],
 ]
 const stageNote = {
-  consulta: 'O Legion responde em leitura. Nada é alterado nos projetos.',
-  plano: 'O Legion para no plano. Nada é alterado nos projetos.',
-  entrega: 'O Legion planeja primeiro. A implementação espera a sua aprovação no Fluxo.',
+  consulta: mark('O Legion responde em leitura. Nada é alterado nos projetos.'),
+  plano: mark('O Legion para no plano. Nada é alterado nos projetos.'),
+  entrega: mark('O Legion planeja primeiro. A implementação espera a sua aprovação no Fluxo.'),
 }
 const specialists = d => d.profiles.filter(p => p.enabled && p.id !== 'orchestrator')
 // Siglas de duas letras para os papéis padrão; perfis próprios usam as iniciais do nome.
 const roleMarks = { orchestrator: 'OR', planner: 'PL', 'product-designer': 'PD', researcher: 'RS', developer: 'DV',
   'qa-engineer': 'QA', reviewer: 'RV', 'technical-writer': 'TW' }
-const mark = (id, name) => {
+const roleMark = (id, name) => {
   if (roleMarks[id]) return roleMarks[id]
   const letters = initials(name)
   return letters.length > 1 ? letters : String(name).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || '?'
@@ -101,46 +104,46 @@ const chip = (name, value, label, checked) => `<label class="lg-chip">
 export function createView(d, draft = {}) {
   const stage = draft.stage || 'plano'
   const repos = d.repos.length === 1
-    ? `<p class="hint lg-compose-repo">Projeto <b>${esc(d.repos[0])}</b></p><input type="hidden" name="repo" value="${esc(d.repos[0])}">`
-    : `<fieldset class="lg-chips"><legend>Projetos</legend>${d.repos.map((r, i) => chip('repo', r, r, !i)).join('')}</fieldset>`
+    ? `<p class="hint lg-compose-repo">${t('Projeto <b>{name}</b>', { name: esc(d.repos[0]) })}</p><input type="hidden" name="repo" value="${esc(d.repos[0])}">`
+    : `<fieldset class="lg-chips"><legend>${esc(t('Projetos'))}</legend>${d.repos.map((r, i) => chip('repo', r, r, !i)).join('')}</fieldset>`
   const experts = specialists(d)
-  return `${back('Entregas')}<h1>Nova entrega</h1>
-  <p class="hint">${esc(d.name)} · Nada começa até você enviar.</p>
+  return `${back(t('Entregas'))}<h1>${esc(t('Nova entrega'))}</h1>
+  <p class="hint">${esc(d.name)} · ${esc(t('Nada começa até você enviar.'))}</p>
   <form class="lg-form lg-compose" id="lg-create">
-    <label>O que precisa?<textarea name="title" required maxlength="160" rows="2"
-      placeholder="Ex.: Exportar os pedidos em CSV no portal">${esc(draft.title || '')}</textarea></label>
-    <fieldset class="lg-stages"><legend>Até onde o Legion vai?</legend>
+    <label>${esc(t('O que precisa?'))}<textarea name="title" required maxlength="160" rows="2"
+      placeholder="${esc(t('Ex.: Exportar os pedidos em CSV no portal'))}">${esc(draft.title || '')}</textarea></label>
+    <fieldset class="lg-stages"><legend>${esc(t('Até onde o Legion vai?'))}</legend>
       ${stageCopy.map(([value, label, help]) => `<label class="lg-stage">
         <input type="radio" name="stage" value="${value}"${value === stage ? ' checked' : ''}>
-        <b>${label}</b><small>${help}</small></label>`).join('')}
+        <b>${esc(t(label))}</b><small>${esc(t(help))}</small></label>`).join('')}
     </fieldset>
     ${repos}
-    ${experts.length ? `<fieldset class="lg-chips"><legend>Pedir parecer também de</legend>
+    ${experts.length ? `<fieldset class="lg-chips"><legend>${esc(t('Pedir parecer também de'))}</legend>
       ${experts.map(p => chip('expert', p.id, p.nome, false)).join('')}</fieldset>` : ''}
-    <details><summary>Mais opções</summary>
+    <details><summary>${esc(t('Mais opções'))}</summary>
       ${
-        check('local', 'Ajuste local e reversível') +
-        check('integration', 'Integração ou migração') +
-        check('critical', 'Risco crítico') +
-        check('gap', 'Investigar antes de classificar') +
-        check('ux', 'Incluir proposta de UX') +
-        check('designReview', 'Exigir parecer visual') +
-        check('docs', 'Incluir documentação') +
-        check('tests', 'QA automatiza os testes que faltam')
+        check('local', t('Ajuste local e reversível')) +
+        check('integration', t('Integração ou migração')) +
+        check('critical', t('Risco crítico')) +
+        check('gap', t('Investigar antes de classificar')) +
+        check('ux', t('Incluir proposta de UX')) +
+        check('designReview', t('Exigir parecer visual')) +
+        check('docs', t('Incluir documentação')) +
+        check('tests', t('QA automatiza os testes que faltam'))
       }
-      <label>Rota<select name="routeId">${option('', 'Automática por risco')}${d.routes
+      <label>${esc(t('Rota'))}<select name="routeId">${option('', t('Automática por risco'))}${d.routes
         .filter(r => r.version > 0)
         .map(r => option(r.id, r.name + ' · v' + r.version))
         .join('')}</select></label>
-      <label>Descrição<textarea name="description" rows="3" maxlength="4000"></textarea></label>
-      <label>Critérios de aceite<textarea name="criteria" rows="2" maxlength="4000"></textarea></label>
-      <label>Origem<input name="source" placeholder="Issue, PR ou referência" maxlength="4000"></label>
-      <label>Branch ou revisão de referência<input name="base" maxlength="250"></label>
-      <label>Limites da demanda<textarea name="constraints" maxlength="4000"></textarea></label>
-      <label>Referências para a equipe<textarea name="evidence" maxlength="4000"></textarea></label>
-      <label>Rótulo de benchmark<input name="experiment" maxlength="80" pattern="[\w .:\-]*" placeholder="Opcional. Agrupa entregas para comparar braços"></label>
+      <label>${esc(t('Descrição'))}<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+      <label>${esc(t('Critérios de aceite'))}<textarea name="criteria" rows="2" maxlength="4000"></textarea></label>
+      <label>${esc(t('Origem'))}<input name="source" placeholder="${esc(t('Issue, PR ou referência'))}" maxlength="4000"></label>
+      <label>${esc(t('Branch ou revisão de referência'))}<input name="base" maxlength="250"></label>
+      <label>${esc(t('Limites da demanda'))}<textarea name="constraints" maxlength="4000"></textarea></label>
+      <label>${esc(t('Referências para a equipe'))}<textarea name="evidence" maxlength="4000"></textarea></label>
+      <label>${esc(t('Rótulo de benchmark'))}<input name="experiment" maxlength="80" pattern="[\w .:\-]*" placeholder="${esc(t('Opcional. Agrupa entregas para comparar braços'))}"></label>
     </details>
-  </form><div id="lg-preview" aria-live="polite">${previewHint('Descreva o pedido para ver a rota e quem vai trabalhar nele.')}</div>`
+  </form><div id="lg-preview" aria-live="polite">${previewHint(t('Descreva o pedido para ver a rota e quem vai trabalhar nele.'))}</div>`
 }
 
 export const previewHint = text => `<p class="hint lg-preview-hint">${esc(text)}</p>`
@@ -155,32 +158,32 @@ function miniWaves(plan, d) {
   const visible = n => n && !['start', 'finish'].includes(n.type)
   const waves = plan.waves.map(group => group.map(id => plan.nodes.find(n => n.id === id)).filter(visible)).filter(g => g.length)
   const name = id => d.profiles.find(p => p.id === id)?.nome || id
-  return `<div class="lg-mini-waves" role="img" aria-label="${esc(waves.map(g => g.map(n => n.label).join(' e ')).join(', depois '))}">
+  return `<div class="lg-mini-waves" role="img" aria-label="${esc(sequence(waves.map(g => list(g.map(n => n.label)))))}">
     ${waves.map((group, i) => (i ? '<i></i>' : '') + `<span>${group.map(n => n.profileId
-      ? `<b title="${esc(n.label)}">${esc(mark(n.profileId, name(n.profileId)))}</b>`
+      ? `<b title="${esc(n.label)}">${esc(roleMark(n.profileId, name(n.profileId)))}</b>`
       : `<b title="${esc(n.label)}" data-person>${icon('user')}</b>`).join('')}</span>`).join('')}
   </div>`
 }
 
 export function previewView(plan, d) {
-  const labels = { host: 'computador', team: 'equipe', level: 'nível', route: 'rota' }
+  const labels = { host: t('computador'), team: t('equipe'), level: t('nível'), route: t('rota') }
   const factors = (plan.limitFactors ?? []).map(key => labels[key]).filter(Boolean).join(', ')
   const agents = [...new Set(plan.nodes.map(n => n.profileId).filter(p => p && p !== 'orchestrator'))]
   const names = agents.map(id => d.profiles.find(p => p.id === id)?.nome || id)
   const stage = plan.request.stage
   return `<section class="lg-box lg-compose-preview">
-    <div class="lg-heading"><h2>${esc(plan.route)}</h2><small>Risco ${plan.level} · v${plan.routeVersion}</small></div>
+    <div class="lg-heading"><h2>${esc(plan.route)}</h2><small>${esc(t('Risco {level}', { level: plan.level }))} · v${plan.routeVersion}</small></div>
     ${miniWaves(plan, d)}
-    <p class="hint">${names.length ? esc(names.join(', ')) : 'Só o orquestrador'} · até ${plan.limit} ao mesmo tempo${factors ? ' · limite por ' + factors : ''}</p>
-    ${plan.reclassify ? '<p class="warning">Resolva a lacuna antes de planejar a entrega.</p>' : ''}
+    <p class="hint">${names.length ? esc(names.join(', ')) : esc(t('Só o orquestrador'))} · ${esc(t('até {n} ao mesmo tempo', { n: plan.limit }))}${factors ? ' · ' + esc(t('limite por {factors}', { factors })) : ''}</p>
+    ${plan.reclassify ? `<p class="warning">${esc(t('Resolva a lacuna antes de planejar a entrega.'))}</p>` : ''}
     ${(plan.warnings ?? []).map(text => `<p class="warning">${esc(text)}</p>`).join('')}
-    ${plan.conflicts.length ? '<p class="hint">Recursos compartilhados exigem execução sequencial.</p>' : ''}
+    ${plan.conflicts.length ? `<p class="hint">${esc(t('Recursos compartilhados exigem execução sequencial.'))}</p>` : ''}
     ${
       d.botId
-        ? `<p class="hint">${stageNote[stage] || ''}</p>
-      <div class="lg-actions">${action('start', 'Enviar ao chat do bot', 'lg-accent')}
-      ${action('enqueue', 'Só salvar na fila', 'link')}</div>`
-        : '<p class="warning">Escolha o orquestrador da equipe para iniciar uma entrega. Use o aviso “Falta 1 passo”.</p>'
+        ? `<p class="hint">${stageNote[stage] ? esc(t(stageNote[stage])) : ''}</p>
+      <div class="lg-actions">${action('start', esc(t('Enviar ao chat do bot')), 'lg-accent')}
+      ${action('enqueue', esc(t('Só salvar na fila')), 'link')}</div>`
+        : `<p class="warning">${esc(t('Escolha o orquestrador da equipe para iniciar uma entrega. Use o aviso “Falta 1 passo”.'))}</p>`
     }</section>`
 }
 
@@ -188,29 +191,29 @@ export function previewView(plan, d) {
 export function readyView(d) {
   const team = specialists(d)
   const shown = team.slice(0, 6)
-  const bot = d.botName ? ' ' + esc(d.botName) : ''
+  const bot = d.botName ? esc(d.botName) : ''
   return `<section class="lg-box lg-ready" data-key="team-ready" aria-labelledby="lg-ready-title">
-    <h2 id="lg-ready-title">Equipe pronta para o primeiro pedido</h2>
+    <h2 id="lg-ready-title">${esc(t('Equipe pronta para o primeiro pedido'))}</h2>
     ${team.length ? `<div class="lg-ready-team">${shown.map((p, i) =>
-      `<span data-hue="${i % 3}" title="${esc(p.nome)}" style="--i:${i}">${esc(mark(p.id, p.nome))}</span>`).join('')}
+      `<span data-hue="${i % 3}" title="${esc(p.nome)}" style="--i:${i}">${esc(roleMark(p.id, p.nome))}</span>`).join('')}
       ${team.length > shown.length ? `<span data-more>+${team.length - shown.length}</span>` : ''}</div>
-    <p class="hint">${team.length === 1 ? '1 especialista' : team.length + ' especialistas'} · até ${d.settings.parallel} trabalhando ao mesmo tempo</p>` : ''}
+    <p class="hint">${esc(tn(team.length, '{n} especialista', '{n} especialistas'))} · ${esc(t('até {n} trabalhando ao mesmo tempo', { n: d.settings.parallel }))}</p>` : ''}
     <ol class="lg-ready-steps">
-      <li data-done><span>${icon('check')}</span><b>Orquestrador${bot} ativo</b></li>
-      <li><span>2</span><div><b>Faça um pedido</b><small>Aqui ou no chat do bot${bot}.</small></div></li>
-      <li><span>3</span><div><b>Acompanhe aqui</b><small>Cada etapa, especialista e decisão aparece no Fluxo.</small></div></li>
+      <li data-done><span>${icon('check')}</span><b>${bot ? t('Orquestrador {name} ativo', { name: bot }) : esc(t('Orquestrador ativo'))}</b></li>
+      <li><span>2</span><div><b>${esc(t('Faça um pedido'))}</b><small>${bot ? t('Aqui ou no chat do bot {name}.', { name: bot }) : esc(t('Aqui ou no chat do bot.'))}</small></div></li>
+      <li><span>3</span><div><b>${esc(t('Acompanhe aqui'))}</b><small>${esc(t('Cada etapa, especialista e decisão aparece no Fluxo.'))}</small></div></li>
     </ol>
-    <div class="lg-actions">${action('example', 'Testar com uma consulta', 'lg-accent', 'data-value="consulta"')}</div>
-    <small class="hint">A consulta só lê o projeto. Você revisa o pedido antes de enviar.</small>
-    <h3>Ou comece por um exemplo</h3>
+    <div class="lg-actions">${action('example', esc(t('Testar com uma consulta')), 'lg-accent', 'data-value="consulta"')}</div>
+    <small class="hint">${esc(t('A consulta só lê o projeto. Você revisa o pedido antes de enviar.'))}</small>
+    <h3>${esc(t('Ou comece por um exemplo'))}</h3>
     <div class="lg-examples">${['plano', 'entrega'].map(key => `<button type="button" data-act="example" data-value="${key}">
-      <small>${stageCopy.find(([value]) => value === key)[1]}</small><span>${esc(examples[key].title)}</span>${icon('next')}</button>`).join('')}</div>
+      <small>${esc(t(stageCopy.find(([value]) => value === key)[1]))}</small><span>${esc(t(examples[key].title))}</span>${icon('next')}</button>`).join('')}</div>
   </section>`
 }
 
 // Agora agrupa o que está aberto pelo que pede de você; o Histórico filtra o que já terminou.
-export const periods = { day: ['Hoje', 0], week: ['7 dias', 7], month: ['30 dias', 30], all: ['Tudo', null] }
-export const results = { all: 'Todas', done: 'Concluídas', cancelled: 'Canceladas' }
+export const periods = { day: [mark('Hoje'), 0], week: [mark('7 dias'), 7], month: [mark('30 dias'), 30], all: [mark('Tudo'), null] }
+export const results = { all: mark('Todas'), done: mark('Concluídas'), cancelled: mark('Canceladas') }
 export function periodStart(period, now = Date.now()) {
   const days = periods[period]?.[1]
   if (days == null) return null
@@ -219,9 +222,9 @@ export function periodStart(period, now = Date.now()) {
   return start.getTime() - days * 86400000
 }
 const groups = [
-  ['attention', 'Precisa de você', row => row.decisions.length || ['decision', 'blocked', 'unknown'].includes(row.state)],
-  ['running', 'Em andamento', row => ['running', 'paused', 'cancelling', 'starting'].includes(row.state)],
-  ['queued', 'Na fila', () => true],
+  ['attention', mark('Precisa de você'), row => row.decisions.length || ['decision', 'blocked', 'unknown'].includes(row.state)],
+  ['running', mark('Em andamento'), row => ['running', 'paused', 'cancelling', 'starting'].includes(row.state)],
+  ['queued', mark('Na fila'), () => true],
 ]
 const matches = (row, query) => {
   const text = query.trim().toLocaleLowerCase().replace(/^#/, '')
@@ -238,11 +241,13 @@ function chipState(state, full) {
   if (state === 'cancelled') return 'cancelled'
   return 'pending'
 }
-const chipNames = { done: 'concluída', running: 'rodando', decision: 'sua decisão', blocked: 'bloqueada',
-  waiting: 'aguarda sessão', ready: 'pronta', cancelled: 'cancelada', pending: 'aguardando' }
-const verbs = { planner: 'planejando', 'product-designer': 'desenhando a proposta', researcher: 'pesquisando',
-  developer: 'implementando', 'qa-engineer': 'testando', reviewer: 'revisando', 'technical-writer': 'documentando',
-  orchestrator: 'coordenando' }
+const chipNames = { done: mark('concluída'), running: mark('rodando'), decision: mark('sua decisão'), blocked: mark('bloqueada'),
+  waiting: mark('aguarda sessão'), ready: mark('pronta'), cancelled: mark('cancelada'), pending: mark('aguardando') }
+const verbs = { planner: mark('planejando'), 'product-designer': mark('desenhando a proposta'), researcher: mark('pesquisando'),
+  developer: mark('implementando'), 'qa-engineer': mark('testando'), reviewer: mark('revisando'), 'technical-writer': mark('documentando'),
+  orchestrator: mark('coordenando') }
+// "a, depois b, depois c": ondas da rota em sequência.
+const sequence = parts => parts.reduce((text, part, index) => index ? t('{before}, depois {after}', { before: text, after: part }) : part, '')
 
 // Colunas na ordem das ondas da rota; etapas fora das ondas entram no fim, uma por coluna.
 function waveColumns(row) {
@@ -266,27 +271,28 @@ function deliveryCard(row, { profiles = [], full = false } = {}) {
     return link + `<span class="lg-wave">${group.map(step => {
       const state = states.get(step.id)
       return `<span class="lg-wchip" data-key="chip-${esc(step.id)}" data-state="${state}"
-        title="${esc(who(step) + ' · ' + stepTitle(step.label) + ' · ' + chipNames[state])}">${step.profileId
-        ? esc(mark(step.profileId, name(step.profileId))) : icon('user')}</span>`
+        title="${esc(who(step) + ' · ' + stepTitle(step.label) + ' · ' + t(chipNames[state]))}">${step.profileId
+        ? esc(roleMark(step.profileId, name(step.profileId))) : icon('user')}</span>`
     }).join('')}</span>`
   }).join('')
   const pick = state => row.steps.filter(step => states.get(step.id) === state)
   const running = pick('running'), waiting = pick('waiting'), blocked = pick('blocked')
-  const roles = list => [...new Set(list.map(who))].join(' + ')
+  const roles = steps => [...new Set(steps.map(who))].join(' + ')
   let now = '', cta = ''
   if (row.decisions.length) {
-    now = `<b>${esc(row.decisions[0])}</b> · sua decisão`
-    cta = action('open', 'Revisar', 'lg-accent', `data-value="${esc(row.id)}"`)
+    now = `<b>${esc(row.decisions[0])}</b> · ${esc(t('sua decisão'))}`
+    cta = action('open', esc(t('Revisar')), 'lg-accent', `data-value="${esc(row.id)}"`)
   } else if (['blocked', 'unknown'].includes(row.state) || blocked.length) {
-    now = `<b>Bloqueio</b> · ${esc(blocked[0] ? who(blocked[0]) + ': ' + stepTitle(blocked[0].label) : labels[row.state])}`
-    cta = action('open', 'Ver bloqueio →', 'link lg-card-link', `data-value="${esc(row.id)}"`)
-  } else if (row.state === 'paused') now = '<b>Pausada</b> · nenhum despacho novo'
+    now = `<b>${esc(t('Bloqueio'))}</b> · ${esc(blocked[0] ? who(blocked[0]) + ': ' + stepTitle(blocked[0].label) : stateLabel(row.state))}`
+    cta = action('open', esc(t('Ver bloqueio →')), 'link lg-card-link', `data-value="${esc(row.id)}"`)
+  } else if (row.state === 'paused') now = `<b>${esc(t('Pausada'))}</b> · ${esc(t('nenhum despacho novo'))}`
   else if (running.length) {
     const single = running.length === 1 && running[0].profileId
-    now = `<b>${esc(roles(running))}</b> ${running.length > 1 ? 'em paralelo' : single ? verbs[running[0].profileId] || 'em execução' : 'em execução'}`
-    if (waiting.length) now += ` · ${esc(roles(waiting))} aguarda sessão`
-  } else if (waiting.length || (row.state === 'queued' && full)) now = 'Aguarda sessão livre'
-  else if (row.state === 'queued') now = 'Aguarda o início pelo Legion'
+    const doing = running.length > 1 ? t('em paralelo') : single && verbs[running[0].profileId] ? t(verbs[running[0].profileId]) : t('em execução')
+    now = `<b>${esc(roles(running))}</b> ${esc(doing)}`
+    if (waiting.length) now += ` · ${esc(roles(waiting))} ${esc(t('aguarda sessão'))}`
+  } else if (waiting.length || (row.state === 'queued' && full)) now = esc(t('Aguarda sessão livre'))
+  else if (row.state === 'queued') now = esc(t('Aguarda o início pelo Legion'))
   else now = esc(row.route)
   const done = row.progress?.completed ?? row.steps.filter(s => s.state === 'done').length
   const count = row.progress?.applicable ?? row.steps.length
@@ -295,11 +301,11 @@ function deliveryCard(row, { profiles = [], full = false } = {}) {
       <span class="lg-heading">${status(row.state)}<time>${row.item != null ? '#' + row.item + ' · ' : ''}${stamp(row.updatedAt)}</time></span>
       <b>${esc(row.title)}</b><small>${esc(row.route)}</small>
     </button>
-    ${columns.length ? `<div class="lg-waves" role="img" aria-label="${esc(columns.map(group =>
-      group.map(step => who(step) + ' ' + chipNames[states.get(step.id)]).join(' e ')).join(', depois '))}">${chips}</div>` : ''}
+    ${columns.length ? `<div class="lg-waves" role="img" aria-label="${esc(sequence(columns.map(group =>
+      list(group.map(step => who(step) + ' ' + t(chipNames[states.get(step.id)]))))))}">${chips}</div>` : ''}
     <p class="lg-card-now">${now}</p>
     ${cta ? `<div class="lg-card-cta">${cta}</div>` : ''}
-    <div class="lg-card-bar" role="progressbar" aria-label="${done} de ${count} etapas" aria-valuemin="0" aria-valuemax="${count || 1}" aria-valuenow="${done}">
+    <div class="lg-card-bar" role="progressbar" aria-label="${esc(t('{done} de {total} etapas', { done, total: count }))}" aria-valuemin="0" aria-valuemax="${count || 1}" aria-valuenow="${done}">
       <i style="width:${count ? Math.round(done / count * 100) : 0}%"></i></div>
   </article>`
 }
@@ -353,7 +359,7 @@ function sessionsView(data, profiles, full) {
   const { sessions } = data
   if (!sessions?.limit) return ''
   const ours = data.items.flatMap(row => row.steps.filter(step => ['running', 'starting'].includes(step.state))
-    .map(step => ({ key: row.id + '-' + step.id, mark: step.profileId ? mark(step.profileId, profiles.find(p => p.id === step.profileId)?.nome || step.profileId) : 'OR',
+    .map(step => ({ key: row.id + '-' + step.id, mark: step.profileId ? roleMark(step.profileId, profiles.find(p => p.id === step.profileId)?.nome || step.profileId) : 'OR',
       text: (row.item != null ? '#' + row.item + ' ' : '') + row.title })))
   const others = Math.max(0, sessions.used - sessions.team)
   const slots = []
@@ -361,13 +367,13 @@ function sessionsView(data, profiles, full) {
     <b>${esc(s.mark)}</b><span>${esc(s.text)}</span></div>`)
   // Sessões desta equipe ainda sem etapa rodando na lista (iniciando ou encerrando).
   for (let i = 0; i < sessions.team - ours.length && slots.length < sessions.limit; i++)
-    slots.push(`<div class="lg-slot" data-key="slot-team-${i}" data-busy="true"><span>Esta equipe</span></div>`)
-  for (let i = 0; i < others && slots.length < sessions.limit; i++) slots.push(`<div class="lg-slot" data-key="slot-other-${i}" data-busy="other"><span>Outra equipe</span></div>`)
-  for (let i = 0; slots.length < sessions.limit; i++) slots.push(`<div class="lg-slot" data-key="slot-free-${i}"><span>Livre</span></div>`)
+    slots.push(`<div class="lg-slot" data-key="slot-team-${i}" data-busy="true"><span>${esc(t('Esta equipe'))}</span></div>`)
+  for (let i = 0; i < others && slots.length < sessions.limit; i++) slots.push(`<div class="lg-slot" data-key="slot-other-${i}" data-busy="other"><span>${esc(t('Outra equipe'))}</span></div>`)
+  for (let i = 0; slots.length < sessions.limit; i++) slots.push(`<div class="lg-slot" data-key="slot-free-${i}"><span>${esc(t('Livre'))}</span></div>`)
   const used = Math.min(sessions.limit, Math.max(sessions.used, ours.length))
-  const note = full ? (sessions.team >= sessions.teamLimit && sessions.used < sessions.limit ? ' · limite da equipe' : ' · no limite') : ''
-  return `<section class="lg-sessions" data-key="sessions" aria-label="Sessões do computador">
-    <header><b>Sessões do computador</b><small>${used} de ${sessions.limit} em uso${note}</small></header>
+  const note = full ? ' · ' + (sessions.team >= sessions.teamLimit && sessions.used < sessions.limit ? t('limite da equipe') : t('no limite')) : ''
+  return `<section class="lg-sessions" data-key="sessions" aria-label="${esc(t('Sessões do computador'))}">
+    <header><b>${esc(t('Sessões do computador'))}</b><small>${esc(t('{used} de {limit} em uso', { used, limit: sessions.limit }) + note)}</small></header>
     <div class="lg-slots">${slots.join('')}</div></section>`
 }
 
@@ -375,32 +381,32 @@ function historyRow(row) {
   const took = row.createdAt && row.updatedAt >= row.createdAt ? duration(row.updatedAt - row.createdAt) : ''
   return `<button class="lg-delivery lg-history-row" data-act="open" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}">
     <span class="lg-heading">${status(row.state)}<time>${row.item != null ? '#' + row.item + ' · ' : ''}${time(row.updatedAt)}</time></span>
-    <b>${esc(row.title)}</b><small>${esc([row.route, took && 'durou ' + took].filter(Boolean).join(' · '))}</small></button>`
+    <b>${esc(row.title)}</b><small>${esc([row.route, took && t('durou {time}', { time: took })].filter(Boolean).join(' · '))}</small></button>`
 }
 
 function dayLabel(at, now = Date.now()) {
   const day = new Date(at).setHours(0, 0, 0, 0)
   const today = new Date(now).setHours(0, 0, 0, 0)
-  if (day === today) return 'Hoje'
-  if (day === today - 86400000) return 'Ontem'
-  return new Date(at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })
+  if (day === today) return t('Hoje')
+  if (day === today - 86400000) return t('Ontem')
+  return new Date(at).toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' })
 }
 
-const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="group" aria-label="${label}">${entries
-  .map(([key, text]) => action(act, esc(text), '', `data-value="${key}" aria-pressed="${current === key}"`)).join('')}</div>`
+const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="group" aria-label="${esc(label)}">${entries
+  .map(([key, text]) => action(act, esc(t(text)), '', `data-value="${key}" aria-pressed="${current === key}"`)).join('')}</div>`
 
 export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
   const history = filter === 'closed'
   const visible = data.items.filter(row => matches(row, query))
-  const heading = `<div class="lg-heading"><h1>Entregas</h1>${action('create', '+ Nova entrega', 'lg-secondary')}</div>`
+  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
   if (ready && linked && !history && !query && !data.items.length) return heading + ready +
-    '<p class="hint lg-ready-wait" role="status">Conferindo o orquestrador…</p>' +
-    '<p class="hint lg-ready-later">Depois de ativar o orquestrador, o primeiro pedido começa por aqui.</p>'
-  const modes = `<div class="switcher lg-filters lg-modes">${[['all', 'Agora'], ['closed', 'Histórico']]
-    .map(([key, text]) => action('filter', text, '', `data-value="${key}" aria-pressed="${filter === key}"`)).join('')}</div>`
+    `<p class="hint lg-ready-wait" role="status">${esc(t('Conferindo o orquestrador…'))}</p>` +
+    `<p class="hint lg-ready-later">${esc(t('Depois de ativar o orquestrador, o primeiro pedido começa por aqui.'))}</p>`
+  const modes = `<div class="switcher lg-filters lg-modes">${[['all', t('Agora')], ['closed', t('Histórico')]]
+    .map(([key, text]) => action('filter', esc(text), '', `data-value="${key}" aria-pressed="${filter === key}"`)).join('')}</div>`
   const search = history || query || data.items.length > 6
-    ? `<input id="lg-query" type="search" placeholder="${history ? 'Buscar por título ou #item' : 'Buscar nas abertas'}"
-      aria-label="Buscar entrega" value="${esc(query)}">` : ''
+    ? `<input id="lg-query" type="search" placeholder="${esc(history ? t('Buscar por título ou #item') : t('Buscar nas abertas'))}"
+      aria-label="${esc(t('Buscar entrega'))}" value="${esc(query)}">` : ''
   const { totals, sessions } = data
   const full = Boolean(sessions && (sessions.used >= sessions.limit || sessions.team >= sessions.teamLimit))
   let body
@@ -419,61 +425,61 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
       const rows = visible.filter(row => !placed.has(row.id) && test(row))
       rows.forEach(row => placed.add(row.id))
       return rows.length ? `<section class="lg-group" id="lg-group-${key}" data-group="${key}" data-key="group-${key}">
-        <h2>${label} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, { profiles, full })).join('')}</div></section>` : ''
+        <h2>${esc(t(label))} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, { profiles, full })).join('')}</div></section>` : ''
     }).join('')
   }
   const waiting = linked && !history && !query && !visible.length
-  const emptyTitle = query ? 'Nenhum resultado'
-    : waiting ? 'Aguardando uma nova demanda'
-    : history ? 'Nenhuma entrega encerrada neste período' : 'Nenhuma entrega aberta'
-  const emptyHint = query ? 'Confira a busca ou os outros filtros.'
-    : history ? 'Escolha outro período ou resultado.' : 'Consulte o Histórico para ver as execuções encerradas.'
+  const emptyTitle = query ? t('Nenhum resultado')
+    : waiting ? t('Aguardando uma nova demanda')
+    : history ? t('Nenhuma entrega encerrada neste período') : t('Nenhuma entrega aberta')
+  const emptyHint = query ? t('Confira a busca ou os outros filtros.')
+    : history ? t('Escolha outro período ou resultado.') : t('Consulte o Histórico para ver as execuções encerradas.')
   return `${heading}
     ${history ? '' : chatEntry(linked && !data.items.length)}
     ${modes}
-    ${history ? chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, 'Período') +
-      chips('result', Object.entries(results), result, 'Resultado') : `<div class="lg-totals">${[
-      ['decisions', 'Decisões', 'attention'],
-      ['running', 'Em execução', 'running'],
-      ['blocked', 'Bloqueios', 'attention'],
-    ].map(([key, label, group]) => action('jump', `<strong>${totals[key]}</strong><span>${label}</span>`, '',
+    ${history ? chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, t('Período')) +
+      chips('result', Object.entries(results), result, t('Resultado')) : `<div class="lg-totals">${[
+      ['decisions', t('Decisões'), 'attention'],
+      ['running', t('Em execução'), 'running'],
+      ['blocked', t('Bloqueios'), 'attention'],
+    ].map(([key, label, group]) => action('jump', `<strong>${totals[key]}</strong><span>${esc(label)}</span>`, '',
       `data-value="${group}" data-total="${key}" data-hot="${totals[key] > 0}"${totals[key] ? '' : ' disabled'}`)).join('')}</div>
 `}
     ${search}
     <div class="lg-queue">${
       body ||
       `<div class="lg-empty">
-      <span>${icon(waiting ? 'clock' : 'check')}</span><h3>${emptyTitle}</h3>
-      <p class="hint">${emptyHint}</p></div>`
+      <span>${icon(waiting ? 'clock' : 'check')}</span><h3>${esc(emptyTitle)}</h3>
+      <p class="hint">${esc(emptyHint)}</p></div>`
     }</div>
-    ${data.next ? action('more', 'Mostrar mais', 'link') : ''}
+    ${data.next ? action('more', esc(t('Mostrar mais')), 'link') : ''}
     ${!history && data.items.length ? sessionsView(data, profiles, full) : ''}
-    <footer>${data.done} concluídas nas últimas 24 h <small>${time(Date.now())}</small></footer>`
+    <footer>${esc(tn(data.done, '{n} concluída nas últimas 24 h', '{n} concluídas nas últimas 24 h'))} <small>${time(Date.now())}</small></footer>`
 }
 
 function detailHeader(job, view) {
   const active = !['cancelled', 'done', 'cancelling'].includes(job.state)
   const intake = intakeLabels.get(job.intake?.kind)
   const gaps = job.intake?.gaps ?? []
-  return `<div class="lg-heading">${back('Entregas')}<div class="lg-actions">
-      ${job.documents?.revision ? action('documents', 'Documentos', 'link') : ''}${action('chat', 'Conversa ' + icon('chat'), 'link')}
+  return `<div class="lg-heading">${back(t('Entregas'))}<div class="lg-actions">
+      ${job.documents?.revision ? action('documents', esc(t('Documentos')), 'link') : ''}${action('chat', esc(t('Conversa')) + ' ' + icon('chat'), 'link')}
     </div></div>
     <div class="lg-title">${status(job.state)}<h1>${esc(job.request.title)}</h1>
-      ${intake ? `<p class="hint" data-intake-kind>${intake} pelo chat</p>` : ''}
+      ${intake ? `<p class="hint" data-intake-kind>${esc(t('{kind} pelo chat', { kind: t(intake) }))}</p>` : ''}
       <p class="hint">${esc(job.route)} · ${esc(job.request.repos.join(' · '))} · v${job.version}</p></div>
-    ${job.branchReady ? '<details class="lg-box"><summary>Branches da entrega</summary>' +
+    ${job.branchReady ? '<details class="lg-box"><summary>' + esc(t('Branches da entrega')) + '</summary>' +
       Object.entries(job.branchBindings).map(([repo,b])=>`<p><strong>${esc(repo)}</strong> · <code>${esc(b.branch)} → ${esc(b.base)}</code></p>`).join('')+'</details>' : ''}
     ${intake && gaps.length ? `<section class="lg-box" data-key="intake-gaps">
-      <h2>Informações solicitadas no chat</h2>
+      <h2>${esc(t('Informações solicitadas no chat'))}</h2>
       <ul class="lg-waves">${gaps.map(gap => `<li class="lg-pre">${esc(gap)}</li>`).join('')}</ul>
     </section>` : ''}
     <div class="lg-actions">
-      ${active ? action(job.state === 'paused' ? 'resume' : 'pause', job.state === 'paused' ? 'Retomar' : 'Pausar', 'lg-secondary') : ''}
-      ${active ? action('cancel', 'Cancelar', 'link danger') : ''}
-      ${!['cancelled', 'done'].includes(job.state) ? action('wake', 'Avisar o Legion', 'link') : ''}
+      ${active ? action(job.state === 'paused' ? 'resume' : 'pause', esc(job.state === 'paused' ? t('Retomar') : t('Pausar')), 'lg-secondary') : ''}
+      ${active ? action('cancel', esc(t('Cancelar')), 'link danger') : ''}
+      ${!['cancelled', 'done'].includes(job.state) ? action('wake', esc(t('Avisar o Legion')), 'link') : ''}
     </div>
-    <div class="switcher lg-filters">${Object.entries(job.publication ? {...tabs,publication:job.publication.phase === "review" ? "Code review" : "Publicação"} : tabs)
-      .map(([key, text]) => action('view', text, '', `data-value="${key}" aria-pressed="${view === key}"`))
+    <div class="switcher lg-filters">${Object.entries(job.publication ? {...tabs,publication:job.publication.phase === "review" ? mark("Code review") : mark('Publicação')} : tabs)
+      .map(([key, text]) => action('view', esc(t(text)), '', `data-value="${key}" aria-pressed="${view === key}"`))
       .join('')}</div>`
 }
 
@@ -483,10 +489,10 @@ function decisions(job) {
     .map(d => {
       const at = `data-decision="${esc(d.id)}" data-step="${esc(d.stepId)}"`
       return `<section class="lg-box lg-decision" data-key="decision-${esc(d.id)}"><strong>${esc(d.question)}</strong>
-      <small>${d.documentRevision ? 'Especificação e plano v' + esc(d.documentRevision) : 'Decisão'} · ${stamp(d.at)}</small>
+      <small>${esc(d.documentRevision ? t('Especificação e plano v{revision}', { revision: d.documentRevision }) : t('Decisão'))} · ${stamp(d.at)}</small>
       ${decisionDetails(d)}
-      <div class="lg-actions">${action('approve', d.type === 'edits' ? 'Revisar arquivos' : 'Revisar e aprovar', 'lg-accent', at)}
-      ${action('adjust', 'Pedir ajustes', 'link', at)}</div></section>`
+      <div class="lg-actions">${action('approve', esc(d.type === 'edits' ? t('Revisar arquivos') : t('Revisar e aprovar')), 'lg-accent', at)}
+      ${action('adjust', esc(t('Pedir ajustes')), 'link', at)}</div></section>`
     })
     .join('')
 }
@@ -495,15 +501,15 @@ function attemptSummary(attempts) {
   if (!attempts.length) return ''
   const rows = attempts.map((a, index) => {
     const usage = Object.entries(metrics).filter(([key]) => Number.isSafeInteger(a.metrics?.[key]))
-      .map(([key, name]) => `${name} ${a.metrics[key].toLocaleString('pt-BR')}`)
+      .map(([key, name]) => `${t(name)} ${a.metrics[key].toLocaleString(localeTag())}`)
     const info = [a.provider || 'Legion', a.model, a.end != null && a.start != null ? fmt(a.end - a.start) : null]
     return `<div data-key="attempt-${esc(a.id || index)}">
-      <div class="lg-heading"><b>Tentativa ${index + 1}</b>${status(a.state)}</div>
+      <div class="lg-heading"><b>${esc(t('Tentativa {n}', { n: index + 1 }))}</b>${status(a.state)}</div>
       <small>${esc(info.filter(Boolean).join(' · '))}</small>
       ${usage.length ? `<small>${esc(usage.join(' · '))}</small>` : ''}
     </div>`
   })
-  return `<details class="lg-attempts"><summary>${attempts.length === 1 ? '1 tentativa' : attempts.length + ' tentativas'}</summary>${rows.join('')}</details>`
+  return `<details class="lg-attempts"><summary>${esc(tn(attempts.length, '{n} tentativa', '{n} tentativas'))}</summary>${rows.join('')}</details>`
 }
 
 function stepDetail(step, job, observed, inline = false) {
@@ -511,35 +517,35 @@ function stepDetail(step, job, observed, inline = false) {
   const attempt = step.attempts.at(-1)
   const key = `data-step="${esc(step.id)}"`
   const facts = [
-    ['Depende de', step.deps.map(id => job.nodes.find(n => n.id === id)?.label).filter(Boolean).map(stepTitle)],
-    ['Entradas', step.inputs],
-    ['Resultados esperados', step.outputs],
+    [t('Depende de'), step.deps.map(id => job.nodes.find(n => n.id === id)?.label).filter(Boolean).map(stepTitle)],
+    [t('Entradas'), step.inputs],
+    [t('Resultados esperados'), step.outputs],
   ].filter(([, values]) => values?.length)
   return `<section class="lg-detail-step ${observed || inline ? '' : 'lg-box'}" data-key="step-${esc(step.id)}">
     ${inline ? '' : `<div class="lg-heading"><h3>${esc(observed ? stepTitle(step.label) : step.label)}</h3>${status(step.state)}</div>`}
-    <small class="${inline ? 'lg-mode' : 'lg-access'}">${esc(step.access === 'write' ? 'Escrita autorizável' : 'Leitura')}${step.repo ? ' · ' + esc(step.repo) : ''}</small>
+    <small class="${inline ? 'lg-mode' : 'lg-access'}">${esc(step.access === 'write' ? t('Escrita autorizável') : t('Leitura'))}${step.repo ? ' · ' + esc(step.repo) : ''}</small>
     ${facts.length ? `<dl class="lg-facts">${facts.map(([label, values]) =>
-      `<div><dt>${label}</dt><dd>${values.map(esc).join(' · ')}</dd></div>`).join('')}</dl>` : ''}
-    ${step.result ? `${inline ? '<b class="lg-result-title">Resultado da etapa</b>' : ''}<p class="lg-pre">${esc(step.result.summary)}</p>` : ''}
+      `<div><dt>${esc(label)}</dt><dd>${values.map(esc).join(' · ')}</dd></div>`).join('')}</dl>` : ''}
+    ${step.result ? `${inline ? `<b class="lg-result-title">${esc(t('Resultado da etapa'))}</b>` : ''}<p class="lg-pre">${esc(step.result.summary)}</p>` : ''}
     ${inline ? attemptSummary(step.attempts) : `
     ${attempt ? `<small>${esc([attempt.provider || 'Legion', attempt.model].filter(Boolean).join(' · '))} · ${fmt(observed ? observed.at(-1)?.duration : attempt.end ? attempt.end - attempt.start : null)}</small>` : ''}
-    ${(observed || step.attempts).map((a, i) => `<p data-key="attempt-${esc(a.id || i)}"><small>Tentativa ${i + 1} · ${esc(labels[a.status || a.state] || a.status || a.state)} · ${tokenDetail(a.metrics)}</small></p>`).join('')}`}
-    ${attempt?.attention ? '<p class="warning">O Orca aguarda sua resposta na sessão.</p>' : ''}
+    ${(observed || step.attempts).map((a, i) => `<p data-key="attempt-${esc(a.id || i)}"><small>${esc(t('Tentativa {n}', { n: i + 1 }))} · ${esc(stateLabel(a.status || a.state))} · ${esc(tokenDetail(a.metrics))}</small></p>`).join('')}`}
+    ${attempt?.attention ? `<p class="warning">${esc(t('O Orca aguarda sua resposta na sessão.'))}</p>` : ''}
     <div class="lg-actions">
-    ${attempt?.dispatchId ? action('session', 'Abrir sessão', 'link', key) : ''}
-    ${step.state === 'running' ? action('orient', 'Orientar', 'link', key) : ''}
-    ${['unknown', 'running', 'starting', 'ready'].includes(step.state) && step.profileId ? action('stop', 'Cancelar etapa', 'link danger', key) : ''}
+    ${attempt?.dispatchId ? action('session', esc(t('Abrir sessão')), 'link', key) : ''}
+    ${step.state === 'running' ? action('orient', esc(t('Orientar')), 'link', key) : ''}
+    ${['unknown', 'running', 'starting', 'ready'].includes(step.state) && step.profileId ? action('stop', esc(t('Cancelar etapa')), 'link danger', key) : ''}
     ${
       ['failed', 'blocked', 'cancelled'].includes(step.state) && !['done', 'cancelled'].includes(job.state)
-        ? action('retry', step.result?.outcome === 'rejected' ? 'Corrigir' : 'Repetir', 'lg-secondary', key) +
-          (step.type === 'task' && step.access !== 'write' ? action('reassign', 'Reatribuir', 'link', key) : '')
+        ? action('retry', esc(step.result?.outcome === 'rejected' ? t('Corrigir') : t('Repetir')), 'lg-secondary', key) +
+          (step.type === 'task' && step.access !== 'write' ? action('reassign', esc(t('Reatribuir')), 'link', key) : '')
         : ''
     }
     ${
       step.state === 'blocked' && step.result?.outcome === 'rejected' && blindTypes.has(step.type) &&
       job.revision && step.result.revision === job.revision && !['done', 'cancelled'].includes(job.state)
-        ? (step.contest?.revision === job.revision ? '' : action('contest', 'Contestar', 'link', key)) +
-          action('waive', 'Dispensar achado', 'link danger', key)
+        ? (step.contest?.revision === job.revision ? '' : action('contest', esc(t('Contestar')), 'link', key)) +
+          action('waive', esc(t('Dispensar achado')), 'link danger', key)
         : ''
     }
     </div></section>`
@@ -548,19 +554,19 @@ function stepDetail(step, job, observed, inline = false) {
 function summaryView(job, selected) {
   return (
     decisions(job) +
-    `<details class="lg-info lg-scope"><summary>Escopo e aceite</summary>${Object.entries({
-      Objetivo: job.request.description,
-      Origem: job.request.source,
-      Base: job.request.base,
-      Aceite: job.request.criteria,
-      Restrições: job.request.constraints,
-      Referências: job.request.evidence,
-    })
+    `<details class="lg-info lg-scope"><summary>${esc(t('Escopo e aceite'))}</summary>${[
+      [t('Objetivo'), job.request.description],
+      [t('Origem'), job.request.source],
+      [t('Base'), job.request.base],
+      [t('Aceite'), job.request.criteria],
+      [t('Restrições'), job.request.constraints],
+      [t('Referências'), job.request.evidence],
+    ]
       .filter(([, v]) => v)
-      .map(([k, v]) => `<p class="lg-pre"><b>${k}</b>${esc(v)}</p>`)
+      .map(([k, v]) => `<p class="lg-pre"><b>${esc(k)}</b>${esc(v)}</p>`)
       .join('')}
-    <p class="hint">Configuração v${job.domainRevision} · Rota v${job.routeVersion}</p>
-    <p class="hint">Se o aviso automático não estiver disponível, envie o comando abaixo ao Legion no chat individual.</p>
+    <p class="hint">${esc(t('Configuração v{domain} · Rota v{route}', { domain: job.domainRevision, route: job.routeVersion }))}</p>
+    <p class="hint">${esc(t('Se o aviso automático não estiver disponível, envie o comando abaixo ao Legion no chat individual.'))}</p>
     <code>${esc(job.command)}</code></details>
     <div class="lg-steps">${job.nodes
       .filter(n => !['start', 'finish'].includes(n.type))
@@ -619,7 +625,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     saved = saved
       .then(() => orca.storage.set(memoryKey, value))
       .catch(() => {
-        if (!disposed) feedback('Não foi possível salvar a visualização.')
+        if (!disposed) feedback(t('Não foi possível salvar a visualização.'))
       })
   }
   const refreshScope = () => ({ domainId, jobId: job.id, version: job.version })
@@ -628,16 +634,16 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     noticeFeedback(status, prefix)
   }
   function noticeFeedback(status, prefix) {
-    feedback(prefix + (noticeStatus.get(status) || 'Confira a conversa. A resposta ao aviso ainda não foi comprovada.'),
+    feedback(prefix + (noticeStatus.has(status) ? t(noticeStatus.get(status)) : t('Confira a conversa. A resposta ao aviso ainda não foi comprovada.')),
       warningNotice.has(status))
   }
   let ticker, publication, pubElement
   function gateView() {
     if (!job || job.state !== 'decision') return ''
     if (job.gate === 'branches') return '<section class="lg-box" data-branches data-owned data-key="branches-'+job.version+'">'+
-      action('branches','Escolher branches e worktrees','lg-accent')+'</section>'
+      action('branches',esc(t('Escolher branches e worktrees')),'lg-accent')+'</section>'
     if (job.gate === 'publication' && !job.publication)
-      return '<section class="lg-box">'+action('inspect','Revisar diff final','lg-accent')+'</section>'
+      return '<section class="lg-box">'+action('inspect',esc(t('Revisar diff final')),'lg-accent')+'</section>'
     return ''
   }
 
@@ -649,14 +655,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const scope = refreshScope()
     try {
       const result = await request('publication',{...scope,action,payload,confirmed:true})
-      if (result?.status) noticeFeedback(result.status,action === 'pr' ? 'PRs criados. ' : '')
+      if (result?.status) noticeFeedback(result.status,action === 'pr' ? t('PRs criados.') + ' ' : '')
     } finally {
       if (!disposed && job?.id === scope.jobId && action !== 'diff') await load(scope.jobId)
     }
     return job
   }
   async function command(action,payload) {
-    if (busy || disposed) throw new Error('Aguarde a operação atual.')
+    if (busy || disposed) throw new Error(t('Aguarde a operação atual.'))
     busy = true
     try { return await publish(action,payload) }
     catch (e) { throw new Error(errorMessage(e)) }
@@ -841,8 +847,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       if (html != null) patchView(box, html)
       return true
     }
-    if (!demand.title?.trim()) return settle(previewHint('Descreva o pedido para ver a rota e quem vai trabalhar nele.'))
-    if (!demand.repos.length) return settle(previewHint('Escolha ao menos um projeto.'))
+    if (!demand.title?.trim()) return settle(previewHint(t('Descreva o pedido para ver a rota e quem vai trabalhar nele.')))
+    if (!demand.repos.length) return settle(previewHint(t('Escolha ao menos um projeto.')))
     box.setAttribute('aria-busy', 'true')
     try {
       const result = await request('plan', { domainId, demand, revision: d.revision })
@@ -866,7 +872,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       if (job?.id === intent.jobId) {
         const button = [...host.querySelectorAll('[data-decision]')].find(el => el.dataset.decision === intent.decisionId)
         if (button) button.focus()
-        else feedback('Esta decisão já não está aberta.', true)
+        else feedback(t('Esta decisão já não está aberta.'), true)
       }
       return
     }
@@ -881,7 +887,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     section.querySelector('.lg-delivery')?.focus({ preventScroll: true })
   }
   async function init() {
-    content.innerHTML = '<p class="hint" role="status">Lendo entregas…</p>'
+    content.innerHTML = `<p class="hint" role="status">${esc(t('Lendo entregas…'))}</p>`
     fresh = Boolean(d.botId) && !(await Promise.resolve(orca.storage.get(usedKey)).catch(() => true))
     if (disposed) return
     if (initialView) return navigate(initialView)
@@ -947,18 +953,17 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       requestId: crypto.randomUUID(),
     }
     const extra = {
-      pause: 'Os especialistas ativos podem terminar. Nenhum novo despacho será liberado.',
-      resume: 'O Legion confere dependências e a revisão antes de continuar.',
-      stop: 'O encerramento exige confirmação do Orca. A worktree será preservada.',
-      cancel: 'O Legion vai solicitar a parada das sessões ativas e bloquear novos despachos.',
+      pause: t('Os especialistas ativos podem terminar. Nenhum novo despacho será liberado.'),
+      resume: t('O Legion confere dependências e a revisão antes de continuar.'),
+      stop: t('O encerramento exige confirmação do Orca. A worktree será preservada.'),
+      cancel: t('O Legion vai solicitar a parada das sessões ativas e bloquear novos despachos.'),
       approve:
-        'Esta decisão vale somente para o escopo exibido. Publicação e operações externas exigem autorizações próprias.',
-      wake: 'Enviar ao chat individual um aviso com o identificador desta entrega e a versão atual. O aviso não aprova nenhuma ação.',
-      retry: 'Uma nova tentativa só será liberada se a anterior estiver encerrada. Em um parecer reprovado, a correção volta ao responsável com os achados da rodada.',
-      contest:
-        'O mesmo especialista reavalia o achado na mesma revisão, com o seu argumento. Vale uma contestação por parecer e revisão.',
-      waive:
-        'Você aceita o risco deste achado. A justificativa fica registrada nas evidências e libera a verificação final sem retrabalho.',
+        t('Esta decisão vale somente para o escopo exibido. Publicação e operações externas exigem autorizações próprias.'),
+      wake: t('Enviar ao chat individual um aviso com o identificador desta entrega e a versão atual. O aviso não aprova nenhuma ação.'),
+      retry: t('Uma nova tentativa só será liberada se a anterior estiver encerrada.') + ' ' +
+        t('Em um parecer reprovado, a correção volta ao responsável com os achados da rodada.'),
+      contest: t('O mesmo especialista reavalia o achado na mesma revisão, com o seu argumento. Vale uma contestação por parecer e revisão.'),
+      waive: t('Você aceita o risco deste achado. A justificativa fica registrada nas evidências e libera a verificação final sem retrabalho.'),
     }
     const reviews = type === 'approve' && step?.type === 'approval'
       ? await request('approvalReviews',pending) : null
@@ -972,17 +977,17 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       return showEditReview(dialog, job, step, edits)
     }
     dialog.innerHTML = `<form class="lg-form" id="lg-confirm">
-      <h2>${controlNames[type]}</h2>
+      <h2>${esc(t(controlNames[type]))}</h2>
       <p>${esc(d.name)} · ${esc(job.request.title)} · v${job.version}</p>
       ${step ? `<b>${esc(step.label)}</b>` : ''}
       ${
         decision
-          ? `<p class="hint">${esc(job.route)} · ${esc(job.request.repos.join(', '))} · ${decision.documentRevision ? 'Documentos v' + esc(decision.documentRevision) : 'Proposta'}</p>
+          ? `<p class="hint">${esc(job.route)} · ${esc(job.request.repos.join(', '))} · ${esc(decision.documentRevision ? t('Documentos v{revision}', { revision: decision.documentRevision }) : t('Proposta'))}</p>
         ${decisionDetails(decision)}`
           : ''
       }
       ${reviewConfirmation(reviews)}
-      ${extra[type] ? `<p class="hint">${extra[type]}</p>` : ''}
+      ${extra[type] ? `<p class="hint">${esc(extra[type])}</p>` : ''}
       ${type === 'reassign' ? selectExpert(d, step) : ''}
       ${
         type === 'retry' &&
@@ -990,8 +995,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         d.settings.modelFallback === 'ask' &&
         d.revision === job.domainRevision &&
         d.profiles.find(p => p.id === step.profileId)?.alternativas?.length
-          ? '<label>Modelo desta tentativa<select name="alternative">' +
-            option('', 'Manter o modelo') +
+          ? '<label>' + esc(t('Modelo desta tentativa')) + '<select name="alternative">' +
+            option('', t('Manter o modelo')) +
             d.profiles
               .find(p => p.id === step.profileId)
               .alternativas.map((alt, i) => option(i, alt.agente + ' · ' + alt.modelo + ' · ' + alt.esforco))
@@ -999,13 +1004,13 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
             '</select></label>'
           : ''
       }
-      ${['adjust', 'orient', 'retry', 'reassign', 'contest', 'waive'].includes(type) ? `<label>${type === 'contest' ? 'Argumento' : type === 'waive' ? 'Justificativa' : 'Orientação'}<textarea maxlength="2000" name="note" rows="4" ${['adjust', 'orient', 'contest', 'waive'].includes(type) ? 'required' : ''}></textarea></label>` : ''}
-      <div class="lg-actions">${action('dismiss', 'Voltar', 'lg-secondary')}
-      <button class="lg-accent" type="submit">${type === 'wake' ? 'Enviar aviso' : 'Confirmar'}</button></div></form>`
+      ${['adjust', 'orient', 'retry', 'reassign', 'contest', 'waive'].includes(type) ? `<label>${esc(type === 'contest' ? t('Argumento') : type === 'waive' ? t('Justificativa') : t('Orientação'))}<textarea maxlength="2000" name="note" rows="4" ${['adjust', 'orient', 'contest', 'waive'].includes(type) ? 'required' : ''}></textarea></label>` : ''}
+      <div class="lg-actions">${action('dismiss', esc(t('Voltar')), 'lg-secondary')}
+      <button class="lg-accent" type="submit">${esc(type === 'wake' ? t('Enviar aviso') : t('Confirmar'))}</button></div></form>`
     dialog.showModal()
   }
   function selectExpert(d, step) {
-    return `<label>Novo responsável<select required name="profileId"><option value="">Escolha o perfil</option>
+    return `<label>${esc(t('Novo responsável'))}<select required name="profileId"><option value="">${esc(t('Escolha o perfil'))}</option>
       ${d.profiles
         .filter(p => p.enabled && ![step.profileId, 'orchestrator', 'developer'].includes(p.id))
         .map(p => option(p.id, p.nome))
@@ -1052,9 +1057,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
           const result = await request('action', action)
           const refreshed = await load(action.jobId)?.then(() => true, () => false)
           if (disposed) return
-          const prefix = refreshed ? 'Ação registrada. ' : 'Ação registrada. Atualize a tela para conferir o resultado. '
+          const prefix = (refreshed ? t('Ação registrada.') : t('Ação registrada. Atualize a tela para conferir o resultado.')) + ' '
           if (result.notice) noticeFeedback(result.notice, prefix)
-          else feedback(prefix + 'Consulte a atividade para acompanhar o resultado.', !refreshed)
+          else feedback(prefix + t('Consulte a atividade para acompanhar o resultado.'), !refreshed)
           return
         }
         await load(action.jobId)
@@ -1083,21 +1088,21 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         view = 'monitor'
         await load()
       } else if (act === 'create') showCreate()
-      else if (act === 'example') showCreate(examples[value] ?? {})
+      else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {
         const result = await request('start', { domainId, revision: d.revision, demand: proposal, requestId })
         view = 'monitor'
         await load(result.id)
         if (act === 'start') {
           try {
-            await notifyLead({ domainId, jobId: result.id, version: result.version, confirmed: true }, 'Solicitação salva. ')
+            await notifyLead({ domainId, jobId: result.id, version: result.version, confirmed: true }, t('Solicitação salva.') + ' ')
           } catch {
             feedback(
-              'A entrega está salva. Não foi possível confirmar o aviso. Confira a conversa antes de tentar novamente.',
+              t('A entrega está salva. Não foi possível confirmar o aviso. Confira a conversa antes de tentar novamente.'),
               true
             )
           }
-        } else feedback('Solicitação na fila. Use “Avisar o Legion” para chamar o orquestrador.')
+        } else feedback(t('Solicitação na fila. Use “Avisar o Legion” para chamar o orquestrador.'))
       } else if (act === 'filter') {
         filter = value
         query = ''

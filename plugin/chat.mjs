@@ -3,20 +3,23 @@ import { pathToFileURL } from 'node:url'
 import { once } from 'node:events'
 import { containsCredential } from './profiles.mjs'
 import { nodeTypes } from './routes.mjs'
+import { mark, t, tn } from './i18n.mjs'
+import { localizeHtml, syncLocale } from './i18n-html.mjs'
 
 const uri = 'ui://legion/execution.html'
 const mimeType = 'text/html;profile=mcp-app'
 const resourceMeta = { ui: { csp: {}, availableDisplayModes: ['inline', 'fullscreen'] } }
-const resource = { name: 'Execução Legion', uri, mimeType, _meta: resourceMeta }
+const resource = { name: mark('Execução Legion'), uri, mimeType, _meta: resourceMeta }
 const jobStates = ['queued', 'running', 'paused', 'decision', 'blocked', 'unknown', 'cancelling', 'cancelled', 'done']
 const stepStates = ['pending', 'ready', 'decision', 'starting', 'running', 'unknown', 'stopping', 'done', 'failed', 'blocked', 'cancelled']
 const decisionStates = ['open', 'approved', 'changes', 'obsolete', 'cancelled']
 const diagnosticsStates = ['failed', 'blocked', 'unknown', 'cancelled']
+// Rótulos dos estados: traduzidos na hora de exibir (t(states[x])).
 const states = {
-  queued: 'Na fila', running: 'Em execução', paused: 'Pausada', decision: 'Aguardando decisão',
-  blocked: 'Bloqueada', unknown: 'Estado a confirmar', cancelling: 'Cancelando', cancelled: 'Cancelada', done: 'Concluída',
-  pending: 'Aguardando dependências', ready: 'Pronta', starting: 'Iniciando', stopping: 'Interrompendo',
-  failed: 'Falhou', open: 'Pendente', approved: 'Aprovada', changes: 'Ajustes solicitados', obsolete: 'Obsoleta',
+  queued: mark('Na fila'), running: mark('Em execução'), paused: mark('Pausada'), decision: mark('Aguardando decisão'),
+  blocked: mark('Bloqueada'), unknown: mark('Estado a confirmar'), cancelling: mark('Cancelando'), cancelled: mark('Cancelada'), done: mark('Concluída'),
+  pending: mark('Aguardando dependências'), ready: mark('Pronta'), starting: mark('Iniciando'), stopping: mark('Interrompendo'),
+  failed: mark('Falhou'), open: mark('Pendente'), approved: mark('Aprovada'), changes: mark('Ajustes solicitados'), obsolete: mark('Obsoleta'),
 }
 const metricKeys = ['inputTokens', 'outputTokens', 'cacheTokens', 'toolCalls']
 const maxLineBytes = 256 * 1024
@@ -134,7 +137,7 @@ export function chatSnapshot(job, domain) {
   const profiles = new Map((domain.profiles ?? []).map(profile => [profile.id, profile.nome]))
   const steps = job.nodes.map(entry => ({
     id: entry.id,
-    label: projectText(entry.label, 180, nodeTypes[entry.type] ?? 'Etapa'),
+    label: projectText(entry.label, 180, nodeTypes[entry.type] ? t(nodeTypes[entry.type]) : t('Etapa')),
     type: entry.type,
     state: entry.state,
     profile: projectText(profiles.get(entry.profileId), 80),
@@ -146,27 +149,27 @@ export function chatSnapshot(job, domain) {
   const reference = value => value && typeof value === 'string' && /^[0-9a-f]{1,128}$/.test(value) ? value : ''
   return validate({
     schema: 1,
-    domain: projectText(domain.name, 128, 'Domínio Legion'),
+    domain: projectText(domain.name, 128, t('Domínio Legion')),
     execution: {
       id: job.id,
       version: job.version,
-      title: projectText(job.request?.title, 160, 'Execução Legion'),
+      title: projectText(job.request?.title, 160, t('Execução Legion')),
       state: job.state,
-      route: projectText(job.route, 160, 'Rota Legion'),
+      route: projectText(job.route, 160, t('Rota Legion')),
       routeVersion: job.routeVersion,
       revision: reference(job.revision),
       updatedAt: job.events?.at(-1)?.at ?? job.createdAt,
     },
     steps,
     decisions: [...open, ...resolved].map(entry => ({
-      id: entry.id, stepId: entry.stepId, question: projectText(entry.question, 250, 'Decisão da execução'),
+      id: entry.id, stepId: entry.stepId, question: projectText(entry.question, 250, t('Decisão da execução')),
       state: entry.state,
     })),
     evidence: recent(job.artifacts, 40).map(entry => ({
-      stepId: entry.stepId, label: projectText(entry.label, 120, 'Evidência registrada'), revision: reference(entry.revision),
+      stepId: entry.stepId, label: projectText(entry.label, 120, t('Evidência registrada')), revision: reference(entry.revision),
     })),
     diagnostics: steps.filter(entry => diagnosticsStates.includes(entry.state)).slice(0, 30).map(entry => ({
-      stepId: entry.id, state: entry.state, label: projectText(entry.summary, 250, states[entry.state]),
+      stepId: entry.id, state: entry.state, label: projectText(entry.summary, 250, t(states[entry.state])),
     })),
     usage: collectUsage(job.nodes),
   })
@@ -175,12 +178,12 @@ export function chatSnapshot(job, domain) {
 export function implementationQuestion(binding) {
   return {
     binding,
-    title: 'Implementação',
-    question: 'Como você quer seguir com esta versão?',
+    title: t('Implementação'),
+    question: t('Como você quer seguir com esta versão?'),
     options: [
-      { id: 'implement', label: 'Sim, implementar', description: 'Abrir a confirmação no painel Legion.' },
-      { id: 'changes', label: 'Pedir ajustes', description: 'Indicar o que precisa mudar na especificação ou no plano.' },
-      { id: 'defer', label: 'Agora não', description: 'Deixar a decisão pendente.' },
+      { id: 'implement', label: t('Sim, implementar'), description: t('Abrir a confirmação no painel Legion.') },
+      { id: 'changes', label: t('Pedir ajustes'), description: t('Indicar o que precisa mudar na especificação ou no plano.') },
+      { id: 'defer', label: t('Agora não'), description: t('Deixar a decisão pendente.') },
     ],
   }
 }
@@ -188,28 +191,39 @@ export function implementationQuestion(binding) {
 export function render(input) {
   const data = validate(input)
   const { execution, steps, decisions, evidence, diagnostics, usage } = data
+  const open = decisions.filter(decision => decision.state === 'open')
   const lines = [
-    'Legion · ' + execution.title + ' · ' + states[execution.state],
-    data.domain + ' · ' + execution.route + ' v' + execution.routeVersion + ' · execução ' + execution.id + ' / v' + execution.version,
-    steps.length + ' etapas · ' + decisions.filter(decision => decision.state === 'open').length + ' decisões pendentes · ' +
-      evidence.length + ' evidências · ' + diagnostics.length + ' registros de diagnóstico',
-    ...steps.slice(0, 12).map(step => step.label + ' · ' + states[step.state]),
-    ...decisions.filter(decision => decision.state === 'open').slice(0, 5).map(decision => 'Decisão: ' + decision.question),
-    usage.attempts + ' tentativas · métricas observadas em ' + usage.observedAttempts,
+    t('Legion · {title} · {state}', { title: execution.title, state: t(states[execution.state]) }),
+    t('{domain} · {route} v{routeVersion} · execução {id} / v{version}', {
+      domain: data.domain, route: execution.route, routeVersion: execution.routeVersion, id: execution.id, version: execution.version,
+    }),
+    [
+      tn(steps.length, '{n} etapa', '{n} etapas'),
+      tn(open.length, '{n} decisão pendente', '{n} decisões pendentes'),
+      tn(evidence.length, '{n} evidência', '{n} evidências'),
+      tn(diagnostics.length, '{n} registro de diagnóstico', '{n} registros de diagnóstico'),
+    ].join(' · '),
+    ...steps.slice(0, 12).map(step => step.label + ' · ' + t(states[step.state])),
+    ...open.slice(0, 5).map(decision => t('Decisão: {question}', { question: decision.question })),
+    tn(usage.attempts, '{n} tentativa · métricas observadas em {observed}', '{n} tentativas · métricas observadas em {observed}',
+      { observed: usage.observedAttempts }),
   ]
-  if (execution.revision) lines.push('Revisão: ' + execution.revision)
+  if (execution.revision) lines.push(t('Revisão: {revision}', { revision: execution.revision }))
   if (usage.observedAttempts) {
-    const labels = { inputTokens: 'entrada', outputTokens: 'saída', cacheTokens: 'cache', toolCalls: 'chamadas' }
-    for (const key of metricKeys) if (usage[key] !== null) lines.push(labels[key] + ': ' + usage[key])
+    const labels = {
+      inputTokens: value => t('entrada: {value}', { value }), outputTokens: value => t('saída: {value}', { value }),
+      cacheTokens: value => t('cache: {value}', { value }), toolCalls: value => t('chamadas: {value}', { value }),
+    }
+    for (const key of metricKeys) if (usage[key] !== null) lines.push(labels[key](usage[key]))
   }
   return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: data }
 }
 
-const unavailable = { isError: true, content: [{ type: 'text', text: 'Dados indisponíveis. Consulte a execução no chat atual ou no painel Legion.' }] }
+const unavailable = () => ({ isError: true, content: [{ type: 'text', text: t('Dados indisponíveis. Consulte a execução no chat atual ou no painel Legion.') }] })
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const replyError = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } })
 const documentUri = 'ui://legion/documents.html'
-const documentResource = {name:'Documentos Legion', uri:documentUri, mimeType,
+const documentResource = {name:mark('Documentos Legion'), uri:documentUri, mimeType,
   _meta:{ui:{csp:{},prefersBorder:false}}}
 const properties = {domainId:text(100,1),jobId:text(100,1),revision:{type:'integer',minimum:1}}
 function documentTool(open) {
@@ -224,6 +238,9 @@ function documentTool(open) {
 }
 const documentTools = [documentTool(false),documentTool(true)]
 let html
+let documentHtml
+// Nome do recurso no idioma ativo (aparece para a pessoa no chat).
+const named = entry => ({ ...entry, name: t(entry.name) })
 
 export async function respond(request, botId) {
   const { id, method, params } = request ?? {}
@@ -232,6 +249,8 @@ export async function respond(request, botId) {
     return replyError(null, -32600, 'Invalid Request')
   }
   if (id === undefined) return undefined
+  // Os cartões e textos do chat seguem o idioma que o painel guardou.
+  await syncLocale()
   const reply = result => ({ jsonrpc: '2.0', id, result })
   switch (method) {
     case 'initialize':
@@ -242,30 +261,30 @@ export async function respond(request, botId) {
       })
     case 'ping': return reply({})
     case 'tools/list': return reply({ tools: botId ? [tool,...documentTools] : [tool] })
-    case 'resources/list': return reply({ resources: botId ? [resource,documentResource] : [resource] })
+    case 'resources/list': return reply({ resources: botId ? [named(resource),named(documentResource)] : [named(resource)] })
     case 'resources/templates/list': return reply({ resourceTemplates: [] })
     case 'resources/read':
       if (botId && params?.uri === documentUri) {
-        const text = await readFile(new URL('./document-card.html',import.meta.url),'utf8')
-        return reply({contents:[{...documentResource,text}]})
+        documentHtml ??= await readFile(new URL('./document-card.html',import.meta.url),'utf8')
+        return reply({contents:[{...named(documentResource),text:localizeHtml(documentHtml)}]})
       }
       if (params?.uri !== uri) return replyError(id, -32002, 'Unknown resource')
       html ??= await readFile(new URL('./chat.html', import.meta.url), 'utf8')
-      return reply({ contents: [{ uri, mimeType, text: html, _meta: resourceMeta }] })
+      return reply({ contents: [{ uri, mimeType, text: localizeHtml(html), _meta: resourceMeta }] })
     case 'tools/call':
       if (botId && documentTools.some(t => t.name === params?.name)) {
         try {
           const {documentCard} = await import('./document-navigation.mjs')
           const open = params.name === documentTools[1].name
           const data = await documentCard(botId,params.arguments,open)
-          const text = open ? 'Painel Legion' : data.title + ' · Versão ' + data.revision +
-            ' · Fluxo → entrega → Documentos → versão ' + data.revision
+          const text = open ? t('Painel Legion') : t('{title} · Versão {revision} · Fluxo → entrega → Documentos → versão {revision}',
+            { title: data.title, revision: data.revision })
           return reply({content:[{type:'text',text}],structuredContent:data})
-        } catch { return reply(unavailable) }
+        } catch { return reply(unavailable()) }
       }
       if (params?.name !== tool.name) return replyError(id, -32602, 'Unknown tool')
       try { return reply(render(params.arguments)) }
-      catch { return reply(unavailable) }
+      catch { return reply(unavailable()) }
     default: return replyError(id, -32601, 'Method not found')
   }
 }

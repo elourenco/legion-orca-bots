@@ -3,6 +3,8 @@ import { agentLabel, botChoices, ignoredReason, problem, recommendBot } from './
 import { mountSuggestedTeam } from './team-suggestion.mjs'
 import { creationRequest } from './review.mjs'
 import { esc, icon, initials, request as send } from './ui.mjs'
+import { list, t, tn } from './i18n.mjs'
+import { takeoverNotice } from './domain-editor.mjs'
 
 // O progresso do setup sobrevive ao painel ser recriado (por exemplo, ao sair
 // para criar o bot no Orca). Fica no armazenamento do plugin e expira.
@@ -13,9 +15,7 @@ const stepNames = [['projects', 'Projetos'], ['bot', 'Orquestrador'], ['summary'
 const phases = ['team', 'bind', 'activate', 'check']
 const projectPoll = 4000
 const botPoll = 5000
-const count = (n, singular, plural = singular + 's') => n + ' ' + (n === 1 ? singular : plural)
-const projectCount = n => count(n, 'projeto')
-const list = items => items.length > 1 ? items.slice(0, -1).join(', ') + ' e ' + items.at(-1) : items[0] ?? ''
+const projectCount = n => tn(n, '{n} projeto', '{n} projetos')
 const check = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>'
 const warn = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7v6m0 3v.3"/></svg>'
 
@@ -78,16 +78,16 @@ export function firstStep({ plan, team, bots }) {
 
 export function teamLabel(team, roles = 8) {
   const specialists = Math.max(0, roles - 1)
-  if (team.kind === 'resume' || team.kind === 'reuse') return 'Existente · ' + team.team.name
-  if (team.kind === 'update') return 'Atualizar a composição de ' + team.team.name
-  if (team.kind === 'choose') return 'Escolha a equipe'
-  return team.name + ' · padrão com orquestrador e ' + count(specialists, 'especialista')
+  if (team.kind === 'resume' || team.kind === 'reuse') return t('Existente · {name}', { name: team.team.name })
+  if (team.kind === 'update') return t('Atualizar a composição de {name}', { name: team.team.name })
+  if (team.kind === 'choose') return t('Escolha a equipe')
+  return tn(specialists, '{team} · padrão com orquestrador e {n} especialista', '{team} · padrão com orquestrador e {n} especialistas', { team: team.name })
 }
 
 export function firstRequest(projects) {
   const names = projects.slice(0, 2).map(name => name)
-  const where = names.length > 1 ? names.join(' e ') : names[0] || 'no projeto principal'
-  return '“Planeje [sua funcionalidade] em ' + where + '. Inclua testes e aguarde minha aprovação.”'
+  const where = names.length > 1 ? list(names) : names[0] || t('no projeto principal')
+  return t('“Planeje [sua funcionalidade] em {where}. Inclua testes e aguarde minha aprovação.”', { where })
 }
 
 // ---------------------------------------------------------------------------
@@ -106,7 +106,7 @@ export function mountSetup(host, {
   const document = host.ownerDocument
   const root = document.createElement('section')
   root.className = 'sv-setup'
-  root.setAttribute('aria-label', 'Configuração do Legion')
+  root.setAttribute('aria-label', t('Configuração do Legion'))
   host.replaceChildren(root)
   const scope = new AbortController()
   let disposed = false
@@ -286,11 +286,11 @@ export function mountSetup(host, {
     applyProjects(next)
     applyBots()
     if (plan.kind === 'none' || plan.kind === 'unavailable') {
-      if (manual) status(plan.kind === 'none' ? 'Nenhum projeto ainda. Esta tela confere de novo sozinha.' : messages.unavailable)
+      if (manual) status(plan.kind === 'none' ? t('Nenhum projeto ainda. Esta tela confere de novo sozinha.') : t(messages.unavailable))
       if (manual || before) render()
       return
     }
-    status(projectCount(inventory.projects.length) + ' no Orca.')
+    status(tn(inventory.projects.length, '{n} projeto no Orca.', '{n} projetos no Orca.'))
     const entry = firstStep({ plan, team, bots })
     auto = entry === 'summary'
     go(entry === 'projects' ? 'projects' : entry)
@@ -316,7 +316,7 @@ export function mountSetup(host, {
     draft = null
     run = null
     applyBots()
-    message = 'Projetos atualizados. Confira e continue.'
+    message = t('Projetos atualizados. Confira e continue.')
     go('summary')
   }
 
@@ -330,12 +330,13 @@ export function mountSetup(host, {
     const before = bots.available.length
     applyBots(next)
     if (!bots.available.length) {
-      if (manual) status('Nenhum bot livre ainda. Esta tela confere de novo sozinha.')
+      if (manual) status(t('Nenhum bot livre ainda. Esta tela confere de novo sozinha.'))
       render()
       return
     }
     if (before) return render()
-    status(bots.available.length === 1 ? 'Encontramos o bot ' + bots.available[0].name + '.' : 'Encontramos ' + count(bots.available.length, 'bot livre', 'bots livres') + '.')
+    status(bots.available.length === 1 ? t('Encontramos o bot {name}.', { name: bots.available[0].name })
+      : tn(bots.available.length, 'Encontramos {n} bot livre.', 'Encontramos {n} bots livres.'))
     go(bots.available.length === 1 ? 'summary' : 'bot')
   }
 
@@ -351,68 +352,68 @@ export function mountSetup(host, {
     const index = { projects: 0, bot: 1, summary: 2 }[step] ?? 2
     const stopped = step === 'running' && (run?.error || run?.review)
     const nav = stopped || ['projects', 'bot', 'summary'].includes(step)
-      ? `<button type="button" class="sv-back" data-sv="back">${icon('arrow')}Voltar</button>` : ''
-    return `${nav}<ol class="sv-steps" aria-label="Etapas da configuração">${stepNames.map(([key, label], i) => {
+      ? `<button type="button" class="sv-back" data-sv="back">${icon('arrow')}${t('Voltar')}</button>` : ''
+    return `${nav}<ol class="sv-steps" aria-label="${esc(t('Etapas da configuração'))}">${stepNames.map(([key, label], i) => {
       const state = i < index ? 'done' : i === index ? 'current' : 'todo'
       return `<li data-state="${state}"${state === 'current' ? ' aria-current="step"' : ''}><span aria-hidden="true"></span>
-        ${state === 'done' ? '<i class="sv-visually-hidden">Concluída: </i>✓ ' : ''}${label}</li>`
+        ${state === 'done' ? `<i class="sv-visually-hidden">${t('Concluída:')} </i>✓ ` : ''}${t(label)}</li>`
     }).join('')}</ol>`
   }
   const lead = text => `<p class="sv-lead">${text}</p>`
   const statusLine = () => `<p class="sv-status" role="status" data-sv-status>${esc(message)}</p>`
   const warnings = () => [
-    messages[inventory?.status] && inventory.status !== 'empty' ? `<p class="sv-warning" role="status">${messages[inventory.status]}</p>` : '',
-    inventory?.unavailableFolders?.length ? `<p class="sv-warning" role="status">Pastas sem Git ficam de fora: ${esc(inventory.unavailableFolders.join(', '))}</p>` : '',
+    messages[inventory?.status] && inventory.status !== 'empty' ? `<p class="sv-warning" role="status">${t(messages[inventory.status])}</p>` : '',
+    inventory?.unavailableFolders?.length ? `<p class="sv-warning" role="status">${esc(t('Pastas sem Git ficam de fora: {folders}', { folders: inventory.unavailableFolders.join(', ') }))}</p>` : '',
   ].join('')
   const ignoredList = rows => `<ul class="sv-ignored">${rows.map(row =>
     `<li><b>${esc(row.name)}</b><span>${esc(ignoredReason(row))}</span></li>`).join('')}</ul>`
   const botMeta = bot => [agentLabel(bot.agent), bot.model].filter(Boolean).join(' · ')
 
   function optionLabel(key, option) {
-    if (!option.id) return `<b>${esc(option.name)}</b><small>Projeto avulso</small>`
+    if (!option.id) return `<b>${esc(option.name)}</b><small>${t('Projeto avulso')}</small>`
     const focus = model.suggested && option.projects.some(p => p.id === model.suggested.id)
     const names = option.projects.slice(0, 3).map(p => p.name).join(', ') + (option.projects.length > 3 ? '…' : '')
     return `<b>${esc(option.name)} · ${projectCount(option.projects.length)}</b>
-      <small>${focus ? 'Inclui o projeto em foco, ' + esc(model.suggested.name) : esc(names)}</small>`
+      <small>${focus ? esc(t('Inclui o projeto em foco, {name}', { name: model.suggested.name })) : esc(names)}</small>`
   }
 
   function selectedDetail() {
     if (!choice) return ''
     if (choice.projects.length === 1) return `<div class="sv-detail">
-      <ul class="sv-chips" aria-label="Projeto selecionado"><li data-primary>${esc(choice.projects[0].name)}</li></ul></div>`
+      <ul class="sv-chips" aria-label="${esc(t('Projeto selecionado'))}"><li data-primary>${esc(choice.projects[0].name)}</li></ul></div>`
     // Vários projetos: o principal já vem marcado (em foco, salvo ou o primeiro); um clique no chip troca.
     return `<div class="sv-detail"><fieldset class="sv-pick-primary" aria-describedby="sv-primary-hint">
-      <legend>Projeto principal</legend>
+      <legend>${t('Projeto principal')}</legend>
       <div class="sv-chips">${choice.projects.map(p => {
         const on = p.id === choice.primaryId
         return `<label class="sv-chip"><input type="radio" name="sv-primary" value="${esc(p.id)}"${on ? ' checked' : ''}>
           ${on ? icon('check') : ''}<span>${esc(p.name)}</span></label>`
       }).join('')}</div>
-      <p class="sv-chip-hint" id="sv-primary-hint">É onde o orquestrador trabalha e onde o resultado final é integrado. Clique em outro para trocar.</p>
+      <p class="sv-chip-hint" id="sv-primary-hint">${t('É onde o orquestrador trabalha e onde o resultado final é integrado. Clique em outro para trocar.')}</p>
     </fieldset></div>`
   }
 
   // --- telas ---------------------------------------------------------------
 
   function viewLoading() {
-    return `<h1 tabindex="-1">Configurar o Legion</h1>
-      <p class="sv-watch" role="status"><span class="sv-pulse" aria-hidden="true"></span>Verificando projetos, equipes e bots…</p>`
+    return `<h1 tabindex="-1">${t('Configurar o Legion')}</h1>
+      <p class="sv-watch" role="status"><span class="sv-pulse" aria-hidden="true"></span>${t('Verificando projetos, equipes e bots…')}</p>`
   }
 
   function viewNoProjects() {
     const failed = plan.kind === 'unavailable'
-    return `${stepper()}<h1 tabindex="-1">${failed ? 'Não foi possível ler os projetos' : 'Nenhum projeto no Orca ainda'}</h1>
-      ${lead(failed ? esc(messages.unavailable) + ' Confira o Orca e verifique de novo.'
-        : 'O Legion trabalha nos repositórios Git que o Orca já conhece. Adicione um e esta tela continua sozinha.')}
+    return `${stepper()}<h1 tabindex="-1">${failed ? t('Não foi possível ler os projetos') : t('Nenhum projeto no Orca ainda')}</h1>
+      ${lead(failed ? esc(t(messages.unavailable)) + ' ' + t('Confira o Orca e verifique de novo.')
+        : t('O Legion trabalha nos repositórios Git que o Orca já conhece. Adicione um e esta tela continua sozinha.'))}
       ${failed ? '' : warnings()}
-      ${failed ? '' : `<section class="sv-card"><h2>Como adicionar no Orca</h2><ol class="sv-howto">
-        <li>Abra <b>Projetos → Adicionar projeto</b></li>
-        <li>Escolha a pasta de um repositório Git</li>
-        <li>Volte aqui: o Legion encontra sozinho</li></ol>
-        <p class="sv-tip">Vários repositórios do mesmo produto? Crie um <b>grupo</b> no Orca: o Legion sugere o grupo inteiro de uma vez.</p></section>
-      <p class="sv-watch"><span class="sv-pulse" aria-hidden="true"></span>Procurando projetos no Orca. Não precisa clicar em atualizar.</p>`}
-      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-projects">Verificar agora</button>
-        <button type="button" class="sv-link" data-sv="advanced">Configuração avançada</button></div>
+      ${failed ? '' : `<section class="sv-card"><h2>${t('Como adicionar no Orca')}</h2><ol class="sv-howto">
+        <li>${t('Abra <b>Projetos → Adicionar projeto</b>')}</li>
+        <li>${t('Escolha a pasta de um repositório Git')}</li>
+        <li>${t('Volte aqui: o Legion encontra sozinho')}</li></ol>
+        <p class="sv-tip">${t('Vários repositórios do mesmo produto? Crie um <b>grupo</b> no Orca: o Legion sugere o grupo inteiro de uma vez.')}</p></section>
+      <p class="sv-watch"><span class="sv-pulse" aria-hidden="true"></span>${t('Procurando projetos no Orca. Não precisa clicar em atualizar.')}</p>`}
+      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-projects">${t('Verificar agora')}</button>
+        <button type="button" class="sv-link" data-sv="advanced">${t('Configuração avançada')}</button></div>
       ${statusLine()}`
   }
 
@@ -422,17 +423,17 @@ export function mountSetup(host, {
     return `<label class="sv-option" data-sv-option>
       <input type="radio" name="sv-project" value="${esc(key)}"${selected ? ' checked' : ''}>
       <span class="sv-text">${optionLabel(key, option)}</span>
-      ${key === suggestedKey ? '<span class="sv-badge">Sugerido</span>' : ''}</label>
+      ${key === suggestedKey ? `<span class="sv-badge">${t('Sugerido')}</span>` : ''}</label>
       ${selected ? selectedDetail() : ''}`
   }
 
   function groupsPanel(suggestedKey) {
     const keys = [...model.options.keys()].filter(key => model.options.get(key).id)
-    if (!keys.length) return '<p class="sv-empty">Nenhum grupo no Orca. Marque os projetos na aba Projetos.</p>'
+    if (!keys.length) return `<p class="sv-empty">${t('Nenhum grupo no Orca. Marque os projetos na aba Projetos.')}</p>`
     const first = keys.includes(suggestedKey) ? suggestedKey : null
     const others = keys.filter(key => key !== first)
-    return `${first ? `<fieldset class="sv-options"><legend class="sv-visually-hidden">Sugestão</legend>${groupRow(first, first)}</fieldset>` : ''}
-      ${others.length ? `<fieldset class="sv-options">${first ? '<legend>Outros grupos</legend>' : '<legend class="sv-visually-hidden">Grupos</legend>'}
+    return `${first ? `<fieldset class="sv-options"><legend class="sv-visually-hidden">${t('Sugestão')}</legend>${groupRow(first, first)}</fieldset>` : ''}
+      ${others.length ? `<fieldset class="sv-options">${first ? `<legend>${t('Outros grupos')}</legend>` : `<legend class="sv-visually-hidden">${t('Grupos')}</legend>`}
         ${others.map(key => groupRow(key, first)).join('')}</fieldset>` : ''}`
   }
 
@@ -442,25 +443,25 @@ export function mountSetup(host, {
       ${section.projects.map(project => `<label class="sv-option">
         <input type="checkbox" name="sv-pick" value="${esc(project.id)}"${picked.has(project.id) ? ' checked' : ''}>
         <span class="sv-text"><b>${esc(project.name)}</b>${label(project)}</span>
-        ${project.id === model.suggested?.id ? '<span class="sv-badge">Em foco</span>' : ''}</label>`).join('')}</fieldset>`).join('')}`
+        ${project.id === model.suggested?.id ? `<span class="sv-badge">${t('Em foco')}</span>` : ''}</label>`).join('')}</fieldset>`).join('')}`
   }
 
   function viewProjects() {
     if (plan.kind === 'none' || plan.kind === 'unavailable') return viewNoProjects()
     const suggestedKey = plan.key
-    const tabs = [['groups', 'Grupos'], ['projects', 'Projetos']]
-    return `${stepper()}<h1 tabindex="-1">Onde a equipe vai trabalhar?</h1>
-      ${lead(suggestedKey && model.suggested ? 'Sugerimos o grupo do projeto que está aberto no Orca. Confira e continue.'
-        : suggestedKey ? 'Sugerimos a única opção encontrada. Confira e continue.'
-          : 'Escolha um grupo inteiro ou marque os projetos um a um.')}
+    const tabs = [['groups', t('Grupos')], ['projects', t('Projetos')]]
+    return `${stepper()}<h1 tabindex="-1">${t('Onde a equipe vai trabalhar?')}</h1>
+      ${lead(suggestedKey && model.suggested ? t('Sugerimos o grupo do projeto que está aberto no Orca. Confira e continue.')
+        : suggestedKey ? t('Sugerimos a única opção encontrada. Confira e continue.')
+          : t('Escolha um grupo inteiro ou marque os projetos um a um.'))}
       ${warnings()}
-      <div class="sv-tabs" role="tablist" aria-label="Escolher por">${tabs.map(([key, label]) =>
+      <div class="sv-tabs" role="tablist" aria-label="${esc(t('Escolher por'))}">${tabs.map(([key, label]) =>
         `<button type="button" role="tab" id="sv-tab-${key}" aria-controls="sv-panel" aria-selected="${key === tab}"
           tabindex="${key === tab ? 0 : -1}" data-sv="tab" data-tab="${key}">${label}</button>`).join('')}</div>
       <div class="sv-panel" id="sv-panel" role="tabpanel" aria-labelledby="sv-tab-${tab}">
         ${tab === 'groups' ? groupsPanel(suggestedKey) : projectsPanel()}</div>
       ${choice ? `<div class="sv-actions"><button type="button" class="sv-primary" data-sv="projects-continue">
-        Continuar com ${projectCount(choice.projects.length)} ${icon('arrow')}</button></div>` : ''}
+        ${tn(choice.projects.length, 'Continuar com {n} projeto', 'Continuar com {n} projetos')} ${icon('arrow')}</button></div>` : ''}
       ${statusLine()}`
   }
 
@@ -484,74 +485,73 @@ export function mountSetup(host, {
     const primary = resume ? projects[0] : choice?.projects.find(p => p.id === choice.primaryId)?.name
     const text = role ? creationRequest(role, { grupo: name, scope: 'group', ui: primary,
       repos: projects.filter(p => p !== primary).join(',') }, { name }) : ''
-    return `<section class="sv-card" data-sv-create><h2>Criar o bot ${esc(name)}</h2>
-      ${text ? `<p>Copie o pedido, cole em qualquer chat do Orca e confirme no cartão que aparecer.</p>
-        <button type="button" class="sv-primary" data-sv="copy-request">Copiar pedido de criação</button>
-        <label class="sv-field" data-sv-request-field hidden>Pedido de criação<textarea readonly rows="6" data-sv-request>${esc(text)}</textarea></label>` : ''}
-      <details class="sv-details"><summary>Prefiro criar manualmente</summary><ol class="sv-howto">
-        <li>Abra <b>Espaços de Trabalho → Bots → +</b></li>
-        <li>Em <b>Novo bot em</b>, escolha <b>Este computador</b></li>
-        <li>Use o agente Claude, Codex ou Antigravity${name ? ' e o nome ' + esc(name) : ''}</li></ol></details>
+    return `<section class="sv-card" data-sv-create><h2>${esc(t('Criar o bot {name}', { name }))}</h2>
+      ${text ? `<p>${t('Copie o pedido, cole em qualquer chat do Orca e confirme no cartão que aparecer.')}</p>
+        <button type="button" class="sv-primary" data-sv="copy-request">${t('Copiar pedido de criação')}</button>
+        <label class="sv-field" data-sv-request-field hidden>${t('Pedido de criação')}<textarea readonly rows="6" data-sv-request>${esc(text)}</textarea></label>` : ''}
+      <details class="sv-details"><summary>${t('Prefiro criar manualmente')}</summary><ol class="sv-howto">
+        <li>${t('Abra <b>Espaços de Trabalho → Bots → +</b>')}</li>
+        <li>${t('Em <b>Novo bot em</b>, escolha <b>Este computador</b>')}</li>
+        <li>${name ? esc(t('Use qualquer agente do Orca e o nome {name}', { name })) : t('Use qualquer agente do Orca')}</li></ol></details>
     </section>`
   }
 
   function viewBots() {
     if (rosterError && !roster) {
-      return `${stepper()}<h1 tabindex="-1">Não foi possível ler os bots</h1>
+      return `${stepper()}<h1 tabindex="-1">${t('Não foi possível ler os bots')}</h1>
         ${lead(esc(problem(rosterError)))}
-        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-bots">Verificar agora</button></div>${statusLine()}`
+        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-bots">${t('Verificar agora')}</button></div>${statusLine()}`
     }
     if (bots.missing) {
-      return `${stepper()}<h1 tabindex="-1">O bot vinculado não foi encontrado</h1>
-        ${lead('A equipe ' + esc(nameOfTeam()) + ' já tem um bot vinculado, mas ele não aparece entre os bots locais do Orca. Confira o cadastro em Espaços de Trabalho → Bots.')}
+      return `${stepper()}<h1 tabindex="-1">${t('O bot vinculado não foi encontrado')}</h1>
+        ${lead(esc(t('A equipe {team} já tem um bot vinculado, mas ele não aparece entre os bots locais do Orca. Confira o cadastro em Espaços de Trabalho → Bots.', { team: nameOfTeam() })))}
         ${bots.ignored.length ? ignoredList(bots.ignored) : ''}
-        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-bots">Verificar agora</button>
-          <button type="button" class="sv-secondary" data-sv="activation">Abrir a Ativação</button></div>${statusLine()}`
+        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="recheck-bots">${t('Verificar agora')}</button>
+          <button type="button" class="sv-secondary" data-sv="activation">${t('Abrir a Ativação')}</button></div>${statusLine()}`
     }
     if (!bots.available.length) {
-      return `${stepper()}<h1 tabindex="-1">Nenhum bot livre</h1>
-        ${lead('O orquestrador precisa de um bot local só dele. ' + (bots.ignored.length
-          ? 'Encontramos ' + count(bots.ignored.length, 'bot') + ', mas ' + (bots.ignored.length === 1 ? 'ele não serve:' : 'nenhum serve:')
-          : 'Ainda não há bots neste computador.'))}
+      return `${stepper()}<h1 tabindex="-1">${t('Nenhum bot livre')}</h1>
+        ${lead(esc(t('O orquestrador precisa de um bot local só dele.') + ' ' + (bots.ignored.length
+          ? tn(bots.ignored.length, 'Encontramos {n} bot, mas ele não serve:', 'Encontramos {n} bots, mas nenhum serve:')
+          : t('Ainda não há bots neste computador.'))))}
         ${bots.ignored.length ? ignoredList(bots.ignored) : ''}
         ${createCard()}
-        <p class="sv-watch"><span class="sv-pulse" aria-hidden="true"></span>Procurando bots. Esta tela detecta sozinha quando um aparecer.</p>
-        <div class="sv-actions"><button type="button" class="sv-secondary" data-sv="recheck-bots">Verificar agora</button></div>
+        <p class="sv-watch"><span class="sv-pulse" aria-hidden="true"></span>${t('Procurando bots. Esta tela detecta sozinha quando um aparecer.')}</p>
+        <div class="sv-actions"><button type="button" class="sv-secondary" data-sv="recheck-bots">${t('Verificar agora')}</button></div>
         ${statusLine()}`
     }
     const { why } = bots.recommended
     const recommendedId = bots.recommended.bot?.id
     const chosen = bots.available.find(bot => bot.id === botId)
-    return `${stepper()}<h1 tabindex="-1">Qual bot vai coordenar a equipe?</h1>
-      ${lead((bots.available.length === 1 ? 'Encontramos 1 bot livre neste computador.'
-        : 'Encontramos ' + bots.available.length + ' bots livres neste computador.') +
-        (why === 'Mesmo nome' ? ' Recomendamos o que tem o mesmo nome da equipe.'
-          : why ? ' Recomendamos o que já tem a skill Legion.' : bots.available.length > 1 ? ' Escolha um.' : ''))}
-      <fieldset class="sv-bots"><legend class="sv-visually-hidden">Bots livres</legend>${[...bots.available].sort((a, b) =>
+    return `${stepper()}<h1 tabindex="-1">${t('Qual bot vai coordenar a equipe?')}</h1>
+      ${lead(esc(tn(bots.available.length, 'Encontramos {n} bot livre neste computador.', 'Encontramos {n} bots livres neste computador.') +
+        (why === 'Mesmo nome' ? ' ' + t('Recomendamos o que tem o mesmo nome da equipe.')
+          : why ? ' ' + t('Recomendamos o que já tem a skill Legion.') : bots.available.length > 1 ? ' ' + t('Escolha um.') : '')))}
+      <fieldset class="sv-bots"><legend class="sv-visually-hidden">${t('Bots livres')}</legend>${[...bots.available].sort((a, b) =>
         Number(b.id === recommendedId) - Number(a.id === recommendedId)).map(bot => `<label class="sv-bot">
         <input type="radio" name="sv-bot" value="${esc(bot.id)}"${bot.id === botId ? ' checked' : ''}>
         <span class="sv-avatar" aria-hidden="true">${esc(initials(bot.name))}</span>
-        <span class="sv-text"><b>${esc(bot.label || bot.name)}</b><small>${esc(botMeta(bot) || 'Bot local')}</small></span>
-        ${bot.id === recommendedId && why ? `<span class="sv-badge">${esc(why)}</span>` : ''}
+        <span class="sv-text"><b>${esc(bot.label || bot.name)}</b><small>${esc(botMeta(bot) || t('Bot local'))}</small></span>
+        ${bot.id === recommendedId && why ? `<span class="sv-badge">${esc(t(why))}</span>` : ''}
         <span class="sv-tick" aria-hidden="true">${icon('check')}</span></label>`).join('')}</fieldset>
-      ${bots.ignored.length ? `<details class="sv-details"><summary>${bots.ignored.length === 1 ? '1 bot não aparece nesta lista'
-        : bots.ignored.length + ' bots não aparecem nesta lista'}</summary>${ignoredList(bots.ignored)}</details>` : ''}
+      ${bots.ignored.length ? `<details class="sv-details"><summary>${tn(bots.ignored.length, '{n} bot não aparece nesta lista',
+        '{n} bots não aparecem nesta lista')}</summary>${ignoredList(bots.ignored)}</details>` : ''}
       ${creating ? createCard() : `<button type="button" class="sv-add" data-sv="create-bot"><span class="sv-add-icon" aria-hidden="true">+</span>
-        <span class="sv-text"><b>Criar um bot novo</b><small>Um bot só para coordenar esta equipe</small></span></button>`}
+        <span class="sv-text"><b>${t('Criar um bot novo')}</b><small>${t('Um bot só para coordenar esta equipe')}</small></span></button>`}
       <div class="sv-actions"><button type="button" class="sv-primary" data-sv="bot-continue"${chosen ? '' : ' disabled'}>
-        ${chosen ? 'Continuar com ' + esc(chosen.name) : 'Escolha um bot'} ${icon('arrow')}</button></div>
+        ${chosen ? esc(t('Continuar com {name}', { name: chosen.name })) : t('Escolha um bot')} ${icon('arrow')}</button></div>
       ${statusLine()}`
   }
 
   function teamControl() {
     if (!team.exact || (team.exact.length < 2 && !team.changed.length)) return ''
     const options = [
-      ...team.exact.map(item => [item.id + ':reuse', 'Reutilizar ' + item.name]),
-      ...team.changed.map(item => [item.id + ':update', 'Atualizar a composição de ' + item.name]),
-      ...(!team.exact.length ? [['new', 'Criar a equipe ' + team.name]] : []),
+      ...team.exact.map(item => [item.id + ':reuse', t('Reutilizar {name}', { name: item.name })]),
+      ...team.changed.map(item => [item.id + ':update', t('Atualizar a composição de {name}', { name: item.name })]),
+      ...(!team.exact.length ? [['new', t('Criar a equipe {name}', { name: team.name })]] : []),
     ]
     const value = team.kind === 'new' ? 'new' : team.kind === 'choose' ? '' : team.team.id + ':' + team.kind
-    return `<label class="sv-field">Equipe<select data-sv-team>${value ? '' : '<option value="">Escolha a equipe</option>'}
+    return `<label class="sv-field">${t('Equipe')}<select data-sv-team>${value ? '' : `<option value="">${t('Escolha a equipe')}</option>`}
       ${options.map(([key, label]) => `<option value="${esc(key)}"${key === value ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>`
   }
 
@@ -563,25 +563,27 @@ export function mountSetup(host, {
       : (choice.groupId ? choice.name + ' · ' : '') + projectCount(choice.projects.length)
     const ready = bot && team.kind !== 'choose'
     const pendingTeam = team.kind === 'choose'
-    const teamText = teamLabel(team, roles()) + (draft ? ' · personalizada' : '')
-    return `${stepper()}<h1 tabindex="-1">${auto ? 'Encontramos tudo' : 'Tudo pronto para configurar'}</h1>
-      ${lead(auto ? 'Nada precisa de escolha, então o setup começou por aqui. Confira e configure com um clique.'
-        : 'Confira e configure com um clique.')}
+    const teamText = teamLabel(team, roles()) + (draft ? ' · ' + t('personalizada') : '')
+    return `${stepper()}<h1 tabindex="-1">${auto ? t('Encontramos tudo') : t('Tudo pronto para configurar')}</h1>
+      ${lead(auto ? t('Nada precisa de escolha, então o setup começou por aqui. Confira e configure com um clique.')
+        : t('Confira e configure com um clique.'))}
       ${resume ? '' : warnings()}
       <ul class="sv-summary">
-        <li><span class="sv-mark" data-state="done">${check}</span><div class="sv-text"><b>Projetos</b>
-          <small>${esc(where)}</small>${primary && projects.length > 1 ? `<small>Principal · ${esc(primary.name)}</small>` : ''}</div>
-          ${resume ? '' : '<button type="button" class="sv-secondary" data-sv="to-projects">Trocar</button>'}</li>
+        <li><span class="sv-mark" data-state="done">${check}</span><div class="sv-text"><b>${t('Projetos')}</b>
+          <small>${esc(where)}</small>${primary && projects.length > 1 ? `<small>${esc(t('Principal · {name}', { name: primary.name }))}</small>` : ''}</div>
+          ${resume ? '' : `<button type="button" class="sv-secondary" data-sv="to-projects">${t('Trocar')}</button>`}</li>
         <li><span class="sv-mark" data-state="${pendingTeam ? 'todo' : 'done'}">${pendingTeam ? warn : check}</span>
-          <div class="sv-text"><b>Equipe</b><small>${esc(teamText)}</small>${teamControl()}</div>
-          <button type="button" class="sv-secondary" data-sv="customize"${pendingTeam ? ' disabled' : ''}>Personalizar</button></li>
-        <li><span class="sv-mark" data-state="${bot ? 'done' : 'todo'}">${bot ? check : warn}</span><div class="sv-text"><b>Orquestrador</b>
-          <small>${bot ? 'Bot ' + esc(bot.name) + ' · ' + esc(agentLabel(bot.agent)) + (bots.bound ? ' · já vinculado' : '') : 'Escolha um bot'}</small></div>
-          ${bots.bound ? '' : '<button type="button" class="sv-secondary" data-sv="to-bot">Trocar</button>'}</li>
+          <div class="sv-text"><b>${t('Equipe')}</b><small>${esc(teamText)}</small>${teamControl()}</div>
+          <button type="button" class="sv-secondary" data-sv="customize"${pendingTeam ? ' disabled' : ''}>${t('Personalizar')}</button></li>
+        <li><span class="sv-mark" data-state="${bot ? 'done' : 'todo'}">${bot ? check : warn}</span><div class="sv-text"><b>${t('Orquestrador')}</b>
+          <small>${bot ? esc(t('Bot {name}', { name: bot.name }) + ' · ' + agentLabel(bot.agent) + (bots.bound ? ' · ' + t('já vinculado') : '')) : t('Escolha um bot')}</small></div>
+          ${bots.bound ? '' : `<button type="button" class="sv-secondary" data-sv="to-bot">${t('Trocar')}</button>`}</li>
       </ul>
-      <p class="sv-note">Ao configurar, o Legion ${resume || team.kind === 'reuse' ? 'confere a equipe' : 'cria a equipe'}, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores.</p>
-      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="run"${ready ? '' : ' disabled'}>Configurar tudo</button>
-        <p class="sv-hint">Deixe o bot sem conversas em andamento durante a configuração.</p></div>
+      <p class="sv-note">${resume || team.kind === 'reuse'
+        ? t('Ao configurar, o Legion confere a equipe, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores.')
+        : t('Ao configurar, o Legion cria a equipe, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores.')}</p>
+      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="run"${ready ? '' : ' disabled'}>${t('Configurar tudo')}</button>
+        <p class="sv-hint">${t('Deixe o bot sem conversas em andamento durante a configuração.')}</p></div>
       ${statusLine()}`
   }
 
@@ -589,21 +591,22 @@ export function mountSetup(host, {
     const bot = currentBot()
     const name = nameOfTeam()
     const existing = resume || team.kind === 'reuse'
-    const size = count(run.domain?.profiles?.length || roles(), 'perfil', 'perfis') + ' · ' +
+    const size = tn(run.domain?.profiles?.length || roles(), '{n} perfil', '{n} perfis') + ' · ' +
       projectCount(run.domain?.repos?.length ?? choice?.projects.length ?? 0)
+    const botName = bot?.name ?? ''
     const labels = {
-      team: [existing ? 'Equipe conferida' : 'Equipe criada', existing ? 'Conferindo a equipe…' : 'Criando a equipe…',
-        existing ? 'Equipe não conferida' : 'Equipe não criada', size],
-      bind: ['Bot ' + (bot?.name ?? '') + ' vinculado', 'Vinculando o bot ' + (bot?.name ?? '') + '…', 'Bot não vinculado', ''],
-      activate: ['Identidade e skill instaladas', 'Instalando identidade e skill…', 'Identidade e skill não instaladas',
-        'backup salvo antes de alterar'],
-      check: ['Projetos e provedores conferidos', 'Conferindo projetos e provedores…', 'Conferência incompleta', ''],
+      team: [existing ? t('Equipe conferida') : t('Equipe criada'), existing ? t('Conferindo a equipe…') : t('Criando a equipe…'),
+        existing ? t('Equipe não conferida') : t('Equipe não criada'), size],
+      bind: [t('Bot {name} vinculado', { name: botName }), t('Vinculando o bot {name}…', { name: botName }), t('Bot não vinculado'), ''],
+      activate: [t('Identidade e skill instaladas'), t('Instalando identidade e skill…'), t('Identidade e skill não instaladas'),
+        t('backup salvo antes de alterar')],
+      check: [t('Projetos e provedores conferidos'), t('Conferindo projetos e provedores…'), t('Conferência incompleta'), ''],
     }
     const index = phases.indexOf(run.phase)
-    return `${stepper()}<h1 tabindex="-1">${run.error || run.review ? 'A configuração parou' : 'Configurando a equipe ' + esc(name)}</h1>
-      ${lead(run.error || run.review ? 'O que já foi feito está salvo. Resolva o item abaixo e continue de onde parou.'
-        : 'Leva cerca de meio minuto. Mantenha o painel aberto até terminar.')}
-      <progress class="sv-progress" max="${phases.length}" value="${run.done ? phases.length : index}" aria-label="Progresso da configuração"></progress>
+    return `${stepper()}<h1 tabindex="-1">${run.error || run.review ? t('A configuração parou') : esc(t('Configurando a equipe {name}', { name }))}</h1>
+      ${lead(run.error || run.review ? t('O que já foi feito está salvo. Resolva o item abaixo e continue de onde parou.')
+        : t('Leva cerca de meio minuto. Mantenha o painel aberto até terminar.'))}
+      <progress class="sv-progress" max="${phases.length}" value="${run.done ? phases.length : index}" aria-label="${esc(t('Progresso da configuração'))}"></progress>
       <ol class="sv-checklist" aria-live="polite">${phases.map((phase, i) => {
         const state = run.done || i < index ? 'done' : i === index ? (run.error || run.review ? 'failed' : 'current') : 'todo'
         const [title, busy, failed, detail] = labels[phase]
@@ -611,39 +614,47 @@ export function mountSetup(host, {
           : state === 'current' ? '<i class="sv-spinner"></i>' : ''}</span><div class="sv-text"><b>${esc(state === 'current' ? busy : state === 'failed' ? failed : title)}</b>
           ${detail && state === 'done' ? `<small>${esc(detail)}</small>` : ''}</div></li>`
       }).join('')}</ol>
-      ${run.review ? `<div class="sv-warning" role="alert"><b>Revisão necessária</b><p>O bot tem edições locais ou outro vínculo. Confira a prévia na Ativação: o instalador offline pede sua confirmação antes de substituir arquivos.</p>
-        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="activation">Abrir a Ativação</button></div></div>` : ''}
+      ${run.review ? `<div class="sv-warning sv-takeover" role="alert"><b>${esc(t('O bot {name} já está em uso', { name: botName }))}</b>
+        ${takeoverNotice(run.preview)}
+        <label class="sv-check"><input type="checkbox" name="sv-takeover">${esc(t('Entendi: os arquivos atuais vão para o backup e o bot passa a coordenar esta equipe.'))}</label>
+        <div class="sv-actions"><button type="button" class="sv-primary" data-sv="takeover" disabled>${t('Substituir e ativar')}</button>
+          <button type="button" class="sv-secondary" data-sv="activation">${t('Revisar na Ativação')}</button></div></div>` : ''}
       ${run.error ? `<div class="sv-warning" role="alert"><p>${esc(problem(run.error))}</p>
         <div class="sv-actions">${!run.domain && ['changed', 'conflict', 'partial', 'binding'].includes(run.error.message)
-          ? '<button type="button" class="sv-primary" data-sv="refresh-projects">Atualizar projetos e revisar</button>'
-          : '<button type="button" class="sv-primary" data-sv="retry">Tentar de novo</button>'}
-        ${run.domain?.botId ? '<button type="button" class="sv-secondary" data-sv="activation">Abrir a Ativação</button>' : ''}</div></div>` : ''}`
+          ? `<button type="button" class="sv-primary" data-sv="refresh-projects">${t('Atualizar projetos e revisar')}</button>`
+          : `<button type="button" class="sv-primary" data-sv="retry">${t('Tentar de novo')}</button>`}
+        ${run.domain?.botId ? `<button type="button" class="sv-secondary" data-sv="activation">${t('Abrir a Ativação')}</button>` : ''}</div></div>` : ''}`
   }
 
   function viewDone() {
     const bot = currentBot()
     const domain = run.domain
     const profiles = domain.profiles?.filter(profile => profile.enabled) ?? []
-    const issues = run.coverage?.filter(row => !row.startsWith('Projeto · ')).length ?? 0
+    const issues = run.coverage?.filter(row => row === t('Confira o cadastro e a raiz Git') || row === 'Confira o cadastro e a raiz Git').length ?? 0
     const repos = domain.repos ?? []
     const primary = domain.targets?.find(target => target.primary)?.alias ?? repos[0]
     const attention = issues ? 1 : 0
     const item = (ok, title, detail, extra = '') => `<li><span class="sv-mark" data-state="${ok ? 'done' : 'warn'}">${ok ? check : warn}</span>
       <div class="sv-text"><b>${title}</b><small>${detail}</small>${extra}</div></li>`
-    return `<p class="sv-kicker">Configuração concluída</p><h1 tabindex="-1">A equipe ${esc(domain.name)} está pronta</h1>
-      ${lead(attention ? 'O Legion conferiu tudo sozinho. ' + (attention === 1 ? 'Só um item pede sua atenção.' : attention + ' itens pedem sua atenção.')
-        : 'O Legion conferiu tudo sozinho.')}
+    const botName = bot?.name ?? domain.botName
+    return `<p class="sv-kicker">${t('Configuração concluída')}</p><h1 tabindex="-1">${esc(t('A equipe {name} está pronta', { name: domain.name }))}</h1>
+      ${lead(attention ? t('O Legion conferiu tudo sozinho.') + ' ' + tn(attention, 'Só um item pede sua atenção.', '{n} itens pedem sua atenção.')
+        : t('O Legion conferiu tudo sozinho.'))}
       <ul class="sv-summary">
-        ${item(true, 'Bot ' + esc(bot?.name ?? domain.botName) + ' ativo', 'Identidade e skill conferidas · ' + count(run.files || 4, 'arquivo'))}
-        ${item(!issues, issues ? count(issues, 'projeto pede', 'projetos pedem') + ' conferência' : projectCount(repos.length) + (repos.length === 1 ? ' encontrado' : ' encontrados'),
-          issues ? 'Confira o cadastro e a raiz Git em Equipe → Diagnóstico.' : esc(primary) + (repos.length > 1 ? ' (principal) e mais ' + count(repos.length - 1, 'repositório') : ' (principal)'))}
-        ${item(true, count(profiles.length, 'perfil pronto', 'perfis prontos'), (profiles.length > 1 ? 'Orquestrador e ' + count(profiles.length - 1, 'especialista') : 'Orquestrador') +
-          ' · usam as contas do Orca')}
+        ${item(true, esc(t('Bot {name} ativo', { name: botName })), esc(t('Identidade e skill conferidas') + ' · ' + tn(run.files || 4, '{n} arquivo', '{n} arquivos')))}
+        ${item(!issues, issues ? tn(issues, '{n} projeto pede conferência', '{n} projetos pedem conferência')
+            : tn(repos.length, '{n} projeto encontrado', '{n} projetos encontrados'),
+          issues ? t('Confira o cadastro e a raiz Git em Equipe → Diagnóstico.')
+            : esc(repos.length > 1 ? tn(repos.length - 1, '{primary} (principal) e mais {n} repositório', '{primary} (principal) e mais {n} repositórios', { primary })
+              : t('{primary} (principal)', { primary })))}
+        ${item(true, tn(profiles.length, '{n} perfil pronto', '{n} perfis prontos'), esc((profiles.length > 1
+          ? tn(profiles.length - 1, 'Orquestrador e {n} especialista', 'Orquestrador e {n} especialistas') : t('Orquestrador')) +
+          ' · ' + t('usam as contas do Orca')))}
       </ul>
-      <section class="sv-card"><h2>Sugestão para o primeiro pedido</h2><p class="sv-quote">${esc(firstRequest(primary ? [primary, ...repos.filter(r => r !== primary)] : repos))}</p></section>
-      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="open-chat">${icon('chat')}Abrir conversa com ${esc(bot?.name ?? domain.botName)}</button>
-        <button type="button" class="sv-secondary" data-sv="finish-profiles">Personalizar equipe</button>
-        <button type="button" class="sv-secondary" data-sv="finish-flow">Ir para o Fluxo</button></div>
+      <section class="sv-card"><h2>${t('Sugestão para o primeiro pedido')}</h2><p class="sv-quote">${esc(firstRequest(primary ? [primary, ...repos.filter(r => r !== primary)] : repos))}</p></section>
+      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="open-chat">${icon('chat')}${esc(t('Abrir conversa com {name}', { name: botName }))}</button>
+        <button type="button" class="sv-secondary" data-sv="finish-profiles">${t('Personalizar equipe')}</button>
+        <button type="button" class="sv-secondary" data-sv="finish-flow">${t('Ir para o Fluxo')}</button></div>
       ${statusLine()}`
   }
 
@@ -720,10 +731,12 @@ export function mountSetup(host, {
 
   // --- configurar tudo -----------------------------------------------------
 
-  async function configure() {
+  async function configure(takeover = false) {
     const bot = currentBot()
     if (!bot) return
     run ??= { phase: 'team', domain: null }
+    // Só vale a confirmação dada sobre a prévia mostrada: o hash precisa ser o mesmo.
+    const confirmed = takeover && run.review ? run.preview?.hash : null
     run.error = null
     run.review = false
     go('running')
@@ -757,13 +770,18 @@ export function mountSetup(host, {
       const snapshot = { domainId: run.domain.id, revision: run.domain.revision }
       let preview = await request('bootstrapPreview', snapshot, signal)
       if (!preview.verified) {
-        // Rebinds and divergent files stay with the offline installer review.
-        if (preview.requiresRebind || preview.requiresReplacements?.length) {
+        // Bot em uso (SOUL.md própria ou outra equipe): mostra o que muda e
+        // espera a confirmação explícita, presa ao hash desta prévia.
+        const inUse = preview.requiresRebind || preview.requiresReplacements?.length
+        if (inUse && (!confirmed || confirmed !== preview.hash)) {
           run.review = true
+          run.preview = preview
           render()
+          if (confirmed) status(t('A prévia mudou. Confira e confirme de novo.'))
           return
         }
-        await request('activateDomain', { ...snapshot, hash: preview.hash }, signal)
+        await request('activateDomain', { ...snapshot, hash: preview.hash,
+          ...(inUse && { replacements: preview.requiresReplacements ?? [], rebind: Boolean(preview.requiresRebind) }) }, signal)
         preview = await request('bootstrapPreview', snapshot, signal)
         if (!preview.verified) throw new Error('bootstrap')
       }
@@ -787,12 +805,12 @@ export function mountSetup(host, {
     if (!field) return
     try {
       await navigator.clipboard.writeText(field.value)
-      status('Pedido copiado. Cole em um chat do Orca e confirme no cartão.')
+      status(t('Pedido copiado. Cole em um chat do Orca e confirme no cartão.'))
     } catch {
       query('[data-sv-request-field]').hidden = false
       field.focus()
       field.select()
-      status('Copie o pedido selecionado com ⌘C ou Ctrl+C.')
+      status(t('Copie o pedido selecionado com ⌘C ou Ctrl+C.'))
     }
     button.blur?.()
   }
@@ -818,13 +836,14 @@ export function mountSetup(host, {
       case 'bot-continue': if (currentBot()) go('summary'); break
       case 'customize': customize(); break
       case 'run': case 'retry': void configure(); break
+      case 'takeover': if (query('[name=sv-takeover]')?.checked) void configure(true); break
       case 'activation': onActivation?.(run?.domain || resume || null); break
       case 'open-chat': {
         button.disabled = true
-        status('Abrindo a conversa…')
+        status(t('Abrindo a conversa…'))
         // Com a conversa aberta, o setup termina e o painel segue para o Fluxo.
         void request('openLeadChat', { domainId: run.domain.id }, scope.signal).then(() => onFinish?.(run.domain, 'flow'))
-          .catch(() => status('Não encontramos a conversa principal do bot. Abra o bot em Espaços de Trabalho → Bots.'))
+          .catch(() => status(t('Não encontramos a conversa principal do bot. Abra o bot em Espaços de Trabalho → Bots.')))
           .finally(() => { if (button.isConnected) button.disabled = false })
         break
       }
@@ -850,6 +869,9 @@ export function mountSetup(host, {
       draft = null
       run = null
       render()
+    } else if (target.name === 'sv-takeover') {
+      const button = query('[data-sv=takeover]')
+      if (button) button.disabled = !target.checked
     } else if (target.name === 'sv-bot') {
       botId = target.value
       render()

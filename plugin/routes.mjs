@@ -1,20 +1,22 @@
 import { routeLimits } from './capacity.mjs'
+import { mark, t } from './i18n.mjs'
 
 const routeNames = ['Consulta', 'Simples', 'Média', 'Complexa', 'Crítica']
 const routeIds = ['consulta', 'simples', 'media', 'complexa', 'critica']
 export const stages = ['consulta', 'plano', 'entrega']
+// Rótulos para a tela: quem exibe chama t(nodeTypes[tipo]).
 export const nodeTypes = {
-  start: 'Início', task: 'Tarefa', decision: 'Decisão', approval: 'Aprovação humana',
-  'architecture-review': 'Revisão de arquitetura', 'freeze-revision': 'Fixar revisão',
-  qa: 'Aceite de QA', review: 'Revisão independente', 'design-review': 'Revisão de design',
-  verify: 'Verificação final', consolidation: 'Consolidação', finish: 'Fim',
+  start: mark('Início'), task: mark('Tarefa'), decision: mark('Decisão'), approval: mark('Aprovação humana'),
+  'architecture-review': mark('Revisão de arquitetura'), 'freeze-revision': mark('Fixar revisão'),
+  qa: mark('Aceite de QA'), review: mark('Revisão independente'), 'design-review': mark('Revisão de design'),
+  verify: mark('Verificação final'), consolidation: mark('Consolidação'), finish: mark('Fim'),
 }
 export const conditionFields = {
-  ux: 'Decisão de experiência',
-  designReview: 'Revisão de design',
-  docs: 'Impacto documental',
-  gap: 'Lacuna de evidência',
-  tests: 'Automação de testes pelo QA',
+  ux: mark('Decisão de experiência'),
+  designReview: mark('Revisão de design'),
+  docs: mark('Impacto documental'),
+  gap: mark('Lacuna de evidência'),
+  tests: mark('Automação de testes pelo QA'),
 }
 const conditions = Object.keys(conditionFields)
 const roles = {
@@ -230,78 +232,78 @@ function ancestors(nodes, order = topological(nodes)) {
 
 function checkShape(route) {
   const issues = new Set()
-  if (!object(route) || !Array.isArray(route.nodes)) return { issues: new Set(['Rota sem etapas.']), order: [] }
-  if (!identifier.test(route.id ?? '') || typeof route.name !== 'string' || !route.name.trim()) issues.add('Informe o identificador e o nome da rota.')
-  if (![0, 1, 2, 3, 4].includes(route.level)) issues.add('Escolha um nível de 0 a 4.')
+  if (!object(route) || !Array.isArray(route.nodes)) return { issues: new Set([t('Rota sem etapas.')]), order: [] }
+  if (!identifier.test(route.id ?? '') || typeof route.name !== 'string' || !route.name.trim()) issues.add(t('Informe o identificador e o nome da rota.'))
+  if (![0, 1, 2, 3, 4].includes(route.level)) issues.add(t('Escolha um nível de 0 a 4.'))
   const cap = routeLimits[route.level]
-  if (!Number.isInteger(route.maxParallel) || route.maxParallel < 1 || route.maxParallel > cap) issues.add('Limite de paralelismo inválido para o nível da rota.')
-  if (!route.nodes.length || route.nodes.length > 100) issues.add('A rota deve ter entre 1 e 100 etapas.')
+  if (!Number.isInteger(route.maxParallel) || route.maxParallel < 1 || route.maxParallel > cap) issues.add(t('Limite de paralelismo inválido para o nível da rota.'))
+  if (!route.nodes.length || route.nodes.length > 100) issues.add(t('A rota deve ter entre 1 e 100 etapas.'))
   if (route.evidence !== undefined && (!Array.isArray(route.evidence) || new Set(route.evidence).size !== route.evidence.length ||
     route.evidence.some(kind => !Object.hasOwn(evidenceKinds, kind)) || (route.evidence.length && route.level === 0))) {
-    issues.add('Evidência exigida inválida.')
+    issues.add(t('Evidência exigida inválida.'))
   }
   const entries = new Map()
   for (const entry of route.nodes.slice(0, 100)) {
     if (!object(entry) || typeof entry.id !== 'string' || !identifier.test(entry.id)) {
-      issues.add('Há uma etapa sem identificador válido.')
+      issues.add(t('Há uma etapa sem identificador válido.'))
       continue
     }
-    if (entries.has(entry.id)) issues.add('Etapa duplicada: ' + entry.id)
+    if (entries.has(entry.id)) issues.add(t('Etapa duplicada: {id}', { id: entry.id }))
     entries.set(entry.id, entry)
     const name = labelOf(entry)
-    if (!Object.hasOwn(nodeTypes, entry.type)) issues.add('Tipo inválido em ' + name + '.')
-    if (typeof entry.label !== 'string' || !entry.label.trim()) issues.add('Informe o nome da etapa ' + entry.id + '.')
-    if (!accessModes.has(entry.access)) issues.add('Acesso inválido em ' + name + '.')
+    if (!Object.hasOwn(nodeTypes, entry.type)) issues.add(t('Tipo inválido em {name}.', { name }))
+    if (typeof entry.label !== 'string' || !entry.label.trim()) issues.add(t('Informe o nome da etapa {id}.', { id: entry.id }))
+    if (!accessModes.has(entry.access)) issues.add(t('Acesso inválido em {name}.', { name }))
     if (structuralTypes.has(entry.type)) {
-      if (entry.profileId || entry.access !== 'none') issues.add(name + ' não aceita perfil nem acesso a recursos.')
+      if (entry.profileId || entry.access !== 'none') issues.add(t('{name} não aceita perfil nem acesso a recursos.', { name }))
     } else if (typeof entry.profileId !== 'string' || !identifier.test(entry.profileId) || entry.access === 'none') {
-      issues.add('Selecione o perfil e o acesso para ' + name + '.')
+      issues.add(t('Selecione o perfil e o acesso para {name}.', { name }))
     }
     if (Object.hasOwn(roles, entry.type) && entry.type !== 'freeze-revision' && entry.access !== 'read') {
-      issues.add(name + ' exige acesso de leitura.')
+      issues.add(t('{name} exige acesso de leitura.', { name }))
     }
     for (const field of listFields) {
       const required = field === 'deps'
       const values = entry[field]
       if ((required || values !== undefined) && (!Array.isArray(values) ||
         values.some(value => typeof value !== 'string' || !value.trim()) || new Set(values).size !== values.length)) {
-        issues.add('Lista inválida em ' + name + ' (' + field + ').')
+        issues.add(t('Lista inválida em {name} ({field}).', { name, field }))
       }
     }
-    if (entry.access !== 'write' && array(entry.writes).length) issues.add(name + ' declara escrita sem acesso de escrita.')
-    if (entry.exclusive !== undefined && typeof entry.exclusive !== 'boolean') issues.add('Paralelismo inválido em ' + name + '.')
-    if (entry.when !== undefined && !object(entry.when)) issues.add('Condição inválida em ' + name + '.')
+    if (entry.access !== 'write' && array(entry.writes).length) issues.add(t('{name} declara escrita sem acesso de escrita.', { name }))
+    if (entry.exclusive !== undefined && typeof entry.exclusive !== 'boolean') issues.add(t('Paralelismo inválido em {name}.', { name }))
+    if (entry.when !== undefined && !object(entry.when)) issues.add(t('Condição inválida em {name}.', { name }))
     for (const [key, value] of Object.entries(object(entry.when) ? entry.when : {})) {
       const valid = key === 'stages'
         ? Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every(stage => stages.includes(stage))
         : key === 'minCapacity' ? [1, 2, 3].includes(value) : conditions.includes(key) && typeof value === 'boolean'
-      if (!valid) issues.add('Condição inválida em ' + name + ' (' + key + ').')
+      if (!valid) issues.add(t('Condição inválida em {name} ({key}).', { name, key }))
     }
   }
   for (const entry of entries.values()) {
     for (const dep of array(entry.deps)) {
-      if (!entries.has(dep)) issues.add('Dependência inexistente em ' + labelOf(entry) + ': ' + dep)
+      if (!entries.has(dep)) issues.add(t('Dependência inexistente em {name}: {dep}', { name: labelOf(entry), dep }))
     }
   }
   if (issues.size) return { issues, order: [] }
   const order = topological(route.nodes)
   if (order.length !== route.nodes.length) {
-    issues.add('Há um ciclo nas dependências. Registre retornos nas correções.')
+    issues.add(t('Há um ciclo nas dependências. Registre retornos nas correções.'))
     return { issues, order }
   }
   const parents = ancestors(route.nodes, order)
   const correctionIds = new Set()
-  if (route.corrections !== undefined && !Array.isArray(route.corrections)) issues.add('Lista de correções inválida.')
+  if (route.corrections !== undefined && !Array.isArray(route.corrections)) issues.add(t('Lista de correções inválida.'))
   for (const correction of array(route.corrections)) {
     if (!object(correction) || !identifier.test(correction.id ?? '') || correctionIds.has(correction.id) ||
       typeof correction.label !== 'string' || !correction.label.trim()) {
-      issues.add('Há uma correção sem identificador ou nome válido.')
+      issues.add(t('Há uma correção sem identificador ou nome válido.'))
       continue
     }
     correctionIds.add(correction.id)
-    if (![1, 2].includes(correction.maxAttempts)) issues.add(correction.label + ' deve permitir uma ou duas tentativas.')
+    if (![1, 2].includes(correction.maxAttempts)) issues.add(t('{name} deve permitir uma ou duas tentativas.', { name: correction.label }))
     if (!parents.get(correction.from)?.has(correction.to) || structuralTypes.has(entries.get(correction.to)?.type)) {
-      issues.add(correction.label + ' deve retornar a uma etapa anterior de trabalho.')
+      issues.add(t('{name} deve retornar a uma etapa anterior de trabalho.', { name: correction.label }))
     }
   }
   return { issues, order }
@@ -334,31 +336,35 @@ function activeNodes(route, facts, limit, order) {
 function checkPath(route, nodes, facts, issues) {
   const single = type => {
     const matches = nodes.filter(entry => entry.type === type)
-    if (matches.length !== 1) issues.add('A rota exige exatamente uma etapa de ' + nodeTypes[type].toLowerCase() + '.')
+    if (matches.length !== 1) {
+      // Em português o tipo entra no meio da frase em minúsculas; nas traduções, como está no catálogo.
+      const name = t(nodeTypes[type])
+      issues.add(t('A rota exige exatamente uma etapa de {type}.', { type: name === nodeTypes[type] ? name.toLowerCase() : name }))
+    }
     return matches[0]?.id
   }
   const parents = ancestors(nodes)
   const follows = (later, earlier) => earlier !== undefined && parents.get(later)?.has(earlier)
   const start = single('start')
   const end = single('finish')
-  if (nodes.some(entry => entry.id !== start && !follows(entry.id, start))) issues.add('Todas as etapas precisam depender do início.')
-  if (nodes.some(entry => entry.id !== end && !follows(end, entry.id))) issues.add('O fim precisa aguardar todas as etapas.')
+  if (nodes.some(entry => entry.id !== start && !follows(entry.id, start))) issues.add(t('Todas as etapas precisam depender do início.'))
+  if (nodes.some(entry => entry.id !== end && !follows(end, entry.id))) issues.add(t('O fim precisa aguardar todas as etapas.'))
 
   const plans = nodes.filter(entry => entry.type === 'task' && entry.access === 'read' && array(entry.outputs).includes('plano'))
-  if (route.level > 0 && plans.length === 0) issues.add('A rota precisa de uma etapa de leitura que produza o plano.')
+  if (route.level > 0 && plans.length === 0) issues.add(t('A rota precisa de uma etapa de leitura que produza o plano.'))
   let architecture
   if (route.level === 4) {
     architecture = single('architecture-review')
-    if (!plans.some(entry => follows(architecture, entry.id))) issues.add('A revisão de arquitetura deve aguardar o plano.')
+    if (!plans.some(entry => follows(architecture, entry.id))) issues.add(t('A revisão de arquitetura deve aguardar o plano.'))
     if (!nodes.some(entry => entry.type === 'decision' && follows(entry.id, architecture))) {
-      issues.add('A rota crítica precisa resolver bloqueios após a revisão de arquitetura.')
+      issues.add(t('A rota crítica precisa resolver bloqueios após a revisão de arquitetura.'))
     }
   }
   const writes = nodes.filter(entry => entry.access === 'write')
   if (facts.stage !== 'entrega') {
-    if (writes.length) issues.add('Consulta e planejamento só permitem leitura.')
+    if (writes.length) issues.add(t('Consulta e planejamento só permitem leitura.'))
     if (nodes.some(entry => ['approval', 'freeze-revision', ...revisionTypes].includes(entry.type))) {
-      issues.add('Aprovação e pareceres de entrega devem estar condicionados à etapa de entrega.')
+      issues.add(t('Aprovação e pareceres de entrega devem estar condicionados à etapa de entrega.'))
     }
     return
   }
@@ -368,28 +374,28 @@ function checkPath(route, nodes, facts, issues) {
   const review = single('review')
   const verify = single('verify')
   const design = facts.designReview ? single('design-review') : undefined
-  if (!plans.some(entry => follows(approval, entry.id))) issues.add('A aprovação humana deve aguardar o plano.')
+  if (!plans.some(entry => follows(approval, entry.id))) issues.add(t('A aprovação humana deve aguardar o plano.'))
   if (route.level === 4 && !nodes.some(entry => entry.type === 'decision' && follows(approval, entry.id) && follows(entry.id, architecture))) {
-    issues.add('A aprovação crítica deve aguardar a revisão de arquitetura e a resolução dos bloqueios.')
+    issues.add(t('A aprovação crítica deve aguardar a revisão de arquitetura e a resolução dos bloqueios.'))
   }
   if (!follows(revision, approval) || writes.some(entry => !follows(entry.id, approval))) {
-    issues.add('A revisão final e toda escrita exigem aprovação humana anterior.')
+    issues.add(t('A revisão final e toda escrita exigem aprovação humana anterior.'))
   }
   if (writes.some(entry => entry.id !== revision && !follows(revision, entry.id))) {
-    issues.add('Fixe a revisão depois de todas as etapas de escrita.')
+    issues.add(t('Fixe a revisão depois de todas as etapas de escrita.'))
   }
   const reviews = nodes.filter(entry => revisionTypes.has(entry.type))
   if (reviews.some(entry => entry.revisionFrom !== revision || !follows(entry.id, revision))) {
-    issues.add('QA, Reviewer, Design Review e verificação devem usar a mesma revisão imutável.')
+    issues.add(t('QA, Reviewer, Design Review e verificação devem usar a mesma revisão imutável.'))
   }
   const qaProfile = nodes.find(entry => entry.id === qa)?.profileId
   const reviewProfile = nodes.find(entry => entry.id === review)?.profileId
   if (!qaProfile || qaProfile === reviewProfile || follows(qa, review) || follows(review, qa)) {
-    issues.add('QA e Reviewer precisam de perfis e pareceres independentes.')
+    issues.add(t('QA e Reviewer precisam de perfis e pareceres independentes.'))
   }
   const required = [qa, review, ...nodes.filter(entry => entry.type === 'design-review').map(entry => entry.id)]
   if (required.some(id => !follows(verify, id)) || (facts.designReview && !design)) {
-    issues.add('A verificação final precisa aguardar todos os pareceres obrigatórios.')
+    issues.add(t('A verificação final precisa aguardar todos os pareceres obrigatórios.'))
   }
 }
 
@@ -402,15 +408,16 @@ function checkProfiles(nodes, profiles, issues, requireAvailable, { deferConditi
     if (!entry.profileId) continue
     const profile = known.get(entry.profileId)
     if (requireAvailable && profiles !== undefined && (!profile || profile.enabled !== true)) {
-      issues.add('Perfil indisponível em ' + labelOf(entry) + ': ' + entry.profileId)
+      issues.add(t('Perfil indisponível em {name}: {profile}', { name: labelOf(entry), profile: entry.profileId }))
     }
     const role = profile?.role ?? profile?.chave ?? entry.profileId
     if (Object.hasOwn(roles, entry.type) && role !== roles[entry.type]) {
-      issues.add(labelOf(entry) + ' exige o papel ' + roles[entry.type] + '.')
+      issues.add(t('{name} exige o papel {role}.', { name: labelOf(entry), role: roles[entry.type] }))
     }
     if (requireAvailable && entry.access === 'write' && profile && profile.permissions?.write !== true &&
       !(deferConditionalWrites && conditional(entry))) {
-      issues.add('O perfil de ' + labelOf(entry) + ' não permite escrita. Autorize os caminhos em Equipe → Perfis e acessos.')
+      issues.add(t('O perfil de {name} não permite escrita.', { name: labelOf(entry) }) + ' ' +
+        t('Autorize os caminhos em Equipe → Perfis e acessos.'))
     }
   }
 }
@@ -503,10 +510,10 @@ export function simulate(route, options = {}) {
   const result = validateRoute(effective, { profiles: options.profiles, allowInactive: true })
   const issues = new Set(result.issues)
   const capacity = options.capacity ?? 3
-  if (!stages.includes(stage)) issues.add('Etapa de simulação inválida.')
-  if (![1, 2, 3].includes(capacity)) issues.add('Capacidade de simulação inválida.')
+  if (!stages.includes(stage)) issues.add(t('Etapa de simulação inválida.'))
+  if (![1, 2, 3].includes(capacity)) issues.add(t('Capacidade de simulação inválida.'))
   if (stage !== 'consulta' && !gap && Number.isInteger(options.level) && options.level !== effective?.level) {
-    issues.add('O nível da rota não corresponde ao nível classificado.')
+    issues.add(t('O nível da rota não corresponde ao nível classificado.'))
   }
   const limit = consultation ? 1 : Math.min(capacity, effective?.maxParallel ?? 1)
   if (issues.size) return {

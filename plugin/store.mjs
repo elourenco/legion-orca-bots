@@ -226,8 +226,39 @@ export class Store {
       return reply
     })
   }
+  // Equipes excluídas saem das listas, mas as revisões e entregas continuam no
+  // banco: os documentos publicados são imutáveis e o histórico serve de auditoria.
+  deletedDomains() {
+    const ids = this.flag('deletedDomains', [])
+    return new Set(Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : [])
+  }
   list() {
+    const deleted = this.deletedDomains()
     return this.db.prepare('SELECT id,revision,bot as botId,name,workspace FROM domains ORDER BY name,id').all()
+      .filter(row => !deleted.has(row.id))
+  }
+  // Exclui a equipe: grava uma última revisão sem bot, libera o vínculo e tira a
+  // equipe das listas. Recusa com entregas em andamento ou sessões reservadas.
+  deleteDomain({ id, revision, requestId }) {
+    return this.once({ requestId, type: 'deleteDomain', id, revision }, () => {
+      const row = this.db.prepare('SELECT revision FROM domains WHERE id=?').get(id)
+      const deleted = this.deletedDomains()
+      requireState(row && row.revision === revision && !deleted.has(id), 'conflict')
+      requireState(!this.db.prepare('SELECT 1 FROM claims WHERE domain=? LIMIT 1').get(id), 'busy')
+      requireState(!this.db.prepare(
+        "SELECT 1 FROM jobs WHERE domain=? AND state NOT IN ('done','cancelled') LIMIT 1").get(id), 'busy')
+      const current = this.domain(id, revision)
+      const saved = { ...current, revision: revision + 1, botId: '', botName: '', updatedAt: Date.now() }
+      const body = saved.targets ? { format: targetDomainFormat, domain: saved } : saved
+      this.db.prepare('UPDATE domains SET revision=?, bot=NULL WHERE id=?').run(saved.revision, id)
+      this.db.prepare('INSERT INTO versions VALUES(?,?,?,?,?)')
+        .run(id, saved.revision, JSON.stringify(body), digest(saved), saved.updatedAt)
+      this.db.prepare('DELETE FROM memories WHERE domain=?').run(id)
+      this.setFlag('deletedDomains', [...deleted, id])
+      const navigation = this.flag('navigation', null)
+      if (navigation?.domainId === id) this.db.prepare("DELETE FROM flags WHERE key='navigation'").run()
+      return { id, revision: saved.revision, deleted: true }
+    })
   }
   domain(id, revision = null) {
     return readDomainValue(
@@ -261,12 +292,15 @@ export class Store {
       requireState(value.id ? prev?.revision === value.revision : value.revision === 0, 'conflict')
       const revision = value.revision + 1
       const bot = value.botId || null
+      requireState(!this.deletedDomains().has(id), 'conflict')
       requireState(!prev?.bot || prev.bot === bot, 'binding')
       requireState(!bot || !this.db.prepare('SELECT 1 FROM domains WHERE bot=? AND id<>?').get(bot, id), 'binding')
+      const deleted = this.deletedDomains()
       requireState(
         !this.db
-          .prepare('SELECT 1 FROM domains WHERE name=? COLLATE NOCASE AND workspace=? AND id<>?')
-          .get(value.name, value.workspace, id),
+          .prepare('SELECT id FROM domains WHERE name=? COLLATE NOCASE AND workspace=? AND id<>?')
+          .all(value.name, value.workspace, id)
+          .some(row => !deleted.has(row.id)),
         'conflict'
       )
       if (value.targets !== undefined) {

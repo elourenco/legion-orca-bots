@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
+import { t } from './i18n.mjs'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
 const macCLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
@@ -285,7 +286,7 @@ export function summary(item, bot) {
   return {
     number: item.number, uid: item.uid, title: text(item.title, 400), status: item.status,
     updatedAt: item.updatedAt, lastEventId: item.lastEventId,
-    assignee: item.assignee?.kind === 'owner' ? 'Você' : text(item.assignee?.name, 120),
+    assignee: item.assignee?.kind === 'owner' ? t('Você') : text(item.assignee?.name, 120),
     question: item.status === 'needs_you' ? text(questions.join('\n') || item.question?.gist, 600) : '',
     groupChat,
     canOpen: !groupChat && session !== null && chat.kind === 'chat' && !chat.gone,

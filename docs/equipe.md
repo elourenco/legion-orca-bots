@@ -28,6 +28,10 @@ Os pareceres só são independentes quando o verificador não usa o modelo de qu
 
 As [referências de configuração](../config.json) incluem sugestões de modelo e esforço, que dependem do ambiente e da conta. Em **Perfis e acessos**, ajuste instruções, modelos, skills, ferramentas e permissões. Crie um perfil do zero, por modelo ou por cópia. A cópia começa desativada e sem concessões. [Editor, histórico e Biblioteca](perfis.md)
 
+## Excluir uma equipe
+
+Em **Equipe → (equipe) → Excluir equipe**, digite o nome da equipe para confirmar. O Legion recusa a exclusão enquanto houver entregas em andamento ou sessões reservadas: conclua ou cancele antes. A equipe sai das listas, o bot fica livre para outra equipe e as memórias da equipe são apagadas. O histórico de entregas e publicações continua no banco local, e os arquivos de identidade do bot ficam como estão até uma nova ativação. Se a equipe era a padrão, o painel volta a usar o workspace ativo.
+
 ## Migração de cadastros anteriores
 
 Em **Equipe → Migração**, selecione os cadastros locais de origem por papel ou comece de uma seleção legada salva. Compare o conteúdo de SOUL.md, o modelo e as skills que mudarão. Confirme a importação da prévia atual. O Legion verifica o vínculo e recusa a aplicação se a origem mudou. A migração grava os perfis no domínio. Os cadastros anteriores continuam no Orca.
