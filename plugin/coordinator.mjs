@@ -153,6 +153,8 @@ export function summary(job) {
     ...(job.documents ? { documents: job.documents } : {}),
     route: job.route,
     limit: job.limit,
+    ...(job.requiredEvidence ? { requiredEvidence: job.requiredEvidence } : {}),
+    ...(job.routeAdjustment ? { routeAdjustment: job.routeAdjustment } : {}),
     decisions: job.decisions.filter(d => d.state === 'open'),
     messages: job.messages.filter(m => m.state !== 'sent'),
     events: job.events.slice(-8),

@@ -30,6 +30,8 @@ const status = state =>
   `<span class="lg-status" data-status="${esc(state)}"><i></i>${esc(labels[state] || state)}</span>`
 const back = label => action('back', '← ' + label, 'link')
 const fmt = val => (val == null ? 'Indisponível' : duration(val))
+// Pareceres da revisão final que a pessoa pode contestar ou dispensar.
+const blindTypes = new Set(['qa', 'review', 'design-review'])
 const controlNames = {
   approve: 'Aprovar',
   adjust: 'Solicitar ajustes',
@@ -39,6 +41,8 @@ const controlNames = {
   stop: 'Cancelar etapa',
   retry: 'Repetir etapa',
   reassign: 'Reatribuir',
+  contest: 'Contestar parecer',
+  waive: 'Dispensar achado',
   orient: 'Orientar especialista',
   wake: 'Avisar o Legion',
 }
@@ -121,7 +125,8 @@ export function createView(d, draft = {}) {
         check('gap', 'Investigar antes de classificar') +
         check('ux', 'Incluir proposta de UX') +
         check('designReview', 'Exigir parecer visual') +
-        check('docs', 'Incluir documentação')
+        check('docs', 'Incluir documentação') +
+        check('tests', 'QA automatiza os testes que faltam')
       }
       <label>Rota<select name="routeId">${option('', 'Automática por risco')}${d.routes
         .filter(r => r.version > 0)
@@ -133,6 +138,7 @@ export function createView(d, draft = {}) {
       <label>Branch ou revisão de referência<input name="base" maxlength="250"></label>
       <label>Limites da demanda<textarea name="constraints" maxlength="4000"></textarea></label>
       <label>Referências para a equipe<textarea name="evidence" maxlength="4000"></textarea></label>
+      <label>Rótulo de benchmark<input name="experiment" maxlength="80" pattern="[\w .:\-]*" placeholder="Opcional. Agrupa entregas para comparar braços"></label>
     </details>
   </form><div id="lg-preview" aria-live="polite">${previewHint('Descreva o pedido para ver a rota e quem vai trabalhar nele.')}</div>`
 }
@@ -167,6 +173,7 @@ export function previewView(plan, d) {
     ${miniWaves(plan, d)}
     <p class="hint">${names.length ? esc(names.join(', ')) : 'Só o orquestrador'} · até ${plan.limit} ao mesmo tempo${factors ? ' · limite por ' + factors : ''}</p>
     ${plan.reclassify ? '<p class="warning">Resolva a lacuna antes de planejar a entrega.</p>' : ''}
+    ${(plan.warnings ?? []).map(text => `<p class="warning">${esc(text)}</p>`).join('')}
     ${plan.conflicts.length ? '<p class="hint">Recursos compartilhados exigem execução sequencial.</p>' : ''}
     ${
       d.botId
@@ -524,8 +531,15 @@ function stepDetail(step, job, observed, inline = false) {
     ${['unknown', 'running', 'starting', 'ready'].includes(step.state) && step.profileId ? action('stop', 'Cancelar etapa', 'link danger', key) : ''}
     ${
       ['failed', 'blocked', 'cancelled'].includes(step.state) && !['done', 'cancelled'].includes(job.state)
-        ? action('retry', 'Repetir', 'lg-secondary', key) +
+        ? action('retry', step.result?.outcome === 'rejected' ? 'Corrigir' : 'Repetir', 'lg-secondary', key) +
           (step.type === 'task' && step.access !== 'write' ? action('reassign', 'Reatribuir', 'link', key) : '')
+        : ''
+    }
+    ${
+      step.state === 'blocked' && step.result?.outcome === 'rejected' && blindTypes.has(step.type) &&
+      job.revision && step.result.revision === job.revision && !['done', 'cancelled'].includes(job.state)
+        ? (step.contest?.revision === job.revision ? '' : action('contest', 'Contestar', 'link', key)) +
+          action('waive', 'Dispensar achado', 'link danger', key)
         : ''
     }
     </div></section>`
@@ -940,7 +954,11 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       approve:
         'Esta decisão vale somente para o escopo exibido. Publicação e operações externas exigem autorizações próprias.',
       wake: 'Enviar ao chat individual um aviso com o identificador desta entrega e a versão atual. O aviso não aprova nenhuma ação.',
-      retry: 'Uma nova tentativa só será liberada se a anterior estiver encerrada.',
+      retry: 'Uma nova tentativa só será liberada se a anterior estiver encerrada. Em um parecer reprovado, a correção volta ao responsável com os achados da rodada.',
+      contest:
+        'O mesmo especialista reavalia o achado na mesma revisão, com o seu argumento. Vale uma contestação por parecer e revisão.',
+      waive:
+        'Você aceita o risco deste achado. A justificativa fica registrada nas evidências e libera a verificação final sem retrabalho.',
     }
     const reviews = type === 'approve' && step?.type === 'approval'
       ? await request('approvalReviews',pending) : null
@@ -981,7 +999,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
             '</select></label>'
           : ''
       }
-      ${['adjust', 'orient', 'retry', 'reassign'].includes(type) ? `<label>Orientação<textarea maxlength="2000" name="note" rows="4" ${['adjust', 'orient'].includes(type) ? 'required' : ''}></textarea></label>` : ''}
+      ${['adjust', 'orient', 'retry', 'reassign', 'contest', 'waive'].includes(type) ? `<label>${type === 'contest' ? 'Argumento' : type === 'waive' ? 'Justificativa' : 'Orientação'}<textarea maxlength="2000" name="note" rows="4" ${['adjust', 'orient', 'contest', 'waive'].includes(type) ? 'required' : ''}></textarea></label>` : ''}
       <div class="lg-actions">${action('dismiss', 'Voltar', 'lg-secondary')}
       <button class="lg-accent" type="submit">${type === 'wake' ? 'Enviar aviso' : 'Confirmar'}</button></div></form>`
     dialog.showModal()

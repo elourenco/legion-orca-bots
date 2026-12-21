@@ -13,7 +13,7 @@ import {
   isProfileId,
   containsCredential,
 } from './profiles.mjs'
-import { defaultRoutes, validateRoute } from './routes.mjs'
+import { defaultRoutes, maintenanceRoutes, validateRoute } from './routes.mjs'
 import { defaultTeamLimit, routeLimits, validTeamLimit } from './capacity.mjs'
 
 const safeName = s => typeof s === 'string' && /^[\p{L}\d][\p{L}\d._ -]{0,127}$/u.test(s) && s.trim() === s
@@ -168,7 +168,7 @@ export async function newDomain(input, bot = null) {
     botName: bot?.name || '',
     ...fields(input),
     settings,
-    routes: defaultRoutes(),
+    routes: [...defaultRoutes(), ...maintenanceRoutes()],
     skillOverrides: {},
     draftProfiles: [],
   }

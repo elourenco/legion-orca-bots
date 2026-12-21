@@ -4,6 +4,18 @@ Em **Equipe → Rotas**, escolha uma rota publicada ou um rascunho. Use o grafo 
 
 No editor, cada etapa tem tipo, perfil, acesso, dependências, condições, entradas, resultados e recursos. O limite de paralelismo da rota combina com a capacidade informada. Recursos de mesmo nome que envolvam escrita são serializados. Recursos hierárquicos usam `:` como separador, como `workspace:api`; `workspace` abrange todos os seus subescopos. A escrita sem recurso explícito usa `workspace`. Declare a leitura dos recursos compartilhados que exigem isolamento. Os recursos descrevem a simulação. A execução aplica também as permissões do domínio e do perfil.
 
+## Etapas condicionais
+
+As condições **Decisão de experiência**, **Revisão de design**, **Impacto documental**, **Lacuna de evidência** e **Automação de testes pelo QA** ligam ou desligam etapas sem editar o grafo. Com a automação ligada, o QA escreve os testes que faltam depois da implementação e antes do congelamento. A etapa exige escrita do perfil QA Engineer nos caminhos de teste, autorizada em **Equipe → Perfis e acessos**. Sem essa permissão, a prévia aponta o bloqueio.
+
+Ao concluir o plano, o orquestrador pode propor ligar ou desligar documentação, revisão de design e automação de testes, com um motivo. O ajuste aparece na decisão de implementação como **Ajuste de rota proposto** e só vale com a aprovação do plano. Etapas anteriores ao plano e etapas já iniciadas não mudam.
+
+## Rotas de manutenção
+
+**Manutenção · dependências** e **Manutenção · achados de segurança** atendem demandas de escopo fechado, como atualizar bibliotecas ou corrigir achados de um scanner de segurança. O orquestrador faz um plano curto, o Developer aplica a mudança e roda build, testes e scanner, o QA confere a regressão e o Reviewer avalia changelog, compatibilidade, falsos positivos e supressões. A verificação final exige, além dos pareceres e da CI, o scanner rodado de novo na revisão congelada sem os achados alvo.
+
+Novos domínios já incluem as duas rotas. Em domínios anteriores, use **Rotas → Adicionar rotas de manutenção**: os modelos entram como rascunho para você revisar e publicar. Escolha a rota em **Nova entrega → Mais opções → Rota**.
+
 ## Rascunhos e versões
 
 **Desfazer** e **Refazer** operam sobre as edições locais. **Salvar rascunho** persiste a edição para retomar depois. **Duplicar** cria uma rota sem versão publicada. **Publicar versão** valida a rota e preserva a versão anterior. Em **Versões**, compare a edição com uma versão publicada e use **Restaurar como rascunho** para preparar uma nova publicação.

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { simulate, classifyRoute, stages } from './routes.mjs'
-import { containsCredential } from './profiles.mjs'
+import { containsCredential, verifierIndependence } from './profiles.mjs'
 import { digest, requireState } from './store.mjs'
 import { expandCoverage, assertCoverage } from './coverage.mjs'
 import { repositoryTargets } from './targets.mjs'
@@ -9,6 +9,33 @@ import { documentBody, documentPublication, planningStep, publishDocuments } fro
 
 const completed = step => step.state === 'done'
 const terminal = ['done', 'cancelled']
+// Pareceres que podem vetar o avanço. A arquitetura veta antes da aprovação, os demais na revisão final.
+export const verifierTypes = new Set(['qa', 'review', 'design-review', 'architecture-review'])
+// Pareceres da revisão final: um vê a revisão, nunca o raciocínio de quem a escreveu nem o parecer do outro.
+export const blindTypes = new Set(['qa', 'review', 'design-review'])
+// Um parecer aprovado ou dispensado pela pessoa responsável libera a verificação final.
+export const cleared = result => result?.outcome === 'passed' || result?.outcome === 'waived'
+
+// O achado que vetou a revisão segue com a correção. Sem ele, quem corrige depende da nota humana.
+export function rejectedFindings(job) {
+  return job.nodes
+    .filter(n => verifierTypes.has(n.type) && n.result?.outcome === 'rejected')
+    .map(n => {
+      const attempt = latest(n)
+      return {
+        stepId: n.id,
+        label: n.label,
+        profileId: n.profileId,
+        ...(n.repo ? { repo: n.repo } : {}),
+        revision: n.result.revision,
+        summary: n.result.summary,
+        artifacts: job.artifacts
+          .filter(a => a.stepId === n.id && a.attempt === attempt?.id)
+          .slice(0, 10)
+          .map(({ label, reference }) => ({ label, reference })),
+      }
+    })
+}
 export const occupied = ['starting', 'running', 'unknown', 'stopping']
 export const activeStep = step => occupied.includes(step.state)
 export const latest = step => step.attempts.at(-1)
@@ -40,6 +67,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     designReview: !!input.designReview,
     gap: !!input.gap,
     docs: !!input.docs,
+    tests: !!input.tests,
   }
   const level = classifyRoute(facts)
   const selected = input.routeId
@@ -63,6 +91,10 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   for (const field of ['description', 'source', 'base', 'criteria', 'constraints', 'evidence']) {
     request[field] = safeText(input[field] ?? '')
   }
+  // Rótulo opcional para comparar braços de um benchmark controlado.
+  const experiment = safeText(input.experiment ?? '', 80)
+  requireState(!experiment || /^[\w .:-]+$/.test(experiment), 'setup')
+  if (experiment) request.experiment = experiment
   const specialists = [...new Set(input.specialists ?? [])]
   requireState(
     specialists.every(id => id !== 'orchestrator' && domain.profiles.some(p => p.id === id && p.enabled)),
@@ -107,6 +139,9 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     waves: covered.waves,
     conflicts: covered.conflicts,
     corrections: covered.corrections,
+    ...(route.evidence?.length ? { requiredEvidence: [...route.evidence] } : {}),
+    // Só os perfis que a rota usa nesta demanda contam para o aviso.
+    warnings: verifierIndependence(domain.profiles.filter(p => covered.nodes.some(n => n.profileId === p.id))),
   }
 }
 
@@ -272,6 +307,7 @@ export function advance(job) {
         at: Date.now(),
         state: 'open',
         ...documents,
+        ...(step.type === 'approval' && job.routeAdjustment ? { routeChange: job.routeAdjustment } : {}),
       })
       if (step.type === 'approval' && (documents || job.versionedPlanning)) {
         const decision = job.decisions.at(-1)
@@ -448,6 +484,8 @@ export function userAction(store, action) {
         if (correction) {
           correction.count = (correction.count || 0) + 1
           requireState(correction.count <= correction.maxAttempts, 'limit')
+          // Guarde todos os vetos desta rodada antes que a invalidação apague os resultados.
+          job.findings = { correction: correction.id, at: Date.now(), items: rejectedFindings(job) }
         }
         if (action.type === 'reassign') {
           const to = domain.profiles.find(p => p.id === action.profileId && p.enabled)
@@ -474,6 +512,28 @@ export function userAction(store, action) {
           target.selection = allowed
         }
         invalidate(job, target)
+        break
+      }
+      // Desempate humano de um veto, sem retrabalho: reavaliar com o contra-argumento
+      // ou aceitar o risco com justificativa registrada.
+      case 'contest':
+      case 'waive': {
+        requireState(
+          step && blindTypes.has(step.type) && step.state === 'blocked' && step.result?.outcome === 'rejected' &&
+            job.revision && step.result.revision === job.revision && action.confirmed === true,
+          'conflict'
+        )
+        requireState(action.source === 'panel', 'permission')
+        requireState(note, 'setup')
+        if (action.type === 'contest') {
+          // Uma contestação por parecer e revisão: depois dela, corrija ou dispense.
+          requireState(step.contest?.revision !== job.revision, 'limit')
+          step.contest = { revision: job.revision, note, finding: step.result.summary, at: Date.now() }
+          invalidate(job, step)
+        } else {
+          step.result = { ...step.result, outcome: 'waived', waiver: { note, at: Date.now(), finding: step.result.summary } }
+          step.state = 'done'
+        }
         break
       }
       case 'orient':
@@ -596,6 +656,54 @@ export function policyHash(profile, domain) {
   ])
 }
 
+// Condições que o orquestrador pode propor junto com o plano. Elas só agem depois da aprovação,
+// e a aprovação humana do plano cobre o grafo ajustado.
+export const adjustableConditions = ['docs', 'designReview', 'tests']
+
+export function adjustRoute(store, job, step, proposal) {
+  requireState(
+    proposal && typeof proposal === 'object' && !Array.isArray(proposal) &&
+      job.request.stage === 'entrega' && !job.approval && !job.reclassify && planningStep(job, step),
+    'setup'
+  )
+  const reason = safeText(proposal.reason ?? '', 1000)
+  requireState(reason, 'setup')
+  const changes = []
+  for (const [key, value] of Object.entries(proposal)) {
+    if (key === 'reason') continue
+    requireState(adjustableConditions.includes(key) && typeof value === 'boolean', 'setup')
+    if (!!job.request[key] !== value) changes.push({ key, from: !!job.request[key], to: value })
+  }
+  if (!changes.length) return
+  const domain = store.domain(job.domainId, job.domainRevision)
+  const plan = strategy(domain, { ...job.request, ...Object.fromEntries(changes.map(c => [c.key, c.to])) }, store.hostLimit())
+  const previous = new Map(job.nodes.map(n => [n.id, n]))
+  for (const node of job.nodes) {
+    // Só o trabalho ainda não iniciado pode sair da rota.
+    if (!plan.nodes.some(n => n.id === node.id)) requireState(node.state === 'pending' && !node.attempts.length, 'conflict')
+  }
+  // Preserve os objetos existentes: a etapa de plano em conclusão continua sendo a mesma referência.
+  job.nodes = plan.nodes.map(n => {
+    const prev = previous.get(n.id)
+    if (!prev) return { ...n, state: 'pending', attempts: [] }
+    for (const key of Object.keys(prev)) {
+      if (!['state', 'attempts', 'result', 'readyAt', 'contest'].includes(key) && !Object.hasOwn(n, key)) delete prev[key]
+    }
+    return Object.assign(prev, n)
+  })
+  const counts = new Map((job.corrections || []).map(c => [c.id, c.count]))
+  Object.assign(job, {
+    request: plan.request,
+    limit: plan.limit,
+    limitFactors: plan.limitFactors,
+    waves: plan.waves,
+    conflicts: plan.conflicts,
+    corrections: plan.corrections.map(c => (counts.get(c.id) ? { ...c, count: counts.get(c.id) } : c)),
+    routeAdjustment: { stepId: step.id, changes, reason, at: Date.now() },
+  })
+  event(job, 'route-adjusted', step, changes.map(c => (c.to ? '+' : '−') + c.key).join(' ') + ' · ' + reason)
+}
+
 export function finishStep(store, job, step, report) {
   const attempt = latest(step)
   requireState(
@@ -630,13 +738,17 @@ export function finishStep(store, job, step, report) {
     requireState(
       (job.managedDelivery ? report.ci !== false : report.ci === true) &&
         report.documentation === true &&
+        // Rotas de manutenção também exigem o scanner rodado de novo na revisão final.
+        (job.requiredEvidence ?? []).every(kind => report[kind] === true) &&
         job.nodes
           .filter(n => ['qa', 'review', 'design-review'].includes(n.type))
-          .every(n => n.result?.revision === job.revision && n.result.outcome === 'passed'),
+          .every(n => n.result?.revision === job.revision && cleared(n.result)),
       'changed'
     )
   }
   if (report.documents !== undefined) requireState(planningStep(job, step), 'setup')
+  if (report.routeAdjustments !== undefined) requireState(planningStep(job, step), 'setup')
+  if (accepted && report.routeAdjustments !== undefined) adjustRoute(store, job, step, report.routeAdjustments)
   if (accepted && planningStep(job, step)) {
     if (report.documents !== undefined) {
       if (job.versionedPlanning && job.request.stage === 'entrega') requireState(report.documents?.spec, 'setup')

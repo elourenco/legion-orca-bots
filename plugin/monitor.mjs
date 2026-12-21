@@ -2,11 +2,22 @@ import { esc, stamp } from './ui.mjs'
 import { executionProjection, labels, metrics } from './observability.mjs'
 
 // The original step summary predates document reviews. Keep the stored decision intact.
+const adjustableNames = { docs: 'Documentação', designReview: 'Revisão de design', tests: 'Automação de testes pelo QA' }
+
+// O ajuste proposto com o plano faz parte do que a pessoa aprova.
+export function routeChangeDetails(change) {
+  if (!change?.changes?.length) return ''
+  return `<div class="lg-route-change"><b>Ajuste de rota proposto</b><ul>${change.changes
+    .map(c => `<li>${c.to ? 'Incluir' : 'Remover'} ${esc(adjustableNames[c.key] || c.key)}</li>`)
+    .join('')}</ul><p class="lg-pre">${esc(change.reason)}</p></div>`
+}
+
 export function decisionDetails(decision) {
+  const route = routeChangeDetails(decision.routeChange)
   if (decision.documentRevision > 1) {
-    return `<p>Consulte a especificação e o plano revisados em Documentos · v${esc(decision.documentRevision)}.</p>`
+    return route + `<p>Consulte a especificação e o plano revisados em Documentos · v${esc(decision.documentRevision)}.</p>`
   }
-  return (decision.plan || []).map(p => `<p class="lg-pre">${esc(p.id)} · ${esc(p.summary)}</p>`).join('')
+  return route + (decision.plan || []).map(p => `<p class="lg-pre">${esc(p.id)} · ${esc(p.summary)}</p>`).join('')
 }
 
 const layout = [

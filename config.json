@@ -63,8 +63,8 @@
       "nome": "Product Designer",
       "funcao": "Propõe a experiência e revisa a interface sob demanda.",
       "opcional": true,
-      "agente": "codex",
-      "modelo": "gpt-6.2-sol",
+      "agente": "claude",
+      "modelo": "claude-opus-5-5",
       "esforco": "medium",
       "avatar": "mascot:P1",
       "skills": [

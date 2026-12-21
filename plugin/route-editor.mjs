@@ -1,6 +1,6 @@
 import { executionGraph } from './execution-graph.mjs'
 import { esc } from './ui.mjs'
-import { conditionFields, defaultRoutes, nodeTypes, simulate, validateRoute } from './routes.mjs'
+import { conditionFields, defaultRoutes, maintenanceRoutes, nodeTypes, simulate, validateRoute } from './routes.mjs'
 
 const attrs = (key, matches) => matches ? ' ' + key : ''
 const selected = (value, current) => attrs('selected', value === current)
@@ -153,8 +153,8 @@ export function renderGraph(host, { nodes = [], waves, onSelect, selectedId, lab
   return { fit, zoom, select, updateStates, destroy: () => host.removeEventListener('click', handle) }
 }
 
-const snapshot = ({ id, name, level, maxParallel, nodes, corrections }) =>
-  structuredClone({ id, name, level, maxParallel, nodes, corrections: corrections ?? [] })
+const snapshot = ({ id, name, level, maxParallel, nodes, corrections, evidence }) =>
+  structuredClone({ id, name, level, maxParallel, nodes, corrections: corrections ?? [], ...(evidence ? { evidence } : {}) })
 const hash = value => JSON.stringify(value)
 const limitOf = level => level === 0 ? 1 : level < 3 ? 2 : 3
 const newId = (prefix, used) => {
@@ -287,6 +287,7 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
   let dragId
   const edits = new Map()
   const active = () => saved.find(route => route.id === routeId)
+  const missingTemplates = () => maintenanceRoutes().filter(template => !saved.some(item => item.id === template.id))
   const editor = () => {
     const route = active()
     if (!edits.has(route.id)) edits.set(route.id, { value: snapshot(route.draft ?? route), past: [], next: [] })
@@ -352,7 +353,10 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
     host.innerHTML = `<section class="routes-view" aria-label="Rotas">
       <div class="route-heading">
         <div><h1>Rotas</h1><p class="hint">${esc(versionLabel)}${route.draft ? ' · Rascunho salvo' : ''}${changed() ? ' · Alterações locais' : ''}</p></div>
-        ${button('duplicate', 'Duplicar', saving || !onSave)}
+        <div class="route-actions">
+          ${missingTemplates().length ? button('templates', 'Adicionar rotas de manutenção', saving || !onSave) : ''}
+          ${button('duplicate', 'Duplicar', saving || !onSave)}
+        </div>
       </div>
       <fieldset class="route-workspace"${disabled(saving)}>
         ${field('Rota', `<select data-route-select>${saved.map(item => option(item.id, item.draft?.name ?? item.name, routeId)).join('')}</select>`)}
@@ -573,6 +577,14 @@ export function mountRoutes(host, { domain, onSave, onExpand, getHostLimit } = {
         return
       }
       case 'close-expand': host.querySelector('dialog')?.close(); return
+      case 'templates': {
+        // Domínios anteriores recebem os modelos como rascunho, para publicar com os perfis atuais.
+        const added = missingTemplates().map(template => ({ ...template, version: 0, history: [], draft: snapshot(template) }))
+        if (!added.length) return
+        simulation = false
+        result = null
+        return persist([...saved, ...added], added[0].id, 'Rotas de manutenção salvas como rascunho. Revise e publique cada uma.')
+      }
       case 'duplicate': {
         const newRoute = newId(route.id.slice(0, 75) + '-copia', new Set(saved.map(item => item.id)))
         const draft = { ...snapshot(working), id: newRoute, name: working.name + ' (cópia)' }

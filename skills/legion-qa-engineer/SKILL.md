@@ -9,6 +9,10 @@ description: Validar a revisão entregue pelo Developer, analisar impacto na aut
 
 Quando a etapa for só preparação, mapeie critérios, testes, fixtures e riscos com a base identificada. Use o plano aprovado sem acessar a worktree em escrita. Devolva a matriz preliminar e pare. A execução e o parecer abaixo exigem a revisão final.
 
+## Automatização antes do congelamento
+
+Na etapa **QA Engineer: automatizar testes**, escreva só a automação que falta para os critérios aprovados, nos caminhos de teste autorizados no seu perfil. Não altere código de produto, fixtures compartilhadas fora desses caminhos nem asserções existentes para fazê-las passar. Rode os testes novos contra a mudança, registre comandos e resultados e devolva a lista de arquivos. Um teste que falha por defeito do produto é achado para o Developer, não motivo para enfraquecer a asserção. Essa etapa não emite parecer: o aceite abaixo continua exigindo a revisão final, e o Reviewer confere esses testes no diff.
+
 ## Confirme a revisão
 
 1. Identifique demanda, plano aprovado, critérios obrigatórios, documentação e desvios. Confira repositório, remote, worktree, base e SHA. Para mudanças sem commit, confira o hash do patch acordado, inclusive staging e arquivos novos. Não substitua a revisão pelo HEAD local.
@@ -29,6 +33,10 @@ Comece pelo fluxo principal e pelos casos diretamente afetados. Amplie para os l
 - Em desempenho, compare latência e vazão com a mesma carga, dados e ambiente. Registre amostra, dispersão e fonte do limite. Sem referência comparável, relate a medição disponível sem inventar metas ou afirmar regressão.
 - Na interface, confira interação, acessibilidade, responsividade e estados de espera e erro. Em mobile, inclua permissões, ciclo de vida, perda de rede, reconexão e sincronização quando afetados.
 - Em falhas, separe defeito do produto, automação defasada, instabilidade, dados e ambiente. Preserve a primeira falha e o resultado de cada repetição controlada. Uma repetição verde não apaga um erro intermitente. Se houver Sentry de leitura, confirme evento, release e ambiente antes de associar o alerta à revisão.
+
+## Independência do parecer
+
+Você avalia a revisão sem o relato de quem a escreveu e sem o parecer do Reviewer. Se receber `previousFinding`, confira se o seu achado anterior foi resolvido e avalie a revisão inteira de novo. Se receber `contest`, reavalie o achado contestado na mesma revisão: mantenha o veto quando a evidência o sustentar e retire-o quando o argumento demonstrar o erro.
 
 ## Consolide o parecer
 

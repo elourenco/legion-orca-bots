@@ -1,5 +1,33 @@
 export const AGENTS = Object.freeze(['claude', 'codex', 'antigravity'])
 export const EFFORTS = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+// Pareceres só são independentes se não compartilharem o modelo de quem escreveu o que avaliam.
+// Erros de modelos da mesma família tendem a coincidir: o verificador repete o ponto cego do autor.
+const independencePairs = [
+  ['qa-engineer', 'developer', 'o código', 'o'],
+  ['reviewer', 'developer', 'o código', 'o'],
+  ['product-designer', 'developer', 'a interface', 'a'],
+  ['reviewer', 'planner', 'o plano', 'o'],
+]
+
+export function verifierIndependence(profiles = []) {
+  const enabled = new Map(profiles.filter(profile => profile?.enabled).map(profile => [profile.id, profile]))
+  const name = profile => profile.nome || profile.name || profile.id
+  const warnings = []
+  for (const [verifier, author, subject, pronoun] of independencePairs) {
+    const a = enabled.get(verifier)
+    const b = enabled.get(author)
+    if (a && b && a.agente && a.agente === b.agente) {
+      warnings.push(`${name(a)} e ${name(b)} usam o mesmo provedor (${a.agente}). Quem verifica ${subject} tende a repetir os erros de quem ${pronoun} produziu.`)
+    }
+  }
+  const qa = enabled.get('qa-engineer')
+  const reviewer = enabled.get('reviewer')
+  if (qa && reviewer && qa.agente === reviewer.agente && qa.modelo === reviewer.modelo) {
+    warnings.push(`${name(qa)} e ${name(reviewer)} usam o mesmo modelo (${qa.modelo}). Os dois pareceres deixam de ser opiniões independentes.`)
+  }
+  return warnings
+}
+
 export const LIMITS = Object.freeze({ skills: 40, mcp: 24, tools: 24, paths: 32,
   commands: 32, alternativas: 5, soul: 65536, skillMarkdown: 65536 })
 
