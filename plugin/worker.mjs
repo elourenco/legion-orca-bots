@@ -10,7 +10,7 @@ const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
 const exposed = new Set(['branch','provider','publication-commit-hooks','publication-uncertain','publication-pr-failed','publication-conflict','migrationBusy', 'target', 'partial', 'python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'busySessions', 'setup',
   'conflict', 'capacity', 'permission', 'integrity', 'unknown', 'binding', 'profile', 'skill', 'route', 'secret',
-  'reviews', 'budget', 'limit', 'revoked', 'storage', 'bootstrap'])
+  'reviews', 'budget', 'limit', 'revoked', 'storage', 'bootstrap', 'confirmation'])
 
 export function bindingsFor(roles, bots, selection) {
   const bindings = {}

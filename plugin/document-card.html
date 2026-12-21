@@ -20,11 +20,11 @@ button.open::-webkit-details-marker{display:none}
 button.open:hover{background:#2b3039}
 button.open:focus-visible{outline:2px solid #77dec9;outline-offset:-3px}
 button.open svg{color:#88e3d1}
-button.open span{margin-left:auto;display:flex;align-items:center;gap:6px;color:#88e3d1;font-size:13px;font-weight:500}
+button.open span:last-child{margin-left:auto;display:flex;align-items:center;gap:6px;color:#88e3d1;font-size:13px;font-weight:500}
 @media(prefers-color-scheme:light){main{background:#fff;color:#182332;border-color:#cbd2db}
 header,button.open:hover{background:#f2f5f8}
 button.open{border-color:#e1e5eb}
-button.open span,button,svg,button.open svg,header svg{color:#006959}
+button.open span:last-child,button,svg,button.open svg,header svg{color:#006959}
 small{color:#354454}
 }
 
@@ -51,12 +51,12 @@ small{font-size:11px}
 <button class="open">
 <svg viewBox="0 0 24 24">
 <path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h5"/>
-</svg>Especificação<span>Visualizar</span>
+</svg><span data-i18n>Especificação</span><span data-i18n>Visualizar</span>
 </button>
 <button class="open">
 <svg viewBox="0 0 24 24">
 <path d="M3 6l2 2 4-4m3 2h9M3 13l2 2 4-4m3 2h9M4 20h17"/>
-</svg>Plano de implementação<span>Visualizar</span>
+</svg><span data-i18n>Plano de implementação</span><span data-i18n>Visualizar</span>
 </button>
 </main>
 
@@ -71,7 +71,7 @@ window.addEventListener('message',event=>{
  if(!ready||event.source!==parent||event.data?.jsonrpc!=='2.0')return
  const message=event.data
  if(message.id===seq && (message.error||message.result?.isError)){
-   main.querySelector('small').textContent='Abra no Fluxo · Versão '+target.revision
+   main.querySelector('small').textContent=t('Abra no Fluxo · Versão {revision}',{revision:target.revision})
  }
  if(message.method!=='ui/notifications/tool-result'||target)return
  const data=message.params?.structuredContent
@@ -79,7 +79,7 @@ window.addEventListener('message',event=>{
  const {domainId,jobId,revision}=data
  target={domainId,jobId,revision}
  main.querySelector('strong').textContent=data.title
- main.querySelector('small').textContent='Versão '+revision
+ main.querySelector('small').textContent=t('Versão {revision}',{revision})
  main.querySelector('button').hidden=!data.kinds.includes('spec')
  main.hidden=false
  size()

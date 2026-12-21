@@ -1,3 +1,5 @@
+import { t } from './i18n.mjs'
+
 // Boas-vindas: aparece uma vez antes do primeiro setup, ou de novo depois que
 // o estado do Legion é apagado. A marca de "já vista" fica no banco do Legion.
 
@@ -20,10 +22,10 @@ export function mountWelcome(host, { onStart }) {
   section.className = 'wl-screen'
   section.setAttribute('aria-labelledby', 'wl-title')
   section.innerHTML = `${mark}
-    <h1 id="wl-title" tabindex="-1">Boas-vindas ao Legion</h1>
-    <p>Um orquestrador recebe seus pedidos, divide o trabalho entre especialistas e mostra aqui no Orca as decisões e entregas.</p>
-    <button type="button" class="lg-accent" data-welcome-start>Configurar o Legion</button>
-    <small>Leva menos de um minuto</small>`
+    <h1 id="wl-title" tabindex="-1">${t('Boas-vindas ao Legion')}</h1>
+    <p>${t('Um orquestrador recebe seus pedidos, divide o trabalho entre especialistas e mostra aqui no Orca as decisões e entregas.')}</p>
+    <button type="button" class="lg-accent" data-welcome-start>${t('Configurar o Legion')}</button>
+    <small>${t('Leva menos de um minuto')}</small>`
   section.querySelector('[data-welcome-start]').onclick = onStart
   host.replaceChildren(section)
   return { destroy: () => section.remove() }

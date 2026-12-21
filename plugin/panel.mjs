@@ -3,6 +3,13 @@ import { intro, renderBoard, milestones } from './flow.mjs'
 import { shell } from './shell.mjs'
 import { preferences, refreshDelay, initialActivity } from './preferences.mjs'
 import { mountReader } from './reader.mjs'
+import { locale, setLocale, t, translateDocument } from './i18n.mjs'
+
+// O idioma do Orca vale antes da primeira renderização: catálogo e textos fixos do HTML.
+await setLocale(globalThis.orca?.locale)
+translateDocument()
+// O worker escreve mensagens e cartões do chat no mesmo idioma.
+void request('locale', { tag: locale() }).catch(() => {})
 
 let profiles
 let bot = ''
@@ -37,7 +44,7 @@ async function restore() {
     if (typeof stored?.bot === 'string') unverifiedBot = stored.bot
     prefs = preferences(stored)
   } catch {
-    $('saveFeedback').textContent = 'Não foi possível ler as preferências.'
+    $('saveFeedback').textContent = t('Não foi possível ler as preferências.')
   }
   showPreferences()
   $('preferences').disabled = $('activity').disabled = $('defaults').disabled = false
@@ -46,14 +53,14 @@ async function restore() {
 function remember() {
   const value = { bot: bot || unverifiedBot, ...prefs }
   const feedback = $('saveFeedback')
-  feedback.textContent = 'Salvando…'
+  feedback.textContent = t('Salvando…')
   const current = saved.then(async () => {
     try {
       await orca.storage.set(key, value)
-      if (saved === current) feedback.textContent = 'Salvo neste dispositivo'
+      if (saved === current) feedback.textContent = t('Salvo neste dispositivo')
     } catch {
       if (saved !== current) return
-      feedback.textContent = 'Não foi possível salvar. As alterações valem até fechar o painel.'
+      feedback.textContent = t('Não foi possível salvar. As alterações valem até fechar o painel.')
       if ($('settings').hidden) notice(feedback.textContent)
     }
   })
@@ -79,10 +86,10 @@ function schedule() {
   const live = delay !== null
   pressed('live', live)
   $('live').classList.toggle('delayed', retry > 0)
-  $('live').querySelector('span').textContent = !live ? 'Manual' : retry ? 'Sem sinal' : 'Auto'
-  $('live').title = closed ? 'Histórico com atualização manual' : state?.paged ?
-    'Voltar à primeira página para retomar a atualização' : live ?
-    `Pausar consultas automáticas a cada ${prefs.interval} segundos` : `Ativar consultas a cada ${prefs.interval} segundos`
+  $('live').querySelector('span').textContent = !live ? t('Manual') : retry ? t('Sem sinal') : t('Auto')
+  $('live').title = closed ? t('Histórico com atualização manual') : state?.paged ?
+    t('Voltar à primeira página para retomar a atualização') : live ?
+    t('Pausar consultas automáticas a cada {n} segundos', { n: prefs.interval }) : t('Ativar consultas a cada {n} segundos', { n: prefs.interval })
   $('live').disabled = closed
   if (reader?.visible || document.hidden || $('flow').hidden || !$('legacy').open || pending) return
   if (live) timer = setTimeout(() => void sync({ catalog: true }), delay)
@@ -93,7 +100,7 @@ function readiness(state) {
   panel.dataset.state = state
   panel.setAttribute('aria-busy', String(state === 'loading'))
   panel.setAttribute('aria-label', {
-    loading: 'Carregando o fluxo', ready: 'Fluxo do Legion carregado', error: 'Falha ao carregar o fluxo',
+    loading: t('Carregando o fluxo'), ready: t('Fluxo do Legion carregado'), error: t('Falha ao carregar o fluxo'),
   }[state])
 }
 
@@ -114,7 +121,8 @@ function draw() {
     if (focused && $(focused)) $(focused).focus({ preventScroll: true })
   }
   $('count').textContent = closed ? '' : state.items.length + (state.next ? '+' : '')
-  $('fresh').textContent = (state.paged ? 'Página lida às ' : 'Atualizado às ') + time(state.readAt)
+  $('fresh').textContent = state.paged ? t('Página lida às {time}', { time: time(state.readAt) })
+    : t('Atualizado às {time}', { time: time(state.readAt) })
 }
 
 function itemRequest(item) {
@@ -132,7 +140,7 @@ function reconcile(data) {
     $('intro').innerHTML = intro(bots)
     const others = $('intro').querySelector('.others')
     if (expanded !== undefined && others) others.open = expanded
-    $('bot').innerHTML = '<option value="">Escolher outro bot…</option>' +
+    $('bot').innerHTML = `<option value="">${esc(t('Escolher outro bot…'))}</option>` +
       bots.map(b => `<option value="${esc(b.id)}">${esc(b.label || b.name)}</option>`).join('')
   }
   $('inventoryWarning').hidden = !data.partial
@@ -170,7 +178,7 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
   pending = operation
   $('refresh').setAttribute('aria-busy', 'true')
   if (manual) refreshFeedback('loading')
-  if (active() && !state) $('items').innerHTML = '<p class="hint" role="status">Buscando itens…</p>'
+  if (active() && !state) $('items').innerHTML = `<p class="hint" role="status">${esc(t('Buscando itens…'))}</p>`
   notice()
   let failed = false
   let snapshotId
@@ -228,12 +236,12 @@ async function sync({ more = false, pick, catalog = false, manual = false } = {}
     if (!profiles) $('intro').replaceChildren()
     if (!state) $('items').replaceChildren()
     else {
-      $('fresh').textContent = 'Última leitura às ' + time(state.readAt)
+      $('fresh').textContent = t('Última leitura às {time}', { time: time(state.readAt) })
       const loading = $('items').querySelector('article [role=status]')
-      if (loading) loading.textContent = 'Histórico indisponível.'
+      if (loading) loading.textContent = t('Histórico indisponível.')
       state.rendered = null
     }
-    notice('Os dados podem estar desatualizados. ' + errorMessage(error) + ' Tente novamente pelo botão Atualizar.')
+    notice(t('Os dados podem estar desatualizados.') + ' ' + errorMessage(error) + ' ' + t('Tente novamente pelo botão Atualizar.'))
   } finally {
     if (!signal.aborted) {
       if (!$('flow').hidden) readiness(failed ? 'error' : 'ready')
@@ -282,7 +290,7 @@ function view(tab) {
     desk.showTeam()
     if (!profiles) void sync({ catalog: true })
   }
-  if (tab === 'settings') void $('domainSettingsRoot').refreshCapacity?.().catch(() => notice('Consumo sem atualização.'))
+  if (tab === 'settings') void $('domainSettingsRoot').refreshCapacity?.().catch(() => notice(t('Consumo sem atualização.')))
   if (tab === 'flow') {
     desk.followFocus()
     desk.observe()
@@ -344,7 +352,7 @@ $('items').onclick = async event => {
     try {
       await request('openChat', itemRequest(state.current))
     } catch (error) {
-      if (button.isConnected) notice(errorMessage(error) + ' Confira a conversa antes de repetir.')
+      if (button.isConnected) notice(errorMessage(error) + ' ' + t('Confira a conversa antes de repetir.'))
     } finally {
       button.disabled = false
     }

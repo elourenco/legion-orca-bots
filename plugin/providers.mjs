@@ -7,6 +7,8 @@ import { boundedProcess, findProgram } from './processes.mjs'
 import { checkWorkspaceProof, editInScope, permittedPath, readProjectText, verifyEdits } from './launch-workspace.mjs'
 import { containsCredential } from './profiles.mjs'
 import { maxPlanReportBytes, validateDocumentInput } from './documents.mjs'
+import { acceptsEffort, agentLabel, isAgentId, requiresModel } from './agents.mjs'
+import { mark, t } from './i18n.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const editLauncher = fileURLToPath(new URL('./launch-apply.py', import.meta.url))
@@ -16,16 +18,19 @@ const safeSkill = /^[a-z0-9][a-z0-9-]{0,83}$/
 const maxPrompt = 256 * 1024
 const maxFile = 64 * 1024
 const maxFiles = 32
-const profiles = {
-  codex: new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
-  claude: new Set(['low', 'medium', 'high', 'xhigh', 'max']),
-  antigravity: new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']),
-}
 
 // Os especialistas rodam como workers nativos do Orca, com a conta que o Orca
-// já usa para cada agente. O Legion não guarda nem exige chave de API.
-export const providers = Object.freeze({ codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity' })
+// já usa para cada agente. O Legion não guarda nem exige chave de API e aceita
+// qualquer agente que o Orca saiba iniciar.
+export const providers = Object.freeze({ has: isAgentId, label: agentLabel })
 const documentFiles = { plan: 'plano.md', spec: 'especificacao.md' }
+// Problemas do perfil: [texto em português, parâmetros]. O histórico da entrega
+// guarda o português; o diagnóstico do painel recebe a tradução no idioma ativo.
+const sourceText = ([text, params]) => params
+  ? text.replace(/\{(\w+)\}/g, (match, key) => Object.hasOwn(params, key) ? String(params[key]) : match)
+  : text
+const shownText = ([text, params]) => t(text, params)
+const problem = (text, params) => Object.assign(new Error(sourceText([text, params])), { problem: [text, params] })
 
 const within = (directory, file) => {
   const path = relative(directory, file)
@@ -103,7 +108,7 @@ export async function workerBinding(contextDir, contract) {
 export async function workerState(path) {
   const contextDir = await openContext(path)
   const contract = await readPrivate(contextDir, 'contract.json')
-  if (contract.version !== 1 || !Object.hasOwn(providers, contract.provider) || !validId.test(contract.runId || '') ||
+  if (contract.version !== 1 || !isAgentId(contract.provider) || !validId.test(contract.runId || '') ||
       typeof contract.resultToken !== 'string' || !/^[a-f0-9]{48}$/.test(contract.resultToken)) {
     throw new Error('Contrato de worker incompatível.')
   }
@@ -228,10 +233,10 @@ export async function cleanupWorker(path) {
   }
 }
 
-async function snapshotText(directory, name, label) {
+async function snapshotText(directory, name, skill) {
   if (typeof name !== 'string' || !name || isAbsolute(name) || name.split('/').some(part => !part || part.startsWith('.')) ||
       name.includes('\\') || name.includes('\0')) {
-    throw new Error(`${label} precisa de um caminho literal e relativo.`)
+    throw problem(mark('Skill {skill} precisa de um caminho literal e relativo.'), { skill })
   }
   try {
     const target = join(directory, name)
@@ -258,40 +263,42 @@ async function snapshotText(directory, name, label) {
       await file.close()
     }
   } catch {
-    throw new Error(`${label} indisponível. Selecione um arquivo de texto regular de até 64 KiB dentro do escopo.`)
+    throw problem(mark('Skill {skill} indisponível. Selecione um arquivo de texto regular de até 64 KiB dentro do escopo.'), { skill })
   }
 }
 
 async function profileContext(profile, { workspace, packageRoot = root, skillOverrides = {} }) {
   const issues = []
-  if (!profile || typeof profile !== 'object' || !Object.hasOwn(providers, profile.agente)) {
-    return { issues: ['Selecione Codex, Claude ou Antigravity.'] }
+  if (!profile || typeof profile !== 'object' || !isAgentId(profile.agente)) {
+    return { issues: [[mark('Selecione um agente do Orca.')]] }
   }
-  if (typeof profile.modelo !== 'string' || !safeModel.test(profile.modelo)) issues.push('Informe o identificador exato do modelo.')
-  if (!profiles[profile.agente].has(profile.esforco)) issues.push('O esforço selecionado não é aceito neste adaptador.')
+  if (typeof profile.modelo !== 'string' || (profile.modelo || requiresModel(profile.agente)) && !safeModel.test(profile.modelo)) {
+    issues.push([mark('Informe o identificador exato do modelo.')])
+  }
+  if (!acceptsEffort(profile.agente, profile.esforco)) issues.push([mark('O esforço selecionado não é aceito neste adaptador.')])
   if (!Array.isArray(profile.mcp) || profile.mcp.some(name => typeof name !== 'string') ||
       Boolean(profile.github_leitura) !== profile.mcp.includes('GitHub') || (!profile.github_leitura && profile.github_toolsets)) {
-    issues.push('A seleção de MCP precisa ser explícita. GitHub exige a política de leitura correspondente.')
+    issues.push([mark('A seleção de MCP precisa ser explícita. GitHub exige a política de leitura correspondente.')])
   }
   const tools = profile.tools
   const permissions = profile.permissions
   if (!Array.isArray(tools) || tools.some(tool => !['read', 'write'].includes(tool)) || (tools.includes('write') && !permissions?.write)) {
-    issues.push('O perfil deve solicitar somente leitura explícita e propostas de alteração autorizadas.')
+    issues.push([mark('O perfil deve solicitar somente leitura explícita e propostas de alteração autorizadas.')])
   }
-  if (typeof permissions?.write !== 'boolean') issues.push('Defina a autorização de propostas de alteração para o worker.')
+  if (typeof permissions?.write !== 'boolean') issues.push([mark('Defina a autorização de propostas de alteração para o worker.')])
   if (typeof permissions?.network !== 'boolean' || !Array.isArray(permissions?.commands)) {
-    issues.push('Defina rede e comandos do perfil.')
+    issues.push([mark('Defina rede e comandos do perfil.')])
   }
   if (!Array.isArray(permissions?.paths) || permissions.paths.length > maxFiles || permissions.paths.some(path => !permittedPath(path, { root: true }))) {
-    issues.push('Selecione até 32 caminhos literais autorizados. Caminhos privados e padrões não são aceitos.')
+    issues.push([mark('Selecione até 32 caminhos literais autorizados. Caminhos privados e padrões não são aceitos.')])
   }
-  if (permissions?.write && !permissions.paths?.length) issues.push('Autorize caminhos explícitos para propostas de alteração.')
+  if (permissions?.write && !permissions.paths?.length) issues.push([mark('Autorize caminhos explícitos para propostas de alteração.')])
   if (typeof profile.soul !== 'string' || !profile.soul.trim() || Buffer.byteLength(profile.soul) > maxFile || profile.soul.includes('\0') || containsCredential(profile.soul)) {
-    issues.push('Informe uma SOUL textual de até 64 KiB.')
+    issues.push([mark('Informe uma SOUL textual de até 64 KiB.')])
   }
   if (!Array.isArray(profile.skills) || profile.skills.length > 40 || profile.skills.some(skill => !safeSkill.test(skill)) ||
       !skillOverrides || typeof skillOverrides !== 'object' || Array.isArray(skillOverrides)) {
-    issues.push('Selecione skills válidas do pacote ou overrides explícitos.')
+    issues.push([mark('Selecione skills válidas do pacote ou overrides explícitos.')])
   }
   if (issues.length) return { issues }
 
@@ -301,15 +308,15 @@ async function profileContext(profile, { workspace, packageRoot = root, skillOve
     if (!(await lstat(workspace)).isDirectory()) throw new Error('workspace')
     packageRoot = await realpath(packageRoot)
   } catch {
-    return { issues: ['O worktree ou o pacote de skills está indisponível neste host.'] }
+    return { issues: [[mark('O worktree ou o pacote de skills está indisponível neste host.')]] }
   }
 
   const [skills, documents] = await Promise.all([
     Promise.allSettled([...new Set(profile.skills)].map(async name => {
-      if (!Object.hasOwn(skillOverrides, name)) return { name, text: (await snapshotText(packageRoot, `skills/${name}/SKILL.md`, `Skill ${name}`)).text }
+      if (!Object.hasOwn(skillOverrides, name)) return { name, text: (await snapshotText(packageRoot, `skills/${name}/SKILL.md`, name)).text }
       const text = skillOverrides[name]
       if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > maxFile || text.includes('\0') || containsCredential(text)) {
-        throw new Error(`O override de ${name} precisa ser texto de até 64 KiB.`)
+        throw problem(mark('O override de {name} precisa ser texto de até 64 KiB.'), { name })
       }
       return { name, text }
     })),
@@ -318,26 +325,26 @@ async function profileContext(profile, { workspace, packageRoot = root, skillOve
       const folder = join(workspace, path)
       const target = await lstat(folder).catch(error => {
         if (permissions.write && error.code === 'ENOENT') return null
-        throw new Error('Um caminho autorizado está indisponível neste worktree.')
+        throw problem(mark('Um caminho autorizado está indisponível neste worktree.'))
       })
       if (!target) return null
-      if (await realpath(folder) !== folder) throw new Error('Caminhos autorizados não aceitam links simbólicos.')
+      if (await realpath(folder) !== folder) throw problem(mark('Caminhos autorizados não aceitam links simbólicos.'))
       if (target.isDirectory()) return null
-      if (!permittedPath(path, { file: true })) throw new Error('Uma entrada autorizada não é um formato de texto aceito.')
+      if (!permittedPath(path, { file: true })) throw problem(mark('Uma entrada autorizada não é um formato de texto aceito.'))
       try { return await readProjectText(workspace, permissions.paths, path) } catch {
-        throw new Error('Um arquivo autorizado está indisponível, excede o limite ou foi retido pela política de leitura.')
+        throw problem(mark('Um arquivo autorizado está indisponível, excede o limite ou foi retido pela política de leitura.'))
       }
     })),
   ])
   for (const result of [...skills, ...documents]) {
-    if (result.status === 'rejected') issues.push(result.reason.message)
+    if (result.status === 'rejected') issues.push(result.reason.problem ?? [result.reason.message])
   }
   const snapshots = documents.map(row => row.value).filter(Boolean)
   const needsWorkspaceTools = permissions.write || snapshots.length !== permissions.paths.length
   const grants = { write: permissions.write, paths: [...new Set(permissions.paths)] }
   const selectedSkills = skills.map(row => row.value)
   if (Buffer.byteLength(JSON.stringify({ soul: profile.soul, skills: selectedSkills, documents: snapshots })) > maxPrompt) {
-    issues.push('A SOUL, as skills e os arquivos autorizados excedem 256 KiB.')
+    issues.push([mark('A SOUL, as skills e os arquivos autorizados excedem 256 KiB.')])
   }
   return { issues, workspace, skills: selectedSkills, documents: snapshots,
     permissions: needsWorkspaceTools ? grants : { write: false, paths: [] } }
@@ -347,13 +354,15 @@ async function inspect(profile, options) {
   const { signal } = options
   signal?.throwIfAborted()
   const context = await profileContext(profile, options)
-  const provider = Object.hasOwn(providers, profile?.agente) ? profile.agente : null
-  return { diagnosis: { provider, ready: context.issues.length === 0, issues: context.issues,
-    evidence: { authentication: 'orca_account', runtime: 'orca_worker' } }, context }
+  const provider = isAgentId(profile?.agente) ? profile.agente : null
+  return { diagnosis: { provider, ready: context.issues.length === 0, issues: context.issues.map(sourceText),
+    evidence: { authentication: 'orca_account', runtime: 'orca_worker' } }, context, shown: context.issues.map(shownText) }
 }
 
+// O diagnóstico é exibido na hora, no idioma do painel.
 export async function diagnoseProfile(profile, options = {}) {
-  return (await inspect(profile, options)).diagnosis
+  const { diagnosis, shown } = await inspect(profile, options)
+  return { ...diagnosis, issues: shown }
 }
 
 export async function prepareWorker({ profile, workspace, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false } = {}) {

@@ -1,4 +1,5 @@
 import { esc, initials, icon, duration, statusOf, stamp, errorMessage } from './ui.mjs'
+import { mark, t, tn } from './i18n.mjs'
 
 const label = status => `<span class="status ${statusOf(status)[1]}"><i></i>${statusOf(status)[0]}</span>`
 const showBot = b => `<button class="botRow" data-bot="${esc(b.id)}">
@@ -8,16 +9,16 @@ const showBot = b => `<button class="botRow" data-bot="${esc(b.id)}">
 export function intro(bots) {
   const leads = bots.filter(bot => bot.role === 'orchestrator')
   const others = bots.filter(bot => bot.role !== 'orchestrator')
-  const title = `<h1>Bots locais · ${bots.length}</h1>`
-  const setup = `<button id="setupLink" class="link">Configurar equipe ${icon('arrow')}</button>`
-  const note = `<p class="hint inventoryHint">Todos os bots locais, independentemente do grupo. Se a barra do Orca mostrar outra contagem, confira os filtros em Bots.</p>`
+  const title = `<h1>${esc(t('Bots locais · {n}', { n: bots.length }))}</h1>`
+  const setup = `<button id="setupLink" class="link">${esc(t('Configurar equipe'))} ${icon('arrow')}</button>`
+  const note = `<p class="hint inventoryHint">${esc(t('Todos os bots locais, independentemente do grupo. Se a barra do Orca mostrar outra contagem, confira os filtros em Bots.'))}</p>`
   const heading = `<div class="heading">${title}${setup}</div>`
   if (!bots.length) {
-    return `${heading}<p class="hint">Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.</p>${note}`
+    return `${heading}<p class="hint">${esc(t('Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.'))}</p>${note}`
   }
-  return `${leads.length ? `${heading}<h2>Coordenadores</h2>${leads.map(showBot).join('')}` : setup}
+  return `${leads.length ? `${heading}<h2>${esc(t('Coordenadores'))}</h2>${leads.map(showBot).join('')}` : setup}
     ${others.length ? `<details class="others"${leads.length ? '' : ' open'}>
-      <summary>${leads.length ? `Outros bots · ${others.length}` : title}</summary>
+      <summary>${leads.length ? esc(t('Outros bots · {n}', { n: others.length })) : title}</summary>
       ${others.map(showBot).join('')}</details>` : ''}${note}`
 }
 
@@ -52,12 +53,12 @@ function distribution(changes, readAt) {
 
 function timeline({ changes, since }, expanded, readAt) {
   const points = changes.map(({ at, status, by }) =>
-    `<li><time>${stamp(at)}</time>${label(status)}<small>${by === 'owner' ? 'Você' : by === 'bot' ? 'Bot' : ''}</small></li>`)
+    `<li><time>${stamp(at)}</time>${label(status)}<small>${by === 'owner' ? esc(t('Você')) : by === 'bot' ? esc(t('Bot')) : ''}</small></li>`)
   return `<details id="timeline" ${expanded ? 'open' : ''}>
-    <summary><span>${icon('pulse')}Atividade</span><small>${points.length} ${points.length === 1 ? 'registro' : 'registros'}</small></summary>
+    <summary><span>${icon('pulse')}${esc(t('Atividade'))}</span><small>${tn(points.length, '{n} registro', '{n} registros')}</small></summary>
     ${since ? distribution(changes, readAt) : ''}
     <ol>${points.join('')}</ol>
-    <p class="hint">Até 20 registros recentes. Os tempos somam apenas os intervalos exibidos.</p>
+    <p class="hint">${esc(t('Até 20 registros recentes. Os tempos somam apenas os intervalos exibidos.'))}</p>
     </details>`
 }
 
@@ -66,27 +67,27 @@ const pairs = entries => `<dl>${entries.map(([label, value]) =>
 
 export function milestones(history, selected) {
   if (!history) return ''
-  if (history.error) return `<p class="warning">Marcos indisponíveis. ${errorMessage(new Error(history.error))}</p>`
+  if (history.error) return `<p class="warning">${esc(t('Marcos indisponíveis.'))} ${errorMessage(new Error(history.error))}</p>`
   const { marcos, total, posteriores } = history
   const item = marcos.find(m => m.id === selected) ?? marcos[0]
   const { estado, frentes, pareceres } = item
   const old = item.id !== marcos[0].id || posteriores
   const review = ['QA', 'Review', 'Design', 'CI'].filter(key => pareceres[key]).map(key => [key, pareceres[key]])
-  const next = ['Ação', 'Dependência', 'Decisão', 'Próximo'].filter(key => estado[key])
-  return `<section class="milestones" aria-label="Marcos do Lead">
-    <div class="heading"><h2>Marcos</h2>
-      <select aria-label="Selecionar marco" id="milestone">
-        ${marcos.map((m, i) => `<option value="${esc(m.id)}" ${m === item ? 'selected' : ''}>${i === 0 ? 'Último' : '#' + (total - i)} · ${stamp(m.at)}</option>`).join('')}
+  const next = [mark('Ação'), mark('Dependência'), mark('Decisão'), mark('Próximo')].filter(key => estado[key])
+  return `<section class="milestones" aria-label="${esc(t('Marcos do Lead'))}">
+    <div class="heading"><h2>${esc(t('Marcos'))}</h2>
+      <select aria-label="${esc(t('Selecionar marco'))}" id="milestone">
+        ${marcos.map((m, i) => `<option value="${esc(m.id)}" ${m === item ? 'selected' : ''}>${i === 0 ? esc(t('Último')) : '#' + (total - i)} · ${stamp(m.at)}</option>`).join('')}
       </select>
     </div>
-    ${old ? '<p class="warning">Registro histórico. Há atividade mais recente no item.</p>' : ''}
+    ${old ? `<p class="warning">${esc(t('Registro histórico. Há atividade mais recente no item.'))}</p>` : ''}
     <h3>${esc(item.titulo)}</h3>
-    ${next.map(key => `<div class="note"><strong>${key}</strong> ${esc(estado[key])}</div>`).join('')}
-    ${frentes.length ? `<h4>Frentes</h4>${pairs(frentes)}` : ''}
-    ${estado['Revisão'] ? `<h4>Pareceres por revisão</h4>
+    ${next.map(key => `<div class="note"><strong>${esc(t(key))}</strong> ${esc(estado[key])}</div>`).join('')}
+    ${frentes.length ? `<h4>${esc(t('Frentes'))}</h4>${pairs(frentes)}` : ''}
+    ${estado['Revisão'] ? `<h4>${esc(t('Pareceres por revisão'))}</h4>
       <div class="revision">${icon('branch')}<code>${esc(estado['Revisão'])}</code></div>
-      ${review.length ? pairs(review) : '<p class="hint">Sem parecer nesta revisão.</p>'}` : ''}
-    ${total > marcos.length ? `<small>Últimos ${marcos.length} de ${total} marcos</small>` : ''}
+      ${review.length ? pairs(review) : `<p class="hint">${esc(t('Sem parecer nesta revisão.'))}</p>`}` : ''}
+    ${total > marcos.length ? `<small>${esc(t('Últimos {count} de {total} marcos', { count: marcos.length, total }))}</small>` : ''}
   </section>`
 }
 
@@ -94,36 +95,36 @@ export function selectedItem(item, detail, options) {
   const { closed, readAt, expanded, selected } = options
   const { number, status, assignee, question, groupChat, canOpen, title, updatedAt } = item
   const since = detail?.since
-  const when = !closed && since && since <= readAt ? 'há ' + duration(readAt - since) : stamp(updatedAt)
+  const when = !closed && since && since <= readAt ? t('há {time}', { time: duration(readAt - since) }) : stamp(updatedAt)
   return `<article>
     <div class="itemTop">${label(status)}<span class="number">#${number}</span>
-      ${!groupChat && canOpen ? `<button id="chat" class="link">Conversa ${icon('chat')}</button>` : ''}</div>
-    <h1>${esc(title || 'Item ' + number)}</h1>
+      ${!groupChat && canOpen ? `<button id="chat" class="link">${esc(t('Conversa'))} ${icon('chat')}</button>` : ''}</div>
+    <h1>${esc(title || t('Item {number}', { number }))}</h1>
     <div class="byline">${assignee ? `<span>${icon('user')}${esc(assignee)}</span>` : ''}
-      <span title="${since && !closed ? 'Neste estado desde ' + stamp(since) : 'Última alteração'}">${icon('clock')}${esc(when)}</span>
+      <span title="${esc(since && !closed ? t('Neste estado desde {time}', { time: stamp(since) }) : t('Última alteração'))}">${icon('clock')}${esc(when)}</span>
     </div>
-    ${groupChat ? '<p class="hint">No Orca, abra Bots → sala coletiva da equipe e confira Membros e Respostas.</p>' : ''}
+    ${groupChat ? `<p class="hint">${esc(t('No Orca, abra Bots → sala coletiva da equipe e confira Membros e Respostas.'))}</p>` : ''}
     ${question ? `<div class="question">${icon('alert')}<div>${esc(question)}</div></div>` : ''}
     ${detail ? `<div id="history">${milestones(detail.history, selected)}</div>
       ${timeline(detail, expanded ?? !detail.history?.marcos, readAt)}` :
-      '<p class="hint" role="status">Consultando o histórico…</p>'}
+      `<p class="hint" role="status">${esc(t('Consultando o histórico…'))}</p>`}
   </article>`
 }
 
 export function renderBoard(state) {
   const { items, current, closed, next, detail } = state
   if (!items.length) return `<div class="empty">${icon('check')}
-    <h3>${closed ? 'Nenhum item encerrado' : 'Nenhum item em aberto'}</h3>
-    ${!closed ? '<button id="seeClosed" class="link">Ver encerrados →</button>' : ''}</div>`
+    <h3>${esc(closed ? t('Nenhum item encerrado') : t('Nenhum item em aberto'))}</h3>
+    ${!closed ? `<button id="seeClosed" class="link">${esc(t('Ver encerrados →'))}</button>` : ''}</div>`
   const others = items.filter(item => item.uid !== current.uid)
   return `<div class="layout">
     ${selectedItem(current, detail, state)}
     ${others.length || next ? `<aside>
-      <h2>${closed ? 'Outros encerrados' : 'Outros em aberto'}</h2>
+      <h2>${esc(closed ? t('Outros encerrados') : t('Outros em aberto'))}</h2>
       ${others.map(row => `<button class="row" data-item="${esc(row.uid)}">
         <span class="line"><span class="number">#${row.number}</span>${label(row.status)}<time>${stamp(row.updatedAt)}</time></span>
         <b>${esc(row.title)}</b></button>`).join('')}
-      ${next ? '<button class="link" id="more">Mostrar mais</button>' : ''}
+      ${next ? `<button class="link" id="more">${esc(t('Mostrar mais'))}</button>` : ''}
     </aside>` : ''}
   </div>`
 }

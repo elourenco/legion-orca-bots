@@ -79,6 +79,7 @@ test('MCP anuncia somente ferramenta de leitura e uma UI sem acesso externo', as
   assert.match(resource.text, /ui\/message/)
   assert.match(resource.text, /event\.isTrusted/)
   assert.match(resource.text, /connect-src 'none'/)
+  assert.match(resource.text, /<script>window\.legionI18n=/)
   assert.doesNotMatch(resource.text, /fetch\(|tools\/call|api\/|<script[^>]*src=/)
   assert.equal((await respond(request(5, 'resources/read', { uri: 'file:///secret' }))).error.code, -32002)
   assert.equal((await respond(request(6, 'tools/call', { name: 'approve', arguments: {} }))).error.code, -32602)
@@ -116,6 +117,8 @@ test('MCP vinculado mantém consulta, separa cartão compacto e restringe abertu
   const uri = tools[1]._meta.ui.resourceUri
   const {result:{contents:[card]}} = await respond(request(2,'resources/read',{uri}), 'bot')
   assert.equal(card.text.match(/>Visualizar</g).length,2)
+  // O bloco de idioma embutido traduz com textContent: o cartão inteiro segue sem innerHTML.
+  assert.match(card.text,/<script>window\.legionI18n=/)
   assert.doesNotMatch(card.text,/innerHTML|fetch\(|<details|ui\/message|fullscreen|<img/)
   assert.match(card.text,/isTrusted/)
   assert.match(card.text,/connect-src 'none'/)

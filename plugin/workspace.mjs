@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { focusedProject, projectInventory } from './orca.mjs'
 import { repositoryTargets } from './targets.mjs'
+import { t } from './i18n.mjs'
 
 export function canonicalWorkspacePath(folder) {
   if (typeof folder !== 'string') return null
@@ -43,14 +44,14 @@ export async function projectCoverage({ workspace, names }, signal, read) {
   const { repos, projects } = await projectInventory(signal, read)
   return names.map(name => {
     const path = repositoryPath(workspace, name)
-    if (!path) return 'Confira o caminho'
+    if (!path) return t('Confira o caminho')
     const matches = repos.filter(repo => repo.path && join(repo.path, '.') === path)
-    if (!matches.length) return 'Pasta fora do inventário'
-    if (matches.length !== 1 || !matches[0].id) return 'Cadastro ambíguo'
+    if (!matches.length) return t('Pasta fora do inventário')
+    if (matches.length !== 1 || !matches[0].id) return t('Cadastro ambíguo')
     const owners = projects.filter(project => Array.isArray(project.sourceRepoIds) &&
       project.sourceRepoIds.includes(matches[0].id))
-    if (!owners.length) return 'Sem projeto identificado'
-    if (owners.length !== 1) return 'Vários projetos no Orca'
-    return owners[0].displayName ? 'Projeto · ' + owners[0].displayName : 'Projeto sem nome'
+    if (!owners.length) return t('Sem projeto identificado')
+    if (owners.length !== 1) return t('Vários projetos no Orca')
+    return owners[0].displayName ? t('Projeto · {name}', { name: owners[0].displayName }) : t('Projeto sem nome')
   })
 }

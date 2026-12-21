@@ -1,4 +1,5 @@
 import { esc, icon } from './ui.mjs'
+import { t } from './i18n.mjs'
 import { initials } from './team-cards.mjs'
 
 // Fluxo sem bot em foco: uma barra lateral em miniatura escolhe um bot e o
@@ -45,22 +46,22 @@ export function idleView({ bot: focused = null, domains = [] }) {
   const bot = owned ? null : focused
   const names = [...new Set([bot?.name, ...domains.map(d => d.botName)].filter(Boolean))].slice(0, 3)
   const head = owned
-    ? `<h1 id="nb-title">Escolha uma equipe</h1>
-      <p>O chat de ${esc(focused.name)} continua aberto no Orca. Toque numa equipe ou abra o chat de outro bot.</p>`
+    ? `<h1 id="nb-title">${esc(t('Escolha uma equipe'))}</h1>
+      <p>${esc(t('O chat de {name} continua aberto no Orca. Toque numa equipe ou abra o chat de outro bot.', { name: focused.name }))}</p>`
     : bot
-    ? `<h1 id="nb-title">${esc(bot.name)} ainda não tem equipe</h1>
-      <p>Configure uma equipe Legion com este bot como orquestrador e o fluxo dela aparece aqui.</p>
-      <button type="button" class="lg-accent" data-projects>Configurar equipe</button>`
-    : `<h1 id="nb-title">Nenhum bot selecionado</h1>
-      <p>Abra o chat de um bot na barra lateral do Orca. O fluxo da equipe dele aparece aqui na hora.</p>`
-  const teams = domains.length ? `<div class="nb-teams" role="group" aria-label="Equipes">
-      <h2>${bot ? 'Ou abra outra equipe' : 'Ou abra uma equipe'}</h2>
+    ? `<h1 id="nb-title">${esc(t('{name} ainda não tem equipe', { name: bot.name }))}</h1>
+      <p>${esc(t('Configure uma equipe Legion com este bot como orquestrador e o fluxo dela aparece aqui.'))}</p>
+      <button type="button" class="lg-accent" data-projects>${esc(t('Configurar equipe'))}</button>`
+    : `<h1 id="nb-title">${esc(t('Nenhum bot selecionado'))}</h1>
+      <p>${esc(t('Abra o chat de um bot na barra lateral do Orca. O fluxo da equipe dele aparece aqui na hora.'))}</p>`
+  const teams = domains.length ? `<div class="nb-teams" role="group" aria-label="${esc(t('Equipes'))}">
+      <h2>${esc(bot ? t('Ou abra outra equipe') : t('Ou abra uma equipe'))}</h2>
       ${domains.map((d, index) => `<button type="button" class="nb-team" data-domain="${esc(d.id)}" style="--i:${index}">
         <span class="lg-team-avatar" data-hue="${index % 3}" aria-hidden="true">${esc(initials(d.name))}</span>
-        <span><b>${esc(d.name)}</b><small>${esc(d.botName ? 'bot ' + d.botName : 'sem orquestrador')}</small></span>
+        <span><b>${esc(d.name)}</b><small>${esc(d.botName ? t('bot {name}', { name: d.botName }) : t('sem orquestrador'))}</small></span>
         ${icon('next')}
       </button>`).join('')}
     </div>` : ''
   return `<section class="nb-screen" aria-labelledby="nb-title">${art(names, Boolean(bot))}${head}${teams}
-    ${bot ? '' : `<button type="button" class="lg-team-new nb-new" data-projects>${icon('plus')}Configurar outra equipe</button>`}</section>`
+    ${bot ? '' : `<button type="button" class="lg-team-new nb-new" data-projects>${icon('plus')}${esc(t('Configurar outra equipe'))}</button>`}</section>`
 }

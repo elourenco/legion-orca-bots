@@ -1,10 +1,11 @@
 import { esc } from './ui.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
 import { labels } from './observability.mjs'
+import { localeTag, t } from './i18n.mjs'
 
 const live = state => state === 'running' || state === 'starting'
 const boundary = entry => entry.type === 'start' || entry.type === 'finish'
-const title = entry => stepTitle(entry.label).replace(/^./u, c => c.toLocaleUpperCase('pt-BR'))
+const title = entry => stepTitle(entry.label).replace(/^./u, c => c.toLocaleUpperCase(localeTag()))
 
 // Keep one button per step. Only geometry changes when the sidebar is resized.
 export function executionGraph(host, groups, selectedId, onSelect) {
@@ -18,15 +19,15 @@ export function executionGraph(host, groups, selectedId, onSelect) {
       <span class="eg-mark" aria-hidden="true"></span><span class="eg-copy">${caption}<strong>${esc(title(entry))}</strong></span>
       <span class="eg-state"></span></button>`
   })
-  host.innerHTML = `<div class="eg" role="group" aria-label="Grafo da entrega">
+  host.innerHTML = `<div class="eg" role="group" aria-label="${esc(t('Grafo da entrega'))}">
     <div class="eg-controls">
-      <button type="button" data-graph-zoom="out" aria-label="Reduzir zoom">−</button>
-      <button type="button" data-graph-zoom="reset" title="Restaurar zoom" aria-label="Restaurar zoom"><output aria-label="Zoom"></output></button>
-      <button type="button" data-graph-zoom="in" aria-label="Ampliar zoom">+</button>
-      <button type="button" data-graph-zoom="fit" title="Ajustar à largura">Ajustar</button>
-      <button type="button" data-graph-zoom="current">Etapa atual</button>
+      <button type="button" data-graph-zoom="out" aria-label="${esc(t('Reduzir zoom'))}">−</button>
+      <button type="button" data-graph-zoom="reset" title="${esc(t('Restaurar zoom'))}" aria-label="${esc(t('Restaurar zoom'))}"><output aria-label="${esc(t('Zoom'))}"></output></button>
+      <button type="button" data-graph-zoom="in" aria-label="${esc(t('Ampliar zoom'))}">+</button>
+      <button type="button" data-graph-zoom="fit" title="${esc(t('Ajustar à largura'))}">${esc(t('Ajustar'))}</button>
+      <button type="button" data-graph-zoom="current">${esc(t('Etapa atual'))}</button>
     </div>
-    <div class="eg-viewport" tabindex="0" aria-label="Área rolável do grafo">
+    <div class="eg-viewport" tabindex="0" aria-label="${esc(t('Área rolável do grafo'))}">
       <div class="eg-size"><div class="eg-stage">
         <svg aria-hidden="true">${edges.map(() => '<g><path/><path class="eg-flow" pathLength="1"/><path class="eg-tip"/></g>').join('')}</svg>
         ${cards.join('')}
@@ -109,7 +110,7 @@ export function executionGraph(host, groups, selectedId, onSelect) {
       if (button.dataset.state === state) continue
       const changed = button.hasAttribute('data-state')
       button.dataset.state = state
-      button.querySelector('.eg-state').textContent = labels[state] || state
+      button.querySelector('.eg-state').textContent = labels[state] ? t(labels[state]) : state
       button.querySelector('.eg-mark').textContent = state === 'done' ? '✓' :
         ['decision','failed','blocked','unknown'].includes(state) ? '!' : state === 'cancelled' ? '−' : ''
       if (changed && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

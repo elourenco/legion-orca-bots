@@ -23,11 +23,11 @@ git tag v4.0.0
 git switch -q main
 git update-ref refs/remotes/origin/main "$BASE_SHA"
 
-mkdir -p releases docs/assets plugin/fixtures
+mkdir -p releases docs/assets plugin/fixtures plugin/locales
 printf '## Nova opção\n\nEscolha no chat.\n\n### Como atualizar\n\nAbra outra conversa.\n' > releases/chat.md
 printf '{"id":"legion","version":"0.1.11","main":"plugin/worker.mjs"}\n' > orca-plugin.json
 touch LICENSE docs/plugin.md plugin/{worker.mjs,index.html,painel.css,icone.png,helper.py}
-touch plugin/{worker.test.mjs,fixture.png,fixtures/teste.html}
+touch plugin/{worker.test.mjs,fixture.png,fixtures/teste.html,locales/en.mjs,locales/notas.md}
 touch docs/{equipe.md,orquestracao.md,publicacao.md,painel.html,assets/painel.svg,rascunho.md}
 git add releases docs plugin orca-plugin.json LICENSE
 git commit -qm merge
@@ -121,7 +121,7 @@ with ZipFile(dist / f"{package}.zip") as archive:
     paths = {name.removeprefix(f"{package}/") for name in archive.namelist() if not name.endswith("/")}
     assert {path for path in paths if path.startswith("plugin/")} == {
         "plugin/worker.mjs", "plugin/index.html", "plugin/painel.css",
-        "plugin/icone.png", "plugin/helper.py",
+        "plugin/icone.png", "plugin/helper.py", "plugin/locales/en.mjs",
     }
     assert b'"version": "0.1.12"' in archive.read(f"{package}/orca-plugin.json")
     assert {path for path in paths if path.startswith("docs/")} == {

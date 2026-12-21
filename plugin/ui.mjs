@@ -1,3 +1,5 @@
+import { localeTag, t } from './i18n.mjs'
+
 const icons = {
   next: 'M9 5l7 7-7 7',
   chat: 'M14 3h7v7m0-7L10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
@@ -19,14 +21,14 @@ export const $ = id => document.getElementById(id)
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char])
 export const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
-export const time = at => new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-export const stamp = at => new Date(at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' · ' + time(at)
+export const time = at => new Date(at).toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' })
+export const stamp = at => new Date(at).toLocaleDateString(localeTag(), { day: '2-digit', month: '2-digit' }) + ' · ' + time(at)
 export function duration(ms) {
   const mins = Math.max(0, Math.floor(ms / 60000))
-  if (mins < 1) return '<1 min'
-  if (mins < 60) return mins + ' min'
-  if (mins < 1440) return Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min'
-  return Math.floor(mins / 1440) + ' d ' + Math.floor(mins % 1440 / 60) + ' h'
+  if (mins < 1) return t('<1 min')
+  if (mins < 60) return t('{m} min', { m: mins })
+  if (mins < 1440) return t('{h} h {m} min', { h: Math.floor(mins / 60), m: mins % 60 })
+  return t('{d} d {h} h', { d: Math.floor(mins / 1440), h: Math.floor(mins % 1440 / 60) })
 }
 const statuses = new Map([
   ['needs_you', ['Precisa de você', 'attention']],
@@ -36,7 +38,10 @@ const statuses = new Map([
   ['done', ['Concluído', 'complete']],
   ['canceled', ['Cancelado', 'quiet']],
 ])
-export const statusOf = key => statuses.get(key) || ['Outro estado', 'quiet']
+export const statusOf = key => {
+  const [label, tone] = statuses.get(key) || ['Outro estado', 'quiet']
+  return [t(label), tone]
+}
 const messages = {
   branch: 'Confira a base e a branch de cada projeto.',
   provider: 'A publicação requer um remote GitHub compatível.',
@@ -73,14 +78,15 @@ const messages = {
   setup: 'Não foi possível preparar os perfis. Confira os campos e o Python 3.9 ou superior.',
   busySessions: 'A capacidade de sessões ou um recurso da entrega está em uso. Tente novamente quando houver uma vaga.',
   busy: 'Já existe um pacote em preparação. Aguarde a conclusão.',
+  confirmation: 'A confirmação não confere. Confira de novo antes de continuar.',
 }
-export const errorMessage = error => Object.hasOwn(messages, error.message) ? messages[error.message] :
-  'Falha na comunicação com o Orca. Confira o acesso do plugin e tente atualizar.'
+export const errorMessage = error => Object.hasOwn(messages, error?.message) ? t(messages[error.message]) :
+  t('Falha na comunicação com o Orca. Confira o acesso do plugin e tente atualizar.')
 let refreshTimer
 export function refreshFeedback(state) {
   clearTimeout(refreshTimer)
   const feedback = $('refreshFeedback')
-  feedback.textContent = state === 'loading' ? 'Atualizando…' : state === 'success' ? 'Atualizado' : ''
+  feedback.textContent = state === 'loading' ? t('Atualizando…') : state === 'success' ? t('Atualizado') : ''
   if (state === 'success') {
     refreshTimer = setTimeout(() => { feedback.textContent = '' }, 2500)
   }

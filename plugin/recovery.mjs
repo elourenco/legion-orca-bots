@@ -1,5 +1,7 @@
 import { requireState } from './store.mjs'
 import { advance, event, finishStep, latest } from './executions.mjs'
+// Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
+import { mark } from './i18n.mjs'
 
 const dispatchMatch = (d, job, t) =>
   d &&
@@ -57,7 +59,7 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
       attempt.incarnation = d.processIncarnation
       attempt.phase = 'recovered'
       step.state = 'stopping'
-      event(live, 'reconciled', step, 'Despacho recuperado. Confirmar a parada com observe.')
+      event(live, 'reconciled', step, mark('Despacho recuperado. Confirmar a parada com observe.'))
       advance(live)
       store.put(live)
     })
@@ -118,7 +120,7 @@ export async function stopAttempt({ job, step, task, dispatch, update, call, rev
     requireState(j.version === job.version && !t.applying, 'conflict')
     t.stop = { state: 'requested', at: Date.now(), dispatch, receipt: previous?.receipt, ...(expired || previous?.expired ? { expired: true } : {}) }
     n.state = 'stopping'
-    event(j, 'stopping', n, revoked ? 'Permissão revogada.' : expired ? 'Tempo máximo da etapa excedido.' : '')
+    event(j, 'stopping', n, revoked ? mark('Permissão revogada.') : expired ? mark('Tempo máximo da etapa excedido.') : '')
   })
   try {
     const receipt = await call(['orchestration', 'worker-stop', '--dispatch', dispatch, ...replay])
@@ -135,7 +137,7 @@ export async function stopAttempt({ job, step, task, dispatch, update, call, rev
       if (t.stop?.dispatch !== dispatch || t.stop.state === 'accepted') return
       t.stop.state = 'unknown'
       if (error.requestId) t.stop.receipt = error.requestId
-      event(j, 'unknown', n, 'Conferir a parada no Orca.')
+      event(j, 'unknown', n, mark('Conferir a parada no Orca.'))
     })
     throw error
   }

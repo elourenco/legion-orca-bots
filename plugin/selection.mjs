@@ -1,9 +1,13 @@
 import { realpath } from 'node:fs/promises'
+import { mark, t } from './i18n.mjs'
 import { selectionInventory } from './orca.mjs'
 import { digest, requireState } from './store.mjs'
 import { contextualProfile } from './profiles.mjs'
 import { newDomain, updateDomain } from './domains.mjs'
 import { repairedRepositoryTargets, repositoryTargets, selectedRepositoryTargets, verifyTargetInventory } from './targets.mjs'
+
+// Texto de uma pendência de cobertura (o painel conta as linhas com ele).
+export const coverageIssue = mark('Confira o cadastro e a raiz Git')
 
 const equalSet = (a, b) => a.length === b.length && a.every(id => b.includes(id))
 
@@ -168,6 +172,8 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
     return save(updateDomain(domain, { targets }), input.requestId)
   })
 
+  // O painel conta as pendências pelo texto da falha: mesmo idioma dos dois lados,
+  // com o original em português aceito caso o worker ainda não saiba o idioma.
   handle('targetCoverage', async ({ domainId, revision }, signal) => {
     const d = store().domain(domainId, revision)
     const { projects } = await load(signal)
@@ -175,10 +181,10 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
     for (const target of d.targets) {
       try {
         await verifyTargetInventory([target], projects, { signal })
-        results.push('Projeto · ' + projects.find(p => p.id === target.projectId).name)
+        results.push(t('Projeto · {name}', { name: projects.find(p => p.id === target.projectId).name }))
       } catch {
         signal?.throwIfAborted()
-        results.push('Confira o cadastro e a raiz Git')
+        results.push(t(coverageIssue))
       }
     }
     return results

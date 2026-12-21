@@ -130,6 +130,8 @@ try {
     })
     await page.addInitScript(() => {
       window.orca = {
+        // Os testes conferem os textos em português, a língua-fonte do painel.
+        locale: 'pt-BR',
         plugin: {
           request: (name, input) => window.invoke(name, input),
           on: (key, fn) => window.addEventListener('plugin-' + key, e => fn(e.detail)),
