@@ -5,7 +5,7 @@ description: Coordenar demandas do Legion no Orca, diagnosticar a equipe, distri
 
 # Coordenação no Orca
 
-Em domínio individual ativado, siga [a entrada pelo Home](subagentes.md) e use a rota do coordenador.
+Em domínio individual ativado, siga [a entrada pelo chat ou painel](subagentes.md) e use a rota do coordenador.
 
 ## Classifique antes de delegar
 
@@ -48,4 +48,4 @@ Para trabalho coordenado com item autorizado, reutilize o item da demanda no gru
 
 Leia a versão e os eventos com `orca bot item show`. Registre o delta com `orca bot item set <id> --expected-version <versão> --comment <delta>`. Preserve `needs-you` e as perguntas que ainda valem ao registrar progresso de outra frente. Se precisar atualizar perguntas, inclua as que continuam abertas. Se o Orca mudar o estado nativo após uma resposta ou a vinculação de trabalho, confira se ainda há decisão pendente antes de avançar. Em conflito, envio incerto ou retomada, releia o item, o histórico do repasse e a fonte da etapa. Concilie por demanda, frente, revisão e evento confirmado, sem inferir a sequência pela ordem de exibição no grupo. Se o delta já constar, reutilize o registro. Senão, aplique apenas o que ainda vale sobre a versão lida. Recibo ou silêncio mantém a execução sem confirmação.
 
-Use `legion-communication` para os resumos ao grupo. Mantenha preparação e parecer identificados no registro e no repasse. Ao fixar ou alterar um alvo de revisão em vários repositórios, registre a identidade imutável de cada um e informe quais verificações e pareceres precisam ser renovados.
+Use `legion-communication` para os resumos ao grupo quando disponível. Caso contrário, informe o resultado, a pendência e o próximo passo aplicável. Mantenha preparação e parecer identificados no registro e no repasse. Ao fixar ou alterar um alvo de revisão em vários repositórios, registre a identidade imutável de cada um e informe quais verificações e pareceres precisam ser renovados.

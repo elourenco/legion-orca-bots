@@ -71,3 +71,14 @@ test('o launcher executa o coordenador real e a SOUL.md cita o mesmo caminho', a
   assert.ok(soul.includes(launcherPath()))
   assert.ok(!soul.includes(join(root, 'plugin')))
 })
+
+test('o MCP do bot usa o launcher estável e exige o vínculo explícito', async t => {
+  await sandbox(t)
+  await refreshLauncher()
+  const bot = 'de37e87a-e6ac-46bd-bea4-fa24407fc168'
+  const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n'
+  const reply = execFileSync(process.execPath, [launcherPath(), '--stdio', '--bot', bot], { input, encoding: 'utf8' })
+  assert.deepEqual(JSON.parse(reply).result.tools.map(tool => tool.name),
+    ['legion_execution', 'legion_documents', 'legion_open_document'])
+  assert.equal(spawnSync(process.execPath, [launcherPath(), '--stdio'], { input }).status, 1)
+})

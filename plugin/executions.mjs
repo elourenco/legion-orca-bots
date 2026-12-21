@@ -352,6 +352,7 @@ export function createExecution(store, input, { versionedPlanning = false, manag
       ...(input.intake ? { intake: input.intake } : {}),
       ...(managedDelivery && !plan.reclassify && plan.request.stage === "entrega" ? { managedDelivery: true } : {}),
       ...(versionedPlanning ? { versionedPlanning: true } : {}),
+      source: input.source,
       chatId: input.chatId || null,
       revision: '',
       ...(bindings
@@ -362,6 +363,9 @@ export function createExecution(store, input, { versionedPlanning = false, manag
     event(job, 'requested', null, job.request.title)
     advance(job)
     store.put(job)
+    if (job.source === 'chat' && job.intake) {
+      store.setFlag('latest-intake:' + domain.id, { id: job.id, at: job.createdAt })
+    }
     return { id: job.id, version: job.version }
   })
 }

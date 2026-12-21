@@ -183,16 +183,27 @@ export function summary(job) {
 // Orca exposes no message id in agent read. Identical text is ambiguous after
 // /clear, so never issue another add for that fingerprint while its outcome is
 // uncertain or its item is still open.
-async function newItem(store, domain, chatId, demand, call) {
+async function newItem(store, domain, chatId, demand, call, promptId) {
   const plan = strategy(domain, demand, store.hostLimit())
+  if (promptId) {
+    const key = 'manual:' + digest([domain.id, domain.botId, chatId, promptId])
+    return reserveItem(store, domain, key, plan.request.title, call, false)
+  }
   const history = await call(['agent', 'read', 'orca_session_id:' + chatId, '--limit', '12'])
   requireState(history?.kind === 'chat' && history.source === 'chat' &&
     chatKey(history.orcaSessionId) === chatId && Array.isArray(history.entries) &&
     history.entries.length <= 12, 'binding')
   const message = history.entries.findLast(entry => entry?.kind === 'message' && entry.role === 'user')
   requireState(!message?.shortened && typeof message?.text === 'string' && message.text.trim() &&
-    !message.text.startsWith('Reaviso do painel Legion.'), 'history')
+    !message.text.startsWith('Reaviso do painel Legion.') &&
+    !message.text.startsWith('Início solicitado pelo painel Legion.'), 'history')
   const key = 'inbox:' + digest([domain.id, domain.botId, chatId, message.text])
+  return reserveItem(store, domain, key, plan.request.title, call, true)
+}
+
+// The panel has an immutable job ID. Only a fresh chat request may reuse the
+// same wording after its previous item was closed.
+async function reserveItem(store, domain, key, title, call, reopen) {
   const previous = store.atomic(() => {
     requireState(store.domain(domain.id).revision === domain.revision, 'changed')
     const prior = store.flag(key)
@@ -202,7 +213,8 @@ async function newItem(store, domain, chatId, demand, call) {
     return null
   })
   if (previous) {
-    requireState(previous.number && previous.title === plan.request.title, 'unknown')
+    requireState(previous.number && previous.title === title, 'unknown')
+    if (!reopen) return previous.number
     const { item: earlier } = await call(['bot', 'item', 'show', String(previous.number)])
     if (!['done', 'canceled'].includes(earlier?.status)) return previous.number
     // The earlier request is closed, so the same wording now starts a new one.
@@ -217,19 +229,19 @@ async function newItem(store, domain, chatId, demand, call) {
   // explicit item number, even if the host no longer retains the message.
   let item
   try {
-    ({ item } = await call(['bot', 'item', 'add', '--title', plan.request.title]))
+    ({ item } = await call(['bot', 'item', 'add', '--title', title]))
   } catch (error) {
     if (error.refused) store.setFlag(key, { at: Date.now(), status: 'refused' })
     throw error
   }
   requireState(Number.isSafeInteger(item?.number) && item.number > 0, 'unknown')
-  store.setFlag(key, { number: item.number, title: plan.request.title, status: 'created' })
+  store.setFlag(key, { number: item.number, title, status: 'created' })
   return item.number
 }
 
 // The host item is the stable request identity across turns and lost replies.
 // Reserve it in the same transaction as the job, before creating a native Run.
-async function intake(store, domain, chatId, input, call) {
+async function intake(store, domain, chatId, input, call, promptId) {
   const { demand = {} } = input
   const repos = demand.repos ?? (domain.repos.length === 1 ? domain.repos : [])
   const gaps = []
@@ -238,7 +250,7 @@ async function intake(store, domain, chatId, input, call) {
   if (!Array.isArray(repos) || !repos.length || repos.some(repo => !domain.repos.includes(repo))) gaps.push('projetos')
   if (gaps.length) return { gaps, projects: domain.repos }
   const number = input.newItem === true && input.number == null
-    ? await newItem(store, domain, chatId, { ...demand, repos }, call) : input.number
+    ? await newItem(store, domain, chatId, { ...demand, repos }, call, promptId) : input.number
   requireState(Number.isSafeInteger(number) && number > 0, 'binding')
   const { item } = await call(['bot', 'item', 'show', String(number)])
   requireState(item?.number === number && item.uid && item.owner?.botId === domain.botId &&
@@ -263,15 +275,43 @@ async function intake(store, domain, chatId, input, call) {
   return summary(await bindItem(store, domain.id, id, number, call))
 }
 
+// An agent message alone cannot start an execution. Only the initial panel
+// action persists an intent, fenced to the exact owner Home and job revision.
+async function beginPanel(store, domain, job, chatId, call) {
+  requireState(job.source === 'panel' && job.domainRevision === domain.revision, 'binding')
+  if (job.start || job.runId) {
+    requireState(job.chatId === chatId && job.item, 'binding')
+    if (job.runId) await verifyRun(call, job)
+    return summary(job)
+  }
+  const intent = store.flag(`panel-start:${job.id}:${job.version}`)
+  requireState(job.state === 'queued' && !job.chatId && !job.item &&
+    intent?.v === 1 && intent.intent === 'begin' && intent.source === 'panel' &&
+    intent.jobId === job.id && intent.version === job.version &&
+    intent.domainId === domain.id && intent.domainRevision === domain.revision &&
+    intent.chatId === chatId && intent.botId === domain.botId, 'binding')
+  const number = await reserveItem(store, domain, 'panel-item:' + job.id, job.request.title, call, false)
+  const current = store.job(domain.id, job.id)
+  requireState(current.version === job.version && store.domain(domain.id).revision === domain.revision, 'changed')
+  return summary(await bindItem(store, domain.id, job.id, number, call))
+}
+
 // This entrypoint runs inside the bot's turn. Never infer the owner from a
 // workspace name, terminal handle, status-bar selection or a model message.
 export async function coordinate(store, domainId, id, operation, input = {}, options = {}) {
   const call = options.call ?? native
   const domain = store.domain(domainId)
   requireState(domain.botId, 'binding')
+  if (id === '-' && operation === 'help') {
+    const { chatHelp } = await import('./chat.mjs')
+    return chatHelp()
+  }
   const job = id === '-' ? null : store.job(domainId, id)
   requireState(!job || domain.botId === job.botId, 'binding')
-  const chatId = await ownChat(call, job || { ...domain, requireHome: operation !== 'queue' })
+  let promptId
+  const chatId = await ownChat(call, job || {
+    ...domain, requireHome: operation === 'create', allowSideChat: ['intake', 'queue'].includes(operation),
+  }, { onManualPrompt: id => { promptId = id } })
   if (job) job.chatId = chatKey(job.chatId)
   if (!job) {
     if (operation === 'queue') {
@@ -282,7 +322,7 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
         .filter(j => (!j.chatId && ownerHome) || chatKey(j.chatId) === chatId)
         .map(j => ({ id: j.id, title: j.request.title, state: j.state, version: j.version }))
     }
-    if (operation === 'intake') return intake(store, domain, chatId, input, call)
+    if (operation === 'intake') return intake(store, domain, chatId, input, call, promptId)
     requireState(operation === 'create')
     return createExecution(store, {
       domainId,
@@ -293,6 +333,7 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
       chatId,
     }, { versionedPlanning: true, managedDelivery: true })
   }
+  if (operation === 'begin') return beginPanel(store, domain, job, chatId, call)
   if (operation === 'show') return summary(job)
   if (operation === 'card') {
     requireState(job.chatId === chatId, 'binding')
@@ -363,7 +404,7 @@ export async function main() {
   try {
     requireState(domain && id && operation)
     let raw = ''
-    if (!['queue', 'show', 'card', 'status'].includes(operation)) {
+    if (!['help', 'queue', 'show', 'card', 'status', 'begin'].includes(operation)) {
       const parts = []
       const limit = ['report','review'].includes(operation) ? maxPlanReportBytes : 64000
       let bytes = 0

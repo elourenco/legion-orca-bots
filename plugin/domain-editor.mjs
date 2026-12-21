@@ -834,8 +834,9 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         void scoped(signal => request('profileDiagnosis', envelope({ profile,repo,workspace }), signal), control, t('Verificando perfil…'), result => {
           feedback()
           const issues = Array.isArray(result?.issues) ? result.issues : []
+          const findings = [...issues, ...(Array.isArray(result?.warnings) ? result.warnings : [])]
           resultPanel.innerHTML = help(issues.length?t('Revise a configuração deste checkout.'):safeText(result?.message) || t('Verificação concluída.')) +
-            (issues.length ? '<ul class="de-inline-warning">' + issues.map(issue => '<li>' + esc(safeText(issue)) + '</li>').join('') + '</ul>' : '')
+            (findings.length ? '<ul class="de-inline-warning">' + findings.map(issue => '<li>' + esc(safeText(issue)) + '</li>').join('') + '</ul>' : '')
         })
         return
       }

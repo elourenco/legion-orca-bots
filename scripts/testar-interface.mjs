@@ -8,11 +8,14 @@ import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { registerHandlers } from '../plugin/worker.mjs'
 import { Store } from '../plugin/store.mjs'
+import { createExecution } from '../plugin/executions.mjs'
 import { inJob, leadReport } from '../plugin/runtime.mjs'
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
 const tmp = await mkdtemp(join(tmpdir(), 'legion-integrated-'))
+// A prévia da ativação também atualiza o launcher antes de abrir a aba Ativação.
+process.env.HOME = tmp
 const folder = join(tmp, 'db'),
   base = join(tmp, '.orca', 'bots'),
   output = process.env.LEGION_PREVIEWS,
@@ -32,7 +35,7 @@ let persistedDrafts = null
 let occupied = true
 let failNextDraftWrite = false
 let failNextBind = false
-let sentNotices = 0
+const sentNotices = []
 let reviewPreview
 const orca = {
   panels: { handle: (key, fn) => handlers.set(key, fn) },
@@ -84,7 +87,7 @@ const app = registerHandlers(orca, {
     if (args[0] === 'agent' && args[1] === 'wait' && args[2] === wakeRequest)
       return { status: 'pending', requestId: wakeRequest, orcaSessionId: chatId }
     if (args[0] === 'agent' && args[1] === 'send' && args[2] === address) {
-      sentNotices++
+      sentNotices.push(args[3])
       return { status: 'accepted', mutation: { requestId: wakeRequest }, receipt: {
         v: 1, kind: 'chat', orcaSessionId: chatId, requestId: wakeRequest, delivery: 'admitted_queued',
         chat: { sessionId: chatId, epoch: chatId, fence: 0, operationId: 'test', fingerprint: '0'.repeat(64), commandFingerprint: '0'.repeat(64) },
@@ -369,12 +372,12 @@ try {
       await shot('pendente')
       occupied = false
       await click('[data-de-action=activate]')
-      await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor()
+      await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor({ timeout: 20000 })
       await shot('ativado', 320)
       await writeFile(join(base, 'atlas', 'SOUL.md'), 'Edição manual')
       await click('.de-details:has([data-de-action=activation-preview]) > summary')
       await click('[data-de-action=activation-preview]')
-      await loc('.de-activation h2').filter({ hasText: 'Revisão necessária' }).waitFor()
+      await loc('.de-activation h2').filter({ hasText: 'O bot já está em uso' }).waitFor()
       await shot('conflito')
       assert.equal(await loc('[data-de-action=activate]').count(), 0)
     } finally {
@@ -451,12 +454,22 @@ try {
     await loc('#interval').selectOption('60')
     await loc('#activity').selectOption('closed')
     await shot('configuracao')
+    // A edição manual e as revisões salvas acima exigem nova ativação da equipe de teste.
+    await click('#teamTab')
+    await click(`#team [data-de-team="${atlas}"]`)
+    await click('[data-de-tab=activation]')
+    await loc('[name=de-takeover-confirm]').check()
+    await click('[data-de-action=takeover]')
+    await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor({ timeout: 20000 })
     await click('#flowTab')
     // Sem entregas, o guia do chat ocupa o lugar dos contadores.
     await loc('#lg-ready-title').getByText(/^Peça no chat do /).waitFor()
     assert.equal(await loc('.lg-totals').count(), 0)
     assert.equal(await loc('#lg-create').count(), 0)
     assert.equal(await loc('.lg-guide-says [data-act=copy]').count(), 3)
+    await loc('.lg-ready code').getByText('Ajuda Legion').waitFor()
+    await click('#refresh')
+    await loc('#flow[data-activation=ok] .lg-ready').waitFor({ timeout: 15000 })
     await shot('06-equipe-pronta', 320)
     // Enquanto o shell confere a ativação, o cartão espera; com ativação pendente, só o aviso vale.
     const activation = state => page.evaluate(value => { document.getElementById('flow').dataset.activation = value }, state)
@@ -469,14 +482,17 @@ try {
     assert.ok(await loc('.lg-ready-later').isVisible())
     await activation(before)
     assert.ok(await loc('.lg-ready').isVisible())
-    // Nova entrega abre o chat do bot e deixa o guia esperando o pedido.
-    await click('.lg-heading [data-act=ask]')
+    // O formulário abre mesmo se o Home já está em foco. Abrir o chat é outra ação.
+    await click('.lg-heading [data-act=create]')
+    await loc('#lg-create [name=title]').waitFor()
+    await click('[data-act=back]')
+    await click('.lg-ready [data-act=ask]')
     await loc('#lg-ready-title').getByText('Esperando seu pedido no chat', { exact: true }).waitFor()
     await loc('.lg-guide-live').waitFor()
     // O formulário continua disponível para quem prefere preencher campos.
     await click('.lg-guide-form [data-act=create]')
     await fill('#lg-create [name=title]', 'Resuma o README e a estrutura do projeto')
-    await click('#lg-create [name=stage][value=consulta]')
+    await click('#lg-create .lg-stage:has([value=consulta])')
     await loc('#lg-preview [data-act=start]:enabled').waitFor()
     await loc('#lg-preview .lg-mini-waves b').first().waitFor()
     await shot('06-consulta-de-teste', 320)
@@ -504,20 +520,16 @@ try {
     const domain = store.domain(await loc('#deliveries').getAttribute('data-domain'))
     const notifyFlow = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('plugin-changed')))
     const chatTitle = 'Consultar a documentação do laboratório'
-    const { data: chat } = await once(handlers, 'start', {
-      domainId: domain.id, revision: domain.revision, requestId: randomUUID(),
-      demand: { stage: 'consulta', title: chatTitle, repos: [domain.repos[0]] },
-    })
     const gap = 'Qual arquivo <README> devo consultar?'
-    inJob(store, domain.id, chat.id, row => {
-      row.intake = { kind: 'consulta', gaps: [gap] }
+    const chat = createExecution(store, {
+      domainId: domain.id, domainRevision: domain.revision, requestId: randomUUID(), source: 'chat', chatId,
+      intake: { kind: 'consulta', gaps: [gap], item: { number: 51, uid: 'fixture-interface-chat' } },
+      demand: { stage: 'consulta', title: chatTitle, repos: [domain.repos[0]] },
     })
     await notifyFlow()
     const chatRow = loc('[data-act=open]').filter({ hasText: chatTitle })
-    await chatRow.waitFor()
-    assert.equal(await chatRow.count(), 1)
-    assert.equal(await loc('.lg-empty').count(), 0)
-    await chatRow.click()
+    // A entrada pelo chat deve abrir diretamente o monitor, sem clique na fila.
+    await loc('.lg-title').getByText(chatTitle).waitFor()
     await loc('[data-intake-kind]').getByText('Consulta pelo chat').waitFor()
     await loc('[data-key=intake-gaps] li').getByText(gap, { exact: true }).waitFor()
     await shot('06-triagem-chat', 410)
@@ -541,6 +553,23 @@ try {
     await click('[data-act=filter][data-value=closed]')
     await chatRow.waitFor()
     assert.equal(await chatRow.count(), 1)
+    // Uma conclusão externa também chega ao histórico sem sair desta aba.
+    const quick = createExecution(store, {
+      domainId: domain.id, domainRevision: domain.revision, source: 'chat', chatId, requestId: randomUUID(),
+      intake: { kind: 'consulta', gaps: [], item: { number: 53, uid: 'history-chat' } },
+      demand: { stage: 'consulta', title: 'Confirmar versão local', repos: [domain.repos[0]] },
+    })
+    const started = inJob(store, domain.id, quick.id, row => {
+      row.runId = 'demo-history'
+      row.state = 'running'
+    })
+    leadReport(store, domain.id, quick.id, {
+      stepId: 'responder', requestId: randomUUID(), version: started.version,
+      outcome: 'passed', summary: 'Versão local confirmada.',
+    })
+    await notifyFlow()
+    await loc('[data-act=open]').filter({ hasText: 'Confirmar versão local' }).waitFor()
+    await loc('[data-act=filter][data-value=closed][aria-pressed=true]').waitFor()
     // Histórico: período e resultado se combinam; o dia agrupa as linhas.
     await loc('[data-act=period][data-value=week][aria-pressed=true]').waitFor()
     await loc('.lg-group h2').getByText('Hoje').waitFor()
@@ -562,7 +591,7 @@ try {
     await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
     assert.equal(await loc('#lg-query').count(), 0)
     assert.equal(await loc('.lg-totals [data-act=jump]:disabled').count(), 3)
-    await click('[data-act=create]')
+    await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Sincronização offline dos convites')
     await loc('#lg-create .lg-stage').filter({ hasText: 'Entrega' }).click()
     await click('#lg-create summary >> nth=0')
@@ -577,7 +606,9 @@ try {
     await click('[data-act=wake]')
     await click('#lg-confirm [type=submit]')
     await loc('#platformFeedback').getByText('O Orca aceitou o aviso. Aguarde a resposta do Legion.', { exact: true }).waitFor()
-    assert.equal(sentNotices, 1)
+    assert.equal(sentNotices.length, 2)
+    assert.match(sentNotices[0], /^Início solicitado pelo painel Legion\..*\n[^]* begin\n/)
+    assert.match(sentNotices[1], /^Reaviso do painel Legion\./)
     const [job] = store.jobs(domain.id)
     const live = inJob(store, domain.id, job.id, row => {
       row.start = {id:randomUUID()}
@@ -795,7 +826,7 @@ try {
       await shot(`aprovacao-${count}-total-${open}-abertos`, 410)
       if (open) await waiver.check()
       await click('#lg-confirm [data-act=dismiss]')
-      assert.equal(sentNotices, 1)
+      assert.equal(sentNotices.length, 2)
       assert.deepEqual(store.job(domain.id, job.id), restored)
     }
     reviewPreview = undefined
@@ -803,7 +834,7 @@ try {
     await click('#lg-confirm [type=submit]')
     await loc('.lg-decision').waitFor({ state: 'detached' })
     assert.ok(store.job(domain.id, job.id).approval)
-    assert.equal(sentNotices, 2)
+    assert.equal(sentNotices.length, 3)
     await loc('#platformFeedback').getByText(/Ação registrada. O Orca aceitou o aviso/).waitFor()
     await click('[data-act=view][data-value=graph]')
     await loc('[data-execution-graph] [data-graph-node]:visible').first().waitFor()
@@ -947,6 +978,10 @@ try {
     }))
     assert.equal(await loc('.lg-slot[data-busy=true]').count(), 2)
     assert.equal(await loc('.lg-wchip[data-state=running]').first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    assert.deepEqual(await loc('.lg-totals [data-total]').evaluateAll(nodes => nodes.map(n => n.dataset.total)),
+      ['decisions', 'running', 'blocked'])
+    assert.equal(await cardOf('ship').locator('.lg-delivery-repo').innerText(), team.repos[0])
+    assert.equal(await cardOf('ship').locator('.lg-delivery-origin').innerText(), 'Painel')
     await readme('legion-entregas')
     await shot('fluxo-paralelo', 360)
     await shot('fluxo-paralelo-estreito', 320)
@@ -1006,6 +1041,9 @@ try {
     await click('#refresh')
     await loc('.lg-group[data-group=running]').locator(`[data-key="row-${parallel.wait}"]`).waitFor()
     assert.deepEqual(await page.evaluate(() => window.motions), [])
+    // Aguarde a prévia disparada pelo último refresh antes de remover o HOME da fixture.
+    await page.waitForFunction(() => document.querySelector('#flow').dataset.activation !== 'checking',
+      null, { timeout: 15000 })
     assert.deepEqual(errors, [])
     store.close()
     console.log('OK · espera pelo chat, triagem, transição no Fluxo, histórico, criação avançada, aprovação, grafo, retomada, memória, recuperação e temas')

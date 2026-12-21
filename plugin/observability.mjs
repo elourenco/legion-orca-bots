@@ -282,6 +282,8 @@ export function jobSummary(job) {
     domainId: job.domainId,
     version: job.version,
     title: job.request.title,
+    repos: job.request.repos ?? [],
+    source: job.source,
     item: job.item?.number ?? null,
     updatedAt: job.updatedAt,
     createdAt: job.createdAt,

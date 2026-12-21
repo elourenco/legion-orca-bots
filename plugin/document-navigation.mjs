@@ -1,5 +1,5 @@
 import { listReviews, sendQuote } from './reviews.mjs'
-import { chatKey } from './runtime.mjs'
+import { verifyBoundChat } from './bound-chat.mjs'
 import { constants, watch, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { home, requireState, Store } from './store.mjs'
@@ -120,11 +120,11 @@ export async function documentCard(botId, input, open, read = readLocal, folder 
     requireState(!open || kinds.includes(kind))
     const target = {domainId,jobId,revision}
     const sequence = open && reserve(store)
-    const [{chats}, inventory] = await Promise.all([
+    const [roster, inventory] = await Promise.all([
       read(['bot','chats','--bot',botId]),
       open ? read(['plugin','list']) : null,
     ])
-    requireState(chatKey(job.chatId) && chats.some(c => chatKey(c.id) === chatKey(job.chatId) && !c.closed && c.home && (c.homeOf ?? 'owner') === 'owner'), 'binding')
+    await verifyBoundChat(job, roster, read)
     if (!open) return {...target,kinds,title:job.request.title.slice(0,160)}
     requireState(context(store,input,botId).chatId === job.chatId, 'binding')
     const {plugins} = inventory

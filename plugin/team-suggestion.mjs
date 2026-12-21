@@ -1,4 +1,4 @@
-import { contextualValues } from './profiles.mjs'
+import { contextualValues, profileMcpNotice } from './profiles.mjs'
 import { agentLabel } from './agents.mjs'
 import { esc, icon, errorMessage } from './ui.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
@@ -94,7 +94,6 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
     const access = !profile.enabled ? [['off', t('Desativado'), '']] : [
       [writes ? 'on' : 'off', writes ? t('Escrita com aprovação') : t('Somente leitura'), writes ? permissions.paths.map(path => path === '.' ? t('todo o projeto') : path).join(', ') : ''],
       [network ? 'on' : 'off', network ? t('Rede permitida') : t('Rede bloqueada'), t('pela política da equipe')],
-      [profile.mcp.length ? 'on' : 'off', profile.mcp.length ? t('MCP autorizado') : t('Sem MCP autorizado'), profile.mcp.join(', ')],
       ...permissions.commands.length ? [['on', t('Comandos'), permissions.commands.join(', ')]] : [],
       ...profile.tools.length ? [['on', t('Ferramentas'), profile.tools.join(', ')]] : [],
     ]
@@ -136,7 +135,8 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
       .map(item => [item.name, item.status]))
     if (tab === 'skills') for (const name of team.skills) entries.set(name, 'available')
     for (const name of [...stored, ...values[tab], ...authorized]) if (!entries.has(name)) entries.set(name, 'missing')
-    fields.innerHTML = `<label class="st-search"><span class="sv-visually-hidden">${esc(t('Buscar {name}', { name: label }))}</span>
+    fields.innerHTML = `${tab === 'mcp' ? `<p class="st-ed-note">${esc(profileMcpNotice(base(selected)))}</p>` : ''}
+      <label class="st-search"><span class="sv-visually-hidden">${esc(t('Buscar {name}', { name: label }))}</span>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6"/></svg>
         <input type="search" data-st-search placeholder="${esc(t('Buscar {name}', { name: label }))}" autocomplete="off"></label>
       <p class="st-results" data-st-results role="status"></p>
@@ -145,8 +145,10 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
         `<label data-st-option="${esc(name)}"><input type="checkbox" value="${esc(name)}" data-st-check
           ${values[tab].includes(name) ? 'checked' : ''}
           ${tab === 'mcp' && !authorized.includes(name) ? 'disabled' : ''}>
-          <span>${esc(name)}<small>${esc(tab === 'mcp' && !authorized.includes(name) ? t('Sem autorização neste perfil')
-            : status === 'available' ? (tab === 'mcp' ? t('Catalogado') : t('Disponível')) : t('Indisponível no catálogo'))}</small></span></label>`).join('')}</div>`
+          <span>${esc(name)}<small>${esc(tab === 'mcp'
+            ? [status === 'available' || status === 'cataloged' ? t('Catalogado') : t('Indisponível no catálogo'),
+                ...(!authorized.includes(name) ? [t('Sem autorização neste perfil')] : [])].join(' · ')
+            : status === 'available' ? t('Disponível') : t('Indisponível no catálogo'))}</small></span></label>`).join('')}</div>`
     filter('')
   }
 

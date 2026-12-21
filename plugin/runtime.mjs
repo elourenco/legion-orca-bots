@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { cli } from './orca.mjs'
+import { verifyManualChat } from './side-chat.mjs'
 import { digest, requireState } from './store.mjs'
 import { stopAttempt } from './recovery.mjs'
 import { repositoryTargets } from './targets.mjs'
@@ -77,25 +78,58 @@ export async function native(args, signal) {
   return response.result
 }
 
-export async function ownChat(call, job) {
+const local = value => value && (value.hostId == null || value.hostId === 'local')
+
+export const ownerHome = chat => chat?.home === true && (chat.homeOf ?? 'owner') === 'owner'
+export const sideChat = chat => chat?.home === false && chat.homeOf == null
+export const boundSideChat = job => job?.source === 'chat' && !!chatKey(job.chatId) &&
+  !!job.intake?.item?.uid && job.intake.item.uid === job.item?.uid && job.intake.item.number === job.item.number
+
+export async function verifyChatSession(call, chatId, signal) {
+  requireState(chatKey(chatId) === chatId && chatId, 'binding')
+  let session
+  try {
+    session = await call(['agent', 'show', 'orca_session_id:' + chatId], signal)
+  } catch {
+    signal?.throwIfAborted()
+    throw new Error('binding')
+  }
+  signal?.throwIfAborted()
+  const place = session?.places?.[0]
+  requireState(session?.kind === 'chat' && chatKey(session.orcaSessionId) === chatId &&
+    Array.isArray(session.places) && session.places.length === 1 &&
+    place?.kind === 'chat' && place.hostId === 'local' && chatKey(place.orcaSessionId) === chatId, 'binding')
+  return session
+}
+
+export async function ownChat(call, job, { onManualPrompt } = {}) {
   const [items, chats] = await Promise.all([
     call(['bot', 'item', 'list', '--here', '--all', '--limit', '1']),
     call(['bot', 'chats']),
   ])
-  const current = chats.chats.filter(c => c.self && !c.closed)
+  const current = Array.isArray(chats?.chats) ? chats.chats.filter(c => c?.self && !c.closed) : []
+  const chat = current[0]
+  const chatId = chatKey(chat?.id)
   requireState(
-    !chats.truncated && items.botId === job.botId &&
-      current.length === 1 &&
-      chatKey(current[0].id) &&
-      [items, chats, current[0]].every(value => !value.hostId || value.hostId === 'local') &&
-      (!job.chatId || chatKey(job.chatId) === chatKey(current[0].id)),
+    !chats?.truncated && job.botId && items?.botId === job.botId &&
+      current.length === 1 && chatId && [items, chats, chat].every(local) &&
+      chats.chats.filter(c => chatKey(c?.id) === chatId).length === 1 &&
+      (!job.chatId || chatKey(job.chatId) === chatId),
     'binding'
   )
-  // Jobs from older releases stay with the chat they were bound to, which could be outside the Home.
-  if (job.requireHome || (job.domainId && (!job.chatId || job.versionedPlanning))) {
-    requireState(current[0].home === true && (current[0].homeOf ?? 'owner') === 'owner', 'binding')
+  if (ownerHome(chat)) return chatId
+
+  // Preserve existing bindings created before versioned planning.
+  const legacy = job.chatId && !job.versionedPlanning && chat.home === false &&
+    (chat.homeOf == null || chat.homeOf === 'owner')
+  requireState(!job.requireHome && (legacy ||
+    (sideChat(chat) && (job.allowSideChat === true || boundSideChat(job)))), 'binding')
+  if (!legacy) {
+    const session = await verifyChatSession(call, chatId)
+    const promptId = verifyManualChat(session, chatId, { latest: !job.chatId })
+    if (!job.chatId) onManualPrompt?.(promptId)
   }
-  return chatKey(current[0].id)
+  return chatId
 }
 
 export function inJob(store, domainId, id, fn) {
@@ -130,6 +164,7 @@ export async function bindItem(store, domainId, id, number, call = native) {
   inJob(store, domainId, id, job => {
     requireState(job.state === 'queued' && !job.start && (!job.item || job.item.uid === item.uid) &&
       job.version === before.version && store.domain(domainId).botId === job.botId, 'conflict')
+    if (job.source === 'panel') requireState(store.domain(domainId).revision === job.domainRevision, 'changed')
     job.item = { number, uid: item.uid }
     job.chatId = chatId
     job.start = { id: intent, at: Date.now() }
