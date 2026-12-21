@@ -61,15 +61,6 @@ const noticeStatus = new Map([
 ])
 const warningNotice = new Set(['fenced', 'refused', 'failed', 'unproven', 'unknown'])
 
-// Without an orchestrator the shell shows the "Falta 1 passo" notice instead.
-function chatEntry(linked) {
-  if (!linked) return ''
-  return `<section class="lg-box" data-key="chat-entry" aria-labelledby="lg-chat-entry-title">
-    <h2 id="lg-chat-entry-title">${esc(t('Inicie no chat do Legion'))}</h2>
-    <p class="hint">${esc(t('No Orca, abra o Home do responsável e envie sua consulta, pedido de planejamento ou entrega. O Fluxo acompanha a execução registrada pelo Legion.'))}</p>
-  </section>`
-}
-
 // Pedidos de exemplo do primeiro uso. A consulta só lê o projeto.
 export const examples = {
   consulta: { stage: 'consulta', title: mark('Resuma o README e a estrutura do projeto') },
@@ -78,6 +69,13 @@ export const examples = {
 }
 // O exemplo entra no formulário no idioma de quem vai enviar o pedido.
 const example = key => examples[key] ? { ...examples[key], title: t(examples[key].title) } : {}
+// Como começar a mensagem no chat: a primeira palavra diz até onde o Legion vai.
+export const phrases = {
+  consulta: mark('Consulta: como o projeto {repo} está organizado?'),
+  plano: mark('Plano: proponha testes automatizados para o fluxo mais usado de {repo}'),
+  entrega: mark('Entrega: corrija erros de digitação na documentação de {repo}'),
+}
+export const phrase = (key, d) => t(phrases[key], { repo: d.repos[0] || d.name })
 const stageCopy = [
   ['consulta', mark('Consulta'), mark('Responde em leitura')],
   ['plano', mark('Plano'), mark('Para antes de alterar')],
@@ -111,7 +109,7 @@ export function createView(d, draft = {}) {
   <p class="hint">${esc(d.name)} · ${esc(t('Nada começa até você enviar.'))}</p>
   <form class="lg-form lg-compose" id="lg-create">
     <label>${esc(t('O que precisa?'))}<textarea name="title" required maxlength="160" rows="2"
-      placeholder="${esc(t('Ex.: Exportar os pedidos em CSV no portal'))}">${esc(draft.title || '')}</textarea></label>
+      placeholder="${esc(t('Descreva a demanda como falaria com a equipe'))}">${esc(draft.title || '')}</textarea></label>
     <fieldset class="lg-stages"><legend>${esc(t('Até onde o Legion vai?'))}</legend>
       ${stageCopy.map(([value, label, help]) => `<label class="lg-stage">
         <input type="radio" name="stage" value="${value}"${value === stage ? ' checked' : ''}>
@@ -187,27 +185,34 @@ export function previewView(plan, d) {
     }</section>`
 }
 
-// Primeiro uso: a equipe acabou de ser ativada e ainda não recebeu pedidos.
-export function readyView(d) {
+// O pedido nasce no Home Chat do orquestrador: o guia mostra como pedir e, depois de
+// abrir o chat, espera a entrega que a conversa registrar.
+export function readyView(d, { waiting = false } = {}) {
   const team = specialists(d)
   const shown = team.slice(0, 6)
-  const bot = d.botName ? esc(d.botName) : ''
-  return `<section class="lg-box lg-ready" data-key="team-ready" aria-labelledby="lg-ready-title">
-    <h2 id="lg-ready-title">${esc(t('Equipe pronta para o primeiro pedido'))}</h2>
-    ${team.length ? `<div class="lg-ready-team">${shown.map((p, i) =>
-      `<span data-hue="${i % 3}" title="${esc(p.nome)}" style="--i:${i}">${esc(roleMark(p.id, p.nome))}</span>`).join('')}
-      ${team.length > shown.length ? `<span data-more>+${team.length - shown.length}</span>` : ''}</div>
-    <p class="hint">${esc(tn(team.length, '{n} especialista', '{n} especialistas'))} · ${esc(t('até {n} trabalhando ao mesmo tempo', { n: d.settings.parallel }))}</p>` : ''}
+  const name = d.botName || t('orquestrador')
+  return `<section class="lg-box lg-ready${waiting ? ' lg-ready-waiting' : ''}" data-key="team-ready" aria-labelledby="lg-ready-title">
+    <div class="lg-guide-scene" aria-hidden="true">
+      <span class="lg-guide-bubble">${icon('message')}<i></i><i></i><i></i></span>
+      <span class="lg-guide-wire"><i></i></span>
+      ${team.length ? `<div class="lg-ready-team">${shown.map((p, i) =>
+        `<span data-hue="${i % 3}" style="--i:${i}">${esc(roleMark(p.id, p.nome))}</span>`).join('')}
+        ${team.length > shown.length ? `<span data-more style="--i:${shown.length}">+${team.length - shown.length}</span>` : ''}</div>` : ''}
+    </div>
+    <h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido no chat') : t('Peça no chat do {name}', { name }))}</h2>
+    <p class="hint">${esc(t('Escreva no Home Chat como falaria com a equipe. O {name} registra a demanda, chama os especialistas e a entrega abre aqui sozinha.', { name }))}</p>
+    <div class="lg-actions">${action('ask', icon('message') + esc(t('Abrir chat do {name}', { name })), 'lg-accent')}</div>
+    ${waiting ? `<p class="lg-guide-live" role="status"><i></i>${esc(t('Assim que o {name} registrar o pedido, a entrega abre aqui.', { name }))}</p>` : ''}
+    <h3>${esc(t('Comece a mensagem com'))}</h3>
+    <div class="lg-guide-says">${stageCopy.map(([key, label, help], i) => `<button type="button" data-act="copy" data-value="${key}"
+      style="--i:${i}" title="${esc(t('Copiar para colar no chat'))}"><b>${esc(t(label))}</b><small>${esc(t(help))}</small>
+      <q>${esc(phrase(key, d))}</q><span class="lg-guide-copy">${icon('copy')}<em>${esc(t('Copiado'))}</em></span></button>`).join('')}</div>
     <ol class="lg-ready-steps">
-      <li data-done><span>${icon('check')}</span><b>${bot ? t('Orquestrador {name} ativo', { name: bot }) : esc(t('Orquestrador ativo'))}</b></li>
-      <li><span>2</span><div><b>${esc(t('Faça um pedido'))}</b><small>${bot ? t('Aqui ou no chat do bot {name}.', { name: bot }) : esc(t('Aqui ou no chat do bot.'))}</small></div></li>
-      <li><span>3</span><div><b>${esc(t('Acompanhe aqui'))}</b><small>${esc(t('Cada etapa, especialista e decisão aparece no Fluxo.'))}</small></div></li>
+      <li><span>1</span><div><b>${esc(t('Peça no chat'))}</b><small>${esc(t('Comece com Consulta, Plano ou Entrega e diga o projeto.'))}</small></div></li>
+      <li><span>2</span><div><b>${esc(t('A equipe começa sozinha'))}</b><small>${esc(t('O {name} registra a demanda e aciona os especialistas da rota.', { name }))}</small></div></li>
+      <li><span>3</span><div><b>${esc(t('Acompanhe e decida aqui'))}</b><small>${esc(t('Cada etapa, especialista e aprovação aparece no Fluxo.'))}</small></div></li>
     </ol>
-    <div class="lg-actions">${action('example', esc(t('Testar com uma consulta')), 'lg-accent', 'data-value="consulta"')}</div>
-    <small class="hint">${esc(t('A consulta só lê o projeto. Você revisa o pedido antes de enviar.'))}</small>
-    <h3>${esc(t('Ou comece por um exemplo'))}</h3>
-    <div class="lg-examples">${['plano', 'entrega'].map(key => `<button type="button" data-act="example" data-value="${key}">
-      <small>${esc(t(stageCopy.find(([value]) => value === key)[1]))}</small><span>${esc(t(examples[key].title))}</span>${icon('next')}</button>`).join('')}</div>
+    <p class="hint lg-guide-form">${esc(t('Prefere preencher campos?'))} ${action('create', esc(t('Usar o formulário')), 'link')}</p>
   </section>`
 }
 
@@ -398,7 +403,7 @@ const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="g
 export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
   const history = filter === 'closed'
   const visible = data.items.filter(row => matches(row, query))
-  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
+  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${action(linked ? 'ask' : 'create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
   if (ready && linked && !history && !query && !data.items.length) return heading + ready +
     `<p class="hint lg-ready-wait" role="status">${esc(t('Conferindo o orquestrador…'))}</p>` +
     `<p class="hint lg-ready-later">${esc(t('Depois de ativar o orquestrador, o primeiro pedido começa por aqui.'))}</p>`
@@ -435,7 +440,7 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
   const emptyHint = query ? t('Confira a busca ou os outros filtros.')
     : history ? t('Escolha outro período ou resultado.') : t('Consulte o Histórico para ver as execuções encerradas.')
   return `${heading}
-    ${history ? '' : chatEntry(linked && !data.items.length)}
+    ${history || query ? '' : ready}
     ${modes}
     ${history ? chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, t('Período')) +
       chips('result', Object.entries(results), result, t('Resultado')) : `<div class="lg-totals">${[
@@ -591,6 +596,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   // Some quando a equipe recebe o primeiro pedido; vale para as próximas aberturas.
   const usedKey = 'team-used-' + domainId
   let fresh = false,
+    // Entregas já listadas quando a pessoa abriu o chat: a primeira nova abre sozinha.
+    awaiting = null,
     draft = {},
     previewTimer,
     previewSeq = 0
@@ -685,7 +692,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         content.innerHTML = createView(d, draft)
         if (draft.title) runPreview()
       } else if (latestList) {
-        const html = queueView(latestList, filter, query, Boolean(d.botId), fresh ? readyView(d) : '', { period, result, profiles: d.profiles })
+        const guide = d.botId && (awaiting || !latestList.items.length) ? readyView(d, { waiting: Boolean(awaiting) }) : ''
+        const html = queueView(latestList, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
         animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
         if (search && search.value !== query) search.value = query
@@ -782,6 +790,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         if (job?.id !== id && job) selected = ''
         if (data.publication && (!job?.publication || job.id !== id)) view = 'publication'
         job = data
+        awaiting = null
         markUsed()
         if (!job.nodes.some(n => n.id === selected)) selected = ''
       } else {
@@ -793,6 +802,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         latestList = data
         if (data.items.length || data.done) markUsed()
         job = null
+        const born = awaiting && filter !== 'closed' && data.items.find(row => !awaiting.ids.has(row.id))
+        if (born) {
+          // A conversa registrou o pedido: abre a entrega assim que esta leitura terminar.
+          awaiting = null
+          view = 'monitor'
+          selected = ''
+          setTimeout(() => void Promise.resolve(load(born.id)).catch(() => {}))
+        }
       }
       creating = false
       draw()
@@ -809,6 +826,39 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (!fresh) return
     fresh = false
     void Promise.resolve(orca.storage.set(usedKey, true)).catch(() => {})
+  }
+  // Abre o Home Chat do orquestrador (o intake só aceita pedidos de lá) e espera,
+  // na lista, a entrega que a conversa registrar.
+  async function openChat() {
+    awaiting = { ids: new Set(latestList?.items.map(row => row.id) ?? []) }
+    creating = false
+    if (job || filter === 'closed' || query) {
+      filter = 'all'
+      query = ''
+      await load()
+    } else draw()
+    try {
+      await request('openLeadChat', { domainId })
+    } catch {
+      feedback(t('Não foi possível abrir o chat. No Orca, abra o Home Chat do {name}.', { name: d.botName || t('orquestrador') }), true)
+    }
+  }
+  // O painel roda num frame isolado: sem a API da área de transferência, copia pela seleção.
+  async function copyPhrase(button, key) {
+    const text = phrase(key, d)
+    let copied = await navigator.clipboard?.writeText(text).then(() => true, () => false)
+    if (!copied) {
+      const area = Object.assign(document.createElement('textarea'), { value: text, readOnly: true })
+      area.style.cssText = 'position:fixed;opacity:0;pointer-events:none'
+      document.body.append(area)
+      area.select()
+      copied = document.execCommand('copy')
+      area.remove()
+      button.focus({ preventScroll: true })
+    }
+    if (!copied) return feedback(t('Não foi possível copiar. Selecione o texto e copie.'), true)
+    button.dataset.copied = ''
+    setTimeout(() => delete button.dataset.copied, 1600)
   }
   function showCreate(prefill = {}) {
     generation++
@@ -862,7 +912,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   async function navigate(intent) {
     dialog.close()
     card = ''
-    if (intent === 'new') return showCreate()
+    if (intent === 'new') return d.botId ? openChat() : showCreate()
     filter = 'all'
     selected = ''
     view = 'monitor'
@@ -1087,7 +1137,11 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         selected = ''
         view = 'monitor'
         await load()
-      } else if (act === 'create') showCreate()
+      } else if (act === 'create') {
+        awaiting = null
+        showCreate()
+      } else if (act === 'ask') await openChat()
+      else if (act === 'copy') await copyPhrase(button, value)
       else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {
         const result = await request('start', { domainId, revision: d.revision, demand: proposal, requestId })
@@ -1137,7 +1191,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         const data = reportFor(job, act)
         await downloadFile('legion-' + job.id + (act === 'json' ? '.json' : '.md'), data)
       } else if (Object.hasOwn(controlNames, act)) await confirmAction(act, step, decision)
-      if (['open', 'back', 'create', 'example', 'start', 'enqueue'].includes(act)) window.scrollTo(0, 0)
+      if (['open', 'back', 'create', 'example', 'start', 'enqueue', 'ask'].includes(act)) window.scrollTo(0, 0)
     })
   }
   const ready = init().catch(reportError)

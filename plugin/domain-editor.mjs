@@ -12,7 +12,6 @@ const panes = [
   ['diagnosis', 'Diagnóstico'],
   ['activation', 'Ativação'],
   ['migration', 'Migração'],
-  ['remove', 'Excluir equipe'],
 ]
 const maxArchive = 8 * 1024 * 1024
 const partSize = 384 * 1024
@@ -270,15 +269,32 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   function drawHeader() {
     const back = current && roster.length ? '<button type="button" class="lg-team-back" data-de-action="teams">' +
       icon('back') + t('Equipes') + '<span class="lg-crumb">' + esc(current.name) + '</span></button>' : ''
-    const menu = current ? field(t('Gerenciar'), '<select name="de-pane" aria-label="' + esc(t('Gerenciar domínio')) + '">' +
-      panes.map(([key,title])=>option(key,t(title),activePane)).join('') + '</select>') : ''
+    // Abas visíveis no lugar do antigo seletor: cada área fica a um toque.
+    const menu = current ? '<div class="de-tabs" role="tablist" aria-label="' + esc(t('Gerenciar domínio')) + '">' +
+      panes.map(([key, title]) => '<button type="button" role="tab" data-de-tab="' + key + '" aria-selected="' +
+        (key === activePane) + '" tabindex="' + (key === activePane ? 0 : -1) + '">' + esc(t(title)) + '</button>').join('') +
+      '</div>' : ''
+    const remove = current ? '<button type="button" class="de-remove" data-de-action="remove" aria-label="' +
+      esc(t('Excluir equipe')) + '" title="' + esc(t('Excluir equipe')) + '">' + icon('trash') + '</button>' : ''
     const lead = inventory.find(bot => bot.id === current?.botId)
     const binding = current && (lead ? t('Bot · {name}', { name: lead.name }) : current.botId ?
       t('Cadastro vinculado fora do inventário') : t('Domínio sem bot vinculado'))
     header.innerHTML = back + '<div class="de-heading"><div><h1>' + (current ? esc(current.name) : t('Equipe')) + '</h1>' +
-      (binding ? '<p class="de-meta">' + esc(binding) + '</p>' : '') + '</div>' +
-      (onProjects ? action('projects', t('Nova equipe')) : current ? action('create', t('Novo domínio')) : '') + '</div>' +
-      (menu ? '<div class="de-selector">' + menu + '</div>' : '')
+      (binding ? '<p class="de-meta">' + esc(binding) + '</p>' : '') + '</div><div class="de-head-actions">' +
+      (onProjects ? action('projects', t('Nova equipe')) : current ? action('create', t('Novo domínio')) : '') + remove + '</div></div>' +
+      menu
+    // As abas rolam na horizontal em telas estreitas: a ativa fica à vista e as bordas esmaecem onde há mais.
+    const strip = header.querySelector('.de-tabs')
+    if (strip) {
+      const edges = () => {
+        strip.classList.toggle('de-more-start', strip.scrollLeft > 2)
+        strip.classList.toggle('de-more-end', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2)
+      }
+      const active = strip.querySelector('[aria-selected=true]')
+      if (active) strip.scrollLeft = Math.max(0, active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2)
+      strip.addEventListener('scroll', edges, { passive: true })
+      requestAnimationFrame(edges)
+    }
   }
 
   function drawEmpty() {
@@ -558,9 +574,11 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         action('preview-legacy', esc(t('Comparar perfis selecionados')), true) : help(t('Carregando papéis de referência…'))) + differences
   }
 
-  function drawRemove() {
-    const panel = panels.get('remove')
-    panel.innerHTML = '<section class="de-card de-danger"><h2>' + esc(t('Excluir a equipe {name}', { name: current.name })) + '</h2>' +
+  // Excluir fica no cabeçalho da equipe e confirma num diálogo, digitando o nome.
+  function showRemove() {
+    dialog.setAttribute('aria-label', t('Excluir equipe'))
+    dialog.innerHTML = '<form method="dialog" class="de-danger" data-de-remove><span class="de-danger-icon" aria-hidden="true">' +
+      icon('trash') + '</span><h2>' + esc(t('Excluir a equipe {name}', { name: current.name })) + '</h2>' +
       '<p>' + esc(t('A equipe sai das listas do Legion e o bot {bot} fica livre para coordenar outra equipe.', {
         bot: current.botName || t('vinculado') })) + '</p>' +
       '<ul class="de-list">' +
@@ -570,7 +588,10 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       '</ul>' +
       field(esc(t('Digite o nome da equipe para confirmar')),
         '<input name="de-remove-name" autocomplete="off" spellcheck="false" placeholder="' + esc(current.name) + '">') +
-      action('delete-team', esc(t('Excluir equipe')), true, true) + '</section>'
+      '<p data-de-form-feedback class="de-feedback de-warning" role="status"></p><div class="de-actions">' +
+      action('close', esc(t('Cancelar'))) + action('delete-team', esc(t('Excluir equipe')), true, true) + '</div></form>'
+    dialog.showModal()
+    dialog.querySelector('[name=de-remove-name]').focus()
   }
 
   function draw(origin) {
@@ -604,7 +625,6 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       }
     }
     if (activePane === 'migration') drawMigration()
-    if (activePane === 'remove') drawRemove()
   }
 
   function selectPane(pane) {
@@ -643,6 +663,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   }
 
   function showCreate() {
+    dialog.setAttribute('aria-label', t('Criar domínio'))
     dialog.innerHTML = '<form data-de-create><h2>' + esc(t('Criar domínio Legion')) + '</h2>' +
       field(esc(t('Nome do domínio')), '<input name="name" maxlength="128" required placeholder="' + esc(t('Ex. Produto Atlas')) + '">') +
       field(esc(t('Pasta dos repositórios')), '<input name="workspace" required placeholder="~/Workspace/Atlas">') +
@@ -691,15 +712,27 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     }).catch(error => { errors.textContent = problem(error) }).finally(() => { submit.disabled = false })
   })
 
+  // Setas movem entre as abas, como num tablist.
+  shell.addEventListener('keydown', event => {
+    const tab = event.target.closest?.('[data-de-tab]')
+    if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    const keys = panes.map(([key]) => key)
+    const index = keys.indexOf(tab.dataset.deTab)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1 :
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length
+    event.preventDefault()
+    selectPane(keys[next])
+    header.querySelector('[aria-selected=true]')?.focus()
+  })
+
   shell.addEventListener('input', event => {
     if (event.target.name !== 'de-remove-name' || !current) return
-    const button = panels.get('remove').querySelector('[data-de-action=delete-team]')
+    const button = dialog.querySelector('[data-de-action=delete-team]')
     if (button) button.disabled = event.target.value.trim().toLocaleLowerCase() !== current.name.toLocaleLowerCase()
   })
 
   shell.addEventListener('change', event => {
     const input = event.target
-    if (input.name === 'de-pane') { selectPane(input.value); return }
     if (input.name === 'de-diagnostic') diagnosticId = input.value
     if (input.name === 'de-legacy-draft') {
       legacyDraftId = input.value
@@ -753,12 +786,15 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   shell.addEventListener('click', event => {
     const card = event.target.closest('[data-de-team]')
     if (card) { openTeam(card.dataset.deTeam); return }
+    const tab = event.target.closest('[data-de-tab]')
+    if (tab) { selectPane(tab.dataset.deTab); header.querySelector('[aria-selected=true]')?.focus(); return }
     const control = event.target.closest('[data-de-action]')
     if (!control || control.disabled) return
     const { deAction } = control.dataset
     if (deAction === 'projects') { onProjects(); return }
     if (deAction === 'create') { showCreate(); return }
     if (deAction === 'close') { dialog.close(); return }
+    if (deAction === 'remove' && current) { showRemove(); return }
     if (deAction === 'teams') { showList(); return }
     if (!current) return
     handleAction(deAction, control)
@@ -770,7 +806,8 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         const profile=current.profiles.find(item=>item.id===diagnosticId)
         if (!profile) return
         const result=panels.get('diagnosis').querySelector('[data-de-diagnostic-results]')
-        void scoped(signal=>request('providerModels',{agent:profile.agente},signal),control,t('Lendo o catálogo…'),ids=>{
+        void scoped(signal=>request('providerModels',{agent:profile.agente},signal)
+          .then(rows=>rows.map(row=>typeof row==='string'?row:row.id)),control,t('Lendo o catálogo…'),ids=>{
           if (profile.id!==diagnosticId) return
           feedback()
           result.innerHTML=help(ids.includes(profile.modelo)?t('Modelo encontrado. Confira login e quota separadamente.'):
@@ -825,15 +862,23 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         return
       }
       case 'delete-team': {
-        const typed = panels.get('remove').querySelector('[name=de-remove-name]')?.value ?? ''
+        const typed = dialog.querySelector('[name=de-remove-name]')?.value ?? ''
+        const errors = dialog.querySelector('[data-de-form-feedback]')
         if (typed.trim().toLocaleLowerCase() !== current.name.toLocaleLowerCase()) {
-          return feedback(t('Digite o nome da equipe para confirmar.'), true)
+          errors.textContent = t('Digite o nome da equipe para confirmar.')
+          return
         }
         const removed = current
         const requestId = operationId()
+        errors.textContent = ''
         void scoped(signal => request('deleteDomain', envelope({ name: typed.trim(), requestId }), signal)
-          .catch(error => { throw error?.message === 'busy' ? new Error('deleteBusy') : error }), control,
+          .catch(error => {
+            const failure = error?.message === 'busy' ? new Error('deleteBusy') : error
+            errors.textContent = problem(failure)
+            throw failure
+          }), control,
           t('Excluindo a equipe…'), () => {
+            dialog.close()
             roster = roster.filter(item => item.id !== removed.id)
             current = null
             listing = true

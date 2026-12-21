@@ -30,7 +30,7 @@ As [referências de configuração](../config.json) incluem sugestões de modelo
 
 ## Excluir uma equipe
 
-Em **Equipe → (equipe) → Excluir equipe**, digite o nome da equipe para confirmar. O Legion recusa a exclusão enquanto houver entregas em andamento ou sessões reservadas: conclua ou cancele antes. A equipe sai das listas, o bot fica livre para outra equipe e as memórias da equipe são apagadas. O histórico de entregas e publicações continua no banco local, e os arquivos de identidade do bot ficam como estão até uma nova ativação. Se a equipe era a padrão, o painel volta a usar o workspace ativo.
+Em **Equipe → (equipe)**, toque no ícone de lixeira ao lado de **Nova equipe** e digite o nome da equipe para confirmar. O Legion recusa a exclusão enquanto houver entregas em andamento ou sessões reservadas: conclua ou cancele antes. A equipe sai das listas, o bot fica livre para outra equipe e as memórias da equipe são apagadas. O histórico de entregas e publicações continua no banco local, e os arquivos de identidade do bot ficam como estão até uma nova ativação. Se a equipe era a padrão, o painel volta a usar o workspace ativo.
 
 ## Migração de cadastros anteriores
 

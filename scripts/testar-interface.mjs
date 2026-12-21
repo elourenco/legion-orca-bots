@@ -248,12 +248,15 @@ try {
     await other('[data-sv=projects-continue]').click()
     await other('[data-sv=customize]').click()
     await other('[data-st-role=developer]').click()
-    await other('[data-st-field=modelo]').fill('edicao-de-outra-superficie')
+    await other('.mp-card:has(input[value=":custom"])').click()
+    await other('[data-mp-custom]').fill('edicao-de-outra-superficie')
     await shot('equipe-escuro-320', 320)
     await loc('[data-st-role=developer]').focus()
     await page.keyboard.press('Enter')
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Developer')
-    await fill('[data-st-field=modelo]', 'modelo-ficticio-03')
+    // Sem catálogo do Orca no teste, o seletor oferece os modelos conhecidos e "Outro modelo".
+    await click('.mp-card:has(input[value=":custom"])')
+    await fill('[data-mp-custom]', 'modelo-ficticio-03')
     await shot('editor-perfil', 480)
     assert.ok(await loc('[data-st-role=developer]').evaluate(button => button.classList.contains('st-dirty')))
     assert.ok(await loc('[data-st=finish]').isDisabled())
@@ -270,7 +273,7 @@ try {
     failNextDraftWrite = true
     await click('[data-st=save]')
     await loc('[data-st-error]:visible').waitFor()
-    assert.equal(await loc('[data-st-field=modelo]').inputValue(), 'modelo-ficticio-03')
+    assert.equal(await loc('[data-mp-custom]').inputValue(), 'modelo-ficticio-03')
     await click('[data-st=save]')
     await loc('[data-st-role=developer].st-saved').waitFor()
     assert.equal(await loc('[data-st-editor]').isVisible(), false)
@@ -278,7 +281,7 @@ try {
     await other('[data-st=save]').click()
     await other('[data-st-error]:visible').waitFor()
     assert.match(await other('[data-st-error]').innerText(), /outra sessão/)
-    assert.equal(await other('[data-st-field=modelo]').inputValue(), 'edicao-de-outra-superficie')
+    assert.equal(await other('[data-mp-custom]').inputValue(), 'edicao-de-outra-superficie')
     await second.close()
     assert.equal((await once(handlers, 'overview', {})).data.domains.length, 0)
     await click('[data-st=back]')
@@ -289,7 +292,7 @@ try {
     assert.ok(await loc('[data-st-role=developer].st-dirty').isVisible())
     await click('[data-st=cancel]')
     await click('[data-st-role=developer]')
-    assert.equal(await loc('[data-st-field=modelo]').inputValue(), 'modelo-ficticio-03')
+    assert.equal(await loc('[data-mp-custom]').inputValue(), 'modelo-ficticio-03')
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
     await shot('equipe-editor-claro-ampliado', 1100)
     await click('[data-st=cancel]')
@@ -349,10 +352,15 @@ try {
     await loc('.legion-profiles').waitFor()
     await loc('#team [data-de-action=teams]').getByText('Atlas').waitFor()
     await shot('equipe')
+    // A edição mostra a mesma equipe da montagem, e a exclusão fica no cabeçalho.
+    assert.equal(await loc('.lp-team [data-st-role]').count(), 8)
+    await click('[data-de-action=remove]')
+    assert.ok(await loc('dialog [data-de-action=delete-team]').isDisabled())
+    await click('dialog [data-de-action=close]')
     const originalHome = process.env.HOME
     try {
       process.env.HOME = tmp
-      await loc('[name=de-pane]').selectOption('activation')
+      await click('[data-de-tab=activation]')
       await loc('[data-de-action=activate]').waitFor()
       await shot('ativar', 320)
       assert.ok((await loc('.de-orbit > svg').boundingBox()).height > 100)
@@ -372,7 +380,7 @@ try {
     } finally {
       process.env.HOME = originalHome
     }
-    await loc('[name=de-pane]').selectOption('routes')
+    await click('[data-de-tab=routes]')
     await loc('.route-graph').first().waitFor()
     await shot('rotas', 1100)
     await click('#settingsTab')
@@ -444,10 +452,11 @@ try {
     await loc('#activity').selectOption('closed')
     await shot('configuracao')
     await click('#flowTab')
-    // Primeiro uso: a equipe ativada sem pedidos mostra o cartão no lugar dos contadores.
-    await loc('#lg-ready-title').getByText('Equipe pronta para o primeiro pedido', { exact: true }).waitFor()
+    // Sem entregas, o guia do chat ocupa o lugar dos contadores.
+    await loc('#lg-ready-title').getByText(/^Peça no chat do /).waitFor()
     assert.equal(await loc('.lg-totals').count(), 0)
     assert.equal(await loc('#lg-create').count(), 0)
+    assert.equal(await loc('.lg-guide-says [data-act=copy]').count(), 3)
     await shot('06-equipe-pronta', 320)
     // Enquanto o shell confere a ativação, o cartão espera; com ativação pendente, só o aviso vale.
     const activation = state => page.evaluate(value => { document.getElementById('flow').dataset.activation = value }, state)
@@ -460,9 +469,14 @@ try {
     assert.ok(await loc('.lg-ready-later').isVisible())
     await activation(before)
     assert.ok(await loc('.lg-ready').isVisible())
-    await click('[data-act=example][data-value=consulta]')
-    assert.equal(await loc('#lg-create [name=title]').inputValue(), 'Resuma o README e a estrutura do projeto')
-    assert.ok(await loc('#lg-create [name=stage][value=consulta]').isChecked())
+    // Nova entrega abre o chat do bot e deixa o guia esperando o pedido.
+    await click('.lg-heading [data-act=ask]')
+    await loc('#lg-ready-title').getByText('Esperando seu pedido no chat', { exact: true }).waitFor()
+    await loc('.lg-guide-live').waitFor()
+    // O formulário continua disponível para quem prefere preencher campos.
+    await click('.lg-guide-form [data-act=create]')
+    await fill('#lg-create [name=title]', 'Resuma o README e a estrutura do projeto')
+    await click('#lg-create [name=stage][value=consulta]')
     await loc('#lg-preview [data-act=start]:enabled').waitFor()
     await loc('#lg-preview .lg-mini-waves b').first().waitFor()
     await shot('06-consulta-de-teste', 320)

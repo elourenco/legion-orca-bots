@@ -1,27 +1,12 @@
-import { EFFORTS, contextualValues } from './profiles.mjs'
-import { agentLabel, agentOptions } from './agents.mjs'
-import { esc, icon, initials, errorMessage } from './ui.mjs'
+import { contextualValues } from './profiles.mjs'
+import { agentLabel } from './agents.mjs'
+import { esc, icon, errorMessage } from './ui.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
+import { avatarMarkup, diagramMarkup, extraProfiles, roleButton } from './team-diagram.mjs'
+import { modelPicker } from './model-picker.mjs'
 
-// Posições simétricas em volta do orquestrador (x, y em % do diagrama). Os rótulos
-// de cima ficam acima do ícone e os de baixo abaixo, longe das linhas.
-const center = [50, 50]
-const points = {
-  orchestrator: [...center, ''],
-  researcher: [14, 36, 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6'],
-  'product-designer': [32, 17, 'M4 4l13 4 3 8-4 4-8-3zm0 0 8 8m4 8-1 2 7-7-2 1'],
-  planner: [68, 17, 'M3 6l2 2 4-4m3 2h9M3 13l2 2 4-4m3 2h9M4 20h17'],
-  developer: [86, 36, 'M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18'],
-  'technical-writer': [18, 72, 'M5 2h9l5 5v15H5zm9 0v6h5M9 13h6m-6 4h5'],
-  'qa-engineer': [50, 83, 'M9 3h6m-5 0v7L4 20q0 1 2 1h12q2 0 2-1l-6-10V3m-6 11h8'],
-  reviewer: [82, 72, 'M12 2l8 3v7q0 6-8 10-8-4-8-10V5zm-4 10 3 3 5-6'],
-}
-const wire = ([x, y]) => `M${center[0]} ${center[1]} C${center[0]} ${center[1]} ${x} ${center[1] + (y - center[1]) * .25} ${x} ${y}`
-const efforts = [mark('Mínimo'), mark('Baixo'), mark('Médio'), mark('Alto'), mark('Muito alto'), mark('Máximo'), mark('Ultra')]
 const tabs = [['model', mark('Modelo')], ['skills', mark('Skills')], ['mcp', 'MCP']]
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-const options = (values, value) => values.map(([id, label]) =>
-  `<option value="${esc(id)}" ${value === id ? 'selected' : ''}>${esc(label)}</option>`).join('')
 
 export function mountSuggestedTeam(root, { load, save, finish, back, projects, primary, reloadProjects }) {
   const scope = new AbortController()
@@ -45,33 +30,14 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
     const original = defaults.get(id)
     return !original || !same(contextualValues(original), contextualValues(base(id)))
   }
-  const roleButton = (profile, point, index = 0) => {
-    const { id, nome, enabled } = profile
-    const side = point && id !== 'orchestrator' && point[1] < center[1] ? ' st-up' : ''
-    return `<button type="button" class="st-role${side}" data-st-role="${esc(id)}" aria-pressed="false"
-      ${point ? `style="--x:${point[0]}%;--y:${point[1]}%;--i:${index}"` : ''}>
-      <span class="st-avatar" aria-hidden="true">${id === 'orchestrator'
-        ? '<img src="./icone.png" alt="">'
-        : point ? `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${point[2]}"/></svg>` : esc(initials(nome || id))}</span>
-      <span class="st-label"><b>${esc(nome || id)}</b><small data-st-mark></small>${enabled ? '' : '<small>' + esc(t('Desativado')) + '</small>'}</span></button>`
-  }
-
   function render() {
-    const reference = team.profiles.filter(profile => Object.hasOwn(points, profile.id))
-    const extra = team.profiles.filter(profile => !Object.hasOwn(points, profile.id))
+    const extra = extraProfiles(team.profiles)
     const draftOnly = team.draftProfiles.filter(profile => !base(profile.id))
-    const specialists = reference.filter(({ id }) => id !== 'orchestrator')
     query('[data-st-content]').innerHTML = `<div class="st-scene">
       <div class="st-context"><b>${esc(team.name)}</b>
         <ul class="sv-chips" aria-label="${esc(t('Projetos da equipe'))}">${projects.map(name =>
           `<li${name === primary ? ` data-primary title="${esc(t('Projeto principal'))}"` : ''}>${esc(name)}</li>`).join('')}</ul></div>
-      <div class="st-diagram" role="group" aria-label="${esc(t('Perfis de referência'))}">
-        <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${specialists.map(({ id }, i) =>
-          `<g data-st-wire="${esc(id)}" style="--i:${i}"><path class="st-wire" d="${wire(points[id])}" pathLength="1"/>
-            <path class="st-spark" d="${wire(points[id])}" pathLength="1"/></g>`).join('')}</svg>
-        ${reference.map(profile => roleButton(profile, points[profile.id],
-          Math.max(0, specialists.findIndex(({ id }) => id === profile.id)))).join('')}
-      </div>
+      ${diagramMarkup(team.profiles)}
       ${extra.length || draftOnly.length ? `<section class="st-extra"><h2>${esc(t('Perfis adicionais'))}</h2>
         ${extra.map(profile => roleButton(profile)).join('')}
         ${draftOnly.map(profile => `<p>${esc(t('{name} · Rascunho no editor avançado', { name: profile.nome || profile.id }))}</p>`).join('')}</section>` : ''}
@@ -132,10 +98,8 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
       ...permissions.commands.length ? [['on', t('Comandos'), permissions.commands.join(', ')]] : [],
       ...profile.tools.length ? [['on', t('Ferramentas'), profile.tools.join(', ')]] : [],
     ]
-    const point = points[profile.id]
     box.innerHTML = `<header class="st-ed-head">
-      <span class="st-avatar" aria-hidden="true">${profile.id === 'orchestrator' ? '<img src="./icone.png" alt="">'
-        : point ? `<svg viewBox="0 0 24 24"><path d="${point[2]}"/></svg>` : esc(initials(profile.nome || profile.id))}</span>
+      <span class="st-avatar" aria-hidden="true">${avatarMarkup(profile)}</span>
       <div><h2 tabindex="-1">${esc(profile.nome || profile.id)}</h2>
         <p class="st-ed-meta"><span>${esc(profile.id)}</span><span>${esc(agentLabel(profile.agente))}</span></p></div>
       <button type="button" class="st-ed-restore" data-st="restore" ${defaults.has(profile.id) ? '' : 'disabled'}
@@ -159,13 +123,10 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
     const values = edits.get(selected)
     const fields = query('[data-st-fields]')
     if (tab === 'model') {
-      fields.innerHTML = `<div class="st-model">
-        <label><span>${esc(t('Agente'))}</span><select data-st-field="agente">${options(agentOptions(catalog.agents, values.agente), values.agente)}</select></label>
-        <label><span>${esc(t('Esforço'))}</span><select data-st-field="esforco">${options(EFFORTS.map((id, i) => [id, t(efforts[i])]), values.esforco)}</select></label>
-        <label><span>${esc(t('Modelo'))}</span><input maxlength="100" list="st-models" data-st-field="modelo" value="${esc(values.modelo)}"
-          placeholder="${esc(t('Padrão do agente'))}" spellcheck="false" autocomplete="off">
-          <datalist id="st-models">${options((catalog.models[values.agente] || []).map(id => [id, id]))}</datalist></label>
-      </div>`
+      fields.replaceChildren(modelPicker({ agents: catalog.agents, known: catalog.models, value: values, onChange: next => {
+        Object.assign(values, next)
+        marks()
+      } }))
       return
     }
     const label = t(tabs.find(([key]) => key === tab)[1])
@@ -326,9 +287,6 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
     if (!name || busy) return
     const values = edits.get(selected)
     values[name] = target.value
-    if (name === 'agente') {
-      query('#st-models').innerHTML = options((catalog.models[values.agente] || []).map(id => [id, id]))
-    }
     marks()
   }, { signal })
   root.addEventListener('change', ({ target }) => {

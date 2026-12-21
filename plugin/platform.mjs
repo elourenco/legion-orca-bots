@@ -6,7 +6,7 @@ import { readLocal, root, selectionInventory } from './orca.mjs'
 import { home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
-import { contextualProfile, defaultProfiles, validateProfiles } from './profiles.mjs'
+import { EFFORTS, containsCredential, contextualProfile, defaultProfiles, validateProfiles } from './profiles.mjs'
 import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
 import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
@@ -403,9 +403,20 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       'profile'
     )
     const result = await read(['agent', 'models', '--agent', agent], signal)
+    // Rótulo, descrição, padrão e esforços alimentam o seletor de modelo do painel.
+    const text = (value, max) => typeof value === 'string' && !containsCredential(value) ? value.slice(0, max) : ''
     return result.models
-      .map(row => row.id)
-      .filter(value => typeof value === 'string' && /^[\w.:/-]{1,100}$/.test(value))
+      .filter(row => typeof row?.id === 'string' && /^[\w.:/-]{1,100}$/.test(row.id))
+      .slice(0, 64)
+      .map(row => ({
+        id: row.id,
+        label: text(row.label, 80),
+        description: text(row.description, 160),
+        isDefault: row.isDefault === true,
+        efforts: (Array.isArray(row.efforts) ? row.efforts : [])
+          .map(item => item?.value).filter(value => EFFORTS.includes(value)),
+        defaultEffort: EFFORTS.includes(row.defaultEffort) ? row.defaultEffort : '',
+      }))
   })
   handle('skillRead', async ({ domainId, name }) => ({
     content: await (await import('./domains.mjs')).skillRead(name, get(domainId)),

@@ -6,6 +6,8 @@ O orquestrador coordena as etapas de um domínio e registra os resultados da exe
 
 ## Primeira triagem
 
+O caminho mais curto é o chat. Em **Fluxo → Entregas**, **Nova entrega** abre o Home Chat do orquestrador. Comece a mensagem com **Consulta**, **Plano** ou **Entrega** e diga o projeto. O orquestrador registra a demanda, aciona a rota, e a entrega abre sozinha no painel. O guia da tela vazia traz uma frase de exemplo para cada nível, pronta para copiar. Para preencher campos, use **Usar o formulário**:
+
 1. Em **Fluxo**, preencha título, repositórios, objetivo e critérios de aceite. Informe a revisão de referência e a origem quando forem relevantes. Escolha **Responder uma consulta**, **Planejar** ou **Entregar com aprovação do plano**.
 2. Selecione **Simular estratégia**. Confira a rota, a versão, as ondas, os especialistas e o limite de concorrência. Se faltar evidência para classificar a demanda, resolva a lacuna antes de autorizar a entrega.
 3. Com um orquestrador vinculado, escolha **Solicitar consulta e avisar**, **Planejar e avisar o Legion** ou **Apenas salvar na fila**. Na última opção use **Avisar o Legion** quando quiser enviar o identificador ao chat individual. Confira o registro da execução para distinguir o aviso da partida efetiva.

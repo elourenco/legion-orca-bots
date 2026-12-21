@@ -36,7 +36,7 @@ Confira raízes e aliases em **Configuração → Projetos**. Após mover um che
 
 ## Começar no chat
 
-No **Home do responsável** do orquestrador local, peça uma consulta, um plano ou uma entrega. Informe o objetivo e os projetos quando houver mais de um alvo possível. O bot pergunta pelas lacunas e reutiliza o item da conversa. Acompanhe em **Fluxo**. Consultas já concluídas ficam no **Histórico**. Em instalações antigas, confira a prévia da ativação para atualizar as instruções e o caminho do coordenador.
+No **Home do responsável** do orquestrador local, peça uma consulta, um plano ou uma entrega. Em **Fluxo**, **Nova entrega** abre esse chat e espera: a entrega registrada pela conversa abre sozinha no painel. Informe o objetivo e os projetos quando houver mais de um alvo possível. O bot pergunta pelas lacunas e reutiliza o item da conversa. Acompanhe em **Fluxo**. Consultas já concluídas ficam no **Histórico**. Em instalações antigas, confira a prévia da ativação para atualizar as instruções e o caminho do coordenador.
 
 Ao criar um item, o coordenador confere até 12 entradas no Home e reserva um hash do último pedido, sem gravar o histórico. Se o trecho estiver cortado ou o pedido não aparecer, confira o item no Orca. Uma repetição literal, inclusive após limpar o chat, pode exigir indicar outro item explicitamente. O Orca conserva o ID público da sessão ao limpar a conversa.
 
