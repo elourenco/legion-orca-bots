@@ -3,6 +3,7 @@ import { localeTag, mark, t, tn } from './i18n.mjs'
 import { esc } from './ui.mjs'
 import { avatarMarkup, diagramMarkup, extraProfiles, roleButton } from './team-diagram.mjs'
 import { modelPicker } from './model-picker.mjs'
+import { botIntegrations, integrationDetail, mergeIntegrations } from './mcp-list.mjs'
 import { LIMITS, containsCredential, defaultProfiles, isCatalogName, isProfileId,
   newProfile, profileForExport, profileMcpNotice, validateDraftProfiles, validateProfiles, validateSkillMarkdown } from './profiles.mjs'
 
@@ -15,7 +16,7 @@ const fieldNames = { nome: mark('Nome'), funcao: mark('Função'), avatar: mark(
   esforco: mark('Esforço'), alternativas: mark('Alternativas'), soul: mark('Instruções'), skills: mark('Skills'), mcp: mark('MCPs'),
   github_toolsets: mark('Toolsets do GitHub'), tools: mark('Ferramentas'), permissions: mark('Permissões'),
   communication: mark('Comunicação'), memory: mark('Memória'), enabled: mark('Ativação') }
-const probeStatus = { operational: mark('Operacional'), unavailable: mark('Indisponível'), unknown: mark('Sem confirmação'),
+const probeStatus = { operational: mark('Operacional'), available: mark('Disponível'), unavailable: mark('Indisponível'), unknown: mark('Sem confirmação'),
   error: mark('Falha no teste') }
 const catalogStatus = { available: mark('Disponível'), unavailable: mark('Indisponível'), missing: mark('Ausente'),
   unknown: mark('Sem confirmação'), invalid: mark('Inválida'), unverified: mark('Sem confirmação') }
@@ -110,10 +111,6 @@ function statusText(status) {
   return t(Object.hasOwn(catalogStatus, status) ? catalogStatus[status] : catalogStatus.unknown)
 }
 
-function integrationStatusText(status) {
-  return status === 'available' || status === 'cataloged' ? t('Catalogado') : statusText(status)
-}
-
 function updateEntry(entries, item) {
   const index = entries.findIndex(entry => entry.id === item.id)
   return index === -1 ? [...entries, item] : entries.map((entry, i) => i === index ? item : entry)
@@ -158,7 +155,7 @@ function exportFile(payload) {
 }
 
 export function mountProfiles(host, { domain, roles = [], skills = [], integrations = [], versions = [],
-  section, models = {}, agents = [], onSave, onDiagnose, onSkill, onSkillRead, onProbe, onExport = exportFile, onRoutes }) {
+  section, models = {}, agents = [], integrationsFailed = false, loadBotIntegrations, onSave, onDiagnose, onSkill, onSkillRead, onProbe, onExport = exportFile, onRoutes }) {
   let current = domain
   let area = views.some(([id]) => id === section) ? section : 'profiles'
   // A aba abre com a equipe inteira à vista; tocar num perfil abre o editor.
@@ -198,7 +195,13 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     }
     return withReferences([...catalog.values()], allReferences(), 'skills', 'missing')
   }
-  const integrationCatalog = () => withReferences(integrations, allReferences(), 'mcp')
+  const fromBot = botIntegrations(loadBotIntegrations, () => {
+    if (shell.parentNode === host && editorTab === 'mcp') refreshMcp?.()
+  })
+  let refreshMcp = null
+  const integrationText = (item, lead) => integrationDetail(item.source ? item : null,
+    { lead, failed: integrationsFailed || fromBot.pending() })
+  const integrationCatalog = () => withReferences(mergeIntegrations(integrations, fromBot.state.items), allReferences(), 'mcp')
 
   function setStatus(message = '', tone = '') {
     status.className = 'lp-notice ' + tone
@@ -535,14 +538,20 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
         const toolsets = field(t('Toolsets do GitHub'), input(profile.github_toolsets, value => update('github_toolsets', value.trim()),
           { maxlength: 320, placeholder: 'repos,issues,pull_requests,actions' }), t('Acesso somente leitura.'))
         toolsets.hidden = !selectedMcp.includes('GitHub')
+        fromBot.start()
+        const note = fromBot.note()
+        const entries = integrationCatalog()
         return [hint(profileMcpNotice(profile)),
+          integrationsFailed && hint(t('Não foi possível ler os MCPs do Orca.')),
+          note && hint(note),
+          isOrch && button(t('Abrir Integrações'), () => go('integrations'), { kind: 'lp-link' }),
           !isOrch && button(t('Desmarcar todos os MCPs'), () => {
             update('mcp', [])
             update('github_leitura', false)
             update('github_toolsets', '')
             showPane('mcp')
           }, { kind: 'lp-link', disabled: !selectedMcp.length }),
-          pickList(integrationCatalog().map(item => [item.name, item.name, integrationStatusText(item.status)]), () => profile.mcp, value => {
+          pickList(entries.map(item => [item.name, item.name, integrationText(item, isOrch)]), () => profile.mcp, value => {
             update('mcp', value)
             count('mcp', value)
             const github = value.includes('GitHub')
@@ -552,7 +561,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
               update('github_toolsets', '')
               toolsets.querySelector('input').value = ''
             }
-          }, { empty: t('Nenhum MCP listado no domínio.'), search: true, label: 'MCP' }), toolsets]
+          }, { empty: t('Nenhum MCP neste computador. Cadastre no Orca e volte aqui.'), search: true, label: 'MCP' }), toolsets]
       },
       access() {
         const permission = (key, value) => {
@@ -596,6 +605,17 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       body.classList.remove('lp-enter')
       void body.offsetWidth
       body.classList.add('lp-enter')
+    }
+    refreshMcp = () => {
+      const search = body.querySelector('input[type=search]')
+      const term = search?.value ?? ''
+      const searching = search && search === document.activeElement
+      body.replaceChildren(...panes.mcp().filter(Boolean))
+      const next = body.querySelector('input[type=search]')
+      if (!next) return
+      next.value = term
+      next.dispatchEvent(new Event('input'))
+      if (searching) next.focus()
     }
     for (const [key, label, list] of names) {
       const tab = button(label, () => showPane(key))
@@ -879,8 +899,8 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
           }
         }, { disabled: !linked || !onProbe || pendingProbes.has(key) })
         probe.setAttribute('aria-label', t('Testar {name}', { name: entry.name }))
-        body.append(el('tr', '', th('row', entry.name), el('td', '', integrationStatusText(entry.status)),
-          el('td', '', el('div', 'lp-probe', result && tag(t(probeStatus[result.status]), result.status === 'operational' ? 'lp-good' : ''),
+        body.append(el('tr', '', th('row', entry.name), el('td', '', integrationText(entry)),
+          el('td', '', el('div', 'lp-probe', result && tag(t(probeStatus[result.status]), ['operational', 'available'].includes(result.status) ? 'lp-good' : ''),
             linked ? probe : hint(t('Sem vínculo')), result?.message && hint(result.message))),
           ...team.map(profile => el('td', 'lp-matrix-mark', profile.mcp?.includes(entry.name) ? t('Vinculado') : '—'))))
       }
@@ -897,7 +917,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     scroll.setAttribute('aria-label', t('Matriz de integrações por perfil'))
     scroll.setAttribute('role', 'region')
     return el('div', 'lp-integrations', el('h2', '', t('Integrações')),
-      hint(t('O teste local verifica a política de leitura para o perfil e o checkout selecionados.')),
+      hint(t('No orquestrador, o teste consulta os MCPs que o Orca entrega ao bot e pode levar 30 segundos. Nos especialistas, verifica a política de leitura para o perfil e o checkout.')),
       field(t('Perfil para teste'), filter), feedback, catalog.length ? scroll : hint(t('Nenhum MCP listado neste domínio.')))
   }
 

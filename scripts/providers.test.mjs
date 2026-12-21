@@ -41,18 +41,23 @@ test('rejeita caminhos privados e leva rede e comandos do perfil para o briefing
   assert.match(spec, /pode acessar a rede/)
 })
 
-test('preserva MCPs selecionados sem anunciá-los como ferramentas do worker nativo', async t => {
+test('o briefing autoriza só os MCPs marcados, em leitura, e proíbe os demais', async t => {
   const workspace = await fixture(t)
   const profile = { ...basicProfile, mcp: ['Fixture Local'], github_leitura: true }
   const diagnosis = await diagnoseProfile(profile, { workspace })
   assert.equal(diagnosis.ready, true)
-  assert.match(diagnosis.warnings.join(' '), /worker nativo do Orca não recebe/)
+  assert.match(diagnosis.warnings.join(' '), /só os MCPs marcados, em leitura/)
   const launch = await prepareWorker({ profile, workspace, task: 'synthetic', runId: 'run_test' })
   t.after(launch.cleanup)
   const spec = await readFile(launch.specFile, 'utf8')
-  assert.match(spec, /Não use MCPs externos ou herdados/)
-  assert.match(spec, /Não acesse a internet\./)
-  assert.doesNotMatch(spec, /Fixture Local|exceto pelos MCPs/)
+  assert.match(spec, /MCPs autorizados, somente para leitura[^\n]*: Fixture Local\. Não use nenhum outro MCP externo ou herdado/)
+  assert.match(spec, /Não acesse a internet, exceto pelos MCPs autorizados abaixo\./)
+  const without = await prepareWorker({ profile: { ...profile, mcp: [] }, workspace, task: 'synthetic', runId: 'run_without' })
+  t.after(without.cleanup)
+  const closed = await readFile(without.specFile, 'utf8')
+  assert.match(closed, /Não use MCPs externos ou herdados/)
+  assert.match(closed, /Não acesse a internet\./)
+  assert.doesNotMatch(closed, /MCPs autorizados/)
   assert.deepEqual(profile.mcp, ['Fixture Local'])
   const inherited = { ...profile, herdar_mcp: true }
   await assert.rejects(prepareWorker({ profile: inherited, workspace, task: 'synthetic', runId: 'run_test' }),

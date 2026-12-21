@@ -13,8 +13,10 @@ import { editDecisionBound, editScope, pendingReviews, activeStep, createExecuti
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { probeIntegration } from './mcp-broker.mjs'
+import { botTools, mcpAccess, mcpInventory } from './bot-tools.mjs'
+import { computer, fitProfiles } from './environment.mjs'
 import { launcherPath } from './launcher.mjs'
-import { isAgentId } from './agents.mjs'
+import { agentLabel, isAgentId } from './agents.mjs'
 import { setLocale, t } from './i18n.mjs'
 import { chatKey, native, resolveWorkspace } from './runtime.mjs'
 
@@ -276,7 +278,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     })
     return result
   }
-  registerSelection({ handle, host: orca.host, read, store, save, draftSelection })
+  const machine = computer(read)
+  registerSelection({ handle, host: orca.host, read, store, save, draftSelection, machine })
   handle('overview', async (_, signal) => {
     const db = store()
     const all = db.list().map(d => db.domain(d.id))
@@ -373,12 +376,9 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const domain = domainId
       ? get(domainId)
       : await newDomain({ name: 'Legion', workspace: '~/Workspace', repos: ['exemplo'] })
-    const [roles, skills, mcp, installed] = await Promise.all([
-      templates(domain),
-      catalog(domain),
-      read(['mcp', 'list'], signal).catch(() => null),
-      read(['agent', 'installed'], signal).catch(() => null),
-    ])
+    const [roles, skills] = await Promise.all([templates(domain), catalog(domain)])
+    const suggested = defaultProfiles(roles)
+    const found = await machine(suggested, signal, { fresh: true })
     const versions = domainId
       ? db
           .history(domainId, domain.revision)
@@ -402,16 +402,23 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       : ''
     return {
       roles,
-      defaults: defaultProfiles(roles).map(({ soul, ...profile }) => profile),
+      defaults: fitProfiles(suggested, found).profiles.map(({ soul, ...profile }) => profile),
       skills,
       models,
       versions,
       command,
-      integrations: (mcp?.servers || []).map(server => ({ name: server.name, status: 'cataloged' })),
+      integrations: (found.servers ?? []).map(name => ({ name, status: 'cataloged', source: 'orca' })),
+      // Falha de leitura não é o mesmo que não ter MCPs.
+      integrationsFailed: !found.servers,
       // Agentes que o Orca sabe iniciar neste computador, para o seletor de agente.
-      agents: (Array.isArray(installed?.agents) ? installed.agents : [])
-        .map(row => row?.id).filter(isAgentId).slice(0, 64),
+      agents: (found.agents ?? []).slice(0, 64),
     }
+  })
+  // MCPs que chegam pelo bot ou pelo agente dele. O Orca testa cada servidor, então demora.
+  handle('botIntegrations', async ({ domainId, botId }, signal) => {
+    const bot = domainId ? await assigned(get(domainId), signal) : await localBot(botId, signal)
+    const [tools, found] = await Promise.all([botTools(bot, read, signal), machine([], signal)])
+    return mcpInventory(tools, found.servers ?? [])
   })
   handle('providerModels', async ({ agent }, signal) => {
     requireState(isAgentId(agent), 'profile')
@@ -459,10 +466,18 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       )
         issues.push(t('A configuração do bot difere da referência.'))
       if (unavailable.length) issues.push(t('Confira as skills adicionais no bot.'))
+      const warnings = []
+      if (profile.mcp.length) {
+        const tools = await botTools(bot, read, signal).catch(() => null)
+        signal?.throwIfAborted()
+        const missing = tools && profile.mcp.filter(name => mcpAccess(name, tools).status !== 'available')
+        if (!tools) warnings.push(profileMcpNotice(profile))
+        else if (missing.length) warnings.push(t('MCPs sem acesso confirmado no bot: {names}. Teste cada um em Integrações.', { names: missing.join(', ') }))
+      }
       return {
         ready: false,
         issues,
-        warnings: profile.mcp.length ? [profileMcpNotice(profile)] : [],
+        warnings,
         message: t('Cadastro local localizado. Verifique login, modelo e acesso no chat do Legion.'),
       }
     }
@@ -476,6 +491,11 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (!workspace && profile.permissions.write && d.settings.strategy === 'isolated') {
       result.ready = false
       result.issues.push(t('Confira a worktree isolada da entrega em Equipe → Diagnóstico.'))
+    }
+    const { agents } = await machine([profile], signal)
+    if (agents && !agents.includes(profile.agente)) {
+      result.issues.push(t('O Orca não encontrou o {agent} neste computador.', { agent: agentLabel(profile.agente) }))
+      result.ready = false
     }
     // O worker nativo usa o agente do Orca: o modelo e o esforço precisam existir nele.
     const offered = await read(['agent', 'models', '--agent', profile.agente], signal).catch(() => null)
@@ -500,6 +520,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const d = owner(get(domainId), revision)
     const profile = d.profiles.find(p => p.id === profileId)
     requireState(profile?.mcp.includes(name), 'profile')
+    if (profileId === 'orchestrator') return mcpAccess(name, await botTools(await assigned(d, signal), read, signal))
     const path = d.targets ? await diagnosticPath(d, d.repos[0], undefined, false, signal) : join(d.workspace, d.repos[0])
     return probeIntegration(profile, name, path, signal)
   })

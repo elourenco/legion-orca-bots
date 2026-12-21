@@ -102,10 +102,13 @@ export function refreshFeedback(state) {
   }
 }
 
+// Publicar usa a rede; estes esperam o Orca testar os MCPs do bot.
+const patience = { publication: 120000, probeMcp: 60000, profileDiagnosis: 60000, botIntegrations: 60000 }
+
 export async function request(name, input = {}, signal) {
   const send = (method,params) => {
     signal?.throwIfAborted()
-    return orca.plugin.request(method,params,{...(signal ? {signal} : {}), ...(method === 'publication' ? {timeoutMs:120000} : {})})
+    return orca.plugin.request(method,params,{...(signal ? {signal} : {}), ...(Object.hasOwn(patience, method) ? {timeoutMs:patience[method]} : {})})
   }
   const serialized = JSON.stringify(input)
   let token = null

@@ -1,3 +1,4 @@
+import { introduceOnly, waitForRequest } from './bot-identity.mjs'
 import { esc } from './ui.mjs'
 import { mark, t, tn } from './i18n.mjs'
 
@@ -41,13 +42,13 @@ export function repositoriesFor(fields) {
 
 export function registration(role, fields) {
   const context = [fields.grupo, repositoriesFor(fields).join(', ')].filter(Boolean).join(' · ')
-  return [context, role.funcao, 'Aguarde um pedido explícito para iniciar tarefas.'].filter(Boolean).join('\n')
+  return [context, role.funcao, waitForRequest].filter(Boolean).join('\n')
 }
 
 export function creationRequest(role, fields, { name } = {}) {
   const bot = {
     name: name || fields.grupo + ' ' + role.nome,
-    purpose: registration(role, fields).replaceAll('\n', ' ') + ' Na primeira conversa, apenas se apresente.',
+    purpose: registration(role, fields).replaceAll('\n', ' ') + ' ' + introduceOnly,
     agent: role.agente, model: role.modelo, effort: role.esforco,
   }
   return [

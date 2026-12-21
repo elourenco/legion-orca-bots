@@ -687,3 +687,26 @@ test('reaviso manual em corrida com aviso automático não dispara outro envio',
   assert.equal((await action).notice, 'accepted')
   assert.equal(wakes().length, 1)
 })
+
+test('o teste de MCP do orquestrador consulta o bot, não a política dos especialistas', async t => {
+  let fail = false
+  const { ask, create, bot } = await fixture(t, args => {
+    if (args.join(' ') === 'bot tools --bot fixture-lead') {
+      if (fail) throw new Error('timeout')
+      return { own: [{ name: 'Sentry' }], inherited: [], hostMcpServers: false, problems: {} }
+    }
+    assert.fail('Unexpected CLI call ' + args.join(' '))
+  })
+  const domain = await create('Atlas', { botId: bot.id })
+  const profiles = domain.profiles.map(p => p.id === 'orchestrator' ? { ...p, mcp: ['jira', 'Sentry'], github_leitura: true, github_toolsets: '' } : p)
+  const saved = await ask('saveDomain', { domainId: domain.id, revision: domain.revision, requestId: randomUUID(), patch: { profiles } })
+  const scope = { domainId: domain.id, revision: saved.revision }
+  const probe = name => ask('probeMcp', { ...scope, profileId: 'orchestrator', name })
+  assert.equal((await probe('jira')).status, 'unavailable')
+  assert.equal((await probe('Sentry')).status, 'available')
+  const profile = saved.profiles.find(p => p.id === 'orchestrator')
+  const { warnings } = await ask('profileDiagnosis', { ...scope, profile })
+  assert.match(warnings.join(' '), /sem acesso confirmado no bot: jira\./)
+  fail = true
+  assert.match((await ask('profileDiagnosis', { ...scope, profile })).warnings.join(' '), /não os conecta ao bot/)
+})

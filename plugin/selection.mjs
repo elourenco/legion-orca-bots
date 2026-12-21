@@ -3,6 +3,7 @@ import { mark, t } from './i18n.mjs'
 import { selectionInventory } from './orca.mjs'
 import { digest, requireState } from './store.mjs'
 import { contextualProfile } from './profiles.mjs'
+import { fitProfiles, profileGap } from './environment.mjs'
 import { newDomain, updateDomain } from './domains.mjs'
 import { repairedRepositoryTargets, repositoryTargets, selectedRepositoryTargets, verifyTargetInventory } from './targets.mjs'
 
@@ -22,7 +23,7 @@ function teamEntry(domain, projects) {
   }
 }
 
-export function registerSelection({ handle, host, read, store, save, draftSelection }) {
+export function registerSelection({ handle, host, read, store, save, draftSelection, machine }) {
   async function load(signal) {
     const inventory = await selectionInventory(host, signal, read)
     for (let i = 0; i < inventory.projects.length; i += 16) {
@@ -52,7 +53,7 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
     }
   })
 
-  async function prepare(input, signal) {
+  async function prepare(input, signal, options) {
     const { projectIds, primaryId, groupId, name, teamId, update, revision, tokens } = input
     requireState(Array.isArray(projectIds) && projectIds.includes(primaryId) &&
       new Set(projectIds).size === projectIds.length, 'setup')
@@ -84,9 +85,16 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
       requireState(!previous || (target.root === previous.root && target.commonDir === previous.commonDir), 'binding')
     }
     const fields = groupId ? { targets, projectGroupId: groupId } : { targets }
-    const domain = current ? updateDomain(current, fields) : await newDomain({ ...fields, name })
+    let domain = current ? updateDomain(current, fields) : await newDomain({ ...fields, name })
+    // A equipe nova parte do que este computador tem. A equipe salva fica como está.
+    let adjusted = []
+    if (!current) {
+      const fitted = fitProfiles(domain.profiles, await machine(domain.profiles, signal, options))
+      domain = updateDomain(domain, { profiles: fitted.profiles })
+      adjusted = fitted.adjusted
+    }
     signal?.throwIfAborted()
-    return { domain, key: current ? null : digest([[...projectIds].sort(), primaryId, groupId ?? null, domain.name]) }
+    return { domain, adjusted, key: current ? null : digest([[...projectIds].sort(), primaryId, groupId ?? null, domain.name]) }
   }
 
   function applyDraft(domain, draft) {
@@ -106,6 +114,33 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
       skills: Object.keys(domain.skillOverrides),
     }
   }
+
+  // Compara a equipe com o que existe neste computador: agentes, modelos e MCPs.
+  handle('teamReadiness', async ({ domainId, choice }, signal) => {
+    const fresh = { fresh: true }
+    let domain
+    let adjusted = []
+    if (domainId) domain = store().domain(domainId)
+    else {
+      const prepared = await prepare(choice, signal, fresh)
+      domain = prepared.domain
+      if (prepared.key) await draftSelection(prepared.key, signal, draft => {
+        domain = applyDraft(domain, draft)
+        adjusted = prepared.adjusted.filter(row => !Object.hasOwn(draft.profiles, row.id))
+      })
+    }
+    const profiles = domain.profiles.filter(profile => profile.enabled)
+    const found = await machine(profiles, signal, adjusted.length ? undefined : fresh)
+    return {
+      agents: found.agents,
+      adjusted,
+      // O orquestrador roda no agente do próprio bot.
+      gaps: profiles.filter(profile => profile.id !== 'orchestrator').map(profile =>
+        ({ id: profile.id, name: profile.nome || profile.id, agent: profile.agente, reason: profileGap(profile, found) }))
+        .filter(row => row.reason),
+      mcp: found.servers && { servers: found.servers, selected: [...new Set(profiles.flatMap(profile => profile.mcp))] },
+    }
+  })
 
   handle('previewSelectedTeam', async (input, signal) => {
     const { domain, key } = await prepare(input, signal)

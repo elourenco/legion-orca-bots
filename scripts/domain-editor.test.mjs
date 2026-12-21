@@ -140,3 +140,13 @@ test('setup: equipe existente com bot vinculado não pede outro bot', () => {
   assert.equal(lost.missing, true)
   assert.equal(lost.pending, true)
 })
+
+test('setup: bot com instruções próprias não é escolhido sozinho nem recomendado', () => {
+  const personal = { ...dona, inUse: true }
+  const step = botStep({ roster: { bots: [personal], skipped: [] }, teamName: 'Dona' })
+  assert.deepEqual(step.available, [personal])
+  assert.deepEqual(step.free, [])
+  assert.equal(step.recommended.bot, null)
+  assert.equal(firstStep({ ...group, bots: step }), 'bot')
+  assert.equal(recommendBot([personal, helper], 'Dona').bot, helper)
+})

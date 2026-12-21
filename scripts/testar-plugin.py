@@ -163,6 +163,23 @@ class InstallerTest(unittest.TestCase):
         self.package.write_bytes(result.stdout)
         self.assertTrue(self.domain_preview()["verified"])
 
+    def test_team_edit_keeps_activation_until_identity_changes(self):
+        self.build_domain()
+        self.assert_installed(self.run_install("--aplicar", self.domain_preview()["hash"]))
+        # Salvar um perfil sobe a revisão, mas o bot continua com a mesma identidade e skill.
+        self.build_domain(revision=5)
+        self.assertTrue(self.domain_preview()["verified"])
+        metadata = next(self.orca.glob("bots/*/legion-domain.json"))
+        original = metadata.read_text(encoding="utf-8")
+        metadata.write_text(original.replace('"format": 1', '"format": 2').replace('"format":1', '"format":2'), encoding="utf-8")
+        self.assertFalse(self.domain_preview()["verified"])
+        metadata.write_text(original, encoding="utf-8")
+        self.build_domain(revision=6, soul="# Lead renderizado\n\nOutras instruções.")
+        self.assertFalse(self.domain_preview()["verified"])
+        # Uma equipe restaurada para uma revisão anterior à instalada ainda pede conferência.
+        self.build_domain(revision=0)
+        self.assertFalse(self.domain_preview()["verified"])
+
     def test_two_windows_and_offline_share_one_publication(self):
         import sqlite3
         from concurrent.futures import ThreadPoolExecutor

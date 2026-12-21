@@ -4,11 +4,12 @@ import { esc, icon, errorMessage } from './ui.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
 import { avatarMarkup, diagramMarkup, extraProfiles, roleButton } from './team-diagram.mjs'
 import { modelPicker } from './model-picker.mjs'
+import { botIntegrations, integrationDetail, mergeIntegrations } from './mcp-list.mjs'
 
 const tabs = [['model', mark('Modelo')], ['skills', mark('Skills')], ['mcp', 'MCP']]
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-export function mountSuggestedTeam(root, { load, save, finish, back, projects, primary, reloadProjects }) {
+export function mountSuggestedTeam(root, { load, loadBot, save, finish, back, projects, primary, reloadProjects }) {
   const scope = new AbortController()
   const { signal } = scope
   let team, catalog, revision, receipt
@@ -18,6 +19,9 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
   const edits = new Map()
   const defaults = new Map()
   const query = selector => root.querySelector(selector)
+  const fromBot = botIntegrations(loadBot && (() => loadBot(signal)), () => {
+    if (!signal.aborted && selected && tab === 'mcp' && !busy) refreshFields()
+  })
   const feedback = (message = '', failure = false) => {
     const status = query(failure ? '[data-st-error]' : '[data-st-status]')
     status.textContent = message
@@ -118,6 +122,20 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
     if (focus) box.querySelector('h2').focus()
   }
 
+  // A resposta do bot chega com a pessoa já usando a lista: mantém a busca e o foco.
+  function refreshFields() {
+    const term = query('[data-st-search]')?.value ?? ''
+    const active = root.ownerDocument.activeElement
+    const value = active?.hasAttribute('data-st-check') ? active.value : null
+    const searching = active?.hasAttribute('data-st-search')
+    fields()
+    const search = query('[data-st-search]')
+    if (search) search.value = term
+    filter(term)
+    if (searching) search?.focus()
+    else if (value !== null) [...root.querySelectorAll('[data-st-check]')].find(item => item.value === value)?.focus()
+  }
+
   function fields() {
     const values = edits.get(selected)
     const fields = query('[data-st-fields]')
@@ -130,25 +148,30 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
     }
     const label = t(tabs.find(([key]) => key === tab)[1])
     const stored = base(selected)[tab]
-    const authorized = team.id ? stored : defaults.get(selected)?.[tab] || stored
-    const entries = new Map((tab === 'skills' ? catalog.skills : catalog.integrations)
-      .map(item => [item.name, item.status]))
-    if (tab === 'skills') for (const name of team.skills) entries.set(name, 'available')
-    for (const name of [...stored, ...values[tab], ...authorized]) if (!entries.has(name)) entries.set(name, 'missing')
-    fields.innerHTML = `${tab === 'mcp' ? `<p class="st-ed-note">${esc(profileMcpNotice(base(selected)))}</p>` : ''}
+    const mcp = tab === 'mcp'
+    if (mcp) fromBot.start()
+    const failed = mcp && catalog.integrationsFailed
+    const entries = new Map((mcp ? mergeIntegrations(catalog.integrations, fromBot.state.items) : catalog.skills)
+      .map(item => [item.name, item]))
+    if (!mcp) for (const name of team.skills) entries.set(name, { name, status: 'available' })
+    for (const name of [...stored, ...values[tab]]) if (!entries.has(name)) entries.set(name, null)
+    const detail = item => mcp ? integrationDetail(item, { lead: selected === 'orchestrator', failed: failed || fromBot.pending() })
+      : item?.status === 'available' ? t('Disponível') : t('Indisponível no catálogo')
+    const note = mcp ? fromBot.note() : ''
+    fields.innerHTML = `${mcp ? `<p class="st-ed-note">${esc(profileMcpNotice(base(selected)))}</p>` : ''}
+      ${failed ? `<p class="st-ed-note" role="alert">${esc(t('Não foi possível ler os MCPs do Orca.'))}
+        <button type="button" class="sv-link" data-st="retry-mcp">${esc(t('Tentar de novo'))}</button></p>` : ''}
+      ${note ? `<p class="st-results" role="status" data-st-bot>${esc(note)}</p>` : ''}
+      ${mcp && !failed && !entries.size ? `<p class="st-results" data-st-empty>${esc(t('Nenhum MCP neste computador. Cadastre no Orca e volte aqui.'))}</p>` : ''}
       <label class="st-search"><span class="sv-visually-hidden">${esc(t('Buscar {name}', { name: label }))}</span>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6"/></svg>
         <input type="search" data-st-search placeholder="${esc(t('Buscar {name}', { name: label }))}" autocomplete="off"></label>
       <p class="st-results" data-st-results role="status"></p>
       <div class="st-checks">${[...entries].sort(([a], [b]) => Number(values[tab].includes(b)) -
-        Number(values[tab].includes(a)) || a.localeCompare(b, localeTag())).map(([name, status]) =>
+        Number(values[tab].includes(a)) || a.localeCompare(b, localeTag())).map(([name, item]) =>
         `<label data-st-option="${esc(name)}"><input type="checkbox" value="${esc(name)}" data-st-check
-          ${values[tab].includes(name) ? 'checked' : ''}
-          ${tab === 'mcp' && !authorized.includes(name) ? 'disabled' : ''}>
-          <span>${esc(name)}<small>${esc(tab === 'mcp'
-            ? [status === 'available' || status === 'cataloged' ? t('Catalogado') : t('Indisponível no catálogo'),
-                ...(!authorized.includes(name) ? [t('Sem autorização neste perfil')] : [])].join(' · ')
-            : status === 'available' ? t('Disponível') : t('Indisponível no catálogo'))}</small></span></label>`).join('')}</div>`
+          ${values[tab].includes(name) ? 'checked' : ''}>
+          <span>${esc(name)}<small>${esc(detail(item))}</small></span></label>`).join('')}</div>`
     filter('')
   }
 
@@ -275,11 +298,15 @@ export function mountSuggestedTeam(root, { load, save, finish, back, projects, p
       case 'save': void persist(); break
       case 'restore': {
         const original = structuredClone(contextualValues(defaults.get(selected)))
-        if (team.id) original.mcp = original.mcp.filter(name => base(selected).mcp.includes(name))
         edits.set(selected, original)
         renderEditor({ focus: true })
         break
       }
+      case 'retry-mcp': void perform(async () => {
+        catalog = (await load(signal)).catalog
+        signal.throwIfAborted()
+        fields()
+      }); break
       case 'finish': void perform(() => finish({ team, draftRevision: revision }, signal)); break
     }
   }, { signal })
