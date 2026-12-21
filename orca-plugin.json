@@ -2,35 +2,45 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "license": "MIT",
-  "description": "Coordene entregas com um Legion por domínio. Configure subagentes, edite rotas e acompanhe decisões, sessões e evidências no Orca.",
+  "description": "Do pedido no chat ao pull request: especialistas de IA planejam, implementam, testam e revisam em paralelo. Você aprova o plano e a publicação no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
   "icon": "plugin/icone.png",
   "cover": {
     "path": "plugin/capa-legion.png",
-    "alt": "Legion para Orca com os painéis Fluxo, Equipe e Configuração de um domínio de exemplo."
+    "alt": "Legion para Orca: entregas em paralelo, especificação com trecho selecionado e Desenvolvedor e QA trabalhando ao mesmo tempo."
   },
   "screenshots": [
     {
+      "path": "plugin/tela-entregas.png",
+      "alt": "Aba Agora com uma decisão pendente e duas entregas em execução, com as etapas de cada uma em colunas.",
+      "caption": "Veja o que precisa de você e acompanhe várias entregas ao mesmo tempo. Dados fictícios."
+    },
+    {
+      "path": "plugin/tela-documentos.png",
+      "alt": "Especificação de uma entrega com um trecho selecionado e o botão Comentar no chat.",
+      "caption": "Leia a especificação e o plano, selecione um trecho e comente no chat antes de aprovar. Dados fictícios."
+    },
+    {
       "path": "plugin/tela-fluxo.png",
-      "alt": "Entrega com plano aguardando aprovação e etapas de implementação e revisão.",
-      "caption": "Revise o plano e acompanhe as etapas da entrega. Dados fictícios."
+      "alt": "Entrega em andamento com Desenvolvedor e Analista de QA em execução, etapas, tempo e tokens.",
+      "caption": "Acompanhe os especialistas em paralelo, com etapas, tempo e tokens. Dados fictícios."
     },
     {
       "path": "plugin/tela-equipe.png",
-      "alt": "Orquestrador e sete especialistas com editor de perfil no tema claro.",
-      "caption": "Configure os perfis e os modelos por domínio. Dados fictícios."
+      "alt": "Orquestrador e sete especialistas em diagrama, com o editor do Developer aberto no seletor de modelo.",
+      "caption": "Toque em um especialista para escolher agente, modelo, skills e permissões. Dados fictícios."
     },
     {
       "path": "plugin/tela-rotas.png",
-      "alt": "Editor da rota Complexa com as etapas paralelas de planejamento e design.",
-      "caption": "Edite e simule as dependências da rota antes da execução. Dados fictícios."
+      "alt": "Grafo da rota Complexa com aprovação humana antes de Developer, QA e Technical Writer em paralelo.",
+      "caption": "Edite e simule as etapas de cada rota antes de usar. Dados fictícios."
     },
     {
       "path": "plugin/tela-configuracao.png",
-      "alt": "Preferências de atualização, retomada e execução no painel do Legion.",
-      "caption": "Escolha como retomar entregas e ajuste os limites de execução. Dados fictícios."
+      "alt": "Configuração da equipe com o limite de três sessões simultâneas e as seções de projetos, modelos e permissões.",
+      "caption": "Defina quantas sessões rodam ao mesmo tempo e ajuste os limites da equipe. Dados fictícios."
     }
   ],
   "engines": {

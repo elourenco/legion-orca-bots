@@ -35,6 +35,18 @@ Os testes locais exercitam contratos, permissões, migração, estados e instala
 
 Abra o estado que pretende verificar antes de usar `orca plugin shot`. Em **Fluxo**, espere a lista ou a execução renderizar. Em **Equipe**, confirme o domínio, os controles esperados e a aba selecionada. Compare os estados relevantes em largura estreita e na visão ampliada. A resposta `settled: true` do Orca pode chegar antes de a interface trocar o carregamento pelo conteúdo.
 
+### Capa e telas do catálogo
+
+Quando a interface mudar, regrave a capa e as seis telas declaradas em `orca-plugin.json`. O script abre o painel real em um navegador, com uma equipe fictícia e sem acessar o Orca:
+
+```sh
+PLAYWRIGHT_MODULE=/caminho/para/playwright \
+PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/caminho/para/chrome-headless-shell \
+node scripts/capturar-catalogo.mjs
+```
+
+Informe uma pasta como argumento para conferir as imagens antes de substituir as de `plugin/`. O catálogo aceita uma capa 16:10 de pelo menos 800 × 500 e até seis telas de pelo menos 1280 × 800.
+
 ## Publicação automática
 
 O [workflow do GitHub Actions](../.github/workflows/orca.yml) testa o ZIP em PRs para a `main` e em pushes nessa branch. Após validar o pacote de um push, confirma se o SHA corresponde ao merge de um PR. Um push direto termina após a validação.
