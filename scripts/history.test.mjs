@@ -35,7 +35,7 @@ test('o período começa à meia-noite local', () => {
 })
 
 const row = (id, state, extra = {}) => ({
-  id, title: 'Entrega ' + id, state, route: 'Média', updatedAt: Date.now(), createdAt: Date.now() - 60000,
+  id, title: 'Entrega ' + id, state, route: 'Média', updatedAt: Date.now(), createdAt: Date.now() - 60000, elapsed: 60000,
   decisions: [], steps: [], progress: { completed: 1, applicable: 3 }, item: null, ...extra,
 })
 const totals = { decisions: 1, running: 1, blocked: 1 }

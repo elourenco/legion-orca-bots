@@ -1,6 +1,9 @@
 import { esc, patchView } from './ui.mjs'
-import { renderMarkdown } from './reader-markdown.mjs'
+import { createPRCards, smoothCards } from './pr-cards.mjs'
 import { mark, t, tn } from './i18n.mjs'
+import { fileKey as key, parseDiff, publicationReady, reviewFiles as fields } from './review-model.mjs'
+
+export { parseDiff, publicationReady }
 
 const stages = [
   ['review', mark('Revisão de código')],
@@ -10,139 +13,174 @@ const stages = [
   ['done', mark('Concluída')],
 ]
 const titles = Object.fromEntries(stages)
-const key = (repo, path) => JSON.stringify([repo, path])
-const fields = (publication) => publication.repos.flatMap(target => target.files.map(file => ({
-  ...file, repo: target.repo, key: key(target.repo, file.path),
-})))
 const button = (text, action, options = '') =>
   `<button type="button" class="lg-secondary" data-pub="${action}" ${options}>${text}</button>`
 const primary = (text, action, disabled = false) =>
   `<button type="button" class="lg-accent" data-pub="${action}" ${disabled ? 'disabled' : ''}>${text}</button>`
 
-export function publicationReady(publication) {
-  if (publication?.phase !== 'review') return false
-  const witnessed = new Set(publication.seen.map(item => key(item.repo, item.path)))
-  const files = fields(publication)
-  return files.length > 0 && files.every(file => witnessed.has(file.key))
+const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`
+const icons = {
+  check: icon('m5 12.5 4.5 4.5L19 7.5'),
+  back: icon('m15 6-6 6 6 6'),
+  next: icon('m9 6 6 6-6 6'),
+  out: icon('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'),
+  branch: icon('M6 4v10m0 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm12-4a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 0c0 4-6 3-9.5 5.5'),
 }
 
 function timeline(phase) {
   const current = stages.findIndex(([id]) => id === phase)
-  return `<ol class="lg-pub-timeline" aria-label="${esc(t('Progresso da entrega'))}">${stages.map(([id, label], index) =>
-    `<li ${id === phase ? 'aria-current="step"' : ''} data-complete="${index < current || phase === 'done'}"><span>${index < current || phase === 'done' ? '✓' : index + 1}</span>${esc(t(label))}</li>`).join('')}</ol>`
+  return `<ol class="lg-pub-timeline" aria-label="${esc(t('Progresso da entrega'))}">${stages.map(([id, label], index) => {
+    const complete = index < current || phase === 'done'
+    return `<li ${id === phase ? 'aria-current="step"' : ''} data-complete="${complete}"><span>${complete ? icons.check : index + 1}</span>${esc(t(label))}</li>`
+  }).join('')}</ol>`
 }
 
-function fileList(files, seen, selected) {
-  let lastRepo = ''
-  return `<div class="lg-pub-files" aria-label="${esc(t('Arquivos alterados'))}">${files.map((file, index) => {
-    const heading = lastRepo !== file.repo ? `<strong>${esc(file.repo)}</strong>` : ''
-    lastRepo = file.repo
-    return heading + button(`<span aria-hidden="true">${seen.has(file.key) ? '✓' : '○'}</span><span>${esc(file.path)}</span>`,
-      'file', `data-index="${index}" aria-pressed="${selected === file.key}"`)
-  }).join('')}</div>`
+const counts = ({ added, removed }) => `<span class="lg-pub-counts" aria-label="${esc(t('{added} linhas adicionadas, {removed} removidas', { added, removed }))}">
+  <span data-tone="add">+${added}</span><span data-tone="del">−${removed}</span></span>`
+
+const kindMark = kind => `<span class="lg-pub-kind" data-kind="${kind}" aria-hidden="true">${kind}</span>`
+const pageRows = 500
+
+function diffRows(file, { rows }, reviewing, limit) {
+  if (!rows.length) return file.diff ? `<pre>${esc(file.diff)}</pre>` : `<p class="hint">${esc(t('Diff textual indisponível.'))}</p>`
+  const rest = Math.min(rows.length - limit, pageRows)
+  return rows.slice(0, limit).map(row => `<div class="lg-pub-row" data-tone="${row.tone}">
+      ${row.line && reviewing ? button(row.line, 'line', `data-line="${row.line}" aria-label="${esc(t('Comentar na linha {line}', { line: row.line }))}"`) : `<span class="lg-pub-line" aria-hidden="true">${row.line || ''}</span>`}
+      <span class="lg-pub-mark">${row.mark}</span><code>${esc(row.text)}</code></div>`).join('') +
+    (rest > 0 ? `<div class="lg-pub-more">${button(esc(tn(rest, 'Mostrar mais {n} linha', 'Mostrar mais {n} linhas')), 'more')}</div>` : '')
 }
 
-function diffView(file, comments, nativeDiff, archived) {
-  if (!file) return `<p class="hint">${esc(t('Nenhum arquivo alterado na revisão.'))}</p>`
-  let nextLine = 0
-  const rows = String(file.diff ?? '').split('\n').map(text => {
-    const hunk = /^@@ .* \+(\d+)(?:,\d+)? @@/.exec(text)
-    if (hunk) nextLine = Number(hunk[1])
-    const del = text.startsWith('-') && !text.startsWith('--- ')
-    const add = text.startsWith('+') && !text.startsWith('+++ ')
-    const displayLine = nextLine && (add || text.startsWith(' ')) ? nextLine++ : 0
-    return { text, tone: add ? 'add' : del ? 'del' : hunk ? 'hunk' : '', displayLine }
-  })
-  const diff = rows.length > 2500
-    ? `<pre tabindex="0">${esc(file.diff)}</pre>`
-    : rows.map(row => `<div class="lg-pub-row" data-tone="${row.tone}">
-        ${row.displayLine && !archived ? button(row.displayLine, 'line', `data-line="${row.displayLine}" aria-label="${esc(t('Comentar na linha {line}', { line: row.displayLine }))}"`) : '<span class="lg-pub-line" aria-hidden="true">'+(row.displayLine || '')+'</span>'}
-        <code>${esc(row.text)}</code></div>`).join('')
+// Um arquivo por vez: com muitos arquivos grandes, abrir todos na mesma página perde a pessoa.
+function reader(files, state) {
+  const { file, seen, comments, reviewing, nativeDiff, limit, parse } = state
+  const index = files.indexOf(file), parsed = parse(file.diff), viewed = seen.has(file.key)
   const threads = comments.filter(item => item.repo === file.repo && item.path === file.path)
-  return `<section class="lg-pub-code" data-key="${esc(file.key)}">
-    <div class="lg-pub-filehead"><div><strong>${esc(file.path)}</strong><small>${esc(file.repo)}</small></div>
+  const pending = files.some(item => item !== file && !seen.has(item.key))
+  return `<article class="lg-pub-reader" data-key="reader" data-file="${index}">
+    <header><div class="lg-pub-nav"><button type="button" class="link lg-pub-back" data-pub="list">${icons.back}${esc(t('Arquivos'))}</button>
+        <small>${esc(t('{n} de {total}', { n: index + 1, total: files.length }))}</small>
+        <button type="button" data-pub="go" data-step="-1" aria-label="${esc(t('Arquivo anterior'))}" ${index ? '' : 'disabled'}>${icons.back}</button>
+        <button type="button" data-pub="go" data-step="1" aria-label="${esc(t('Próximo arquivo'))}" ${index < files.length - 1 ? '' : 'disabled'}>${icons.next}</button></div>
+      <div class="lg-pub-filename">${kindMark(parsed.kind)}<strong>${esc(file.path)}</strong>${counts(parsed)}</div></header>
+    ${threads.length ? `<div class="lg-pub-threads" aria-label="${esc(t('Comentários'))}">${threads.map(thread => `<div class="lg-pub-comment">
+      <strong>${esc(t('Linha {line}', { line: thread.line }))}</strong><p>${esc(thread.text)}</p></div>`).join('')}</div>` : ''}
+    <div class="lg-pub-diff" role="group" aria-label="${esc(t('Diff da revisão'))}" data-key="${esc(file.key)}">${diffRows(file, parsed, reviewing, limit)}</div>
+    ${reviewing ? `<footer><small>${esc(t('Clique no número da linha para comentar.'))}</small>
       ${nativeDiff ? button(esc(t('Diff local no Orca')), 'diff', `title="${esc(t('Abre as alterações locais da worktree. O diff consolidado está nesta revisão.'))}"`) : ''}
-    </div>
-    <div class="lg-pub-diff" aria-label="${esc(t('Diff da revisão'))}" data-key="diff">${file.diff ? diff : `<p class="hint">${esc(t('Diff textual indisponível.'))}</p>`}</div>
-    <div aria-label="${esc(t('Comentários'))}">${threads.map(thread => `<article class="lg-pub-comment">
-      <strong>${esc(t('Linha {line}', { line: thread.line }))}</strong><p>${esc(thread.text)}</p></article>`).join('')}</div>
-  </section>`
+      ${parsed.kind === 'D' ? '' : button(esc(t('Editar no Orca')), 'edit')}
+      ${viewed ? button(esc(t('Desmarcar visto')), 'seen') : primary(esc(pending ? t('Visto e próximo') : t('Marcar como visto')), 'witness')}</footer>` : ''}
+  </article>`
 }
 
-function review(job, selected, nativeDiff, roundIndex) {
+const tabButton = () => `<button type="button" class="lg-secondary lg-pub-open" data-pub="tab">${icons.out}${esc(t('Abrir em aba'))}</button>`
+
+function fileList(files, state) {
+  const { seen, reviewing, query, unseen, file, reading, parse } = state
+  const many = new Set(files.map(item => item.repo)).size > 1
+  const shown = files.filter(item => (!unseen || !seen.has(item.key)) && item.path.toLowerCase().includes(query.trim().toLowerCase()))
+  let lastRepo = ''
+  return `<div class="lg-pub-index">
+    ${files.length > 8 ? `<div class="lg-pub-tools"><input type="search" data-filter value="${esc(query)}" placeholder="${esc(t('Filtrar arquivos'))}" aria-label="${esc(t('Filtrar arquivos'))}">
+      ${reviewing ? `<button type="button" class="lg-secondary" data-pub="unseen" aria-pressed="${unseen}">${esc(t('Só não vistos'))}</button>` : ''}</div>` : ''}
+    <div class="lg-pub-files" role="group" aria-label="${esc(t('Arquivos alterados'))}">${shown.map(item => {
+      const parsed = parse(item.diff), viewed = seen.has(item.key), slash = item.path.lastIndexOf('/') + 1
+      const heading = many && lastRepo !== item.repo ? `<div class="lg-pub-repo"><strong>${esc(item.repo)}</strong></div>` : ''
+      lastRepo = item.repo
+      return `${heading}<div class="lg-pub-file" data-key="${esc(item.key)}" data-file="${files.indexOf(item)}" data-seen="${viewed}" ${item === file ? `data-current="${reading ? 'reading' : 'next'}"` : ''}>
+        ${reviewing ? `<button type="button" class="lg-pub-seen" data-pub="seen" aria-pressed="${viewed}" aria-label="${esc((viewed ? t('Desmarcar visto') : t('Marcar como visto')) + ' · ' + item.path)}">${viewed ? icons.check : ''}</button>` : ''}
+        <button type="button" class="lg-pub-toggle" data-pub="file" title="${esc(item.path)}">${kindMark(parsed.kind)}
+          <span class="lg-pub-path"><b>${esc(item.path.slice(slash))}</b>${slash ? `<span>${esc(item.path.slice(0, slash - 1))}</span>` : ''}</span>${counts(parsed)}</button>
+      </div>`
+    }).join('') || `<p class="hint">${esc(files.length ? t('Nenhum arquivo encontrado.') : t('Nenhum arquivo alterado na revisão.'))}</p>`}</div></div>`
+}
+
+const desk = (files, state) => `<div class="lg-pub-desk">${fileList(files, state)}${state.file ? reader(files, state) : ''}</div>`
+
+function findingsView(job) {
+  const findings = (job.nodes ?? []).filter(node => ['review', 'qa'].includes(node.type) && node.result?.summary)
+  return findings.length ? `<details class="lg-pub-findings" data-key="findings"><summary>${esc(t('Pareceres da revisão independente e QA'))}</summary>
+    ${findings.map(node => `<article><strong>${node.type === 'qa' ? 'QA' : esc(t('Reviewer'))}${node.repo ? ' · ' + esc(node.repo) : ''}</strong><p>${esc(node.result.summary)}</p></article>`).join('')}
+    </details>` : ''
+}
+
+function changesHead(files, { parse, openable, listed, foldable, edited }, title, hint) {
+  const total = files.map(file => parse(file.diff)).reduce((sum, item) => ({ added: sum.added + item.added, removed: sum.removed + item.removed }), { added: 0, removed: 0 })
+  return `<header class="lg-pub-heading"><div><h2>${esc(title)}</h2><p>${esc(hint)}${counts(total)}</p></div>
+    ${foldable ? button(esc(listed ? t('Recolher código') : t('Ver código')), 'fold', `aria-expanded="${listed}"`) : ''}
+    ${openable ? tabButton() : ''}</header>
+    ${edited ? `<div class="lg-pub-reopen"><p>${esc(t('Terminou de editar? Reviewer e QA conferem a nova versão, e ela volta para sua aprovação.'))}</p>${primary(esc(t('Usar minhas alterações')), 'edited')}</div>` : ''}`
+}
+
+function review(job, files, state, roundIndex) {
   const { publication } = job
   const rounds = job.reviewRounds ?? []
   const archived = rounds[roundIndex]
-  const files = archived ? archived.files.map(file => ({ ...file, key: key(file.repo, file.path) })) : fields(publication)
-  const findings = (job.nodes ?? []).filter(node => ['review', 'qa'].includes(node.type) && node.result?.summary)
-  const active = files.find(file => file.key === selected) ?? files[0]
-  const seen = new Set(publication.seen.map(item => key(item.repo, item.path)))
-  const count = files.filter(file => seen.has(file.key)).length
-  return `<div class="lg-pub-review">
-    <header class="lg-pub-heading"><div><h2>${esc(t('Revisão de código'))}</h2><p>${archived ? esc(t('Rodada arquivada · {revision}', { revision: archived.revision })) : esc(tn(files.length, '{seen} de {n} arquivo visto', '{seen} de {n} arquivos vistos', { seen: count }))}</p></div>
-      ${active && !archived ? button(esc(seen.has(active.key) ? t('Desmarcar visto') : t('Marcar como visto')), 'seen') : ''}
-    </header>
-    ${rounds.length ? `<label>${esc(t('Rodada'))}<select data-round><option value="-1">${esc(t('Revisão atual'))}</option>
+  const count = files.filter(file => state.seen.has(file.key)).length
+  const ready = publicationReady(publication)
+  return `<div class="lg-pub-review" data-reading="${state.reading}">
+    ${changesHead(files, state, t('Revisão de código'), archived ? t('Rodada arquivada · {revision}', { revision: archived.revision })
+      : tn(files.length, '{seen} de {n} arquivo visto', '{seen} de {n} arquivos vistos', { seen: count }))}
+    ${archived ? '' : `<progress class="lg-pub-meter" max="${files.length || 1}" value="${count}" aria-hidden="true"></progress>`}
+    ${rounds.length ? `<label class="lg-pub-field">${esc(t('Rodada'))}<select data-round><option value="-1">${esc(t('Revisão atual'))}</option>
       ${rounds.map((round, index) => `<option value="${index}" ${index === roundIndex ? 'selected' : ''}>${esc(t('Rodada {n} · {revision}', { n: index + 1, revision: round.revision }))}</option>`).join('')}
       </select></label>` : ''}
     ${archived?.note ? `<p class="lg-pub-comment">${esc(archived.note)}</p>` : ''}
-    ${!archived && findings.length ? `<details class="lg-pub-findings"><summary>${esc(t('Pareceres da revisão independente e QA'))}</summary>
-      ${findings.map(node => `<article><strong>${node.type === 'qa' ? 'QA' : esc(t('Reviewer'))}${node.repo ? ' · ' + esc(node.repo) : ''}</strong><p>${esc(node.result.summary)}</p></article>`).join('')}
-      </details>` : ''}
-    <div class="lg-pub-review-grid">${fileList(files, archived ? new Set() : seen, active?.key)}${diffView(active, archived?.comments ?? publication.comments, !archived && nativeDiff, Boolean(archived))}</div>
-    ${archived ? '' : `<footer class="lg-pub-actions">${button(esc(t('Pedir ajustes')), 'adjust')}
-      ${primary(esc(t('Aprovar revisão')), 'approve', !publicationReady(publication))}</footer>`}
+    ${desk(files, state)}
+    ${archived ? '' : `${findingsView(job)}<footer class="lg-pub-actions"><small>${ready ? '' : esc(t('Marque todos os arquivos como vistos para aprovar.'))}</small>${button(esc(t('Pedir ajustes')), 'adjust')}
+      ${primary(esc(t('Aprovar revisão')), 'approve', !ready)}</footer>`}
   </div>`
 }
 
+const changes = (files, state) => `<section class="lg-pub-changes" data-key="changes" data-reading="${state.reading}">
+  ${changesHead(files, state, t('O que mudou'), tn(files.length, '{n} arquivo', '{n} arquivos'))}
+  ${state.listed ? desk(files, state) : ''}</section>`
+const intro = (title, hint) => `<header class="lg-pub-intro"><h2>${esc(title)}</h2><p>${esc(hint)}</p></header>`
+
 const identity = target => `<div class="lg-pub-identity"><strong>${esc(target.repo)}</strong>
-  <code>${esc(target.branch)} → ${esc(target.base)}</code></div>`
+  <div class="lg-pub-branches">${icons.branch}<code>${esc(target.branch)}</code><span aria-hidden="true">→</span><code>${esc(target.base)}</code></div></div>`
+const success = text => `<p class="lg-pub-success">${icons.check}${esc(text)}</p>`
 const isCommitted = target => Boolean(target.committed)
 const isPushed = target => Boolean(target.pushed)
 
 function commit(publication, drafts, mode) {
-  return `<h2>${esc(t('Organizar commits'))}</h2>
+  return `${intro(t('Organizar commits'), t('Os commits ficam só no seu computador até o push.'))}
     <div class="lg-pub-mode" role="group" aria-label="${esc(t('Estratégia de commits'))}">
       ${button(esc(t('Por unidade funcional')), 'grouped', `aria-pressed="${mode === 'grouped'}"`)}
       ${button(esc(t('Um commit por repositório')), 'single', `aria-pressed="${mode === 'single'}"`)}
     </div>
     ${publication.repos.map((target, index) => `<section class="lg-pub-card">${identity(target)}
-      ${isCommitted(target) ? `<p class="lg-pub-success">${esc(t('✓ Commit confirmado'))}</p>` :
-      (drafts.get(target.repo)?.length ? drafts.get(target.repo) : []).map((group, number) => `<label>${esc(t('Mensagem do commit'))}
+      ${isCommitted(target) ? success(t('Commit confirmado')) :
+      (drafts.get(target.repo)?.length ? drafts.get(target.repo) : []).map((group, number) => `<label class="lg-pub-field">${esc(t('Mensagem do commit'))}
         <input data-field="message" data-repo="${index}" data-group="${number}" value="${esc(group.message)}">
-        <small>${esc(group.paths.join(' · '))}</small></label>`).join('')}
+        <span class="lg-pub-chips">${group.paths.map(path => `<code>${esc(path)}</code>`).join('')}</span></label>`).join('')}
       ${!isCommitted(target) && !drafts.get(target.repo)?.length ? `<p>${esc(t('As alterações desta branch já estão commitadas.'))}</p>` : ''}
     </section>`).join('')}
     <footer class="lg-pub-actions">${primary(esc(t('Autorizar commits')), 'commit')}</footer>`
 }
 
+const sha = target => target.pushed?.head ?? target.committed?.head ?? target.head ?? ''
+
 function push(publication) {
-  return `<h2>${esc(t('Enviar branches'))}</h2>${publication.repos.map(target => `<section class="lg-pub-card">
+  return `${intro(t('Enviar branches'), t('Só a branch da entrega vai para o remoto. A base não muda.'))}${publication.repos.map(target => `<section class="lg-pub-card">
     ${identity(target)}
-    <p>${esc(isPushed(target) ? t('✓ Push confirmado') : t('Aguardando push'))} · <code>${esc(target.pushed?.head ?? target.committed?.head ?? target.head)}</code></p>
+    <div class="lg-pub-state">${isPushed(target) ? success(t('Push confirmado')) : `<p>${esc(t('Aguardando push'))}</p>`}
+      ${sha(target) ? `<code title="${esc(sha(target))}">${esc(sha(target).slice(0, 8))}</code>` : ''}</div>
     </section>`).join('')}
     <footer class="lg-pub-actions">${primary(esc(t('Autorizar push')), 'push')}</footer>`
 }
 
-function pr(publication, drafts) {
-  return `<h2>${esc(t('Criar pull requests'))}</h2>${publication.repos.map((target, index) => {
+// Sem nenhum PR a criar, a entrega ainda pode ser concluída: a branch já está no remoto.
+function pr(publication, cards) {
+  const { active } = cards, only = publication.repos.length === 1
+  const authorize = primary(esc(active.length ? t('Autorizar PRs') : t('Concluir sem PR')), 'pr')
+  const inside = only && active.length && !active[0].pendingIntent
+  return `${intro(t('Criar pull requests'), t('Confira cada PR. Nada vai para o GitHub antes da sua autorização.'))}${publication.repos.map((target, index) => {
     if (target.receipt) return receipt(target)
-    const draft = drafts.get(target.repo)
     if (target.pendingIntent) return `<section class="lg-pub-card">${identity(target)}
       <strong>${esc(target.pr.title)}</strong><p>${esc(t('Criação sem recibo. A próxima autorização consulta o PR existente e só tenta criá-lo de novo se nenhum for encontrado.'))}</p></section>`
-    return `<section class="lg-pub-card">${identity(target)}
-      <label>${esc(t('Título'))}<input data-field="title" data-repo="${index}" value="${esc(draft.title)}"></label>
-      <div class="lg-pub-template">
-        <label>${esc(t('Template'))}${target.variants?.length > 1 ? `<select data-template="${index}">${target.variants.map((item,n)=>
-          `<option value="${n}" ${draft.template===item.template?'selected':''}>${esc(item.template)}</option>`).join('')}</select>`
-          : `<input readonly value="${esc(draft.template || t('Padrão do Legion'))}">`}</label>
-        ${button(esc(t('Visualizar')), 'preview', `data-index="${index}"`)}
-      </div>
-      <label>${esc(t('Resumo'))}<textarea data-field="summary" data-repo="${index}" rows="3">${esc(draft.summary)}</textarea></label>
-      <label class="lg-pub-draft"><input type="checkbox" data-field="draft" data-repo="${index}" ${draft.draft ? 'checked' : ''}> ${esc(t('Criar como Draft'))}</label>
-    </section>`
+    return cards.view(target, index, inside ? authorize : '')
   }).join('')}
-  <footer class="lg-pub-actions">${primary(esc(t('Autorizar PRs')), 'pr')}</footer>`
+  ${inside || cards.editing ? '' : `<footer class="lg-pub-actions">${authorize}</footer>`}`
 }
 
 function receipt(target) {
@@ -151,53 +189,44 @@ function receipt(target) {
     const url = new URL(target.receipt?.url)
     if (url.protocol === 'https:' && !url.username && !url.password) href = url.href
   } catch {}
-  return `<section class="lg-pub-card">${identity(target)}
-    <p class="lg-pub-success">${target.receipt?.number ? esc(t('✓ PR #{number} criado', { number: target.receipt.number })) : esc(t('✓ PR criado'))}
-      ${href ? button(esc(t('Abrir PR')), 'link', `data-href="${esc(href)}"`) : ''}</p>
-    <small>${esc(href)}</small>
+  if (!target.receipt) return `<section class="lg-pub-card">${identity(target)}
+    <p>${esc(t('Sem PR. A branch continua no remoto.'))}</p></section>`
+  return `<section class="lg-pub-card" data-created>${identity(target)}
+    <div class="lg-pub-state">${success(target.receipt?.number ? t('PR #{number} criado', { number: target.receipt.number }) : t('PR criado'))}
+      ${href ? button(esc(t('Abrir PR')), 'link', `data-href="${esc(href)}" title="${esc(href)}"`) : ''}</div>
   </section>`
 }
 
 function done(publication) {
-  return `<h2>${esc(t('Entrega concluída'))}</h2><p>${esc(tn(publication.repos.length, '{n} pull request criado.', '{n} pull requests criados.'))}</p>${publication.repos.map(receipt).join('')}`
-}
-
-function firstParagraph(body) {
-  const match = /^(?:[\s\n]*#{1,6}[^\n]*\n)?(\s*)([^#\s][^\n]*(?:\n(?!#|\s*\n)[^\n]+)*)/.exec(body)
-  if (!match) return null
-  return { start: match[0].length - match[2].length, text: match[2] }
-}
-
-function updateSummary(draft, summary) {
-  const previous = draft.summary?.trim()
-  if (!summary.trim()) { draft.summary = ''; return }
-  const paragraph = firstParagraph(draft.body ?? '')
-  const offset = previous ? draft.body?.indexOf(previous) : -1
-  const start = offset >= 0 ? offset : paragraph?.start
-  const length = offset >= 0 ? previous.length : paragraph?.text.length
-  const text = summary.trim().replace(/\s*\n\s*/g, ' ')
-  if (start !== undefined) draft.body = draft.body.slice(0, start) + text + draft.body.slice(start + length)
-  else draft.body = '## Resumo\n\n' + text + '\n\n' + (draft.body ?? '')
-  draft.summary = summary
+  const created = publication.repos.filter(target => target.receipt).length
+  return `${intro(t('Entrega concluída'), created ? tn(created, '{n} pull request criado.', '{n} pull requests criados.') : t('Nenhum pull request foi criado.'))}${publication.repos.map(receipt).join('')}`
 }
 
 export function mountPublication(element, { getJob, command, nativeDiff = false }) {
   let job = getJob()
-  let disposed = false, busy = false, selected = '', mode = 'grouped'
-  let error = '', approvalKey = '', previewController, roundIndex = -1
-  const commitDrafts = new Map(), prDrafts = new Map()
+  let disposed = false, busy = false, mode = 'grouped'
+  let error = '', doing = '', approvalKey = '', roundIndex = -1
+  // Leitura: arquivo aberto, filtro da lista e quantas linhas do diff já apareceram.
+  let editing = false, current = '', reading = false, query = '', unseen = false, listed = null, limit = pageRows
+  const parsedDiffs = new Map()
+  const parse = diff => {
+    if (!parsedDiffs.has(diff)) parsedDiffs.set(diff, parseDiff(diff))
+    return parsedDiffs.get(diff)
+  }
+  const commitDrafts = new Map()
   const body = document.createElement('section')
   const dialog = document.createElement('dialog')
   body.className = 'lg-publication'
   dialog.className = 'lg-dialog lg-pub-dialog'
   element.replaceChildren(body, dialog)
+  const cards = createPRCards({ body, getRepos: () => job.publication.repos, draw, execute, command,
+    saved: next => { if (!disposed) update(next?.publication ? next : getJob()) } })
 
   function initialize(publication) {
     for (const target of publication.repos) {
       if (!commitDrafts.has(target.repo)) {
         commitDrafts.set(target.repo, (target.groups ?? []).map(group => ({ ...group, paths: [...group.paths] })))
       }
-      if ((!prDrafts.has(target.repo) || target.pendingIntent) && target.pr) prDrafts.set(target.repo, { ...target.pr })
     }
   }
 
@@ -209,30 +238,45 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
       return
     }
     initialize(publication)
+    const files = reviewFiles()
+    const state = readerState(files)
     const panel = {
-      review: () => review(job, selected, nativeDiff, roundIndex),
+      review: () => review(job, files, state, roundIndex),
       commit: () => commit(publication, commitDrafts, mode),
       push: () => push(publication),
-      pr: () => pr(publication, prDrafts),
+      pr: () => pr(publication, cards),
       done: () => done(publication),
     }[publication.phase]
     if (!panel) return
-    const message = busy ? t('Aguardando confirmação da operação…') : error || publication.error || ''
+    const message = busy ? t('Aguardando confirmação da operação…') : error || publication.error
+    // Depois da aprovação, a ação da etapa vem primeiro. O código fica abaixo, para consulta.
+    const page = `${panel()}${publication.phase === 'review' ? '' : changes(files, state)}`
+    const settle = smoothCards(body)
     patchView(body, `${timeline(publication.phase)}
       <p class="lg-pub-feedback" role="status" ${message ? '' : 'hidden'}>${esc(message)}</p>
-      <div class="lg-pub-page" data-key="${publication.phase}" aria-label="${esc(t(titles[publication.phase]))}" ${busy ? 'inert' : ''}>${panel()}</div>`)
+      <div class="lg-pub-page" data-key="${publication.phase}" aria-label="${esc(t(titles[publication.phase]))}" ${busy ? `inert data-doing="${esc(doing)}"` : ''}>${page}</div>`)
+    settle()
   }
 
   function update(next = getJob()) {
     const identity = JSON.stringify([next?.id, next?.revision, next?.publication?.repos.map(repo => [repo.repo, repo.tree])])
     if (approvalKey !== identity) {
       approvalKey = identity
-      selected = ''
+      editing = false
+      closeReader()
+      parsedDiffs.clear()
+      query = ''
+      unseen = false
       roundIndex = -1
       commitDrafts.clear()
-      prDrafts.clear()
+      cards.reset()
       if (dialog.open) dialog.close()
-    } else if (next?.publication?.phase !== job?.publication?.phase && dialog.open) dialog.close()
+    } else if (next?.publication?.phase !== job?.publication?.phase) {
+      closeReader()
+      cards.reset()
+      roundIndex = -1
+      if (dialog.open) dialog.close()
+    }
     job = next
     draw()
   }
@@ -240,6 +284,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
   async function execute(action, input, { refresh = true } = {}) {
     if (busy || disposed) return
     busy = true
+    doing = action
     error = ''
     draw()
     try {
@@ -273,114 +318,51 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
     dialog.showModal()
   }
 
-  function showPR(index) {
-    const target = job.publication.repos[index]
-    const draft = prDrafts.get(target.repo)
-    dialog.setAttribute('aria-label','Pull request · '+target.repo)
-    dialog.innerHTML = `<article class="lg-pub-preview">
-      ${identity(target)}
-      <h2></h2>
-      <div class="lg-pub-tabs" role="tablist" aria-label="${esc(t('Corpo do PR'))}">
-        <button type="button" id="lg-pub-edit-tab" role="tab" aria-controls="lg-pub-edit">${esc(t('Editar'))}</button>
-        <button type="button" id="lg-pub-preview-tab" role="tab" aria-controls="lg-pub-preview">${esc(t('Visualizar'))}</button>
-      </div>
-      <div class="lg-pub-entry" id="lg-pub-edit" role="tabpanel" aria-labelledby="lg-pub-edit-tab" hidden>
-        <label>${esc(t('Título do PR'))}<input name="title"></label>
-        <label>${esc(t('Conteúdo completo em Markdown'))}<textarea name="body" rows="14" spellcheck="false"></textarea></label>
-      </div>
-      <section class="lg-pub-markdown" id="lg-pub-preview" role="tabpanel" aria-labelledby="lg-pub-preview-tab" tabindex="0"></section>
-      <p role="alert" hidden></p>
-      <footer class="lg-pub-actions"><button type="button" class="lg-secondary" data-close>${esc(t('Fechar'))}</button><button type="button" class="lg-accent" data-save disabled>${esc(t('Salvar alterações'))}</button></footer></article>`
-    const title = dialog.querySelector('[name=title]'), source = dialog.querySelector('[name=body]')
-    const close = dialog.querySelector('[data-close]'), save = dialog.querySelector('[data-save]')
-    const edit = dialog.querySelector('#lg-pub-edit'), preview = dialog.querySelector('#lg-pub-preview')
-    const tabs = [...dialog.querySelectorAll('[role=tab]')]
-    const alert = dialog.querySelector('[role=alert]')
-    const heading = dialog.querySelector('h2')
-    dialog.setAttribute('aria-label', t('Proposta de pull request'))
-    title.value = draft.title
-    source.value = draft.body
-    const switchTab = async index => {
-      previewController?.abort()
-      tabs.forEach((tab, i) => {
-        tab.setAttribute('aria-selected', String(i === index))
-        tab.tabIndex = i === index ? 0 : -1
-      })
-      heading.textContent = title.value || t('Sem título')
-      heading.hidden = index === 0
-      edit.hidden = index === 1
-      preview.hidden = index === 0
-      if (index !== 1) return
-      const signal = (previewController = new AbortController()).signal
-      try {
-        const { content } = await renderMarkdown(source.value, signal)
-        if (!signal.aborted) preview.replaceChildren(content)
-      } catch {
-        if (!signal.aborted) preview.textContent = t('Não foi possível renderizar a prévia.')
-      }
-    }
-    tabs.forEach((tab, index) => {
-      tab.onclick = () => void switchTab(index)
-      tab.onkeydown = event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-        event.preventDefault()
-        const other = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index
-        void switchTab(other)
-        tabs[other].focus()
-      }
-    })
-    title.oninput = source.oninput = () => {
-      save.disabled = title.value === draft.title && source.value === draft.body
-      close.textContent = save.disabled ? t('Fechar') : t('Cancelar')
-      alert.hidden = true
-    }
-    close.onclick = () => dialog.close()
-    save.onclick = async () => {
-      save.disabled = true
-      const body = source.value, newTitle = title.value.trim()
-      const changedBody = body !== draft.body
-      const paragraph = changedBody ? firstParagraph(body) : null
-      let summary = draft.summary
-      if (paragraph) {
-        const { content } = await renderMarkdown(paragraph.text)
-        summary = content.textContent.trim().replace(/\s+/g, ' ')
-      }
-      if (!dialog.open || title.value.trim() !== newTitle || source.value !== body) return
-      if (!newTitle || !summary?.trim() || (changedBody && !paragraph)) {
-        alert.hidden = false
-        alert.textContent = t('Preencha o título e o parágrafo inicial do PR.')
-        save.disabled = false
-        return
-      }
-      const updated = {...draft,title:newTitle,summary,body}
-      source.disabled = title.disabled = close.disabled = true
-      try {
-        const next = await command('draft',{repo:target.repo,pr:updated})
-        if (disposed) return
-        Object.assign(draft,updated)
-        dialog.close()
-        update(next?.publication ? next : getJob())
-      } catch (failure) {
-        alert.hidden = false
-        alert.textContent = failure.message
-        save.disabled = false
-      } finally {
-        source.disabled = title.disabled = close.disabled = false
-      }
-    }
-    dialog.showModal()
-    void switchTab(1)
-    tabs[1].focus()
-  }
-
   function reviewFiles() {
     const archived = job.reviewRounds?.[roundIndex]
     return archived ? archived.files.map(file => ({ ...file, key: key(file.repo, file.path) })) : fields(job.publication)
   }
 
-  function activeFile() {
-    const files = reviewFiles()
-    return files.find(file => file.key === selected) ?? files[0]
+  const seenFiles = () => new Set(job.publication.seen.map(item => key(item.repo, item.path)))
+  function closeReader() {
+    current = ''
+    reading = false
+    listed = null
+    limit = pageRows
+  }
+
+  function readerState(files) {
+    const { phase, comments = [] } = job.publication
+    const archived = phase === 'review' ? job.reviewRounds?.[roundIndex] : null
+    const reviewing = phase === 'review' && !archived
+    const seen = reviewing ? seenFiles() : new Set()
+    // Na revisão larga, um arquivo já fica ao lado da lista. Nas outras etapas, só abre a pedido.
+    const beside = phase === 'review'
+    const file = files.find(item => item.key === current) ??
+      (beside ? files.find(item => !seen.has(item.key)) ?? files[0] : null)
+    return { file, reading, seen, reviewing, comments: archived ? archived.comments ?? [] : comments, query, unseen, limit, parse,
+      edited: editing && reviewing, nativeDiff: nativeDiff && reviewing, openable: nativeDiff && !archived && files.length > 0,
+      foldable: !beside && files.length > 5, listed: listed ?? (beside || files.length <= 5) }
+  }
+
+  function read(file) {
+    current = file.key
+    reading = true
+    limit = pageRows
+    draw()
+    const target = body.querySelector('.lg-pub-reader')
+    target?.scrollIntoView({ block: 'start' })
+    target?.querySelector('[data-pub=go]:not(:disabled), .lg-pub-back')?.focus({ preventScroll: true })
+  }
+
+  function backToList() {
+    reading = false
+    const last = current
+    if (job.publication.phase !== 'review') current = ''
+    draw()
+    const row = [...body.querySelectorAll('.lg-pub-file')].find(item => item.dataset.key === last)
+    ;(row ?? body.querySelector('.lg-pub-heading'))?.scrollIntoView({ block: 'center' })
+    row?.querySelector('.lg-pub-toggle').focus({ preventScroll: true })
   }
 
   body.onclick = event => {
@@ -388,11 +370,53 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
     if (!control || !body.contains(control) || busy) return
     const action = control.dataset.pub
     const publication = job.publication
-    if (action === 'file') {
-      selected = reviewFiles()[Number(control.dataset.index)]?.key ?? ''
+    const files = reviewFiles()
+    const file = files[Number(control.closest('[data-file]')?.dataset.file ?? -1)]
+    if (action === 'file') read(file)
+    else if (action === 'go') read(files[files.indexOf(file) + Number(control.dataset.step)])
+    else if (action === 'list') backToList()
+    else if (action === 'more') {
+      limit += pageRows
       draw()
+    } else if (action === 'fold') {
+      const open = readerState(files).listed
+      closeReader()
+      listed = !open
+      draw()
+    } else if (action === 'unseen') {
+      unseen = !unseen
+      draw()
+    } else if (action === 'edit') {
+      const { repo, path } = file
+      const line = parse(file.diff).rows.find(row => row.tone === 'add')?.line
+      void execute(action, { repo, path, ...(line ? { line } : {}) }, { refresh: false }).then(() => {
+        if (disposed || error) return
+        editing = true
+        draw()
+      })
+    } else if (action === 'edited') {
+      void command('check', {}).then(result => {
+        if (result.edited) return execute(action, {})
+        error = t('Nenhum arquivo da entrega mudou desde a revisão.')
+        draw()
+      }).catch(failure => { error = failure.message; draw() })
+    } else if (action === 'tab') {
+      void execute(action, {}, { refresh: false })
+    } else if (action === 'witness') {
+      const { repo, path } = file, inside = reading
+      void execute('seen', { repo, path, seen: true }).then(() => {
+        const seen = seenFiles()
+        if (disposed || error || !seen.has(file.key)) return
+        const next = [...files.slice(files.indexOf(file) + 1), ...files].find(item => !seen.has(item.key))
+        if (next) read(next)
+        else {
+          current = ''
+          if (inside) backToList()
+          else draw()
+        }
+      })
     } else if (action === 'seen' || action === 'line' || action === 'diff') {
-      const { repo, path } = activeFile()
+      const { repo, path } = file
       if (action === 'seen') {
         const seen = publication.seen.some(item => item.repo === repo && item.path === path)
         void execute(action, { repo, path, seen: !seen })
@@ -402,7 +426,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
         confirm(t('Comentar linha {line}', { line }), path, 'comment', text => ({ repo, path, line, text }), t('Comentário'))
       }
     } else if (action === 'adjust') {
-      confirm(t('Pedir ajustes'), t('A próxima revisão exige novas marcações de leitura.'), action, note => ({ note }), t('Orientação para os ajustes'), !publication.comments.length)
+      confirm(t('Pedir ajustes'), t('O Developer recebe seus comentários, e a nova versão volta para você.'), action, note => ({ note }), t('Orientação para os ajustes'), !publication.comments.length)
     } else if (action === 'approve' && publicationReady(publication)) {
       confirm(t('Aprovar revisão'), t('A aprovação vale para esta revisão dos arquivos.'), action, {})
     } else if (action === 'grouped' || action === 'single') {
@@ -426,13 +450,15 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
     } else if (action === 'push') {
       confirm(t('Autorizar push'), publication.repos.filter(target => !isPushed(target))
         .map(target => target.repo + ' · ' + target.branch).join('\n'), 'push', {})
-    } else if (action === 'preview') showPR(Number(control.dataset.index))
+    } else if (cards.click(action, control)) return
     else if (action === 'pr') {
-      const repos = publication.repos.filter(target => !target.receipt).map(target => ({ repo: target.repo, pr: prDrafts.get(target.repo) }))
-      if (repos.some(target => !target.pr.title.trim() || !target.pr.summary.trim())) {
+      const repos = cards.active.map(({ repo, pr }) => ({ repo, pr }))
+      const incomplete = cards.active.find(({ pr }) => !pr.title.trim() || !pr.summary?.trim())
+      if (incomplete) {
         error = t('Preencha o título e o resumo de cada PR.')
-        return draw()
+        return cards.open(publication.repos.indexOf(incomplete))
       }
+      if (!repos.length) return confirm(t('Concluir sem PR'), t('Nenhum PR será criado. Os commits continuam na branch, no remoto.'), 'pr', { repos })
       confirm(t('Autorizar abertura dos PRs'),
         repos.map(target => {
           const config = publication.repos.find(repo => repo.repo === target.repo)
@@ -441,50 +467,35 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
     } else if (action === 'link') void execute(action, { url: control.dataset.href }, { refresh: false })
   }
   body.onchange = event => {
-    if (event.target.matches('[data-template]')) {
-      const field = event.target
-      const target = job.publication.repos[Number(field.dataset.template)]
-      const draft = prDrafts.get(target.repo)
-      const option = target.variants[Number(field.value)]
-      field.value = String(target.variants.findIndex(row=>row.template===draft.template))
-      dialog.innerHTML = `<form><h2>${esc(t('Trocar template?'))}</h2><p>${esc(t('O título e o resumo serão preservados. As outras seções serão substituídas.'))}</p>
-        <footer class="lg-pub-actions">${button(esc(t('Cancelar')),'close')}<button class="lg-accent" type="submit">${esc(t('Trocar template'))}</button></footer></form>`
-      dialog.querySelector('[data-pub=close]').onclick=()=>dialog.close()
-      dialog.querySelector('form').onsubmit=e=>{
-        e.preventDefault()
-        const summary = draft.summary
-        Object.assign(draft,option)
-        updateSummary(draft,summary)
-        field.value = String(target.variants.indexOf(option))
-        dialog.close()
-      }
-      dialog.showModal()
-      return
-    }
+    if (event.target.dataset.pr) return cards.input(event.target)
     if (!event.target.matches('[data-round]')) return
     roundIndex = Number(event.target.value)
-    selected = ''
+    closeReader()
     draw()
   }
   body.oninput = event => {
     const field = event.target
+    if (field.dataset.pr) return field.dataset.pr === 'template' ? undefined : cards.input(field)
+    if (field.matches('[data-filter]')) {
+      query = field.value
+      return draw()
+    }
     const target = job.publication.repos[Number(field.dataset.repo)]
     if (!target) return
     if (field.dataset.field === 'message') commitDrafts.get(target.repo)[Number(field.dataset.group)].message = field.value
-    const pr = prDrafts.get(target.repo)
-    if (!pr) return
-    if (field.dataset.field === 'summary') updateSummary(pr, field.value)
-    if (field.dataset.field === 'title') pr.title = field.value
-    if (field.dataset.field === 'draft') pr.draft = field.checked
   }
-  dialog.onclose = () => previewController?.abort()
+  body.onsubmit = event => {
+    event.preventDefault()
+    cards.submit()
+  }
+  body.onkeydown = event => cards.key(event)
 
   update(job)
   return {
     update,
     destroy() {
       disposed = true
-      previewController?.abort()
+      cards.reset()
       if (dialog.open) dialog.close()
       element.replaceChildren()
     },

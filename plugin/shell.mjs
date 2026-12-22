@@ -19,6 +19,7 @@ export function shell({ view, preferences, legacy }) {
   let picker,
     team,
     flow,
+    recheck,
     seq = 0,
     seen = 0,
     sequence = 0,
@@ -124,6 +125,7 @@ export function shell({ view, preferences, legacy }) {
     const instance = mountSetup(host, {
       domain: resume && resume.id ? resume : null,
       domains: () => overview.domains,
+      focusedBot: overview.bot?.id ?? '',
       onSaved: record,
       onVerified: (id, revision) => {
         verified.set(id, revision)
@@ -186,15 +188,16 @@ export function shell({ view, preferences, legacy }) {
   function setupNotice() {
     const d = domain
     const state = d?.botId ? activation.get(d.id) : null
-    const show = Boolean(flow && d && (!d.botId || (state?.revision === d.revision && state.state === 'pending')))
+    const show = Boolean(flow && d && (!d.botId || (state?.revision === d.revision && ['pending', 'outdated'].includes(state.state))))
+    const outdated = state?.state === 'outdated'
     // O Fluxo usa o estado para não mostrar o primeiro uso antes da conferência terminar.
     $('flow').dataset.activation = !d ? '' : !d.botId ? 'missing' : state?.revision === d.revision ? state.state : 'checking'
     pending.hidden = !show
     if (!show) return
-    patchView(pending, `<h2>${t('Falta 1 passo para usar a equipe')}</h2>
-      <p class="hint">${d.botId ? esc(t('Ative o orquestrador {name} para ele coordenar os pedidos desta equipe. Leva menos de um minuto.', { name: d.botName || '' }))
+    patchView(pending, `<h2>${outdated ? t('Há instruções novas para o orquestrador') : t('Falta 1 passo para usar a equipe')}</h2>
+      <p class="hint">${outdated ? esc(t('{name} continua ativo com as instruções anteriores. Atualize quando nenhuma entrega estiver em andamento.', { name: d.botName || '' })) : d.botId ? esc(t('Ative o orquestrador {name} para ele coordenar os pedidos desta equipe. Leva menos de um minuto.', { name: d.botName || '' }))
         : t('Escolha o bot do Orca que vai coordenar os pedidos. Leva menos de um minuto.')}</p>
-      <button type="button" class="lg-accent" data-setup-resume>${d.botId ? t('Ativar o orquestrador') : t('Escolher o orquestrador')}</button>`)
+      <button type="button" class="lg-accent" data-setup-resume>${outdated ? t('Atualizar o orquestrador') : d.botId ? t('Ativar o orquestrador') : t('Escolher o orquestrador')}</button>`)
     pending.querySelector('[data-setup-resume]').onclick = () => projects(domain)
   }
   // One read-only preview per team revision. Errors keep the notice hidden.
@@ -205,11 +208,27 @@ export function shell({ view, preferences, legacy }) {
     const check = { revision: d.revision, state: 'checking' }
     activation.set(d.id, check)
     setupNotice()
+    verifyActivation(d, check)
+  }
+  // Enquanto o aviso está na tela, confere de novo sozinho: a ativação pode terminar fora deste painel.
+  function recheckActivation(d, check) {
+    clearTimeout(recheck)
+    recheck = setTimeout(() => {
+      if (activation.get(d.id) !== check || domain?.id !== d.id) return
+      if (document.hidden || !flow) return recheckActivation(d, check)
+      verifyActivation(d, check)
+    }, 15000)
+  }
+  // Atualizar o plugin ou o perfil troca só textos que o Legion já tinha instalado: o bot segue ativo com os anteriores.
+  const outdatedOnly = preview => !preview?.pending && !preview?.requiresRebind && !preview?.coordinatorChanged &&
+    preview?.changes?.length > 0 && preview.changes.every(row => ['same', 'update'].includes(row.status))
+  function verifyActivation(d, check) {
     void request('bootstrapPreview', { domainId: d.id, revision: d.revision }).then(preview => {
       if (activation.get(d.id) !== check) return
-      check.state = preview?.verified ? 'ok' : 'pending'
+      check.state = preview?.verified ? 'ok' : outdatedOnly(preview) ? 'outdated' : 'pending'
       if (preview?.verified) verified.set(d.id, d.revision)
-    }, () => { check.state = 'unknown' }).finally(() => {
+    }, () => { if (check.state === 'checking') check.state = 'unknown' }).finally(() => {
+      if (activation.get(d.id) === check && ['pending', 'outdated'].includes(check.state)) recheckActivation(d, check)
       if (domain?.id === d.id) setupNotice()
     })
   }

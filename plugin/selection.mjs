@@ -3,7 +3,7 @@ import { mark, t } from './i18n.mjs'
 import { selectionInventory } from './orca.mjs'
 import { digest, requireState } from './store.mjs'
 import { contextualProfile } from './profiles.mjs'
-import { fitProfiles, profileGap } from './environment.mjs'
+import { fitProfiles, modelSummary, profileGap } from './environment.mjs'
 import { newDomain, updateDomain } from './domains.mjs'
 import { repairedRepositoryTargets, repositoryTargets, selectedRepositoryTargets, verifyTargetInventory } from './targets.mjs'
 
@@ -134,6 +134,8 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
     return {
       agents: found.agents,
       adjusted,
+      unread: found.unread,
+      models: modelSummary(profiles, found),
       // O orquestrador roda no agente do próprio bot.
       gaps: profiles.filter(profile => profile.id !== 'orchestrator').map(profile =>
         ({ id: profile.id, name: profile.nome || profile.id, agent: profile.agente, reason: profileGap(profile, found) }))

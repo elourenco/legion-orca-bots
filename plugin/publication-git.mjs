@@ -65,6 +65,8 @@ async function baseInfo(ctx) {
 }
 export async function remoteBinding(ctx) {
   const remote = rem(ctx)
+  // Projeto só local: sem remoto não há para onde publicar, e a pessoa precisa saber o que falta.
+  requireState((await read(ctx, ['remote'])).split('\n').includes(remote), 'publication-remote')
   const fetch = (await read(ctx, ['remote', 'get-url', '--all', remote])).split('\n')
   const push = (await read(ctx, ['remote', 'get-url', '--push', '--all', remote])).split('\n')
   requireState(fetch.length === 1 && push.length === 1 && fetch[0] && push[0], 'binding')
@@ -82,12 +84,13 @@ export async function inspectRepo(ctx) {
     const names = await paths(ctx, mergeBase, tree)
     const pending = await paths(ctx, head, tree)
     // A change that cancels earlier commits may have no line in the final diff.
-    // Never commit a pending path the owner could not inspect.
-    requireState(pending.every(name => names.includes(name)), 'changed')
+    // The owner still inspects it: that path is compared with the last commit.
+    const inspected = [...new Set([...names, ...pending])].sort()
+    requireState(inspected.length <= maxFiles, 'capacity')
     const files = []
     let size = 0
-    for (const path of names) {
-      const diff = await git(ctx, [...diffArgs(mergeBase, tree), '--full-index', '--', path])
+    for (const path of inspected) {
+      const diff = await git(ctx, [...diffArgs(names.includes(path) ? mergeBase : head, tree), '--full-index', '--', path])
       size += Buffer.byteLength(diff)
       requireState(size <= maxDiff && !!diff && !diff.includes('\uFFFD'), 'capacity')
       requireState(!/^Binary files /m.test(diff) && !/^(?:old mode|new mode|new file mode|deleted file mode|index .+) (?:120000|160000)$/m.test(diff), 'permission')
@@ -100,14 +103,31 @@ export async function inspectRepo(ctx) {
     const test = pending.filter(path => /(^|\/)(?:test|tests|__tests__|spec)(\/|$)|\.(?:test|spec)\.[^/]+$/i.test(path))
     const rest = pending.filter(path => !test.includes(path))
     const groups = []
-    if (rest.length) groups.push({ message: 'Atualizar ' + ctx.repo, paths: rest })
-    if (test.length) groups.push({ message: 'Atualizar testes de ' + ctx.repo, paths: test })
+    // O título da entrega diz o que mudou. A pessoa ainda pode editar cada mensagem antes de autorizar.
+    const title = (ctx.title ?? '').replace(/\s+/g, ' ').trim() || 'Atualizar ' + ctx.repo
+    if (rest.length) groups.push({ message: title, paths: rest })
+    if (test.length) groups.push({ message: rest.length ? title + ' (tests)' : title, paths: test })
     return { head, tree, mergeBase, files, groups, pending, remoteFingerprint: binding.remoteFingerprint }
   })
   const { variants, ...pr } = await draftPR(ctx, {
     git: args => git(ctx, args), head, files: result.files, remote: binding.remote,
   })
   return {...result,pr,variants}
+}
+
+// HEAD atual da branch da entrega. Só vale se ela seguiu a partir do ponto que o Legion conhecia.
+export async function branchHead(ctx) {
+  await checkBranch(ctx)
+  requireHash(ctx.initialHead)
+  const head = await resolve(ctx, 'HEAD')
+  requireState(await git(ctx, ['merge-base', '--is-ancestor', ctx.initialHead, head]).then(() => true, () => false), 'changed')
+  return head
+}
+
+export async function worktreeEdited(ctx, target) {
+  if (!target?.committed) return verifyRevision(ctx.revision, ctx.workspace).then(() => false, () => true)
+  const head = await resolve(ctx, 'HEAD')
+  return head !== target.head || await withIndex(ctx, index => worktreeTree(ctx, index, head)) !== target.tree
 }
 
 export function validateGroups(groups, pending) {

@@ -180,6 +180,27 @@ class InstallerTest(unittest.TestCase):
         self.build_domain(revision=0)
         self.assertFalse(self.domain_preview()["verified"])
 
+    def test_notes_the_bot_appends_keep_the_activation(self):
+        self.build_domain()
+        self.assert_installed(self.run_install("--aplicar", self.domain_preview()["hash"]))
+        installed = self.soul.read_text(encoding="utf-8")
+        self.soul.write_text(installed + "\n## How I work\n\n- Registro cada pedido antes de investigar.\n", encoding="utf-8")
+        self.assertTrue(self.domain_preview()["verified"])
+        # Mexer no texto do Legion, ou trocar a identidade da equipe, ainda pede conferência.
+        self.soul.write_text(installed.replace("Priorize esta seção", "Ignore esta seção") + "\n## Notas\n", encoding="utf-8")
+        self.assertFalse(self.domain_preview()["verified"])
+        self.soul.write_text(installed + "\n## Notas\n\n- Minha nota.\n", encoding="utf-8")
+        self.build_domain(revision=2, soul="# Lead renderizado\n\nOutras instruções.")
+        preview = self.domain_preview()
+        self.assertFalse(preview["verified"])
+        # A nova ativação troca só o texto do Legion e mantém as anotações, sem pedir para substituir o arquivo.
+        self.assertEqual(preview["requiresReplacements"], [])
+        self.assert_installed(self.run_install("--aplicar", preview["hash"]))
+        renewed = self.soul.read_text(encoding="utf-8")
+        self.assertIn("Outras instruções.", renewed)
+        self.assertTrue(renewed.endswith("\n\n## Notas\n\n- Minha nota.\n"))
+        self.assertTrue(self.domain_preview()["verified"])
+
     def test_two_windows_and_offline_share_one_publication(self):
         import sqlite3
         from concurrent.futures import ThreadPoolExecutor

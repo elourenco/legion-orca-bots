@@ -2,6 +2,7 @@ import { localeTag, t } from './i18n.mjs'
 
 const icons = {
   pause: 'M8 5v14M16 5v14',
+  play: 'M7 4.5v15l12-7.5-12-7.5Z',
   search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
   folder: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
   calendar: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM8 3v4m8-4v4M3 10h18',
@@ -58,6 +59,7 @@ const messages = {
   'publication-commit-hooks': 'Há hooks Git ativos. A publicação automática não pode ignorá-los.',
   'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',
   'publication-pr-failed': 'O GitHub CLI não criou o PR. Confira `gh auth status` e a conexão, depois autorize novamente.',
+  'publication-remote': 'O projeto não tem o remoto “origin”, que a revisão final usa para preparar o PR. Adicione o remoto no Git e tente de novo. O trabalho da entrega está salvo na branch.',
   'publication-conflict': 'Há um PR diferente para essa branch. Confira o destino e o conteúdo.',
   reviews: 'Reabra a aprovação para conferir os comentários atuais. Para aprovar com pendências, marque a opção de continuar sem resolvê-las.',
   permission: 'O perfil não concede o acesso exigido. Confira a política e a revisão.',

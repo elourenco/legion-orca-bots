@@ -311,13 +311,16 @@ async function wakeFixture(t, stage = 'consulta') {
     nativeWait: { requestId, orcaSessionId: chatId, status: 'timed_out', stage: 'turn_running' },
     item: { number: 41, uid: 'item-fixture', status: 'in_progress', chat: { id: 'chat:' + address, gone: false } },
     run: { id: 'run-fixture', coordinator_handle: null },
+    closed: [],
     send: async () => receipt,
     beforeShow: async () => {},
     history,
   }
   const f = await fixture(t, async (args, bot) => {
     switch (args.slice(0, 2).join(' ')) {
-      case 'bot chats': return { bot: bot.name, chats: live.chats }
+      case 'bot chats':
+        if (args[2] === 'open') live.chats = live.closed.map(chat => ({ ...chat, closed: false }))
+        return { bot: bot.name, chats: args.includes('--all') ? [...live.chats, ...live.closed] : live.chats }
       case 'bot item': return { item: live.item }
       case 'orchestration run-show': return { run: live.run }
       case 'agent show':
@@ -333,6 +336,7 @@ async function wakeFixture(t, stage = 'consulta') {
       case 'agent read':
         assert.deepEqual(args, ['agent', 'read', address, '--limit', '32'])
         return live.history
+      case 'plugin open': case 'file open': return {}
       default: assert.fail('Unexpected local command ' + args.join(' '))
     }
   })
@@ -627,6 +631,53 @@ test('ação confirmada grava antes de avisar e compartilha o recibo com o reavi
   assert.deepEqual(db.job(input.domainId, input.jobId), saved)
 })
 
+test('ação que libera trabalho pede continuação no chat e o reaviso manual confere a mesma mensagem', async t => {
+  const { ask, input, db, bind, live, wakes } = await wakeFixture(t)
+  inJob(db, input.domainId, input.jobId, row => { row.state = 'running' })
+  const version = bind().version
+  const paused = await ask('action', { ...input, version, type: 'pause', requestId: randomUUID() })
+  assert.match(wakes()[0][3], /^Reaviso do painel Legion\./)
+  const resumed = await ask('action', { ...input, version: paused.version, type: 'resume', requestId: randomUUID() })
+  assert.equal(resumed.state, 'running')
+  assert.equal(resumed.notice, 'accepted')
+  const message = wakes()[1][3]
+  assert.match(message, /^Continuação solicitada pelo painel Legion\./)
+  assert.ok(message.includes('versão ' + resumed.version + ',') && message.includes(` ${input.domainId} ${input.jobId} show\n`))
+  live.history.entries = [{ kind: 'message', role: 'user', text: message }]
+  live.nativeWait = { ...live.nativeWait, status: 'unproven' }
+  const manual = await ask('notifyLead', { ...input, version: resumed.version })
+  assert.deepEqual([manual.status, manual.history], ['reconciled', 'observed'])
+  assert.equal(wakes().length, 2)
+})
+
+test('cancelamento de entrega vinculada avisa a conversa para encerrar o item', async t => {
+  const { ask, call, input, bind, wakes } = await wakeFixture(t)
+  const end = await ask('action', { ...input, version: bind().version, type: 'cancel', requestId: randomUUID() })
+  assert.equal(end.state, 'cancelled')
+  assert.equal(end.notice, 'accepted')
+  assert.match(wakes()[0][3], /^Reaviso do painel Legion\./)
+  assert.equal((await call('notifyLead', { ...input, version: end.version })).error, 'changed')
+  assert.equal(wakes().length, 1)
+})
+
+test('aba fechada pelo Orca é reaberta sem foco e conversa excluída continua recusada', async t => {
+  const { ask, input, bot, bind, live, cli, wakes, address } = await wakeFixture(t)
+  const [chat] = live.chats
+  const version = bind().version
+  live.closed = [{ ...chat, closed: true }]
+  live.chats = []
+  const paused = await ask('action', { ...input, version, type: 'pause', requestId: randomUUID() })
+  assert.equal(paused.notice, 'accepted')
+  const opened = cli.filter(args => args[2] === 'open')
+  assert.deepEqual(opened, [['bot', 'chats', 'open', address.slice('orca_session_id:'.length), '--bot', bot.id]])
+  live.chats = []
+  live.closed = []
+  const resumed = await ask('action', { ...input, version: paused.version, type: 'resume', requestId: randomUUID() })
+  assert.equal(resumed.notice, 'unknown')
+  assert.equal(cli.filter(args => args[2] === 'open').length, 1)
+  assert.equal(wakes().length, 1)
+})
+
 test('falha de envio preserva a ação e a versão, sem nova mensagem no replay', async t => {
   const { ask, input, db, live, wakes } = await wakeFixture(t)
   live.send = async () => { throw new Error('timeout') }
@@ -709,4 +760,36 @@ test('o teste de MCP do orquestrador consulta o bot, não a política dos especi
   assert.match(warnings.join(' '), /sem acesso confirmado no bot: jira\./)
   fail = true
   assert.match((await ask('profileDiagnosis', { ...scope, profile })).warnings.join(' '), /não os conecta ao bot/)
+})
+
+test('Abrir em aba grava só o endereço da entrega na pasta do bot e não muda a publicação', async t => {
+  const { call, ask, input, db, cli, botsFolder, bot } = await wakeFixture(t)
+  assert.equal((await call('publication', { ...input, action: 'tab', payload: {} })).error, 'conflict')
+  const job = inJob(db, input.domainId, input.jobId, row => {
+    row.managedDelivery = true
+    row.item = { number: 41, uid: 'item-fixture' }
+    row.publication = { phase: 'pr', repos: [{ repo: 'repo', files: [] }], seen: [], comments: [] }
+  })
+  await ask('publication', { ...input, version: job.version, action: 'tab', payload: {} })
+  const path = join(botsFolder, bot.id, 'legion', 'code-review-41.legion')
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { review: { domainId: input.domainId, jobId: input.jobId } })
+  assert.deepEqual(cli.filter(args => args[1] === 'open'), [['plugin', 'open', 'local.legion', '--editor', path]])
+  assert.equal(db.job(input.domainId, input.jobId).version, job.version)
+})
+
+test('Editar no Orca abre o arquivo da entrega na linha pedida e recusa o que não está nela', async t => {
+  const { call, ask, input, db, cli } = await wakeFixture(t)
+  const job = inJob(db, input.domainId, input.jobId, row => {
+    row.managedDelivery = true
+    row.branchBindings = { repo: { workspace: '/tmp/entrega', branch: 'feature/teste' } }
+    row.publication = { phase: 'pr', repos: [{ repo: 'repo', files: [
+      { path: 'src/main.ts', diff: 'diff --git a/x b/x\n+novo' }, { path: 'src/velho.ts', diff: 'diff --git a/y b/y\ndeleted file mode 100644\n-velho' }] }], seen: [], comments: [] }
+  })
+  const edit = payload => call('publication', { ...input, version: job.version, action: 'edit', payload: { repo: 'repo', ...payload } })
+  await ask('publication', { ...input, version: job.version, action: 'edit', payload: { repo: 'repo', path: 'src/main.ts', line: 7 } })
+  const opened = () => cli.filter(args => args[0] === 'file')
+  assert.deepEqual(opened(), [['file', 'open', 'src/main.ts', '--line', '7', '--worktree', 'path:/tmp/entrega', '--focus']])
+  for (const payload of [{ path: 'src/velho.ts' }, { path: '../fora.ts' }, { path: 'src/main.ts', line: 0 }]) assert.equal((await edit(payload)).error, 'binding')
+  assert.equal(opened().length, 1)
+  assert.equal(db.job(input.domainId, input.jobId).version, job.version)
 })

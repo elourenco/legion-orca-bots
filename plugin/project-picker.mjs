@@ -17,6 +17,14 @@ const validName = name => /^[\p{L}\d][\p{L}\d._ -]{0,127}$/u.test(name.trim())
 const groupKey = id => 'group:' + id
 const projectKey = id => 'project:' + id
 
+// O Orca pode informar só o id do grupo. A pasta que reúne todos os projetos dele dá o nome.
+function sharedFolder(projects) {
+  const parents = new Set(projects.map(project => (project.root || '').split(/[\\/]/).slice(0, -1).join('/')))
+  const [parent] = parents
+  const name = projects.length > 1 && parents.size === 1 && parent.split('/').pop()
+  return name && validName(name) ? name : ''
+}
+
 export function createProjectSelection({ projects = [], focusId, status = 'ok', teams = [] } = {}) {
   const byId = new Map(projects.map(project => [project.id, project]))
   const names = new Map()
@@ -35,7 +43,7 @@ export function createProjectSelection({ projects = [], focusId, status = 'ok', 
   }
   for (const group of groups.values()) {
     group.hasOfficialName = !!group.name
-    group.name ||= t('Grupo de {name}', { name: group.projects[0].name })
+    group.name ||= sharedFolder(group.projects) || t('Grupo de {name}', { name: group.projects[0].name })
   }
   const options = new Map([
     ...[...groups.values()].map(group => [groupKey(group.id), group]),

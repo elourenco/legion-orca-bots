@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { createdForLegion, hasOwnIdentity } from '../plugin/bot-identity.mjs'
-import { computer, fitProfiles, matchServers, profileGap } from '../plugin/environment.mjs'
+import { computer, fitProfiles, matchServers, modelSummary, profileGap } from '../plugin/environment.mjs'
 import { mergeIntegrations } from '../plugin/mcp-list.mjs'
 import { creationRequest } from '../plugin/review.mjs'
 
@@ -15,7 +15,7 @@ test('agente ausente vira o agente instalado, com o modelo e o esforço que ele 
   const team = [profile('planner', 'codex', 'gpt'), profile('reviewer', 'claude', 'claude-padrao')]
   const { profiles, adjusted } = fitProfiles(team, machine)
   assert.deepEqual(profiles.map(p => [p.agente, p.modelo, p.esforco]), [['claude', 'claude-padrao', 'medium'], ['claude', 'claude-padrao', 'high']])
-  assert.deepEqual(adjusted, [{ id: 'planner', name: 'planner', reason: 'agent', from: 'codex', to: 'claude' }])
+  assert.deepEqual(adjusted, [{ id: 'planner', name: 'planner', reason: 'agent', from: 'codex', to: 'claude', model: 'claude-padrao' }])
   assert.equal(profileGap(team[0], machine), 'agent')
   assert.equal(profileGap(profile('x', 'claude', 'antigo'), machine), 'model')
 })
@@ -28,6 +28,65 @@ test('sem leitura ou sem agente instalado, a equipe não é trocada', () => {
     assert.deepEqual(result.adjusted, [])
   }
   assert.equal(profileGap(team[0], { agents: null, models: {} }), null)
+})
+
+// Catálogos no formato de `orca agent models`, na ordem em que o Orca lista.
+const efforts = ['low', 'medium', 'high'].map(value => ({ value }))
+const rows = (first, ...ids) => [first, ...ids].map(id => ({ id, label: id.toUpperCase(), efforts, isDefault: id === first }))
+const catalogs = {
+  claude: rows('claude-opus-5-5', 'claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6'),
+  codex: rows('gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol'),
+  antigravity: [...rows('gemini-4-neon', 'gemini-4-carbon', 'gemini-helium'), { id: 'gemini-pro-orchestrator', efforts: [] }],
+}
+const team = [
+  profile('planner', 'codex', 'gpt-6.3-astra'), profile('developer', 'codex', 'gpt-6.2-sol'),
+  profile('researcher', 'antigravity', 'gemini-4-neon'), profile('qa-engineer', 'antigravity', 'gemini-4-neon'),
+  profile('reviewer', 'claude', 'claude-opus-5-5'), profile('product-designer', 'claude', 'claude-opus-5-5'),
+]
+const suggestion = (agents, models = catalogs) => {
+  const machine = { agents, fallback: agents[0], servers: [], models: Object.fromEntries(agents.map(id => [id, models[id] ?? []])) }
+  const { profiles } = fitProfiles(team, machine)
+  for (const item of profiles) assert.equal(profileGap(item, machine), null, item.id)
+  return Object.fromEntries(profiles.map(item => [item.id, item.modelo]))
+}
+
+test('com um provedor só, quem escreve, testa e revisa recebe modelos diferentes que existem no Orca', () => {
+  for (const agent of Object.keys(catalogs)) {
+    const picked = suggestion([agent])
+    assert.equal(new Set([picked.developer, picked['qa-engineer'], picked.reviewer]).size, 3, agent)
+    assert.notEqual(picked.developer, picked['product-designer'], agent)
+    assert.equal(picked.researcher, catalogs[agent][0].id, agent)
+    assert.ok(!Object.values(picked).includes('gemini-pro-orchestrator'))
+  }
+})
+
+test('com dois provedores, quem verifica fica fora do provedor de quem escreveu', () => {
+  assert.deepEqual(suggestion(['claude', 'codex']), { planner: 'gpt-6.3-astra', developer: 'gpt-6.2-sol', researcher: 'claude-opus-5-5',
+    'qa-engineer': 'claude-opus-5-6', reviewer: 'claude-opus-5-5', 'product-designer': 'claude-opus-5-5' })
+  const picked = suggestion(['codex', 'antigravity'])
+  assert.deepEqual([picked['qa-engineer'], picked.reviewer], ['gemini-4-neon', 'gemini-4-carbon'])
+})
+
+test('modelo aposentado vira o mais novo da mesma família e o pacote fica como está quando existe', () => {
+  assert.deepEqual(suggestion(['claude', 'codex', 'antigravity']), Object.fromEntries(team.map(item => [item.id, item.modelo])))
+  const without = Object.fromEntries(Object.entries(catalogs).map(([id, list]) =>
+    [id, list.filter(row => !['claude-opus-5-5', 'gpt-6.2-sol', 'gpt-6.3-astra'].includes(row.id))]))
+  const picked = suggestion(['claude', 'codex', 'antigravity'], without)
+  assert.deepEqual([picked.reviewer, picked.developer, picked.planner], ['claude-opus-5-6', 'gpt-6.1-sol', 'gpt-6.2-astra'])
+})
+
+test('o resumo agrupa os papéis por modelo e avisa quando o Orca não listou os modelos', async () => {
+  const load = computer(async args => {
+    if (args[0] === 'mcp') return { servers: [] }
+    if (args[1] === 'installed') return { agents: [{ id: 'claude', default: true }, { id: 'codex' }, { id: 'amp' }] }
+    if (args[3] !== 'claude') throw new Error('timeout')
+    return { models: catalogs.claude }
+  })
+  const found = await load([...team, profile('extra', 'amp', '')])
+  assert.deepEqual(found.unread, ['codex'])
+  assert.deepEqual(modelSummary(team.filter(item => item.agente !== 'antigravity'), found), [
+    { agent: 'codex', model: 'gpt-6.3-astra', names: ['planner'] }, { agent: 'codex', model: 'gpt-6.2-sol', names: ['developer'] },
+    { agent: 'claude', model: 'CLAUDE-OPUS-5-5', names: ['reviewer', 'product-designer'] }])
 })
 
 test('só ficam marcados os MCPs sugeridos que existem, com o nome cadastrado pela pessoa', () => {

@@ -7,7 +7,7 @@ Um cadastro local coordena as demandas de um domínio. **Equipe → Perfis e ace
 1. Em **Equipe**, crie um domínio com a pasta que contém os checkouts e um nome de repositório por linha. O primeiro será o principal. Sem bot vinculado, já é possível criar perfis, editar as rotas e simular uma demanda.
 2. Configure os [perfis](perfis.md). Os especialistas usam as contas do Orca e, em leitura, só os MCPs marcados no perfil. [Provedores](provedores.md)
 3. Em **Ativação**, vincule um único bot local, confira a prévia e [instale o coordenador](instalacao-dominio.md). A instalação inicial da identidade usa o pacote offline. Ajustes de especialistas e rotas ficam no banco do domínio e valem para próximas execuções. A identidade e as ferramentas nativas do bot continuam sob controle do Orca.
-4. Em **Fluxo → Nova entrega**, selecione os repositórios, descreva o objetivo, o risco e os critérios de aceite e confira a simulação. Comece por uma consulta sem escrita. Uma solicitação salva tem estado **A iniciar**. Escolha enviar o aviso ao salvar ou use **Avisar o Legion** depois. Se o host não expuser uma sessão compatível, abra **Conversa** e encaminhe o comando mostrado em **Escopo e aceite**. Uma resposta incerta exige conferir o chat antes de tentar novamente.
+4. Em **Fluxo → Nova entrega**, selecione os repositórios, descreva o objetivo, o risco e os critérios de aceite e confira a simulação. Comece por uma consulta sem escrita. Uma solicitação salva tem estado **A iniciar**. Escolha enviar o aviso ao salvar ou use **Avisar o Legion** depois. Se o host não expuser uma sessão compatível, abra o chat do bot no Orca e encaminhe o comando mostrado em **Escopo e aceite**. Uma resposta incerta exige conferir o chat antes de tentar novamente.
 5. O Legion associa o item da conversa e cria uma Run. Ele recebe os resultados, interpreta os pareceres e atualiza os marcos. Uma aprovação vale para a revisão exibida. O desenho de rotas permite uma aprovação do plano e uma revisão separada do conteúdo que será gravado. Commit, envio, PR, publicação, ações em issues e comunicação externa dependem de autorização própria.
 6. Em **Resumo**, selecione uma etapa. Em **Grafo**, abra o responsável ou as dependências. **Atividade** apresenta tentativas, duração e consumo observado. **Evidências** compara pareceres e exporta relatórios. Abra a versão ampliada pelo menu **+ → Legion · Visão ampliada** em um workspace. O documento sem título usa o mesmo banco e pode ser fechado sem salvar.
 7. Na barra inferior, o Legion resume o domínio identificado pelo workspace ou a visão global, quando ambíguo. Clique para acessar as decisões. Em salas coletivas sem painel, volte ao bot individual ou a um projeto. O [cartão no chat](mcp-app.md) é opcional e requer o servidor local vinculado ao bot e suporte do cliente.
@@ -61,7 +61,11 @@ python3 scripts/testar-painel.py
 orca plugin validate . --json
 orca plugin check . --json
 node scripts/testar-interface.mjs
+node scripts/testar-setup.mjs
+node scripts/testar-tempo-real.mjs
 ```
+
+`testar-tempo-real.mjs` mantém o painel aberto enquanto outro processo grava pelo coordenador, como o bot faz. Ele mede quanto tempo o pedido, a pergunta e o plano levam para aparecer e se aprovar, pausar e cancelar avisam o chat.
 
 O teste da interface usa o Playwright e o Chromium instalados localmente, um host simulado e SQLite descartável. No teste do coordenador, o Orca é simulado. Esses testes não confirmam acesso ao modelo numa conta real, ferramentas externas de um projeto nem aprovação humana no chat de produção.
 

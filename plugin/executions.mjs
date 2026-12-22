@@ -7,7 +7,7 @@ import { repositoryTargets } from './targets.mjs'
 import { defaultHostLimit, executionCapacity } from './capacity.mjs'
 import { documentBody, documentPublication, planningStep, publishDocuments } from './documents.mjs'
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
-import { mark } from './i18n.mjs'
+import { mark, t } from './i18n.mjs'
 
 const completed = step => step.state === 'done'
 const terminal = ['done', 'cancelled']
@@ -79,6 +79,12 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     selected?.version >= 1 && selected.level >= level && (stage !== 'consulta' || selected.level === 0),
     'route'
   )
+  // Pedir testes não pode derrubar o pedido: sem escrita no perfil de QA, quem implementa cuida deles.
+  const tester = facts.tests && stage === 'entrega' && !facts.gap &&
+    domain.profiles.find(p => p.id === selected.nodes.find(n => n.when?.tests && n.access === 'write')?.profileId)
+  const handover = tester && tester.permissions?.write !== true
+    ? t('Os testes que faltam ficam com quem implementa, porque o perfil {name} não tem escrita.', { name: tester.nome || tester.id }) : ''
+  if (handover) facts.tests = false
   const reclassify = facts.gap && stage !== 'consulta'
   const route = reclassify ? domain.routes.find(r => r.level === 0) : selected
   const capacity = executionCapacity({
@@ -91,8 +97,12 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   requireState(plan.valid, 'route')
   const request = { ...facts, title, repos, routeId: route.id }
   for (const field of ['description', 'source', 'base', 'criteria', 'constraints', 'evidence']) {
-    request[field] = safeText(input[field] ?? '')
+    // The bot often sends acceptance criteria as a list. Keep one text in the record.
+    const value = input[field] ?? ''
+    requireState(!Array.isArray(value) || value.every(line => typeof line === 'string'), 'setup')
+    request[field] = safeText(Array.isArray(value) ? value.map(line => '- ' + line.trim()).join('\n') : value)
   }
+  if (handover) request.criteria = safeText([request.criteria, '- ' + handover].filter(Boolean).join('\n'))
   // Rótulo opcional para comparar braços de um benchmark controlado.
   const experiment = safeText(input.experiment ?? '', 80)
   requireState(!experiment || /^[\w .:-]+$/.test(experiment), 'setup')
@@ -143,7 +153,8 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     corrections: covered.corrections,
     ...(route.evidence?.length ? { requiredEvidence: [...route.evidence] } : {}),
     // Só os perfis que a rota usa nesta demanda contam para o aviso.
-    warnings: verifierIndependence(domain.profiles.filter(p => covered.nodes.some(n => n.profileId === p.id))),
+    warnings: [...(handover ? [handover] : []),
+      ...verifierIndependence(domain.profiles.filter(p => covered.nodes.some(n => n.profileId === p.id)))],
   }
 }
 
@@ -572,6 +583,7 @@ export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
     requireState(
       job.version === version &&
         step?.state === 'ready' &&
+        job.gate !== 'clarify' &&
         job.runId &&
         ['running', 'decision', 'blocked'].includes(job.state),
       'conflict'
@@ -683,6 +695,8 @@ export function adjustRoute(store, job, step, proposal) {
   if (!changes.length) return
   const domain = store.domain(job.domainId, job.domainRevision)
   const plan = strategy(domain, { ...job.request, ...Object.fromEntries(changes.map(c => [c.key, c.to])) }, store.hostLimit())
+  // No ajuste do plano o orquestrador escolhe a condição. Uma que a equipe não atende é recusada, não trocada.
+  requireState(changes.every(c => plan.request[c.key] === c.to), 'route')
   const previous = new Map(job.nodes.map(n => [n.id, n]))
   for (const node of job.nodes) {
     // Só o trabalho ainda não iniciado pode sair da rota.

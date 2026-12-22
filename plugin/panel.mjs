@@ -3,6 +3,7 @@ import { intro, renderBoard, milestones } from './flow.mjs'
 import { shell } from './shell.mjs'
 import { preferences, refreshDelay, initialActivity } from './preferences.mjs'
 import { mountReader } from './reader.mjs'
+import { mountReviewTab, reviewTarget } from './review-tab.mjs'
 import { locale, setLocale, t, translateDocument } from './i18n.mjs'
 
 // O idioma do Orca vale antes da primeira renderização: catálogo e textos fixos do HTML.
@@ -10,6 +11,13 @@ await setLocale(globalThis.orca?.locale)
 translateDocument()
 // O worker escreve mensagens e cartões do chat no mesmo idioma.
 void request('locale', { tag: locale() }).catch(() => {})
+
+// A aba central pode trazer uma entrega: ela mostra só a revisão, e o painel abaixo não começa.
+const review = await reviewTarget(globalThis.orca?.document)
+if (review) {
+  await mountReviewTab(review)
+  await new Promise(() => {})
+}
 
 let profiles
 let bot = ''

@@ -315,3 +315,8 @@ body.lg-first-run:has(#flow:not([hidden])) .bar :is(nav, .barActions) { visibili
 .sv-badge[data-tone=warn] { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--sv-line)); }
 .sv-setup [data-sv-readiness] { display: grid; gap: 4px; justify-items: start; margin-block-start: 4px; }
 .sv-text .sv-attention { color: var(--amber); }
+
+/* Modelos sugeridos no Resumo: o modelo e, abaixo, os papéis que o usam. */
+.sv-models { display: grid; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.sv-models li { display: grid; gap: 1px; padding-left: 10px; border-left: 2px solid var(--border); }
+.sv-models b { font-size: 12.5px; font-weight: 600; }

@@ -5,7 +5,7 @@ import { activityView, captureFeed } from './activity.mjs'
 import { showEditReview } from './edit-review.mjs'
 import { decisionDetails, stepRole, stepTitle, monitor, clock, tokenDetail } from './monitor.mjs'
 import { patchView, esc, icon, request, errorMessage, stamp, duration, time } from './ui.mjs'
-import { labels, metrics, reportFor } from './observability.mjs'
+import { labels, metrics, performanceOf, reportFor } from './observability.mjs'
 import { renderGraph } from './route-editor.mjs'
 import { downloadFile } from './settings.mjs'
 import { initials } from './team-cards.mjs'
@@ -52,6 +52,7 @@ const intakeLabels = new Map([['consulta', mark('Consulta')], ['planejamento', m
 const noticeStatus = new Map([
   ['unknown', mark('Não foi possível confirmar o aviso. Confira a conversa e use “Avisar o Legion” para consultar o recibo sem repetir a ação.')],
   ['accepted', mark('O Orca aceitou o aviso. Aguarde a resposta do Legion.')],
+  ['question', mark('O aviso está na fila: há uma pergunta aberta na conversa. Responda a ela para o Legion continuar. Se pular ou cancelar, use Retomar na fila do chat.')],
   ['timed_out', mark('O Orca ainda aguarda o resultado do aviso. Confira a conversa para acompanhar.')],
   ['reconciled', mark('O aviso está na conversa. Aguarde a resposta do Legion.')],
   ['answered', mark('O Legion respondeu na conversa.')],
@@ -59,7 +60,7 @@ const noticeStatus = new Map([
   ['refused', mark('O Orca recusou o aviso. Confira a conversa.')],
   ['failed', mark('O aviso terminou com falha. Confira a conversa.')],
 ])
-const warningNotice = new Set(['fenced', 'refused', 'failed', 'unproven', 'unknown'])
+const warningNotice = new Set(['fenced', 'refused', 'failed', 'unproven', 'unknown', 'question'])
 
 // Pedidos de exemplo do primeiro uso. A consulta só lê o projeto.
 export const examples = {
@@ -391,7 +392,7 @@ const deliveryIcons = {
 }
 
 function deliveryHeader(row, closed = false) {
-  const took = closed && row.createdAt && row.updatedAt >= row.createdAt ? duration(row.updatedAt - row.createdAt) : ''
+  const took = closed && row.elapsed != null ? duration(row.elapsed) : ''
   const repos = row.repos ?? []
   const origin = row.source === 'chat' ? ['message', t('Conversa')] : row.source === 'panel' ? ['panel', t('Painel')] : null
   return `<span class="lg-delivery-meta">
@@ -429,8 +430,7 @@ const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="g
 export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
   const history = filter === 'closed'
   const visible = data.items.filter(row => matches(row, query))
-  const chat = linked && (!ready || history || query) ? action('ask', icon('message') + ' Home Chat', 'lg-secondary', 'title="Home Chat"') : ''
-  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${chat}${action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
+  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
   if (ready && linked && !history && !query && !data.items.length) return heading + ready +
     `<p class="hint lg-ready-wait" role="status">${esc(t('Conferindo o orquestrador…'))}</p>` +
     `<p class="hint lg-ready-later">${esc(t('Depois de ativar o orquestrador, o primeiro pedido começa por aqui.'))}</p>`
@@ -499,26 +499,30 @@ const canBegin = (job, d) => job.source === 'panel' && job.state === 'queued' &&
 function detailHeader(job, view, d) {
   const active = !['cancelled', 'done', 'cancelling'].includes(job.state)
   const intake = intakeLabels.get(job.intake?.kind)
-  const gaps = job.intake?.gaps ?? []
+  // Encerrada a entrega, a pergunta não espera mais resposta.
+  const gaps = !active ? [] : [...(job.intake?.gaps ?? []), ...(job.clarification ? [job.clarification] : [])]
   return `<div class="lg-heading">${back(t('Entregas'))}<div class="lg-actions">
-      ${job.documents?.revision ? action('documents', esc(t('Documentos')), 'link') : ''}${action('chat', esc(t('Conversa')) + ' ' + icon('chat'), 'link')}
+      ${job.documents?.revision ? action('documents', esc(t('Documentos')), 'link') : ''}
     </div></div>
-    <div class="lg-title">${status(job.state)}<h1>${esc(job.request.title)}</h1>
-      ${intake ? `<p class="hint" data-intake-kind>${esc(t('{kind} pelo chat', { kind: t(intake) }))}</p>` : ''}
-      <p class="hint">${esc(job.route)} · ${esc(job.request.repos.join(' · '))} · v${job.version}</p></div>
-    ${job.branchReady ? '<details class="lg-box"><summary>' + esc(t('Branches da entrega')) + '</summary>' +
-      Object.entries(job.branchBindings).map(([repo,b])=>`<p><strong>${esc(repo)}</strong> · <code>${esc(b.branch)} → ${esc(b.base)}</code></p>`).join('')+'</details>' : ''}
-    ${intake && gaps.length ? `<section class="lg-box" data-key="intake-gaps">
+    <div class="lg-title" data-key="title-${esc(job.id)}">
+      <div class="lg-title-top">${status(job.state)}<p class="hint">${intake ? `<span data-intake-kind>${esc(t('{kind} pelo chat', { kind: t(intake) }))}</span> · ` : ''}${
+        esc([job.route, ...(job.branchReady ? [] : job.request.repos), 'v' + job.version].join(' · '))}</p></div>
+      <h1>${esc(job.request.title)}</h1>
+      ${job.branchReady ? `<div class="lg-branches" role="group" aria-label="${esc(t('Branches da entrega'))}">${Object.entries(job.branchBindings).map(([repo, b]) =>
+        `<button type="button" data-act="copy-branch" data-value="${esc(b.branch)}" title="${esc(b.branch + ' → ' + b.base)}" aria-label="${esc(t('Copiar branch {branch}', { branch: b.branch }))}">${icon('branch')}<b>${esc(repo)}</b>
+          <span><code>${esc(b.branch)}</code>${icon('arrow')}<code>${esc(b.base)}</code></span><span class="lg-branch-copy">${icon('copy')}${icon('check')}</span></button>`).join('')}</div>` : ''}
+    </div>
+    ${gaps.length ? `<section class="lg-box" data-key="intake-gaps">
       <h2>${esc(t('Informações solicitadas no chat'))}</h2>
       <ul class="lg-waves">${gaps.map(gap => `<li class="lg-pre">${esc(gap)}</li>`).join('')}</ul>
     </section>` : ''}
-    <div class="lg-actions">
+    <div class="lg-actions lg-title-actions">
       ${canBegin(job, d) ? action('begin', esc(t('Enviar ao chat do bot')), 'lg-accent') : ''}
-      ${active ? action(job.state === 'paused' ? 'resume' : 'pause', esc(job.state === 'paused' ? t('Retomar') : t('Pausar')), 'lg-secondary') : ''}
-      ${active ? action('cancel', esc(t('Cancelar')), 'link danger') : ''}
-      ${!['cancelled', 'done'].includes(job.state) ? action('wake', esc(t('Avisar o Legion')), 'link') : ''}
+      ${active ? action(job.state === 'paused' ? 'resume' : 'pause', icon(job.state === 'paused' ? 'play' : 'pause') + esc(job.state === 'paused' ? t('Retomar') : t('Pausar')), 'lg-secondary') : ''}
+      ${!['cancelled', 'done'].includes(job.state) ? action('wake', icon('message') + esc(t('Avisar o Legion')), 'lg-secondary') : ''}
+      ${active ? action('cancel', icon('cross') + esc(t('Cancelar')), 'danger') : ''}
     </div>
-    <div class="switcher lg-filters">${Object.entries(job.publication ? {...tabs,publication:job.publication.phase === "review" ? mark("Code review") : mark('Publicação')} : tabs)
+    <div class="switcher lg-filters lg-detail-tabs">${Object.entries(job.publication ? {...tabs,publication:job.publication.phase === "review" ? mark("Code review") : mark('Publicação')} : tabs)
       .map(([key, text]) => action('view', esc(t(text)), '', `data-value="${key}" aria-pressed="${view === key}"`))
       .join('')}</div>`
 }
@@ -596,6 +600,7 @@ function summaryView(job, selected) {
     decisions(job) +
     `<details class="lg-info lg-scope"><summary>${esc(t('Escopo e aceite'))}</summary>${[
       [t('Objetivo'), job.request.description],
+      [t('Informações solicitadas no chat'), job.request.clarifications?.map(c => c.question + '\n' + c.answer).join('\n\n')],
       [t('Origem'), job.request.source],
       [t('Base'), job.request.base],
       [t('Aceite'), job.request.criteria],
@@ -631,6 +636,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   let followAfter = Date.now()
   // Some quando a equipe recebe o primeiro pedido; vale para as próximas aberturas.
   const usedKey = 'team-used-' + domainId
+  const stepsKey = 'delivery-steps-open'
   let fresh = false,
     // Entregas já listadas quando a pessoa abriu o chat: a primeira nova abre sozinha.
     awaiting = null,
@@ -655,7 +661,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     view = 'monitor',
     selected = '',
     creating = false,
-    busy = false
+    busy = false,
+    stepsOpen = false
   let saved = Promise.resolve()
   const $ = selector => host.querySelector(selector)
   const content = document.createElement('div')
@@ -700,11 +707,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       return orca.shell.openExternal(payload.url)
     }
     const scope = refreshScope()
+    if (action === 'check') return request('publication',{...scope,action,payload})
     try {
       const result = await request('publication',{...scope,action,payload,confirmed:true})
-      if (result?.status) noticeFeedback(result.status,action === 'pr' ? t('PRs criados.') + ' ' : '')
+      if (result?.status) noticeFeedback(result.status,action === 'pr' && job.publication.repos.some(r=>!r.skipped) ? t('PRs criados.') + ' ' : '')
     } finally {
-      if (!disposed && job?.id === scope.jobId && action !== 'diff') await load(scope.jobId)
+      if (!disposed && job?.id === scope.jobId && !['diff', 'edit', 'tab'].includes(action)) await load(scope.jobId)
     }
     return job
   }
@@ -743,7 +751,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const focus = job.nodes.find(n => n.id === selected)
     const body = {
       publication: () => '<div data-publication data-owned></div>',
-      monitor: () => monitor(job, selected, card, stepDetail, decisions),
+      monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen),
       summary: () => summaryView(job, selected),
       activity: () => activityView(job),
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
@@ -772,7 +780,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (view === 'monitor' && !['done', 'cancelled'].includes(job.state)) {
       const elapsed = $('[data-act=card][data-value=time] b')
       ticker = setInterval(() => {
-        if (automatic()) elapsed.textContent = clock(Math.max(0, Date.now() - job.createdAt))
+        if (automatic()) elapsed.textContent = clock(performanceOf(job).elapsed)
       }, 1000)
     }
     if (view === 'graph') {
@@ -903,8 +911,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
   }
   // O painel roda num frame isolado: sem a API da área de transferência, copia pela seleção.
-  async function copyPhrase(button, key) {
-    const text = phrase(key, d)
+  async function copyText(button, text) {
     let copied = await navigator.clipboard?.writeText(text).then(() => true, () => false)
     if (!copied) {
       const area = Object.assign(document.createElement('textarea'), { value: text, readOnly: true })
@@ -999,6 +1006,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   async function init() {
     content.innerHTML = `<p class="hint" role="status">${esc(t('Lendo entregas…'))}</p>`
     fresh = Boolean(d.botId) && !(await Promise.resolve(orca.storage.get(usedKey)).catch(() => true))
+    stepsOpen = await Promise.resolve(orca.storage.get(stepsKey)).catch(() => false) === true
     if (disposed) return
     if (initialView) return navigate(initialView)
     const saved = await orca.storage.get(memoryKey).catch(() => null)
@@ -1168,7 +1176,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
           const refreshed = await load(action.jobId)?.then(() => true, () => false)
           if (disposed) return
           const prefix = (refreshed ? t('Ação registrada.') : t('Ação registrada. Atualize a tela para conferir o resultado.')) + ' '
-          if (result.notice) noticeFeedback(result.notice, prefix)
+          // Uma entrega cancelada não tem mais o botão “Avisar o Legion”.
+          if (result.notice === 'unknown' && result.state === 'cancelled') feedback(prefix + t('Não foi possível confirmar o aviso ao chat. Abra a conversa e peça ao bot para fechar o item.'), true)
+          else if (result.notice) noticeFeedback(result.notice, prefix)
           else feedback(prefix + t('Consulte a atividade para acompanhar o resultado.'), !refreshed)
           return
         }
@@ -1183,6 +1193,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (act === 'dismiss') return dialog.close()
     if (act === 'documents' && job) {
       host.dispatchEvent(new CustomEvent('legion:documents', { detail: { domainId, jobId: job.id } }))
+      return
+    }
+    if (act === 'steps' && job) {
+      stepsOpen = !stepsOpen
+      draw()
+      void Promise.resolve(orca.storage.set(stepsKey, stepsOpen)).catch(() => {})
       return
     }
     void lock(async () => {
@@ -1200,7 +1216,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       } else if (act === 'create') {
         showCreate()
       } else if (act === 'ask') await openChat()
-      else if (act === 'copy') await copyPhrase(button, value)
+      else if (act === 'copy') await copyText(button, phrase(value, d))
+      else if (act === 'copy-branch') await copyText(button, value)
       else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {
         const result = await request('start', {
@@ -1244,7 +1261,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         }
         draw()
         remember()
-      } else if (act === 'chat' || act === 'session')
+      } else if (act === 'session')
         await request('openSession', { ...refreshScope(), stepId: step })
       else if (act === 'json' || act === 'markdown') {
         const data = reportFor(job, act)

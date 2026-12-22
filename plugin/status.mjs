@@ -190,7 +190,7 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
         .catch(() => {})
     }
   }
-  const timer = setInterval(() => void tick().catch(() => {}), 5000)
+  const timer = setInterval(() => void tick().catch(() => {}), 1000)
   timer.unref?.()
   void tick().catch(() => {})
   return {
