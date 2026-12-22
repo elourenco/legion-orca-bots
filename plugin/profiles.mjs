@@ -30,8 +30,9 @@ export function verifierIndependence(profiles = []) {
   const qa = enabled.get('qa-engineer')
   const reviewer = enabled.get('reviewer')
   if (qa && reviewer && qa.agente === reviewer.agente && qa.modelo === reviewer.modelo) {
+    // Sem modelo no perfil, os dois usam o padrão do mesmo agente.
     warnings.push(t('{qa} e {reviewer} usam o mesmo modelo ({model}). Os dois pareceres deixam de ser opiniões independentes.',
-      { qa: name(qa), reviewer: name(reviewer), model: qa.modelo }))
+      { qa: name(qa), reviewer: name(reviewer), model: qa.modelo || qa.agente }))
   }
   return warnings
 }

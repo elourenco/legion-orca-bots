@@ -6,7 +6,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { captureRevision } from '../plugin/revisions.mjs'
 import { openGitHubPR } from '../plugin/publication-pr.mjs'
-import { commitRepo, inspectRepo, pushRepo } from '../plugin/publication-git.mjs'
+import { branchHead, commitRepo, inspectRepo, pushRepo, worktreeEdited } from '../plugin/publication-git.mjs'
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
 
@@ -31,9 +31,13 @@ test('freeze includes new files, commits split groups, and push reconciles exact
     const baseSha = git(checkout, 'rev-parse', 'main')
     const ctx = { workspace: checkout, repo: 'fixture', branch: 'feature/test', base: 'main', baseSha, initialHead: baseSha,
       summary: 'Corrige a retentativa.', title: 'Corrigir a retentativa', revision: await captureRevision(checkout) }
+    git(checkout, 'remote', 'rename', 'origin', 'outro')
+    await assert.rejects(inspectRepo(ctx), /publication-remote/)
+    git(checkout, 'remote', 'rename', 'outro', 'origin')
     const snapshot = await inspectRepo(ctx)
     assert.deepEqual(snapshot.files.map(f => f.path), ['index.js', 'index.test.js'])
     assert.match(snapshot.files[1].diff, /new file/)
+    assert.deepEqual(snapshot.groups.map(group => group.message), ['Corrigir a retentativa', 'Corrigir a retentativa (tests)'])
     assert.equal(snapshot.pr.template, '.github/PULL_REQUEST_TEMPLATE.md')
     assert.match(snapshot.pr.body, /Corrige a retentativa./)
     assert.match(snapshot.pr.body, /- \[ \] CI/)
@@ -48,7 +52,9 @@ test('freeze includes new files, commits split groups, and push reconciles exact
     await writeFile(hook, '#!/bin/sh\nexit 42\n', { mode: 0o700 })
     await assert.rejects(commitRepo(operation, snapshot.groups), /publication-commit-hooks/)
     await rm(hook)
+    assert.equal(await worktreeEdited(ctx, snapshot), false)
     const committed = await commitRepo(operation, snapshot.groups)
+    assert.equal(await worktreeEdited(ctx, { ...snapshot, ...committed, committed }), false)
     assert.equal(git(checkout, 'rev-list', '--count', 'main..HEAD'), '2')
     assert.equal(git(checkout, 'status', '--porcelain'), '')
     assert.deepEqual(await commitRepo(operation, snapshot.groups), committed)
@@ -69,6 +75,21 @@ test('freeze includes new files, commits split groups, and push reconciles exact
     assert.deepEqual(await pushRepo({ ...operation, ...committed }), { head: committed.head })
     assert.deepEqual(await pushRepo({ ...operation, ...committed }), { head: committed.head })
     assert.equal(git(join(root, 'remote.git'), 'rev-parse', 'refs/heads/feature/test'), committed.head)
+
+    // A pessoa edita depois do push: uma linha nova e um arquivo de volta ao original.
+    await writeFile(join(checkout, 'index.js'), 'export const initial = 1\n')
+    await writeFile(join(checkout, 'index.test.js'), 'export const check = false\n')
+    assert.equal(await worktreeEdited(ctx, { ...snapshot, ...committed, committed }), true)
+    assert.equal(await branchHead(ctx), committed.head)
+    await assert.rejects(branchHead({ ...ctx, initialHead: 'f'.repeat(40) }), /changed/)
+    const next = { ...ctx, initialHead: committed.head, revision: await captureRevision(checkout) }
+    const again = await inspectRepo(next)
+    assert.deepEqual(again.files.map(f => f.path), ['index.js', 'index.test.js'])
+    assert.match(again.files[0].diff, /-export const initial = 2\n\+export const initial = 1/)
+    assert.deepEqual(again.pending, ['index.js', 'index.test.js'])
+    const fix = await commitRepo({ ...next, snapshot: again, tree: again.tree }, again.groups)
+    assert.equal(git(checkout, 'merge-base', '--is-ancestor', committed.head, fix.head), '')
+    assert.deepEqual(await pushRepo({ ...next, snapshot: again, tree: again.tree, ...fix }), { head: fix.head })
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

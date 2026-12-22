@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { executionProjection, jobSummary, performanceOf } from '../plugin/observability.mjs'
+import { currentSteps } from '../plugin/monitor.mjs'
 
 const node = (id, type, state, props = {}) => ({ id, type, state, label: id, attempts: [], ...props })
 const execution = (props = {}) => ({
@@ -107,6 +108,54 @@ test('tempo de parede considera trabalho e espera concorrentes e congela após c
   assert.equal(perf.decisionWaiting, 77)
   assert.equal(perf.unclassified, 5)
   assert.equal(perf.steps.reduce((sum, attempt) => sum + attempt.duration, 0), 90)
+})
+
+test('tempo total para na etapa cancelada e continua de onde parou na nova tentativa', () => {
+  const stop = { seq: 2, at: 144, kind: 'stop', stepId: 'plano' }
+  const job = execution({
+    state: 'blocked', waves: [['plano'], ['dev']],
+    nodes: [node('plano', 'task', 'cancelled', { readyAt: 105 }), node('dev', 'task', 'pending', { deps: ['plano'] })],
+    events: [{ seq: 1, at: 100, kind: 'requested', stepId: '' }, stop],
+  })
+  assert.equal(performanceOf(job, 160).elapsed, 44)
+  const frozen = performanceOf(job, 90000)
+  assert.equal(frozen.elapsed, 44)
+  assert.equal(frozen.work + frozen.waiting + frozen.unclassified, 44)
+
+  const retried = { ...job, state: 'running', nodes: [node('plano', 'task', 'ready', { readyAt: 1000 }), job.nodes[1]],
+    events: [...job.events, { seq: 3, at: 1000, kind: 'retry', stepId: 'plano' }] }
+  assert.equal(performanceOf(retried, 1006).elapsed, 50)
+  assert.equal(performanceOf(retried, 1006).waiting, 6)
+
+  const cancelled = { ...job, state: 'cancelled', updatedAt: 5000, events: [...job.events,
+    { seq: 3, at: 5000, kind: 'cancel', stepId: '' }, { seq: 4, at: 5000, kind: 'cancelled', stepId: '' }] }
+  assert.equal(performanceOf(cancelled, 90000).elapsed, 44)
+  assert.equal(jobSummary(cancelled).elapsed, 44)
+})
+
+test('tempo total segue enquanto há trabalho ou decisão apesar de uma etapa parada', () => {
+  const job = execution({
+    state: 'blocked', waves: [['qa', 'dev']],
+    nodes: [node('qa', 'qa', 'failed'), node('dev', 'task', 'running', { attempts: [{ id: 'a', start: 110, state: 'running' }] })],
+    events: [{ seq: 1, at: 120, kind: 'failed', stepId: 'qa' }],
+  })
+  assert.equal(performanceOf(job, 200).elapsed, 100)
+  job.nodes[1] = node('dev', 'task', 'done', { attempts: [{ id: 'a', start: 110, end: 150, state: 'done' }] })
+  job.events.push({ seq: 2, at: 150, kind: 'completed', stepId: 'dev' })
+  assert.equal(performanceOf(job, 200).elapsed, 50)
+  job.decisions = [{ at: 180, state: 'open' }]
+  assert.equal(performanceOf(job, 200).elapsed, 70)
+})
+
+test('lista compacta mostra o que está ativo ou parado e, sem isso, a próxima etapa', () => {
+  const ids = (...states) => currentSteps(states.map((state, i) => ({ id: i + 1, state }))).map(s => s.id)
+  assert.deepEqual(ids('done', 'running', 'running', 'pending'), [2, 3])
+  assert.deepEqual(ids('done', 'decision', 'pending'), [2])
+  assert.deepEqual(ids('cancelled', 'pending', 'pending'), [1])
+  assert.deepEqual(ids('done', 'ready', 'pending'), [2])
+  assert.deepEqual(ids('done', 'pending', 'pending'), [2])
+  assert.deepEqual(ids('done', 'done'), [2])
+  assert.deepEqual(ids(), [])
 })
 
 test('esperas abertas e legado sem consumo distinguem ausência de zero observado', () => {

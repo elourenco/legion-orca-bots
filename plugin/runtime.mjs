@@ -522,6 +522,7 @@ export function leadReport(store, domainId, id, input) {
     requireState(
       step?.state === 'ready' &&
         step.profileId === 'orchestrator' &&
+        job.gate !== 'clarify' &&
         job.runId &&
         job.version === input.version &&
         !['paused', 'cancelling', 'unknown'].includes(job.state),

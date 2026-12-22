@@ -175,8 +175,13 @@ export function chatSnapshot(job, domain) {
   })
 }
 
+// Vai em cada resposta: uma conversa antiga ainda tem na memória a skill anterior.
+const askInText = 'Escreva a pergunta e as três opções na mensagem final, diga que a aprovação está em Fluxo e encerre o turno. ' +
+  'Não use AskUserQuestion nem outra pergunta nativa que bloqueie: ela segura na fila os avisos do painel, onde a pessoa também decide.'
+
 export function implementationQuestion(binding) {
   return {
+    delivery: askInText,
     binding,
     title: t('Implementação'),
     question: t('Como você quer seguir com esta versão?'),

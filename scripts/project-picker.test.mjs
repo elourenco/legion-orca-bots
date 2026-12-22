@@ -25,6 +25,17 @@ test('suggests the existing group by focused project ID and preserves avulsos', 
   assert.equal(scalar.selection().groupId, null)
 })
 
+test('grupo sem nome no Orca usa a pasta que reúne todos os projetos dele', () => {
+  const inside = (name, root) => ({ id: name, name, root, groupId: 'dona' })
+  const named = (...projects) => createProjectSelection({ projects }).groups.get('dona')
+  const group = named(inside('app', '/work/Dona/app'), inside('bff', '/work/Dona/bff'))
+  assert.equal(group.name, 'Dona')
+  assert.equal(group.hasOfficialName, false)
+  assert.equal(named(inside('app', '/work/Dona/app'), inside('bff', '/outro/bff')).name, 'Grupo de app')
+  assert.equal(named(inside('app', '/work/Dona/app')).name, 'Grupo de app')
+  assert.equal(named(inside('app', '/app'), inside('bff', '/bff')).name, 'Grupo de app')
+})
+
 test('requires a user choice without a known local focus', () => {
   for (const focusId of [undefined, '', 'inexistente']) {
     assert.deepEqual(ids(createProjectSelection({ projects, focusId }).selection()), [])

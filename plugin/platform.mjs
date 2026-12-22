@@ -3,7 +3,7 @@ import { registerDocuments } from './document-navigation.mjs'
 import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { readLocal, root, selectionInventory } from './orca.mjs'
+import { openReview, readLocal, root, selectionInventory } from './orca.mjs'
 import { home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
@@ -32,7 +32,8 @@ const uuid = value => typeof value === 'string' &&
 const receiptHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
 const settledWake = new Set(['answered', 'fenced', 'refused', 'failed'])
 
-export function deliveryInvalidations(getStore, post, interval = 5000) {
+// O chat grava por outro processo. A consulta usa o índice da sequência e só envia quando há novidade.
+export function deliveryInvalidations(getStore, post, interval = 500) {
   let cursor = 0
   let latestJob
   let running = false
@@ -89,6 +90,21 @@ async function contextChat(read, job, bot, signal) {
   return chats[0]
 }
 
+// Orca hides a chat it closed for being quiet, or whose tab an app restart dropped. The delivery
+// still belongs to it, so a confirmed panel action reopens that exact chat in the background.
+async function reachableChat(read, job, bot, signal) {
+  const id = chatKey(job.chatId)
+  if (id) {
+    const listed = await read(['bot', 'chats', '--bot', job.botId], signal)
+    if (Array.isArray(listed?.chats) && !listed.chats.some(chat => chatKey(chat?.id) === id && !chat.closed)) {
+      const all = await read(['bot', 'chats', '--bot', job.botId, '--all'], signal)
+      requireState(all?.chats?.filter(chat => chatKey(chat?.id) === id && (!chat.hostId || chat.hostId === 'local')).length === 1, 'binding')
+      await read(['bot', 'chats', 'open', id, '--bot', job.botId], signal)
+    }
+  }
+  return contextChat(read, job, bot, signal)
+}
+
 function wakeReceipt(result, chatId, requestId) {
   const receipt = result?.receipt
   const chat = receipt?.chat
@@ -111,6 +127,12 @@ function wakeReceipt(result, chatId, requestId) {
 
 function noticeText(job) {
   return `Reaviso do painel Legion. Consulte o registro ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Siga a seção de reaviso da skill subagentes. Este aviso não autoriza operações.`
+}
+
+// Sent after a confirmed action that released work. The message only wakes the bot:
+// what it may do is whatever the record says when it reads it.
+function continueText(job) {
+  return `Continuação solicitada pelo painel Legion. A pessoa responsável confirmou uma ação na entrega ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Consulte o registro, sem stdin:\n\n${jobCommand(job)}\n\nSiga a seção de continuação da skill subagentes. As autorizações são somente as gravadas no registro.`
 }
 
 function panelStartText(job) {
@@ -503,7 +525,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (Array.isArray(catalog)) {
       const model = catalog.find(row => row.id === profile.modelo || row.resolvedModel === profile.modelo)
       const efforts = model?.efforts?.map(row => row.value) ?? []
-      if (!model) result.issues.push(t('O Orca não oferece o modelo {model} para este agente.', { model: profile.modelo }))
+      if (!profile.modelo) { /* o Orca inicia o agente com o modelo configurado nele */ }
+      else if (!model) result.issues.push(t('O Orca não oferece o modelo {model} para este agente.', { model: profile.modelo }))
       else if (efforts.length && !efforts.includes(profile.esforco)) {
         result.issues.push(t('O modelo {model} não aceita o esforço {effort} no Orca.', { model: profile.modelo, effort: profile.esforco }))
       }
@@ -592,7 +615,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const pinned = db.domain(domainId, job.domainRevision)
     const bot = await assigned(domain, signal)
     requireState(bot.id === job.botId && pinned.botId === job.botId && pinned.botName === bot.name, 'binding')
-    const chat = await contextChat(read, job, bot, signal)
+    const chat = await reachableChat(read, job, bot, signal)
     const chatId = chatKey(chat.id)
     // Jobs from older releases stay with the chat they were bound to, which could be outside the Home.
     requireState(boundSideChat(job, chat) || (job.chatId && !job.versionedPlanning) || (chat.home === true && (chat.homeOf ?? 'owner') === 'owner'), 'binding')
@@ -618,7 +641,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         (run.coordinator_handle === null || chatKey(run.coordinator_handle) === chatId), 'binding')
     }
     signal?.throwIfAborted()
-    return {bot, chatId, address}
+    // Com uma pergunta aberta na conversa, o aviso fica na fila até a pessoa responder a ela.
+    return {bot, chatId, address, asking: session.places[0].state === 'waiting'}
   }
   handle('approvalReviews', ({domainId, jobId, version}) => {
     const job = store().job(domainId,jobId)
@@ -653,11 +677,13 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         throw new Error('unknown')
       })
     }
-    if (input.confirmed !== true || !canNotify(result.state) || !d.botId) return result
+    // A cancelled delivery that already lives in a chat still has an open item to settle there.
+    const cancelled = result.state === 'cancelled' && Boolean(store().job(d.id, result.id).item)
+    if (input.confirmed !== true || !(canNotify(result.state) || cancelled) || !d.botId) return result
     // The action is already committed. A transport failure must never turn it into a failed action.
     const notice = await notifyLead({
       domainId: d.id, jobId: result.id, version: result.version, confirmed: true,
-    }, signal, true).catch(() => ({ status: 'unknown' }))
+    }, signal, true, false, !['pause', 'stop', 'cancel'].includes(input.type)).catch(() => ({ status: 'unknown' }))
     return { ...result, notice: notice.status }
   })
   handle('deliveries', ({ domainId, closed, before, since, result }) => {
@@ -706,6 +732,25 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       await agent(['file','diff',payload.path,'--worktree','path:'+job.branchBindings[target.repo].workspace,'--focus'],signal)
       return
     }
+    if (action === 'edit') {
+      const file = job.publication?.repos.find(r => r.repo === payload.repo)?.files.find(f => f.path === payload.path)
+      const line = payload.line ?? 1
+      requireState(file && !payload.path.startsWith('-') && !/^deleted file mode /m.test(file.diff) &&
+        Number.isSafeInteger(line) && line > 0,'binding')
+      await agent(['file','open',payload.path,'--line',String(line),'--worktree','path:'+job.branchBindings[payload.repo].workspace,'--focus'],signal)
+      return
+    }
+    if (action === 'check') {
+      const {publicationEdited} = await import('./publication.mjs')
+      return {edited:await publicationEdited(job)}
+    }
+    if (action === 'tab') {
+      requireState(job.publication,'binding')
+      const bot = await assigned(get(domainId),signal)
+      requireState(bot.id === job.botId,'binding')
+      await openReview(job,{base,read:agent,signal})
+      return
+    }
     if (['prepare','approve','commit','push','pr'].includes(action)) {
       requireState(input.confirmed === true,'permission')
       await ownerContext(db,get(domainId),job,signal)
@@ -717,8 +762,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (action === 'pr' && live.state === 'done') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
     }
-    if (['prepare','adjust'].includes(action) && live.state === 'running') {
-      return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
+    if (['prepare','adjust','edited'].includes(action) && live.state === 'running') {
+      return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true,false,true).catch(()=>({status:'unknown'}))
     }
   })
   handle('delivery', ({ domainId, jobId }) => {
@@ -752,53 +797,51 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(job.version === version, 'changed')
     const bot = await assigned(get(domainId), signal)
     requireState(bot.id === job.botId, 'binding')
-    if (!stepId) {
-      const chat = await contextChat(read, job, bot, signal)
-      await read(['bot', 'chats', 'open', chatKey(chat.id), '--bot', job.botId, '--focus'], signal)
-    } else {
-      const step = job.nodes.find(n => n.id === stepId)
-      const task = step && latest(step)
-      requireState(task?.terminal && task.dispatchId, 'context')
-      const info = await read(['orchestration', 'worker-show', '--dispatch', task.dispatchId, '--full'], signal)
-      const row = info.dispatch
-      requireState(
-        row?.id === task.dispatchId &&
-          row.runId === job.runId &&
-          row.taskId === task.taskId &&
-          !info.handedOnTo &&
-          (task.native
-            ? info.worker?.agentTerminalHandle === task.terminal || row.assigneeHandle === task.terminal
-            : row.assigneeHandle === task.terminal && (!task.incarnation || row.processIncarnation === task.incarnation)),
-        'binding'
-      )
-      // Um worker nativo pode ser uma sessão de chat sem PTY: o Orca decide como mostrá-lo.
-      if (task.native) {
-        await read(['terminal', 'switch', '--terminal', task.terminal], signal)
-        return true
-      }
-      const { terminal } = await read(['terminal', 'show', '--terminal', task.terminal], signal)
-      requireState(
-        terminal.handle === task.terminal &&
-          row.processIncarnation === terminal.ptyId + ':' + terminal.incarnationId,
-        'binding'
-      )
+    const step = job.nodes.find(n => n.id === stepId)
+    const task = step && latest(step)
+    requireState(task?.terminal && task.dispatchId, 'context')
+    const info = await read(['orchestration', 'worker-show', '--dispatch', task.dispatchId, '--full'], signal)
+    const row = info.dispatch
+    requireState(
+      row?.id === task.dispatchId &&
+        row.runId === job.runId &&
+        row.taskId === task.taskId &&
+        !info.handedOnTo &&
+        (task.native
+          ? info.worker?.agentTerminalHandle === task.terminal || row.assigneeHandle === task.terminal
+          : row.assigneeHandle === task.terminal && (!task.incarnation || row.processIncarnation === task.incarnation)),
+      'binding'
+    )
+    // Um worker nativo pode ser uma sessão de chat sem PTY: o Orca decide como mostrá-lo.
+    if (task.native) {
       await read(['terminal', 'switch', '--terminal', task.terminal], signal)
+      return true
     }
+    const { terminal } = await read(['terminal', 'show', '--terminal', task.terminal], signal)
+    requireState(
+      terminal.handle === task.terminal &&
+        row.processIncarnation === terminal.ptyId + ':' + terminal.incarnationId,
+      'binding'
+    )
+    await read(['terminal', 'switch', '--terminal', task.terminal], signal)
     return true
   })
   handle('notifyLead', (input, signal) => notifyLead(input, signal, false))
   handle('beginDelivery', (input, signal) => notifyLead(input, signal, false, true))
-  async function notifyLead({ domainId, jobId, version, confirmed }, signal, automatic, begin = false) {
+  async function notifyLead({ domainId, jobId, version, confirmed }, signal, automatic, begin = false, released = false) {
     const db = store()
     const job = db.job(domainId, jobId)
-    requireState(confirmed === true && job.version === version && (canNotify(job.state) || (automatic && job.publication?.phase === 'done' && job.state === 'done')), 'changed')
+    requireState(confirmed === true && job.version === version && (canNotify(job.state) || (automatic &&
+      (job.state === 'cancelled' || (job.publication?.phase === 'done' && job.state === 'done')))), 'changed')
     const domain = get(domainId)
     if (begin) {
       requireState(canBegin(job) && domain.revision === job.domainRevision, 'binding')
     }
-    const {bot, chatId, address} = await ownerContext(db, domain, job, signal)
+    const {bot, chatId, address, asking} = await ownerContext(db, domain, job, signal)
+    const queued = wake => asking && ['accepted', 'timed_out'].includes(wake.status) ? { ...wake, status: 'question' } : wake
     const key = begin ? panelStartKey(jobId, version) : wakeKey(jobId, version)
-    const message = begin ? panelStartText(job) : noticeText(job)
+    const proceed = released && job.state === 'running'
+    const text = begin ? panelStartText(job) : proceed ? continueText(job) : noticeText(job)
     // Only an explicit retry passes the row it replaces. A concurrent change keeps the newer one.
     const reserve = replaced => db.atomic(() => {
       const live = db.job(domainId, jobId)
@@ -808,7 +851,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       if (prior && (!replaced || digest(prior) !== digest(replaced))) return [prior, false]
       const row = {
         status: 'unknown', v: 1, chatId, botId: bot.id, at: Date.now(),
-        ...(begin ? { intent: 'begin', source: 'panel', domainId, jobId, version, domainRevision: job.domainRevision, message } : {}),
+        ...(begin ? { intent: 'begin', source: 'panel', domainId, jobId, version, domainRevision: job.domainRevision } : {}),
+        ...(begin || proceed ? { message: text } : {}),
       }
       db.setFlag(key, row)
       return [row, true]
@@ -820,12 +864,14 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (begin && !fresh && !automatic && record.botId === bot.id) {
       // A request saved for a Home that no longer exists cannot start the job from the current one.
       if (record.chatId === chatId) {
-        record = await observeWake(agent, signal, address, message, record, save, true)
+        record = await observeWake(agent, signal, address, record.message ?? text, record, save, true)
         if (!canResendStart(record)) return wakeSummary(record)
       }
       [record, fresh] = reserve(record)
     }
     requireState(record.chatId === chatId && record.botId === bot.id, 'binding')
+    // A manual follow-up on the same version checks the message that was actually sent.
+    const message = record.message ?? text
     let row = record
     if (fresh) {
       try {
@@ -838,8 +884,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       }
     }
     // Keep the action response independent of model latency. Manual follow-up reconciles the receipt.
-    if (automatic) return wakeSummary(row)
-    return wakeSummary(await observeWake(agent, signal, address, message, row, save, !fresh))
+    if (automatic) return queued(wakeSummary(row))
+    return queued(wakeSummary(await observeWake(agent, signal, address, message, row, save, !fresh)))
   }
   return {
     dispose() {

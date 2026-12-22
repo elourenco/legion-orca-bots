@@ -451,3 +451,23 @@ export async function selectionInventory(host, signal, read) {
   if (focused.length !== 1) return { ...result, status: 'ambiguous' }
   return { ...result, focusId: result.projects.find(p => p.path === focused[0].path)?.id }
 }
+
+// Um arquivo .legion abre como aba central. Na pasta do bot, a aba fica junto do chat e nada entra no Git da entrega.
+// Fora de um workspace conhecido, o Orca criaria um projeto novo na barra lateral.
+export async function openReview(job, { base = join(homedir(), '.orca', 'bots'), read, signal }) {
+  let home
+  for (const row of await fs.readdir(base, { withFileTypes: true })) {
+    if (!row.isDirectory()) continue
+    const bot = await fs.readFile(join(base, row.name, 'bot.json'), { encoding: 'utf8', signal }).then(JSON.parse).catch(() => null)
+    if (bot?.id === job.botId) home = join(base, row.name)
+  }
+  const { plugins } = await read(['plugin', 'list'], signal)
+  const [plugin, other] = plugins.filter(p => ['local.legion', 'elourenco.legion'].includes(p.pluginKey) &&
+    ['running', 'idle'].includes(p.status))
+  if (!home || !plugin || other) throw new Error('binding')
+  const folder = join(home, 'legion')
+  await fs.mkdir(folder, { recursive: true, mode: 0o700 })
+  const path = join(folder, 'code-review-' + (job.item?.number ?? job.id.slice(0, 8)) + '.legion')
+  await fs.writeFile(path, JSON.stringify({ review: { domainId: job.domainId, jobId: job.id } }) + '\n', { mode: 0o600, signal })
+  await read(['plugin', 'open', plugin.pluginKey, '--editor', path], signal)
+}

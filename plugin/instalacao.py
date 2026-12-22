@@ -8,6 +8,7 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import sqlite3
@@ -49,6 +50,8 @@ class Change:
     before: Optional[Snapshot]
     content: bytes
     status: str
+    # Parte do arquivo escrita pelo Legion, quando o bot acrescentou anotações próprias depois dela.
+    own: Optional[bytes] = None
 
 
 @dataclass(frozen=True)
@@ -188,6 +191,19 @@ def default_identity(name):
     return f"# {name}\n\nDescribe {name} here: what it is for, how it talks, and what it must never do.\n".encode()
 
 
+def bot_notes(before, known):
+    # O Orca orienta o bot a anotar na SOUL.md como ele trabalha. Seções acrescentadas depois do texto que
+    # o Legion instalou são do bot: elas não desfazem a ativação e continuam no arquivo nas próximas.
+    for match in re.finditer(rb"\n\n(?=## )", before):
+        if digest(before[:match.start()] + b"\n") == known:
+            return before[match.start():]
+    return b""
+
+
+def managed_digest(change):
+    return digest(change.content if change.own is None else change.own)
+
+
 def plan(folders, profiles, state, content):
     changes = []
     for role, profile in profiles.items():
@@ -195,6 +211,11 @@ def plan(folders, profiles, state, content):
         for name in profile["files"]:
             before = get_file(folders[role], Path(name))
             data = content[(role, name)]
+            own = None
+            if name == "SOUL.md" and "legion-domain.json" in profile["files"] and before and before.content != data:
+                notes = bot_notes(before.content, known.get(name))
+                if notes:
+                    own, data = data, data.rstrip() + notes
             if before is None:
                 status = "criar"
             elif before.content == data:
@@ -202,11 +223,11 @@ def plan(folders, profiles, state, content):
             elif (name == "SOUL.md" and "legion-domain.json" in profile["files"] and
                   not known and before.content == default_identity(profile["name"])):
                 status = "atualizar"
-            elif digest(before.content) == known.get(name):
+            elif own is not None or digest(before.content) == known.get(name):
                 status = "atualizar"
             else:
                 status = "preservar"
-            changes.append(Change(role, Path(name), before, data, status))
+            changes.append(Change(role, Path(name), before, data, status, own))
     return changes
 
 
@@ -475,8 +496,8 @@ def only_revision_changed(change):
 
 def installed_now(change, known):
     if change.status == "igual":
-        current = change.content
-    elif only_revision_changed(change):
+        return known.get(str(change.path)) == managed_digest(change)
+    if only_revision_changed(change):
         current = change.before.content
     else:
         return False
@@ -587,7 +608,7 @@ def apply(home, orca, bots, targets, folders, profiles, content, context, *, exp
     if not selected and domain and pending:
         # Complete the registry if the process stopped after publishing the last file.
         bot = profiles["orchestrator"]["id"]
-        if teams.get(bot) == destination and all(state.get("orchestrator", {}).get(bot, {}).get(str(c.path)) == digest(c.content) for c in changes):
+        if teams.get(bot) == destination and all(state.get("orchestrator", {}).get(bot, {}).get(str(c.path)) == managed_digest(c) for c in changes):
             clear_pending(orca)
             return
     elif not selected and not (domain and expected_hash and teams.get(profiles["orchestrator"]["id"]) != destination):
@@ -641,7 +662,7 @@ def apply(home, orca, bots, targets, folders, profiles, content, context, *, exp
                 actual = get_file(folders[change.role], change.path)
                 if not actual or actual.content != change.content:
                     raise InstallError("Conteúdo alterado antes de confirmar.")
-                state.setdefault(change.role, {}).setdefault(profiles[change.role]["id"], {})[str(change.path)] = digest(change.content)
+                state.setdefault(change.role, {}).setdefault(profiles[change.role]["id"], {})[str(change.path)] = managed_digest(change)
                 teams[profiles[change.role]["id"]] = destination
             data = json.dumps({"versao": 2, "perfis": state, "equipes": teams}, sort_keys=True).encode()
             put_file(

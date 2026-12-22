@@ -213,7 +213,6 @@ fieldset.lg-stages legend { grid-column: 1 / -1; }
   .lg-delivery-origin { margin-inline-start: 0; }
   .lg-delivery-meta { gap: 4px; font-size: 11px; }
   .lg-delivery-repo { max-width: 41%; }
-  .lg-flow > .lg-heading [data-act=ask] { font-size: 0; gap: 0; padding: 7px; }
 }
 @media (min-width: 760px) {
   .lg-queue { display: block; }

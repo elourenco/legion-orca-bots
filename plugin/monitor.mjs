@@ -107,10 +107,11 @@ function consumption(perf) {
   }).join('')}<small>${esc(t('Chat do orquestrador excluído. — indica medição indisponível.'))}</small>`
 }
 
-export function monitor(job, selected, card, stepDetail, decisions) {
+export function monitor(job, selected, card, stepDetail, decisions, open) {
   const { steps, progress, performance: perf } = executionProjection(job)
   const tasks = steps.filter(s => s.applicable)
-  const pending = job.decisions.filter(d => d.state === 'open').length
+  // Pergunta de escopo, branches e publicação também esperam a pessoa, como na lista de entregas.
+  const pending = job.state === 'decision' && job.gate ? 1 : job.decisions.filter(d => d.state === 'open').length
   const running = tasks.filter(active)
   const tokens = perf.totals.totalTokens
   const partial = tokens.status === 'partial' || (tokens.value == null &&
@@ -159,7 +160,7 @@ export function monitor(job, selected, card, stepDetail, decisions) {
     <div class="lg-extra" data-key="extra" ${extra ? '' : 'inert data-owned'}>
       ${extra ? `<div><section class="lg-box" data-key="detail-${esc(card || selected)}">${extra}</section></div>` : ''}
     </div>
-    ${stageList(tasks, picked && !card ? picked.id : '', running.length)}
+    ${stageList(tasks, picked && !card ? picked.id : '', running.length, open)}
   </section>`
 }
 
@@ -169,22 +170,40 @@ const markers = {
   ready: 'M9 6l8 6-8 6z', paused: 'M9 6v12m6-12v12', stopping: 'M7 7h10v10H7z',
 }
 
-export function stageList(tasks, selected, running) {
+// The compact list keeps what is moving or needs attention. With neither, it shows where the
+// delivery stopped, what comes next or, at the end, the last step.
+export function currentSteps(tasks) {
+  const live = tasks.filter(s => active(s) || warning(s) || s.state === 'stopping')
+  if (live.length) return live
+  const next = ['cancelled', 'ready', 'pending'].map(state => tasks.find(s => s.state === state)).find(Boolean)
+  return [next ?? tasks.at(-1)].filter(Boolean)
+}
+
+export function stageList(tasks, selected, running, open) {
+  const current = new Set(currentSteps(tasks))
+  const first = tasks.findIndex(s => current.has(s))
   const rows = tasks.map((step, i) => {
     const state = esc(step.state)
     const path = markers[step.state]
     const marker = path ? `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>` : i + 1
     const label = stepTitle(step.label)
-    return `<button type="button" class="lg-task" data-act="step" data-value="${esc(step.id)}"
+    // Every row stays in the page, so the current one keeps its place while the others fold around it.
+    return `<div class="lg-row" data-key="row-${esc(step.id)}" data-state="${state}" style="--i:${Math.min(Math.abs(i - first), 8)}"
+      ${open || current.has(step) ? '' : 'inert'}><div>
+      <button type="button" class="lg-task" data-act="step" data-value="${esc(step.id)}"
       data-state="${state}" aria-pressed="${selected === step.id}">
       <span class="lg-node" aria-hidden="true" data-key="node-${state}">${marker}</span>
       <span class="lg-task-copy"><b>${esc(stepRole(step))}</b>
         <small>${esc(label)}${step.repo ? ' · ' + esc(step.repo) : ''}${step.reopened ? ' · ' + esc(t('Reaberta')) : ''}</small></span>
       <span class="lg-phase" data-key="phase-${state}">${esc(labels[step.state] ? t(labels[step.state]) : step.state)}</span>
-    </button>`
+    </button></div></div>`
   })
-  return `<section class="lg-box lg-stages" data-key="tasks">
-    <div class="lg-heading"><h3>${esc(t('Etapas da entrega'))}</h3>${running > 1 ? `<small>${esc(tn(running, '{n} em paralelo', '{n} em paralelo'))}</small>` : ''}</div>
-    ${rows.join('')}
+  const position = running > 1 ? esc(tn(running, '{n} em paralelo', '{n} em paralelo'))
+    : !open && tasks.length > 1 ? `${first + 1}/${tasks.length}` : ''
+  return `<section class="lg-box lg-stages" data-key="tasks" data-open="${Boolean(open)}">
+    <h3><button type="button" class="lg-stages-toggle" data-act="steps" aria-expanded="${Boolean(open)}" aria-controls="lg-stage-rows">
+      <span>${esc(t('Etapas da entrega'))}</span>${position ? `<small data-key="position-${position}">${position}</small>` : ''}
+      <svg data-key="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h3>
+    <div id="lg-stage-rows">${rows.join('')}</div>
   </section>`
 }

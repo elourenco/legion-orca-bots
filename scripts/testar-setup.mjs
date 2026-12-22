@@ -88,7 +88,7 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
   return { state, handlers, app, register, base }
 }
 
-async function open(fixture, { width = 410, dark = true, welcome = false } = {}) {
+async function open(fixture, { width = 410, dark = true, welcome = false, clock = false } = {}) {
   // Só a situação que confere as boas-vindas passa por elas.
   if (!welcome) await fixture.handlers.get('welcomeSeen')({}, { signal: AbortSignal.timeout(5000) })
   const page = await browser.newPage({ viewport: { width, height: 820 }, reducedMotion: 'reduce' })
@@ -117,6 +117,7 @@ async function open(fixture, { width = 410, dark = true, welcome = false } = {})
     }
     if (dark) document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark'))
   }, dark)
+  if (clock) await page.clock.install()
   await page.goto('http://localhost/index.html')
   return page
 }
@@ -203,8 +204,9 @@ try {
     const page = await open(f)
     await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
     assert.match(await page.locator('.sv-ignored').textContent(), /Servidor Dona.*outro computador/)
-    await page.getByRole('button', { name: 'Copiar pedido de criação' }).click()
-    await page.locator('[data-sv-status]').getByText(/Pedido copiado|Copie o pedido/).waitFor()
+    // Sem nenhum bot local não há chat que aceite o pedido: a criação é manual, com o agente sugerido.
+    assert.equal(await page.getByRole('button', { name: 'Copiar pedido de criação' }).count(), 0)
+    await page.locator('.sv-howto').getByText('Sugerido · Claude').waitFor()
     await shot(page, 'sem-bot')
     // O painel recriado (ao sair para criar o bot no Orca) volta à mesma etapa.
     await page.reload()
@@ -325,6 +327,9 @@ try {
     const page = await open(f)
     await page.locator('[data-setup-notice]').getByText('Ative o orquestrador Dona', { exact: false }).waitFor({ timeout: 20000 })
     await shot(page, 'aviso-ativar')
+    // Um segundo painel aberto perde o aviso sozinho quando a ativação termina fora dele.
+    const other = await open(f, { clock: true })
+    await other.locator('[data-setup-notice]').getByText('Ative o orquestrador Dona', { exact: false }).waitFor({ timeout: 20000 })
     await page.getByRole('button', { name: 'Ativar o orquestrador' }).click()
     await page.getByRole('heading', { name: 'Encontramos tudo' }).waitFor()
     assert.match(await page.locator('.sv-summary').textContent(), /já vinculado/)
@@ -334,6 +339,9 @@ try {
     await page.getByRole('button', { name: 'Configurar tudo' }).click()
     await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).waitFor({ timeout: 30000 })
     await shot(page, 'pronto-escuro-320')
+    await other.clock.fastForward(15000)
+    await other.locator('[data-setup-notice]').waitFor({ state: 'hidden', timeout: 8000 })
+    await other.close()
     // Trocar de aba na conclusão também encerra o setup.
     await page.locator('#teamTab').click()
     await page.locator('#flowTab').click()
@@ -371,17 +379,16 @@ try {
   const mcpRows = page => page.locator('[data-st-option]').evaluateAll(rows => rows.map(row =>
     [row.dataset.stOption, row.querySelector('input').checked, row.querySelector('input').disabled, row.querySelector('small').textContent]))
 
-  // 6 · Orca recém-instalado: só o Claude e nenhum MCP. O bot nasce do pedido de criação do Legion.
+  // 6 · Orca recém-instalado: só o Claude e nenhum MCP. O bot é criado à mão no Orca.
   if (runs(6)) {
     const f = await situation('novo-dev', { repos: structuredClone(app), agents: ['claude'] })
     f.state.models = claude
     const page = await open(f)
     await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
-    const request = await page.locator('[data-sv-request]').inputValue()
-    const { purpose } = JSON.parse(request.split('\n').find(line => line.startsWith('{')))
+    await page.locator('.sv-howto').getByText('Sugerido · Claude · claude-local').waitFor()
     const bot = { id: 'bot-loja', name: 'loja', agent: 'claude' }
     await f.register(bot)
-    await writeFile(join(f.base, bot.id, 'SOUL.md'), `# loja\n\n${purpose}\n\n## How I work\n\nI read the project.\n`)
+    await writeFile(join(f.base, bot.id, 'SOUL.md'), '# loja\n\nDescribe loja here: what it is for, how it talks, and what it must never do.\n')
     f.state.bots.push(bot)
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor({ timeout: 9000 })
     const notes = page.locator('[data-sv-readiness=ok]')
@@ -404,6 +411,36 @@ try {
     f.app.dispose()
   }
 
+  // 9 · Bot com identidade própria: aberto no Orca vem selecionado; criado durante o setup também.
+  if (runs(9)) {
+    const soul = '# Convites\n\nCoordeno as entregas do app.\n\n## Never\n\n- Change anything until my owner says I can.\n'
+    const lead = { id: 'bot-convites', name: 'Convites', agent: 'claude' }
+    const f = await situation('bot-aberto', { repos: structuredClone(app), focus: 'r-loja', agents: ['claude'], bots: [lead] })
+    f.state.models = claude
+    f.state.botFocus = lead.id
+    await writeFile(join(f.base, lead.id, 'SOUL.md'), soul)
+    const page = await open(f)
+    const chosen = () => page.locator('input[name=sv-bot]:checked').getAttribute('value')
+    await page.locator('.sv-lead').getByText('Convites está aberto no Orca e já vem selecionado.', { exact: false }).waitFor()
+    assert.equal(await chosen(), lead.id)
+    await page.locator('.sv-warning').getByText('Convites já tem instruções próprias', { exact: false }).waitFor()
+    await shot(page, 'bot-aberto')
+    await page.close()
+    f.app.dispose()
+
+    const g = await situation('bot-criado-com-identidade', { repos: structuredClone(app), focus: 'r-loja', agents: ['claude'] })
+    g.state.models = claude
+    const next = await open(g)
+    await next.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
+    await g.register(lead)
+    await writeFile(join(g.base, lead.id, 'SOUL.md'), soul)
+    g.state.bots.push(lead)
+    await next.getByRole('button', { name: 'Continuar com Convites' }).waitFor({ timeout: 9000 })
+    assert.equal(await next.locator('input[name=sv-bot]:checked').getAttribute('value'), lead.id)
+    await next.close()
+    g.app.dispose()
+  }
+
   // 7 · Orca em uso, sem o Legion: bot com função própria e MCPs da pessoa.
   if (runs(7)) {
     const personal = { id: 'bot-agenda', name: 'Agenda', agent: 'claude' }
@@ -416,6 +453,8 @@ try {
     await page.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
     assert.match(await page.locator('.sv-lead').textContent(), /Recomendamos criar um bot só para o Legion/)
     assert.equal(await page.locator('[data-sv-create]').isVisible(), true)
+    await page.getByRole('button', { name: 'Copiar pedido de criação' }).click()
+    await page.locator('[data-sv-status]').getByText(/Pedido copiado|Copie o pedido/).waitFor()
     assert.equal(await page.locator('input[name=sv-bot]:checked').count(), 0)
     assert.match(await page.locator('.sv-bot .sv-badge').textContent(), /Em uso/)
     await shot(page, 'bot-em-uso')
@@ -485,6 +524,10 @@ try {
     const changed = await call(f, 'saveDomain', { domainId: team.id, revision: edited.revision, requestId: randomUUID(),
       patch: { profiles: edited.profiles.map(profile => profile.id === 'orchestrator' ? { ...profile, soul: profile.soul + '\n\nNova regra.' } : profile) } })
     assert.equal(await verified(changed), false)
+    // O bot segue ativo com o texto anterior: o aviso oferece a atualização, sem dizer que falta ativar.
+    await edit.reload()
+    await edit.locator('[data-setup-notice]').getByText('Há instruções novas para o orquestrador').waitFor({ timeout: 20000 })
+    await edit.getByRole('button', { name: 'Atualizar o orquestrador' }).waitFor()
     await edit.close()
     f.app.dispose()
   }

@@ -5,6 +5,7 @@ import { verifyRepositories } from './revisions.mjs'
 import { prepareDeliveryBranches } from './branches.mjs'
 import { validatePR } from './publication-pr.mjs'
 import * as git from './publication-git.mjs'
+import { fileKey, reviewFiles, reviewOpen } from './review-model.mjs'
 
 const phases = { commit: 'push', push: 'pr', pr: 'done' }
 const keys = { commit: 'committed', push: 'pushed', pr: 'receipt' }
@@ -19,9 +20,37 @@ function context(job, repo) {
   }
 }
 
-export function humanReview(job, action, data) {
+// O que a pessoa já leu continua lido na próxima versão, desde que o diff do arquivo seja o mesmo.
+function draftOf(p, comments = []) {
+  const diffs = new Map(reviewFiles(p).map(file => [file.key, digest(file.diff)]))
+  const seen = p.phase === 'review' ? p.seen : reviewFiles(p)
+  return { comments, seen: seen.map(({repo,path}) => ({repo,path,hash:diffs.get(fileKey(repo,path))})) }
+}
+function fromDraft(draft, repos) {
+  const diffs = new Map(reviewFiles({repos}).map(file => [file.key, digest(file.diff)]))
+  return {
+    seen: (draft?.seen ?? []).filter(s => diffs.get(fileKey(s.repo,s.path)) === s.hash).map(({repo,path}) => ({repo,path})),
+    comments: (draft?.comments ?? []).filter(c => diffs.has(fileKey(c.repo,c.path))),
+  }
+}
+
+function reopen(job, steps, heads, round, comments) {
   const p = job.publication
-  requireState(p?.phase === 'review' && job.revision && p.revision === job.revision, 'changed')
+  requireState(steps.length, 'route')
+  ;(job.reviewRounds ??= []).push({ revision:job.revision,...round,files:p.repos.flatMap(r=>r.files.map(f=>({...f,repo:r.repo}))) })
+  job.reviewDraft = draftOf(p, comments)
+  // Commits já feitos ficam na branch. A próxima versão parte deles, e o que mudar entra em commits novos.
+  for (const [repo,head] of Object.entries(heads)) job.branchBindings[repo].head = head
+  for (const step of steps) invalidate(job, step)
+  delete job.publication
+  delete job.gate
+  advance(job)
+}
+
+export function humanReview(job, action, data, heads = {}) {
+  const p = job.publication
+  requireState(job.revision && p?.revision === job.revision, 'changed')
+  requireState(p.phase === 'review' || (reviewOpen(p) && ['comment','uncomment','adjust','edited'].includes(action)), 'permission')
   const {repo, path} = data
   if (action === 'seen' || action === 'comment') {
     const file = p.repos.find(r => r.repo === repo)?.files.find(f => f.path === path)
@@ -33,18 +62,20 @@ export function humanReview(job, action, data) {
     } else {
       const text = safeText(data.text,2000)
       requireState(text && Number.isSafeInteger(data.line) && data.line >= 0 && p.comments.length < 100,'setup')
-      p.comments.push({repo,path,line:data.line,text})
+      p.comments.push({id:randomUUID(),repo,path,line:data.line,text})
     }
+  } else if (action === 'uncomment') {
+    requireState(data.id && p.comments.some(c => c.id === data.id), 'changed')
+    p.comments = p.comments.filter(c => c.id !== data.id)
   } else if (action === 'adjust') {
     const note = safeText(data.note,2000)
     requireState(note || p.comments.length, 'setup')
     const steps = job.nodes.filter(n => n.profileId === 'developer' && n.type === 'task' && n.access === 'write' && !n.localFreeze)
-    requireState(steps.length, 'route')
-    ;(job.reviewRounds ??= []).push({ revision:job.revision,note,comments:p.comments,files:p.repos.flatMap(r=>r.files.map(f=>({...f,repo:r.repo}))) })
-    for (const step of steps) invalidate(job, step)
-    delete job.publication
-    delete job.gate
-    advance(job)
+    reopen(job, steps, heads, {note,comments:p.comments})
+  } else if (action === 'edited') {
+    // A pessoa editou os arquivos: a nova versão é fixada, e Reviewer e QA conferem de novo antes da aprovação.
+    reopen(job, job.nodes.filter(n => n.type === 'freeze-revision'), heads,
+      {note:'A pessoa editou os arquivos desta entrega. Preserve essas alterações.',comments:[]}, p.comments)
   } else {
     requireState(action === 'approve' && p.repos.some(r => r.files.length) &&
       p.repos.every(r => r.files.every(f => p.seen.some(s => s.repo === r.repo && s.path === f.path))), 'reviews')
@@ -112,7 +143,8 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       }
       requireState(repos.length,'changed')
       requireState(Buffer.byteLength(JSON.stringify([repos,job.reviewRounds])) < 10*1024*1024,'capacity')
-      job.publication = {phase:'review',revision:job.revision,repos,seen:[],comments:[]}
+      job.publication = {phase:'review',revision:job.revision,repos,...fromDraft(job.reviewDraft,repos)}
+      delete job.reviewDraft
     } else if (action === 'draft') {
       const target = job.publication.repos.find(r => r.repo === payload.repo)
       requireState(job.publication.phase === 'pr' && target && !target.receipt && !target.pendingIntent,'permission')
@@ -122,14 +154,26 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       const template = payload.pr.template ?? target.pr.template
       requireState(!target.variants || target.variants.some(row=>row.template===template),'changed')
       target.pr = {...target.pr,title,summary,body,draft,template}
-    } else if (job.publication.phase === 'review') {
+    } else if (action === 'skip') {
+      // O PR sai da entrega sem tocar na branch. Enquanto ela estiver aberta, a pessoa pode restaurar.
+      const target = job.publication.repos.find(r => r.repo === payload.repo)
+      requireState(job.publication.phase === 'pr' && target && !target.receipt && !target.pendingIntent,'permission')
+      requireState(typeof payload.skipped === 'boolean')
+      if (payload.skipped) target.skipped = true
+      else delete target.skipped
+    } else if (job.publication.phase === 'review' || ['comment','uncomment','adjust','edited'].includes(action)) {
       if (action === 'approve') await verify(job)
-      humanReview(job,action,payload)
+      const heads = {}
+      if (['adjust','edited'].includes(action)) {
+        requireState(reviewOpen(job.publication),'permission')
+        for (const repo of job.request.repos) heads[repo] = await ops.branchHead(context(job,repo))
+      }
+      humanReview(job,action,payload,heads)
     } else {
       const p = job.publication
       requireState(Object.hasOwn(phases,action) && p.phase === action && p.approved?.revision === job.revision,'permission')
       const key = keys[action]
-      const planned = p.repos.filter(r => !r[key]).map(r => {
+      const planned = p.repos.filter(r => !r[key] && !(action === 'pr' && r.skipped)).map(r => {
         const item = payload.repos?.find(row => row.repo === r.repo)
         const proposal = action === 'commit' ? item?.groups : action === 'pr' ? item?.pr : {head:r.head}
         requireState(proposal,'setup')
@@ -199,4 +243,13 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
     })
     throw error
   }
+}
+
+// Diz se os arquivos da entrega mudaram depois da revisão, por exemplo no editor do Orca.
+export async function publicationEdited(job, ops = git) {
+  requireState(reviewOpen(job.publication) && job.revision, 'permission')
+  for (const repo of job.request.repos) {
+    if (await ops.worktreeEdited(context(job,repo), job.publication.repos.find(r => r.repo === repo))) return true
+  }
+  return false
 }

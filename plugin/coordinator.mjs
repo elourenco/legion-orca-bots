@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { Store, digest, requireState } from './store.mjs'
-import { approvalScope, activeStep, createExecution, event, latest, safeText, strategy } from './executions.mjs'
+import { advance, approvalScope, activeStep, createExecution, event, latest, safeText, strategy } from './executions.mjs'
 import { documentPublication, maxPlanReportBytes } from './documents.mjs'
 import {
   chatKey,
@@ -53,6 +53,35 @@ function question(store, domainId, jobId, input) {
     event(job, 'question', target, note)
     store.put(job)
     return { messageId: input.requestId }
+  })
+}
+
+// The delivery is registered before its scope is settled. The question stays visible in
+// the Flow and the answer joins the request, so it reaches the plan and its approval.
+function clarify(store, domainId, jobId, input) {
+  return store.once({ type: 'clarify', domainId, jobId, input, requestId: input.requestId }, () => {
+    const job = store.job(domainId, jobId)
+    requireState(job.version === input.version && (input.question == null) !== (input.answer == null), 'conflict')
+    if (input.question != null) {
+      const text = safeText(input.question, 500)
+      requireState(text, 'setup')
+      requireState(job.state === 'running' && !job.gate && !job.nodes.some(n => n.attempts.length), 'conflict')
+      requireState((job.request.clarifications?.length ?? 0) < 10, 'limit')
+      job.gate = 'clarify'
+      job.clarification = text
+      event(job, 'decision', null, text)
+    } else {
+      const answer = safeText(input.answer, 2000)
+      requireState(answer, 'setup')
+      requireState(job.gate === 'clarify' && job.state === 'decision', 'conflict')
+      job.request.clarifications = [...(job.request.clarifications ?? []), { question: job.clarification, answer }]
+      delete job.gate
+      delete job.clarification
+      event(job, 'orient', null, answer)
+    }
+    advance(job)
+    store.put(job)
+    return { id: job.id, version: job.version, state: job.state }
   })
 }
 
@@ -146,8 +175,10 @@ export function summary(job) {
     targets: job.targets,
     managedDelivery: job.managedDelivery,
     gate: job.gate,
+    ...(job.clarification ? { clarification: job.clarification } : {}),
     publicationPhase: job.publication?.phase,
     pullRequests: job.publication?.repos.filter(r=>r.receipt).map(r=>({repo:r.repo,...r.receipt})),
+    skippedPullRequests: job.publication?.repos.filter(r=>r.skipped).map(r=>r.repo),
     branches: job.branchBindings && Object.entries(job.branchBindings).map(([repo, b]) => ({repo, branch:b.branch, base:b.base, workspace:b.workspace})),
     request: job.request,
     ...(job.documents ? { documents: job.documents } : {}),
@@ -183,19 +214,23 @@ export function summary(job) {
 // Orca exposes no message id in agent read. Identical text is ambiguous after
 // /clear, so never issue another add for that fingerprint while its outcome is
 // uncertain or its item is still open.
+// O máximo do Orca. Comandos do bot também contam, então uma janela curta perderia o pedido
+// quando ele investiga antes de registrar ou tenta de novo depois de uma recusa.
+const recentEntries = 100
 async function newItem(store, domain, chatId, demand, call, promptId) {
   const plan = strategy(domain, demand, store.hostLimit())
   if (promptId) {
     const key = 'manual:' + digest([domain.id, domain.botId, chatId, promptId])
     return reserveItem(store, domain, key, plan.request.title, call, false)
   }
-  const history = await call(['agent', 'read', 'orca_session_id:' + chatId, '--limit', '12'])
+  const history = await call(['agent', 'read', 'orca_session_id:' + chatId, '--limit', String(recentEntries)])
   requireState(history?.kind === 'chat' && history.source === 'chat' &&
     chatKey(history.orcaSessionId) === chatId && Array.isArray(history.entries) &&
-    history.entries.length <= 12, 'binding')
+    history.entries.length <= recentEntries, 'binding')
   const message = history.entries.findLast(entry => entry?.kind === 'message' && entry.role === 'user')
   requireState(!message?.shortened && typeof message?.text === 'string' && message.text.trim() &&
     !message.text.startsWith('Reaviso do painel Legion.') &&
+    !message.text.startsWith('Continuação solicitada pelo painel Legion.') &&
     !message.text.startsWith('Início solicitado pelo painel Legion.'), 'history')
   const key = 'inbox:' + digest([domain.id, domain.botId, chatId, message.text])
   return reserveItem(store, domain, key, plan.request.title, call, true)
@@ -376,6 +411,7 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     return leadReport(store, domainId, id, input)
   }
   if (operation === 'start') return summary(await startWorker(store, domainId, id, input, options))
+  if (operation === 'clarify') return clarify(store, domainId, id, input)
   if (operation === 'ask') return question(store, domainId, id, input)
   if (operation === 'guide') return summary(await sendGuidance(store, domainId, id, input, call))
   if (operation === 'status') {

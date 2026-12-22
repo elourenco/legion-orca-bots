@@ -1,4 +1,5 @@
 import { publicationCommand } from '../plugin/publication.mjs'
+import { inJob } from '../plugin/runtime.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -12,6 +13,8 @@ import { newDomain } from '../plugin/domains.mjs'
 import { createExecution, userAction } from '../plugin/executions.mjs'
 import { resolveWorkspace } from '../plugin/runtime.mjs'
 import { Store } from '../plugin/store.mjs'
+import { jobSummary } from '../plugin/observability.mjs'
+import { counts } from '../plugin/status.mjs'
 import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 import { documentBody, documentHistory } from '../plugin/documents.mjs'
 
@@ -312,7 +315,12 @@ test('despacha raízes homônimas em worktrees separadas e exige QA e revisão n
   await send('draft',repos[0])
   assert.equal(f.fresh(id).publication.repos[0].pr.body,repos[0].pr.body)
   assert.equal(f.fresh(id).publication.repos[1].pr.body,'Resumo')
+  // Excluir tira o PR da entrega, fica visível para o orquestrador e pode ser desfeito.
+  await send('skip',{repo:other,skipped:true})
+  assert.deepEqual((await f.perform(id, 'show')).skippedPullRequests,[other])
+  await send('skip',{repo:other,skipped:false})
   await assert.rejects(send('pr',{repos}),/publication-uncertain/)
+  await assert.rejects(send('skip',{repo:other,skipped:true}),/permission/)
   const partial = f.fresh(id)
   assert.equal(partial.state,'decision')
   assert.equal(partial.publication.repos[0].receipt.number,1)
@@ -591,6 +599,53 @@ test('triagem, Home lateral e identidade da Run impedem avanço indevido', async
   assert.equal(f.fresh(job.id).version, job.version)
 })
 
+test('pergunta de escopo aparece no Fluxo, segura as etapas e a resposta chega ao Planner', async t => {
+  const f = await fixture(t)
+  const { id, state } = await f.perform('-', 'intake', { number: 41, demand: demand() })
+  assert.equal(state, 'running')
+  const question = 'Só minor e patch ou também majors?'
+  const clarify = patch => f.perform(id, 'clarify', { requestId: randomUUID(), version: f.fresh(id).version, ...patch })
+  await assert.rejects(clarify({ answer: 'Minor' }), /conflict/)
+  await assert.rejects(clarify({ question, answer: 'Minor' }), /conflict/)
+  await assert.rejects(clarify({ question: ' ' }), /setup/)
+  const input = { requestId: randomUUID(), version: f.fresh(id).version, question }
+  const asked = await f.perform(id, 'clarify', input)
+  assert.equal(asked.state, 'decision')
+  assert.deepEqual(await f.perform(id, 'clarify', input), asked)
+  assert.deepEqual(jobSummary(f.fresh(id)).decisions, [question])
+  assert.equal(counts(f.store, f.domain.id).decisions, 1)
+  assert.equal((await f.perform(id, 'show')).clarification, question)
+  await assert.rejects(clarify({ question }), /conflict/)
+  await assert.rejects(f.start(id, 'plano'), /conflict/)
+  f.action(id, 'pause')
+  await assert.rejects(clarify({ answer: 'Minor' }), /conflict/)
+  f.action(id, 'resume')
+  assert.equal(f.fresh(id).state, 'decision')
+  assert.equal((await clarify({ answer: 'Só minor e patch' })).state, 'running')
+  assert.deepEqual(f.fresh(id).request.clarifications, [{ question, answer: 'Só minor e patch' }])
+  assert.equal(f.fresh(id).clarification, undefined)
+  await f.start(id, 'plano')
+  assert.match(f.host.preparations.at(-1).task, /Só minor e patch/)
+  await assert.rejects(clarify({ question }), /conflict/)
+})
+
+test('intake aceita critérios de aceite em lista', async t => {
+  const f = await fixture(t)
+  const receive = criteria => f.perform('-', 'intake', { number: 41, demand: demand({ criteria }) })
+  await assert.rejects(receive(['CI verde', 3]), /setup/)
+  assert.equal((await receive(['CI verde', 'Sem majors'])).request.criteria, '- CI verde\n- Sem majors')
+})
+
+test('pergunta de escopo também segura a etapa do orquestrador', async t => {
+  const f = await fixture(t)
+  const { id } = await f.perform('-', 'intake', { number: 41, demand: demand({ routeId: 'dependencias' }) })
+  await f.perform(id, 'clarify', { requestId: randomUUID(), version: f.fresh(id).version, question: 'Qual escopo?' })
+  await assert.rejects(f.report(id, 'plano'), /conflict/)
+  await f.perform(id, 'clarify', { requestId: randomUUID(), version: f.fresh(id).version, answer: 'Só segurança' })
+  await f.report(id, 'plano')
+  assert.equal(f.fresh(id).decisions.at(-1).state, 'open')
+})
+
 test('perda do recibo no intake preserva a reserva e exige reconciliação exata', async t => {
   const f = await fixture(t)
   f.host.failRun = true
@@ -652,6 +707,29 @@ test('criação concorrente reserva uma vez sem persistir o texto do chat e reco
     shortened = true
     await assert.rejects(receive(), /history/)
   }
+})
+
+test('pedido com testes entra mesmo sem escrita no QA e mesmo depois de muitos comandos do bot', async t => {
+  const f = await fixture(t)
+  const original = f.options.call
+  const busy = Array.from({ length: 60 }, () => ({ kind: 'tool', name: 'Bash', state: 'completed' }))
+  f.options.call = async args => {
+    if (args[0] === 'agent') return { orcaSessionId: f.host.chatId, kind: 'chat', source: 'chat', limited: true,
+      entries: [{ kind: 'message', role: 'user', text: 'Conte os convites pendentes. Inclua testes.' }, ...busy].slice(-args.at(-1)) }
+    return args[2] === 'add' ? { item: { number: 41 } } : original(args)
+  }
+  const job = await f.perform('-', 'intake', { newItem: true, demand: demand({ tests: true, criteria: 'Conta sem resposta' }) })
+  assert.equal(job.state, 'running')
+  assert.equal(job.request.tests, false)
+  assert.match(job.request.criteria, /^Conta sem resposta\n- Os testes que faltam ficam com quem implementa/)
+  assert.ok(!job.steps.some(step => step.id === 'automatizar-testes'))
+
+  const writer = await fixture(t, base => {
+    base.profiles.find(p => p.id === 'qa-engineer').permissions = { write: true, paths: ['test'] }
+  })
+  const kept = await writer.perform('-', 'intake', { number: 41, demand: demand({ tests: true }) })
+  assert.equal(kept.request.tests, true)
+  assert.ok(kept.steps.some(step => step.id === 'automatizar-testes'))
 })
 
 test('intake repete a criação após recusa definida e abre outro item quando o anterior foi concluído', async t => {
@@ -749,7 +827,13 @@ test('entrega gerenciada exige branches e revisão humana da versão atual antes
   await assert.rejects(f.start(id,'implementar'),/conflict/)
   await f.prepare(id)
   const file = {repo:'api',path:'src/app.ts'}
-  const ops = {inspectRepo: async () => ({head:sha,tree:sha,files:[{path:file.path,diff:'+x'}]})}
+  let diff = '+x'
+  const same = {repo:'api',path:'src/igual.ts'}
+  const ops = {
+    inspectRepo: async () => ({head:sha,tree:sha,files:[{path:file.path,diff},{path:same.path,diff:'+igual'}]}),
+    commitRepo: async () => ({tree:sha,head:altSha}),
+    branchHead: async () => f.fresh(id).publication.repos[0].committed?.head ?? sha,
+  }
   const send = (action,payload)=>f.publication(id,action,payload,{ops,verify:async j=>assert.ok(j.revision)})
   async function round(hash) {
     await f.throughFreeze(id,hash)
@@ -758,15 +842,22 @@ test('entrega gerenciada exige branches e revisão humana da versão atual antes
     await f.report(id,'verificar',{revision,ci:true,documentation:true})
     assert.equal(f.fresh(id).gate,'publication')
     await send('inspect')
-    assert.equal(f.fresh(id).publication.seen.length,0)
+    // Só o arquivo que mudou volta a pedir leitura.
+    assert.deepEqual(f.fresh(id).publication.seen,f.fresh(id).reviewRounds ? [same] : [])
+    if (!f.fresh(id).reviewRounds) await send('seen',{...same,seen:true})
     await assert.rejects(send('approve'),/reviews/)
     await send('seen',{...file,seen:true})
   }
   await round(sha)
+  await send('comment',{...file,line:2,text:'Engano'})
+  await assert.rejects(send('uncomment',{id:'outro'}),/changed/)
+  await send('uncomment',{id:f.fresh(id).publication.comments[0].id})
+  assert.deepEqual(f.fresh(id).publication.comments,[])
   await send('comment',{...file,line:1,text:'Ajustar limite'})
   await send('adjust',{note:'Rever o limite'})
   assert.equal(f.fresh(id).revision,'')
   assert.equal(f.fresh(id).reviewRounds[0].comments[0].text,'Ajustar limite')
+  diff = '+y'
   await round(altSha)
   await send('seen',{...file,seen:false})
   await assert.rejects(send('approve'),/reviews/)
@@ -775,6 +866,41 @@ test('entrega gerenciada exige branches e revisão humana da versão atual antes
   await send('approve')
   assert.equal(f.fresh(id).publication.phase,'commit')
   await assert.rejects(send('push'),/permission/)
+
+  // Aprovar não tranca a entrega: depois do commit, a pessoa ainda edita ou pede ajustes.
+  await assert.rejects(send('seen',{...file,seen:false}),/permission/)
+  inJob(f.store,f.domain.id,id,row => { row.publication.phase = 'push'; row.publication.repos[0].committed = {head:altSha,tree:sha} })
+  await send('comment',{...file,line:3,text:'Conferir o texto'})
+  await send('edited')
+  const edited = f.fresh(id)
+  assert.equal(edited.publication,undefined)
+  assert.equal(edited.branchBindings.api.head,altSha)
+  assert.equal(edited.nodes.find(n => n.id === 'implementar').state,'done')
+  assert.equal(edited.nodes.find(n => n.id === 'fixar-revisao').state,'ready')
+  assert.equal(edited.nodes.find(n => n.id === 'revisao').state,'pending')
+  diff = '+z'
+  f.host.revision = altSha
+  await f.complete(id,'fixar-revisao',{input:{targets:{api:altSha}}})
+  const {revision} = f.fresh(id)
+  for (const step of ['aceite','revisao']) await f.complete(id,step,{input:{revision}})
+  await f.report(id,'verificar',{revision,ci:true,documentation:true})
+  await send('inspect')
+  assert.equal(f.fresh(id).publication.comments[0].text,'Conferir o texto')
+  assert.deepEqual(f.fresh(id).publication.seen,[same])
+  await send('seen',{...file,seen:true})
+  await send('approve')
+  await send('adjust',{note:'Trocar o nome'})
+  assert.equal(f.fresh(id).nodes.find(n => n.id === 'implementar').state,'ready')
+
+  // Com o PR criado, os ajustes passam a ser feitos nele.
+  inJob(f.store,f.domain.id,id,row => {
+    row.gate = 'publication'
+    row.state = 'decision'
+    row.revision = 'r'
+    row.publication = {phase:'pr',revision:'r',seen:[],comments:[],repos:[{repo:'api',files:[{path:file.path,diff}],receipt:{number:1}}]}
+  })
+  await assert.rejects(send('adjust',{note:'Tarde'}),/permission/)
+  await assert.rejects(send('edited'),/permission/)
 })
 
 const briefOf = (host, index = -1) => JSON.parse(host.preparations.at(index).task.split('--- DADOS ---\n')[1].split('\n--- FIM ---')[0])

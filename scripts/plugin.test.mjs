@@ -244,6 +244,20 @@ function worker(base, read) {
   return (name, input, signal = new AbortController().signal) => handlers.get(name)(input, { signal })
 }
 
+test('sugestão do bot novo usa agente e modelo que o Orca oferece neste computador', async () => {
+  const handlers = new Map()
+  registerHandlers({ panels: { handle: (name, fn) => handlers.set(name, fn) } }, {
+    read: () => assert.fail('A sugestão não lê os bots.'),
+    local: async args => {
+      if (args[0] === 'mcp') return { servers: [] }
+      if (args[1] === 'installed') return { agents: [{ id: 'codex', default: true }] }
+      return { models: [{ id: 'gpt-novo', isDefault: true, efforts: [{ value: 'medium' }] }] }
+    },
+  })
+  const reply = await handlers.get('leadSuggestion')({}, { signal: new AbortController().signal })
+  assert.deepEqual(reply, { ok: true, data: { agente: 'codex', modelo: 'gpt-novo', esforco: 'medium' } })
+})
+
 test('worker rechecks local membership before every operation and fails closed on runtime errors', async t => {
   const base = await sandbox(t)
   await mkdir(join(base, 'folder'))

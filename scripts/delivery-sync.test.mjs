@@ -108,6 +108,26 @@ test('o publicador preserva a lacuna se o envio falha e agrega commits enquanto 
   assert.deepEqual(sent.at(-1), { from: 3, sequence: 3, domains: null })
 })
 
+test('o que outro processo grava chega ao painel em menos de dois segundos', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'legion-delivery-live-'))
+  const store = new Store(folder)
+  const arrived = Promise.withResolvers()
+  const publisher = deliveryInvalidations(() => store, async (_, frame) => arrived.resolve(frame))
+  const keep = setInterval(() => {}, 1000)
+  t.after(async () => {
+    clearInterval(keep)
+    publisher.dispose()
+    store.close()
+    await rm(folder, { recursive: true, force: true })
+  })
+  const chat = new Store(folder)
+  const started = Date.now()
+  const team = create(chat, 'Equipe do chat')
+  chat.close()
+  assert.deepEqual((await arrived.promise).domains, [team.id])
+  assert.ok(Date.now() - started < 2000)
+})
+
 test('o ciclo agrega eventos durante a leitura, pausa e reconcilia ao retomar', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const calls = []

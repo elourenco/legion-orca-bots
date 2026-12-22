@@ -133,10 +133,39 @@ function pauseIntervals(events, end) {
   return intervals
 }
 
+const haltedStates = ['failed', 'blocked', 'cancelled', 'stopping']
+
+// Periods in which a stopped or failed step kept the delivery blocked, taken from the event log
+// so deliveries stopped by older releases are measured the same way.
+function haltIntervals(job, events, end) {
+  const intervals = []
+  const halted = new Map()
+  const release = (id, at) => {
+    if (halted.has(id)) intervals.push([halted.get(id), at])
+    halted.delete(id)
+  }
+  for (const { kind, stepId, at } of events) {
+    if (['stop', 'failed', 'blocked', 'cancelled'].includes(kind)) {
+      if (stepId && !halted.has(stepId)) halted.set(stepId, at)
+    } else if (kind === 'adjust') {
+      for (const id of [...halted.keys()]) release(id, at)
+    } else if (['retry', 'reassign', 'contest'].includes(kind)) {
+      // A new attempt also resets every step that depends on the corrected one.
+      const target = kind === 'contest' ? stepId : job.corrections?.find(c => c.from === stepId)?.to ?? stepId
+      const reset = new Set([stepId, target])
+      for (const id of (job.waves ?? []).flat())
+        if (job.nodes.find(n => n.id === id)?.deps?.some(dep => reset.has(dep))) reset.add(id)
+      for (const id of reset) release(id, at)
+    } else if (['waive', 'starting', 'running', 'completed'].includes(kind)) release(stepId, at)
+  }
+  for (const [id, at] of halted)
+    if (haltedStates.includes(job.nodes.find(n => n.id === id)?.state)) intervals.push([at, end])
+  return intervals
+}
+
 export function performanceOf(job, now = Date.now()) {
   const start = job.createdAt
   const end = Math.max(start, ['done', 'cancelled'].includes(job.state) ? (job.updatedAt ?? now) : now)
-  const elapsed = end - start
   const events = uniqueEvents(job)
   const first = events.find(e => ['completed', 'blocked', 'failed'].includes(e.kind))
   const workIntervals = []
@@ -180,9 +209,14 @@ export function performanceOf(job, now = Date.now()) {
   const decisionIntervals = (job.decisions || []).map(d => [d.at, d.atResolution ?? (d.state === 'open' ? end : null)])
   const work = durationOfUnion(workIntervals, start, end)
   const decisionWaiting = durationOfUnion(decisionIntervals, start, end)
+  // The clock stops while a halted step leaves nothing running and no decision to answer.
+  const halts = haltIntervals(job, events, end)
+  const engaged = [...workIntervals, ...decisionIntervals]
+  const idle = durationOfUnion([...engaged, ...halts], start, end) - durationOfUnion(engaged, start, end)
+  const elapsed = end - start - idle
   const observed = durationOfUnion(
-    [...workIntervals, ...queueIntervals, ...decisionIntervals, ...pauseIntervals(events, end)], start, end
-  )
+    [...engaged, ...queueIntervals, ...pauseIntervals(events, end), ...halts], start, end
+  ) - idle
   return {
     elapsed,
     first: first ? Math.max(0, first.at - start) : null,
@@ -287,6 +321,7 @@ export function jobSummary(job) {
     item: job.item?.number ?? null,
     updatedAt: job.updatedAt,
     createdAt: job.createdAt,
+    ...(['done', 'cancelled'].includes(job.state) ? { elapsed: performanceOf(job).elapsed } : {}),
     state: job.state,
     route: job.route,
     revision: job.revision,
@@ -294,7 +329,7 @@ export function jobSummary(job) {
     progress: progressOf(steps),
     // Ondas da rota só com as etapas visíveis: a lista desenha uma coluna por onda.
     waves: (job.waves ?? []).map(group => group.filter(id => shown.has(id))).filter(group => group.length),
-    decisions: job.state === 'decision' && job.gate ? [job.gate === 'branches' ? t('Confirmar branches') :
+    decisions: job.state === 'decision' && job.gate ? [job.gate === 'clarify' ? job.clarification : job.gate === 'branches' ? t('Confirmar branches') :
       t(({commit:mark('Autorizar commits'),push:mark('Autorizar push'),pr:mark('Autorizar PRs')})[job.publication?.phase] || mark('Revisar código'))] :
       job.decisions.filter(d => d.state === 'open').map(d => d.question),
     blocked: job.nodes.filter(n => ['failed', 'blocked', 'unknown'].includes(n.state)).length,

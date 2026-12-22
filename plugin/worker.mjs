@@ -3,12 +3,13 @@ import { activeRepository, includesRepository, matchingDraft, projectCoverage } 
 import { registerDrafts } from './drafts.mjs'
 import { platform } from './platform.mjs'
 import { randomUUID } from 'node:crypto'
-import { root, registry, listItems, detail, pack } from './orca.mjs'
+import { root, readLocal, registry, listItems, detail, pack } from './orca.mjs'
+import { computer, fitProfiles } from './environment.mjs'
 import { refreshLauncher } from './launcher.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
-const exposed = new Set(['branch','provider','publication-commit-hooks','publication-uncertain','publication-pr-failed','publication-conflict','migrationBusy', 'target', 'partial', 'python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'busySessions', 'setup',
+const exposed = new Set(['branch','provider','publication-commit-hooks','publication-uncertain','publication-pr-failed','publication-conflict','publication-remote','migrationBusy', 'target', 'partial', 'python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'busySessions', 'setup',
   'conflict', 'capacity', 'permission', 'integrity', 'unknown', 'binding', 'profile', 'skill', 'route', 'secret',
   'reviews', 'budget', 'limit', 'revoked', 'storage', 'bootstrap', 'confirmation'])
 
@@ -105,6 +106,13 @@ export function registerHandlers(orca, { base, read, folder, local } = {}) {
     return active ? includesRepository(fields, active) : null
   })
 
+  // O pedido de criação do bot usa um agente e um modelo que existem neste computador.
+  const machine = computer(local ?? readLocal)
+  handle('leadSuggestion', async (_, signal) => {
+    const role = (await reference).bots.find(row => row.chave === 'orchestrator')
+    const { agente, modelo, esforco } = fitProfiles([{ ...role, id: role.chave }], await machine([role], signal)).profiles[0]
+    return { agente, modelo, esforco }
+  })
   handle('profiles', async (_, signal) => {
     snapshot = undefined
     const { bots: roles } = await reference

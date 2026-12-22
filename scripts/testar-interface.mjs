@@ -150,6 +150,8 @@ try {
           request: (name, input) => window.invoke(name, input),
           on: (key, fn) => window.addEventListener('plugin-' + key, e => fn(e.detail)),
         },
+        // Como no Orca: o painel lateral também recebe `document`, que nunca entrega um arquivo.
+        document: { get: () => new Promise(() => {}), onDidChange: () => ({ dispose() {} }) },
         storage: {
           get: async key => JSON.parse(localStorage.getItem(key) || 'null'),
           set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)),
@@ -253,6 +255,7 @@ try {
     await configurePage(second)
     await second.goto('http://localhost/index.html')
     const other = selector => second.locator(selector)
+    await other('#sv-tab-projects').waitFor()
     // Sem equipe, o cabeçalho mostra só a marca: abas e ações voltam após o setup.
     for (const selector of ['#flowTab', '#teamTab', '#expanded', '#refresh', '#settingsTab'])
       assert.equal(await other(selector).isVisible(), false, selector)
@@ -562,9 +565,26 @@ try {
     await loc('[data-intake-kind]').getByText('Consulta pelo chat').waitFor()
     await loc('[data-key=intake-gaps] li').getByText(gap, { exact: true }).waitFor()
     await shot('06-triagem-chat', 410)
-    const activeChat = inJob(store, domain.id, chat.id, row => {
+    // A pergunta de escopo feita no chat aparece como pendência até a pessoa responder.
+    const scopeQuestion = 'Devo ler só o README ou também a pasta docs?'
+    inJob(store, domain.id, chat.id, row => {
       row.intake.gaps = []
       row.runId = 'demo-consulta'
+      row.state = 'decision'
+      row.gate = 'clarify'
+      row.clarification = scopeQuestion
+    })
+    await notifyFlow()
+    await loc('[data-key=intake-gaps] li').getByText(scopeQuestion, { exact: true }).waitFor()
+    await shot('06-pergunta-detalhe', 410)
+    await click('[data-act=back]')
+    await loc('#lg-group-attention .lg-card').filter({ hasText: chatTitle }).getByText(scopeQuestion).waitFor()
+    await shot('06-pergunta-fila', 410)
+    await chatRow.first().click()
+    await loc('.lg-title').getByText(chatTitle).waitFor()
+    const activeChat = inJob(store, domain.id, chat.id, row => {
+      delete row.gate
+      delete row.clarification
       row.state = 'running'
     })
     const done = leadReport(store, domain.id, chat.id, {
@@ -576,7 +596,7 @@ try {
     })
     await notifyFlow()
     await loc('.lg-title [data-status=done]').waitFor()
-    assert.match(await loc('.lg-title').innerText(), new RegExp('v' + done.version + '$'))
+    assert.match(await loc('.lg-title-top').innerText(), new RegExp('v' + done.version + '$'))
     assert.equal(await loc('[data-key=intake-gaps]').count(), 0)
     await click('[data-act=back]')
     await click('[data-act=filter][data-value=closed]')
@@ -727,6 +747,34 @@ try {
     await page.emulateMedia({ reducedMotion:'reduce' })
     await click('[data-act=view][data-value=monitor]')
     const task = loc('.lg-task').first()
+    const toggle = loc('.lg-stages-toggle')
+    const rows = loc('.lg-row')
+    const shownRows = () => rows.evaluateAll(all => all.filter(el => !el.inert && el.getBoundingClientRect().height > 20).length)
+    const settle = () => loc('.lg-stages').evaluate(el => Promise.all(el.getAnimations({ subtree: true })
+      .filter(a => a instanceof CSSTransition).map(a => a.finished)))
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+    assert.equal(await shownRows(), 1)
+    assert.equal(await loc('.lg-row:not([inert]) .lg-task').getAttribute('data-state'), 'decision')
+    assert.ok(await rows.count() > 1)
+    await shot('etapas-compactas', 575)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await toggle.focus()
+    await page.keyboard.press('Enter')
+    assert.ok(await loc('.lg-row').first().evaluate(el => el.getAnimations().some(a => a.transitionProperty === 'grid-template-rows')))
+    await page.waitForTimeout(110)
+    if (output) await page.screenshot({ path: join(output, 'etapas-abrindo.png'), fullPage: true })
+    await settle()
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    assert.equal(await shownRows(), await rows.count())
+    assert.ok(await toggle.evaluate(el => el === document.activeElement))
+    await shot('etapas-expandidas', 575)
+    await shot('etapas-expandidas-estreito', 320)
+    await page.keyboard.press('Enter')
+    await settle()
+    assert.equal(await shownRows(), 1)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await toggle.click()
+    assert.equal(await shownRows(), await rows.count())
     await task.click()
     assert.equal(await task.getAttribute('aria-pressed'), 'true')
     await task.click()
@@ -916,6 +964,17 @@ try {
     await click('[data-act=cancel]')
     await click('#lg-confirm [type=submit]')
     await loc('.lg-title [data-status=cancelled]').waitFor()
+    // A branch é só informação: uma linha por projeto, e o clique copia o nome.
+    inJob(store, domain.id, job.id, row => {
+      row.branchReady = true
+      row.branchBindings = { api: { branch: 'feature/um-nome-de-branch-bem-comprido-para-o-painel', base: 'main' }, portal: { branch: 'feature/portal', base: 'develop' } }
+    })
+    await click('#refresh')
+    await loc('.lg-branches button').nth(1).waitFor()
+    assert.ok((await loc('.lg-branches').boundingBox()).height < 80)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await loc('.lg-branches button').nth(1).click()
+    await loc('.lg-branches [data-copied][data-value="feature/portal"]').waitFor()
     await click('[data-act=back]')
     await click('[data-act=filter][data-value=closed]')
     // O último filtro do Histórico fica salvo: "Concluídas" esconde a entrega cancelada.

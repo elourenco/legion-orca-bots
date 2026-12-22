@@ -36,7 +36,9 @@ export function computer(read) {
       if (Array.isArray(rows)) models[id] = rows.filter(row => typeof row?.id === 'string')
     }))
     signal?.throwIfAborted()
-    return { agents: agents && ids, servers, fallback, models }
+    // Agentes que sempre listam modelos e desta vez não responderam: nada foi conferido neles.
+    const unread = wanted.filter(id => ids.includes(id) && requiresModel(id) && !models[id]?.length)
+    return { agents: agents && ids, servers, fallback, models, unread }
   }
   return async (profiles, signal, { fresh = false } = {}) => {
     const wanted = [...new Set(profiles.map(profile => profile.agente))]
@@ -56,25 +58,89 @@ export function profileGap(profile, { agents, models }) {
   return profile.modelo && rows?.length && !offered(rows, profile.modelo) ? 'model' : null
 }
 
-// Troca só o que não existe aqui: agente ausente pelo agente padrão, modelo que o
-// agente não oferece pelo padrão dele e MCPs do pacote pelos cadastrados no Orca.
+// Família do modelo sem a versão: 'claude-opus-5-5' e 'claude-opus-5-6' são 'claude-opus'.
+const family = id => id.toLowerCase().split(/[-_.]/).filter(part => !/^\d/.test(part)).join('-')
+// Família mais leve de cada agente, usada por quem implementa quando o agente do pacote falta.
+const lighter = { claude: 'claude-sonnet', codex: 'gpt-sol', antigravity: 'gemini-carbon' }
+const verifiers = new Set(['qa-engineer', 'reviewer', 'product-designer'])
+
+const preferred = rows => rows.find(row => row.isDefault === true) ?? rows[0]
+const inFamily = (rows, name) => rows.find(row => family(row.id) === name)
+
+// Sugere só o que o Orca oferece neste computador. O pacote vale enquanto existe aqui.
+// Modelo aposentado vira o mais novo da mesma família. Agente ausente vira um instalado,
+// de preferência diferente do de quem escreve o código para quem o verifica.
+// MCPs do pacote viram os cadastrados no Orca.
 export function fitProfiles(profiles, machine, { lead = true } = {}) {
+  const gaps = new Map(profiles.map(profile =>
+    [profile.id, !lead && profile.id === 'orchestrator' ? null : profileGap(profile, machine)]))
+  const rowsOf = agent => machine.models[agent] ?? []
+  const author = profiles.find(profile => profile.id === 'developer')
+  const authorAgent = author && (gaps.get(author.id) === 'agent' ? machine.fallback : author.agente)
+
+  function agentFor(profile) {
+    if (gaps.get(profile.id) !== 'agent') return profile.agente
+    const other = verifiers.has(profile.id) && [machine.fallback, ...machine.agents]
+      .find(id => id && id !== authorAgent && rowsOf(id).length)
+    return other || machine.fallback
+  }
+  function choose(profile, agente, model) {
+    const modelo = model?.id ?? profiles.find(item => item.agente === agente)?.modelo ?? ''
+    if (!modelo && requiresModel(agente)) return null
+    const efforts = (model?.efforts ?? []).map(row => row?.value ?? row)
+    const usable = effort => acceptsEffort(agente, effort) && (!efforts.length || efforts.includes(effort))
+    const esforco = [profile.esforco, model?.defaultEffort, 'medium', ...efforts].find(effort => effort && usable(effort)) ?? profile.esforco
+    return { agente, modelo, esforco }
+  }
+
+  const chosen = new Map()
+  for (const profile of profiles) {
+    const gap = gaps.get(profile.id)
+    const agente = gap && agentFor(profile)
+    if (!agente) continue
+    const rows = rowsOf(agente)
+    const model = (gap === 'model' ? inFamily(rows, family(profile.modelo))
+      : profile.id === 'developer' && inFamily(rows, lighter[agente])) || preferred(rows)
+    const values = choose(profile, agente, model)
+    if (values) chosen.set(profile.id, values)
+  }
+
+  // Dois pareceres do mesmo modelo não são independentes: um deles muda, se houver outro.
+  const current = id => chosen.get(id) ?? profiles.find(profile => profile.id === id)
+  const [qa, reviewer] = [current('qa-engineer'), current('reviewer')]
+  if (qa && reviewer && qa.modelo && qa.agente === reviewer.agente && qa.modelo === reviewer.modelo) {
+    const id = ['qa-engineer', 'reviewer'].find(key => chosen.has(key))
+    const writer = current('developer')
+    const rows = rowsOf(qa.agente).filter(row => row.id !== qa.modelo && row.efforts?.length)
+    const other = inFamily(rows, family(qa.modelo)) ?? rows.find(row => writer?.agente !== qa.agente || family(row.id) !== family(writer.modelo))
+    if (id && other) chosen.set(id, choose(profiles.find(profile => profile.id === id), qa.agente, other))
+  }
+
   const adjusted = []
   const next = profiles.map(profile => {
     const mcp = matchServers(profile.mcp, machine.servers ?? [])
     const fitted = { ...profile, mcp, github_toolsets: mcp.includes('GitHub') ? profile.github_toolsets : '' }
-    const gap = !lead && profile.id === 'orchestrator' ? null : profileGap(profile, machine)
-    const agente = gap === 'agent' ? machine.fallback : profile.agente
-    if (!gap || !agente) return fitted
-    const rows = machine.models[agente] ?? []
-    const model = rows.find(row => row.isDefault === true) ?? rows[0]
-    const modelo = model?.id ?? profiles.find(item => item.agente === agente)?.modelo ?? ''
-    if (!modelo && requiresModel(agente)) return fitted
-    const efforts = (model?.efforts ?? []).map(row => row?.value ?? row)
-    const usable = effort => acceptsEffort(agente, effort) && (!efforts.length || efforts.includes(effort))
-    const esforco = [profile.esforco, model?.defaultEffort, 'medium', ...efforts].find(effort => effort && usable(effort)) ?? profile.esforco
-    adjusted.push({ id: profile.id, name: profile.nome, reason: gap, from: profile.agente, to: agente })
-    return { ...fitted, agente, modelo, esforco }
+    const values = chosen.get(profile.id)
+    if (!values) return fitted
+    adjusted.push({ id: profile.id, name: profile.nome, reason: gaps.get(profile.id), from: profile.agente, to: values.agente,
+      model: modelLabel(values, machine) })
+    return { ...fitted, ...values }
   })
   return { profiles: next, adjusted }
+}
+
+export function modelLabel({ agente, modelo }, { models }) {
+  return offered(models[agente] ?? [], modelo)?.label || modelo
+}
+
+// Modelos em uso por agente, na ordem da equipe, para o Resumo do setup.
+export function modelSummary(profiles, machine) {
+  const groups = new Map()
+  for (const profile of profiles) {
+    const label = modelLabel(profile, machine)
+    const key = profile.agente + ' ' + label
+    if (!groups.has(key)) groups.set(key, { agent: profile.agente, model: label, names: [] })
+    groups.get(key).names.push(profile.nome || profile.id)
+  }
+  return [...groups.values()]
 }
