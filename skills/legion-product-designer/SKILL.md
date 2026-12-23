@@ -19,7 +19,7 @@ Entregue ao Orchestrator as referências versionadas, restrições, desvios do D
 
 ## Design Review
 
-Compare o aceite consolidado e a referência aprovada com a mesma revisão imutável usada por QA e Reviewer. Confira plataforma, tamanho da tela, tema e estado de cada evidência. Reutilize capturas sanitizadas do QA quando suficientes. Para observar interações, use somente ambiente de teste autorizado e isolado. Não dispute simuladores, perfis de navegador ou dados com o QA. Sem isolamento, solicite a evidência pelo Orchestrator.
+Compare o aceite consolidado e a referência aprovada com a mesma revisão imutável usada por QA e Reviewer. Confira plataforma, tamanho da tela, tema e estado de cada evidência. Reutilize capturas sanitizadas do QA quando suficientes. Para observar interações, use somente ferramenta exposta e autorizada em ambiente de teste isolado. Sem inspeção interativa, use capturas e exports versionados, registrando estados e interações que não puderam ser comprovados. Não dispute simuladores, perfis de navegador ou dados com o QA. Sem isolamento, solicite a evidência pelo Orchestrator.
 
 Registre por critério o esperado, o observado e a evidência. Separe sugestões de acabamento de desvios que impedem o aceite. Identifique o SHA ou hash do patch e a versão do design. Se algum mudar, invalide o parecer e informe o que precisa ser revisto.
 

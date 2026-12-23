@@ -24,7 +24,7 @@ Se o Orca exibir a resposta nativa (`orchestration reply`) no grupo, ela também
 
 ## Planos e specs
 
-Use a revisão nativa aberta ou o painel do Orca. O Orchestrator (Lead) reutiliza o item da demanda no mesmo grupo e chat ou cria com `orca bot item add`. No chat, decisão e link confirmado `[Título](item:N)`. Depois, só mudanças e próximo passo.
+Use a revisão nativa aberta ou o painel do Orca quando disponíveis e autorizados. Cartões exigem ferramenta compatível exposta; sem ela, use texto e links previamente confirmados. O Orchestrator (Lead) reutiliza o item da demanda no mesmo grupo e chat ou cria com `orca bot item add`. No chat, decisão e link confirmado `[Título](item:N)`. Depois, só mudanças e próximo passo.
 
 Em `--description`, objetivo e revisão numa linha e três seções (`##`). Para specs simples, prefira até 120 palavras sem omitir requisitos.
 

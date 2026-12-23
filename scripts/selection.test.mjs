@@ -154,7 +154,7 @@ test('rascunho contextual concorre por revisão, materializa uma vez e preserva 
   assert.equal(baseline.draftRevision, 0)
   assert.equal(baseline.team.profiles.length, 8)
   const { agente, skills, mcp, permissions } = baseline.team.profiles.find(p => p.id === 'developer')
-  const values = { agente, modelo: 'modelo-03', esforco: 'high', skills, mcp: mcp.slice(1) }
+  const values = { agente, modelo: 'modelo-03', esforco: 'high', skills, mcp: [...mcp] }
   const edit = { choice, profileId: 'developer', values, draftRevision: 0 }
   const competing = [edit, { ...edit, values: { ...values, modelo: 'outro-modelo' } }]
   const replies = await Promise.all(competing.map(input => rpc('saveSelectedProfile', input)))
@@ -167,6 +167,13 @@ test('rascunho contextual concorre por revisão, materializa uma vez e preserva 
   const reopened = await ask('previewSelectedTeam', choice)
   assert.equal(reopened.draftRevision, 1)
   assert.equal(reopened.team.profiles.find(p => p.id === 'developer').modelo, competing[winner].values.modelo)
+  // Simulate a persisted draft from the release that preselected integrations.
+  const stored = (await f.host.call('storage.get', {})).value
+  stored[0].profiles.developer.mcp = ['GitHub', 'legion-context7']
+  await f.host.call('storage.set', { value: stored })
+  const legacy = (await ask('previewSelectedTeam', choice)).team.profiles.find(p => p.id === 'developer')
+  assert.deepEqual(legacy.mcp, ['GitHub', 'legion-context7'])
+  assert.equal(legacy.mcpBindings, undefined)
   const confirmation = { ...choice, draftRevision: 1, requestId: randomUUID() }
   assert.equal((await rpc('confirmProjects', { ...confirmation, draftRevision: 0 })).error, 'conflict')
   const [created, retried] = await Promise.all([
@@ -186,6 +193,9 @@ test('rascunho contextual concorre por revisão, materializa uma vez e preserva 
   assert.equal(updated.revision, 2)
   const previousProfile = created.profiles.find(profile => profile.id === 'developer')
   const revokedProfile = updated.profiles.find(profile => profile.id === 'developer')
+  assert.deepEqual(previousProfile.mcpBindings, legacy.mcpBindings)
+  assert.deepEqual(revokedProfile.mcp, [])
+  assert.equal(revokedProfile.github_leitura, false)
   assert.notEqual(policyHash(previousProfile, created), policyHash(revokedProfile, updated))
   assert.equal(policyHash(previousProfile, created), policyHash({ ...previousProfile, esforco: 'low' }, created))
   assert.deepEqual(updated.draftProfiles, created.draftProfiles)

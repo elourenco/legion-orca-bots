@@ -660,6 +660,7 @@ export function policyHash(profile, domain) {
   return digest([
     permissions,
     mcp,
+    ...(profile.mcpBindings?.length ? [profile.mcpBindings] : []),
     tools,
     github_toolsets,
     communication,

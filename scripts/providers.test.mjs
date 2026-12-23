@@ -202,3 +202,119 @@ test('o resultado nativo vem do worker_done do despacho e os documentos do conte
   assert.doesNotMatch(retained.summary, /aaaa/)
   await assert.rejects(readNativeResult(plan.contextDir, { ...binding, runId: 'run_outro' }), /incompatível/)
 })
+
+test('o briefing nativo inclui só skills compartilhadas e do projeto despachado', async t => {
+  const workspace = await fixture(t)
+  const mobile = { key: 'project-' + 'a'.repeat(64), alias: 'mobile' }
+  const api = { key: 'project-' + 'b'.repeat(64), alias: 'api' }
+  const profile = { ...basicProfile, skills: ['common'], projectSkills: [
+    { targetKey: mobile.key, skills: ['mobile-skill', 'common'] },
+    { targetKey: api.key, skills: ['api-skill'] },
+  ] }
+  const skillOverrides = { common: '# Shared proof', 'mobile-skill': '# Mobile proof', 'api-skill': '# API proof' }
+  for (const target of [mobile, api, undefined]) {
+    const launch = await prepareWorker({ profile, target, workspace, skillOverrides, task: 'Revise.', runId: 'skills_test' })
+    t.after(launch.cleanup)
+    const spec = await readFile(launch.specFile, 'utf8')
+    assert.match(spec, /Shared proof/)
+    assert.equal(spec.includes('Mobile proof'), target === mobile)
+    assert.equal(spec.includes('API proof'), target === api)
+    assert.equal((spec.match(/## Skill common/g) ?? []).length, 1)
+    assert.equal(launch.transport, 'orca')
+  }
+  assert.deepEqual(profile.skills, ['common'])
+})
+
+test('o briefing vincula MCPs Orca por identidade, projeto e ferramentas explícitas', async t => {
+  const workspace = await fixture(t)
+  const target = { key: 'project-' + 'a'.repeat(64), alias: 'mobile' }
+  const binding = { name: 'Fixture', source: 'orca', host: 'local', id: 'fixture-id', transport: 'http', access: [
+    { targetKey: target.key, repo: target.alias, tools: ['lookup', 'lookup'] },
+    { targetKey: 'project-' + 'b'.repeat(64), repo: 'api', tools: ['get_api'] },
+  ] }
+  const profile = { ...basicProfile, mcp: ['Fixture'], mcpBindings: [binding] }
+  const calls = []
+  const read = async (args, signal, options) => {
+    calls.push(args)
+    assert.ok(signal instanceof AbortSignal)
+    assert.equal(options.timeout, 5000)
+    return { servers: [{ id: binding.id, name: binding.name, transport: binding.transport, agentsOff: ['claude'] }] }
+  }
+  const launch = await prepareWorker({ profile, target, workspace, read, task: 'Revise.', runId: 'mcp_test' })
+  t.after(launch.cleanup)
+  const spec = await readFile(launch.specFile, 'utf8')
+  assert.match(spec, /Fixture \(ID fixture-id; somente ferramentas: lookup\)/)
+  assert.doesNotMatch(spec, /get_api/)
+  assert.match(spec, /nem ferramentas não selecionadas/)
+  assert.match(spec, /Termine com worker_done no Orca/)
+  assert.deepEqual(calls, [['mcp', 'list']])
+  assert.deepEqual(launch.diagnosis.evidence.integrations.authorized, ['Fixture'])
+  assert.equal(binding.access[0].tools.length, 2, 'a seleção persistida não deve ser mutada')
+})
+
+test('MCPs pending, policy, escopo antigo ou de outro projeto não autorizam o worker', async t => {
+  const workspace = await fixture(t)
+  const target = { key: 'project-' + 'a'.repeat(64), alias: 'mobile' }
+  const binding = { name: 'Fixture', source: 'orca', host: 'local', id: 'fixture-id', transport: 'http',
+    access: [{ targetKey: target.key, repo: target.alias, tools: ['lookup'] }] }
+  const variants = [
+    { ...binding, source: 'pending' }, { ...binding, source: 'policy', transport: 'stdio' },
+    { ...binding, access: [{ repo: target.alias, tools: ['lookup'] }] },
+    { ...binding, access: [{ targetKey: target.key, repo: 'api', tools: ['lookup'] }] },
+    { ...binding, access: [{ targetKey: 'project-' + 'b'.repeat(64), repo: target.alias, tools: ['lookup'] }] },
+    { ...binding, access: undefined }, { ...binding, access: [] },
+  ]
+  for (const candidate of variants) {
+    let reads = 0
+    const launch = await prepareWorker({ profile: { ...basicProfile, mcp: ['Fixture'], mcpBindings: [candidate] },
+      target, workspace, read: async () => { reads++; return { servers: [] } }, task: 'Revise.', runId: 'mcp_denied' })
+    t.after(launch.cleanup)
+    const spec = await readFile(launch.specFile, 'utf8')
+    assert.match(spec, /Não use MCPs externos ou herdados/)
+    assert.match(spec, /Não acesse a internet\./)
+    assert.doesNotMatch(spec, /MCPs autorizados|lookup/)
+    assert.deepEqual(launch.diagnosis.evidence.integrations.authorized, [])
+    assert.equal(reads, 0)
+    assert.equal(launch.diagnosis.ready, true, 'preferência indisponível não bloqueia o worker nativo')
+  }
+})
+
+test('descoberta indisponível, identidade divergente ou agente desativado não autoriza MCP Orca', async t => {
+  const workspace = await fixture(t)
+  const target = { key: 'project-' + 'a'.repeat(64), alias: 'mobile' }
+  const binding = { name: 'Fixture', source: 'orca', host: 'local', id: 'fixture-id', transport: 'http',
+    access: [{ targetKey: target.key, repo: target.alias, tools: ['lookup'] }] }
+  const server = { id: binding.id, name: binding.name, transport: binding.transport }
+  const reports = [
+    {}, { servers: [{ ...server, id: 'other' }] }, { servers: [{ ...server, name: 'Other' }] },
+    { servers: [{ ...server, transport: 'stdio' }] }, { servers: [{ ...server, agentsOff: ['codex'] }] },
+    { servers: [{ ...server, pluginKey: 'org.asaas' }] }, { servers: [{ ...server, agentsOff: 'invalid' }] }, { servers: [server, server] },
+  ]
+  for (const result of [...reports, null]) {
+    const diagnosis = await diagnoseProfile({ ...basicProfile, mcp: ['Fixture'], mcpBindings: [binding] },
+      { target, workspace, read: async () => { if (!result) throw new Error('unavailable'); return result } })
+    assert.equal(diagnosis.ready, true)
+    assert.deepEqual(diagnosis.evidence.integrations.authorized, [])
+    assert.match(diagnosis.evidence.integrations.issues.join(' '), /indisponível/)
+  }
+  const controller = new AbortController()
+  await assert.rejects(diagnoseProfile({ ...basicProfile, mcp: ['Fixture'], mcpBindings: [binding] }, {
+    target, workspace, signal: controller.signal,
+    read: async () => { controller.abort(); throw new Error('cancelled') },
+  }), { name: 'AbortError' })
+})
+
+test('binding Orca stdio preserva o contrato nativo por nome somente após verificar sua identidade', async t => {
+  const workspace = await fixture(t)
+  const binding = { name: 'Fixture', source: 'orca', host: 'local', id: 'fixture-id', transport: 'stdio' }
+  const profile = { ...basicProfile, mcp: ['Fixture'], mcpBindings: [binding] }
+  for (const available of [true, false]) {
+    const launch = await prepareWorker({ profile, workspace, task: 'Revise.', runId: 'stdio_mcp',
+      read: async () => ({ servers: [{ id: available ? binding.id : 'other-id', name: binding.name, transport: 'stdio' }] }) })
+    t.after(launch.cleanup)
+    const spec = await readFile(launch.specFile, 'utf8')
+    assert.equal(spec.includes('MCPs autorizados, somente para leitura'), available)
+    assert.deepEqual(launch.diagnosis.evidence.integrations.authorized, available ? ['Fixture'] : [])
+    assert.doesNotMatch(spec, /somente ferramentas:/)
+  }
+})

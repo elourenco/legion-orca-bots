@@ -297,3 +297,21 @@
   .legion-profiles .lp-team:has(> .lp-editor) .st-compact .st-diagram { width: 100%; }
   .legion-profiles .lp-team > .lp-editor { margin-block: 0; }
 }
+
+.legion-profiles .lp-mcp-choices { max-height: min(55vh, 520px); grid-template-columns: minmax(0, 1fr); }
+.legion-profiles .lp-http-access, .legion-profiles .lp-http-tools {
+  display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere;
+}
+.legion-profiles .lp-http-access { padding: 0 0 8px 20px; }
+.legion-profiles .lp-http-tools .lp-check[hidden] { display: none; }
+.legion-profiles .lp-suggestions { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.legion-profiles .lp-capability { border-top: 1px solid var(--border); padding: 8px 0; font-size: 12px; }
+.legion-profiles .lp-match { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.legion-profiles .lp-match .lp-hint { width: 100%; max-height: 5em; overflow: auto; }
+
+.legion-profiles .lp-project-skills { display: grid; gap: 8px; min-width: 0; }
+.legion-profiles .lp-project-skills .lp-choices { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.legion-profiles .lp-project-skills .lp-hint { margin: 0; }
+
+.legion-profiles .lp-mcp-entry { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.legion-profiles .lp-mcp-entry[hidden] { display: none; }

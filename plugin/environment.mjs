@@ -19,10 +19,12 @@ export function matchServers(wanted, servers) {
 
 export function computer(read) {
   let cached = null
-  async function load(wanted, signal) {
+  async function load(wanted, signal, inventory) {
     const [installed, mcp] = await Promise.all([
       read(['agent', 'installed'], signal).catch(() => null),
-      read(['mcp', 'list'], signal).catch(() => null),
+      inventory ? (['ready', 'partial'].includes(inventory.discoveryStatus)
+        ? { servers: inventory.integrations.filter(row => row.source === 'orca') } : null)
+        : read(['mcp', 'list'], signal).catch(() => null),
     ])
     signal?.throwIfAborted()
     const agents = Array.isArray(installed?.agents) ? installed.agents.filter(row => isAgentId(row?.id)) : null
@@ -40,10 +42,10 @@ export function computer(read) {
     const unread = wanted.filter(id => ids.includes(id) && requiresModel(id) && !models[id]?.length)
     return { agents: agents && ids, servers, fallback, models, unread }
   }
-  return async (profiles, signal, { fresh = false } = {}) => {
+  return async (profiles, signal, { fresh = false, inventory } = {}) => {
     const wanted = [...new Set(profiles.map(profile => profile.agente))]
     if (fresh || !cached || Date.now() - cached.at > age || wanted.some(id => !cached.wanted.includes(id))) {
-      cached = { at: Date.now(), wanted, value: await load(wanted, signal) }
+      cached = { at: Date.now(), wanted, value: await load(wanted, signal, inventory) }
     }
     return cached.value
   }

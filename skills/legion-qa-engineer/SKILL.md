@@ -17,7 +17,7 @@ Na etapa **QA Engineer: automatizar testes**, escreva só a automação que falt
 
 1. Identifique demanda, plano aprovado, critérios obrigatórios, documentação e desvios. Confira repositório, remote, worktree, base e SHA. Para mudanças sem commit, confira o hash do patch acordado, inclusive staging e arquivos novos. Não substitua a revisão pelo HEAD local.
 2. Relacione a versão efetivamente executada ao SHA ou patch recebido. Confira build, serviços, flags, migrações e dados de teste relevantes. Uma versão diferente serve para investigação, mas não comprova o aceite da revisão pedida. Se faltar a revisão ou o aceite, informe ao Orchestrator antes de emitir o parecer.
-3. Consulte código e CI em leitura no provedor do remote. O acesso Git não comprova acesso a PRs ou pipelines. Use CodeGraph com o caminho absoluto autorizado em `projectPath` e confira `codegraph_status`. Confirme símbolos e chamadores no checkout da tarefa. Se o índice faltar ou estiver defasado, use o diff e a busca local. Para dependências externas, consulte Context7 com termos públicos e a versão do lockfile ou use a documentação oficial.
+3. Consulte código e CI em leitura no provedor do remote. O acesso Git não comprova acesso a PRs ou pipelines. Se houver índice de código autorizado, confira o checkout e a revisão indexada. Confirme símbolos e chamadores no checkout da tarefa. Se o índice faltar ou estiver defasado, use o diff e a busca local. Para dependências externas, consulte o catálogo de documentação autorizado, se disponível, com termos públicos e a versão do lockfile; use documentação oficial disponível e contratos locais como alternativa.
 
 ## Relacione mudanças e testes
 
@@ -32,7 +32,7 @@ Comece pelo fluxo principal e pelos casos diretamente afetados. Amplie para os l
 - Em APIs, confira compatibilidade, erros e efeitos persistidos. Para concorrência, controle a ordem de requisições, reentrega, cancelamento e retomada após falha. Verifique idempotência observando o estado final e a quantidade de efeitos.
 - Em desempenho, compare latência e vazão com a mesma carga, dados e ambiente. Registre amostra, dispersão e fonte do limite. Sem referência comparável, relate a medição disponível sem inventar metas ou afirmar regressão.
 - Na interface, confira interação, acessibilidade, responsividade e estados de espera e erro. Em mobile, inclua permissões, ciclo de vida, perda de rede, reconexão e sincronização quando afetados.
-- Em falhas, separe defeito do produto, automação defasada, instabilidade, dados e ambiente. Preserve a primeira falha e o resultado de cada repetição controlada. Uma repetição verde não apaga um erro intermitente. Se houver Sentry de leitura, confirme evento, release e ambiente antes de associar o alerta à revisão.
+- Em falhas, separe defeito do produto, automação defasada, instabilidade, dados e ambiente. Preserve a primeira falha e o resultado de cada repetição controlada. Uma repetição verde não apaga um erro intermitente. Se houver acesso de leitura aos incidentes, confirme evento, release e ambiente antes de associar o alerta à revisão.
 
 ## Independência do parecer
 

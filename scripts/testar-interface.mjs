@@ -74,7 +74,7 @@ const app = registerHandlers(orca, {
     }
     if (args[0] === 'repo') return { repos }
     if (args[0] === 'project') return { projects: repos.map(r => ({ id: r.id, sourceRepoIds: [r.id] })) }
-    if (args[0] === 'mcp') return { servers: [{ name: 'GitHub' }] }
+    if (args[0] === 'mcp') return { servers: [{ name: 'GitHub', id: 'github-fixture', transport: 'http' }] }
     if (args.join(' ') === 'bot list') return { bots: [{ ...bot, paused: false, chats: { count: 1 } }] }
     if (args.join(' ') === 'agent list') return { truncated: false, agents: [
       { orcaSessionId: chatId, state: occupied ? 'working' : 'done' },
@@ -339,6 +339,110 @@ try {
     assert.ok(!created.botId)
     assert.equal(persistedDrafts.length, 0)
     await click('#teamTab')
+    // Isolated editor fixture: listing is read-only and each project needs an explicit grant.
+    const accessPage = await browser.newPage()
+    await configurePage(accessPage)
+    await accessPage.route('http://localhost/editor.html', route =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="stylesheet" href="./profiles.css"><body></body>' }))
+    await accessPage.goto('http://localhost/editor.html')
+    await accessPage.evaluate(async domain => {
+      const { mountProfiles } = await import('./profile-editor.mjs')
+      domain.repos = ['api', 'web']
+      const specialist = domain.profiles.find(profile => profile.id === 'developer')
+      specialist.mcp = []
+      domain.profiles.find(profile => profile.id === 'researcher').mcp = ['Researcher-only']
+      delete specialist.mcpBindings
+      const host = document.createElement('main')
+      document.body.replaceChildren(host)
+      window.stacks = []
+      window.httpRequests = []
+      window.httpSaves = []
+      mountProfiles(host, { domain,
+        loadBotIntegrations: () => new Promise(resolve => { window.releaseBotIntegrations = resolve }),
+        roles: [{ chave: 'developer', skills: ['implement'] }],
+        skills: ['implement','detox-skill','webapp-testing'].map(name => ({name, status:'available'})),
+        skillTargets: domain.repos.map((alias, i) => ({alias, key:'project-' + String(i).repeat(64)})),
+        onStack: async repo => {
+          window.stacks.push(repo)
+          return {tags: repo === 'web' ? ['web','vite'] : ['backend','go'], partial:false}
+        },
+        integrations: [{ source: 'orca', host: 'local', name: 'GitHub', id: 'github-fixture',
+          transport: 'http', status: 'available', agentsOff: [] }],
+        onListHttp: async request => {
+          window.httpRequests.push(request)
+          return { tools: [{ name: 'get_issue', description: 'Consultar issue' }, { name: 'list_issues' }] }
+        },
+        onSave: async value => {
+          window.httpSaves.push(structuredClone(value))
+          domain = { ...domain, ...value, revision: domain.revision + 1 }
+          return domain
+        },
+      })
+    }, applied)
+    await accessPage.locator('[data-st-role=developer]').click()
+    await accessPage.locator('[data-lp-tab=skills]').click()
+    const stack = accessPage.locator('.lp-project-skills')
+    await stack.getByText('backend · go').waitFor()
+    await stack.getByRole('combobox').selectOption('web')
+    await stack.getByText('web · vite').waitFor()
+    const webSkill = stack.getByRole('checkbox', { name: 'webapp-testing · web', exact: true })
+    assert.equal(await webSkill.isChecked(), false)
+    assert.equal(await accessPage.evaluate(() => window.httpSaves.length), 0)
+    await webSkill.check()
+    await stack.getByRole('combobox').selectOption('api')
+    await stack.getByText('backend · go').waitFor()
+    assert.equal(await webSkill.count(), 0)
+    assert.deepEqual(await accessPage.evaluate(() => window.stacks), ['api', 'web'])
+    await accessPage.locator('[data-lp-tab=mcp]').click()
+    const mcpSearch = accessPage.getByRole('searchbox', { name: 'Buscar MCP', exact: true })
+    await mcpSearch.fill('GitHub')
+    await accessPage.evaluate(() => window.releaseBotIntegrations([
+      { name: 'GitHub', source: 'bot', access: 'delivered' },
+      { name: 'Bot docs', source: 'agent', access: 'delivered' },
+    ]))
+    await accessPage.getByText('Conferindo também os MCPs do bot. Pode levar 30 segundos.').waitFor({ state: 'hidden' })
+    assert.equal(await mcpSearch.inputValue(), 'GitHub')
+    assert.equal(await accessPage.getByRole('checkbox', { name: /GitHub · Orca · http/ }).count(), 1)
+    assert.equal(await accessPage.getByRole('checkbox', { name: /Bot docs/ }).count(), 0)
+    await mcpSearch.fill('')
+    assert.equal(await accessPage.getByRole('checkbox', { name: /Researcher-only/ }).isDisabled(), true)
+    const botOnly = accessPage.getByRole('checkbox', { name: /Bot docs/ })
+    assert.equal(await botOnly.isDisabled(), false)
+    await botOnly.check()
+    assert.equal(await botOnly.isChecked(), true)
+    const suggestions = accessPage.locator('.lp-suggestions')
+    await suggestions.getByText(/indício pelo nome/).first().waitFor()
+    assert.equal(await accessPage.evaluate(() => window.httpRequests.length), 0)
+    await suggestions.getByRole('button', { name: /Analisar ferramentas HTTP/ }).click()
+    await suggestions.getByText('get_issue, list_issues').waitFor()
+    assert.equal(await accessPage.getByRole('checkbox', { name: /GitHub · Orca · http/ }).isChecked(), false)
+    assert.equal(await accessPage.evaluate(() => window.httpSaves.length), 0)
+    await suggestions.getByRole('button', { name: 'Ver GitHub' }).click()
+    assert.equal(await accessPage.getByRole('checkbox', { name: /GitHub · Orca · http/ }).isChecked(), false)
+    await accessPage.getByRole('checkbox', { name: /GitHub · Orca · http/ }).check()
+    await accessPage.getByRole('checkbox', { name: 'get_issue · Consultar issue', exact: true }).check()
+    await accessPage.getByRole('combobox', { name: 'Projeto para GitHub', exact: true }).selectOption('web')
+    assert.equal(await suggestions.getByText('get_issue, list_issues').count(), 0)
+    assert.equal(await accessPage.getByRole('checkbox', { name: /get_issue/ }).count(), 0)
+    await accessPage.getByRole('button', { name: 'Listar ferramentas de leitura de GitHub', exact: true }).click()
+    await accessPage.getByRole('checkbox', { name: 'list_issues', exact: true }).check()
+    await accessPage.getByRole('button', { name: 'Salvar rascunho', exact: true }).click()
+    await accessPage.getByText('Rascunho salvo. A versão em uso foi preservada.', { exact: true }).waitFor()
+    let accessSaved = await accessPage.evaluate(() => window.httpSaves.at(-1))
+    assert.deepEqual(accessSaved.profiles.find(profile => profile.id === 'developer').mcp, [])
+    assert.equal(accessSaved.profiles.find(profile => profile.id === 'developer').projectSkills, undefined)
+    assert.deepEqual(accessSaved.draftProfiles.find(profile => profile.id === 'developer').projectSkills,
+      [{ targetKey: 'project-' + '1'.repeat(64), skills: ['webapp-testing'] }])
+    assert.deepEqual(accessSaved.draftProfiles.find(profile => profile.id === 'developer').mcpBindings[0].access,
+      [{ repo: 'api', tools: ['get_issue'] }, { repo: 'web', tools: ['list_issues'] }])
+    await accessPage.getByRole('checkbox', { name: 'list_issues', exact: true }).uncheck()
+    await accessPage.getByRole('button', { name: 'Salvar rascunho', exact: true }).click()
+    await accessPage.getByText('Rascunho salvo. A versão em uso foi preservada.', { exact: true }).waitFor()
+    accessSaved = await accessPage.evaluate(() => window.httpSaves.at(-1))
+    assert.deepEqual(accessSaved.draftProfiles.find(profile => profile.id === 'developer').mcpBindings[0].access,
+      [{ repo: 'api', tools: ['get_issue'] }])
+    assert.deepEqual(await accessPage.evaluate(() => window.httpRequests.map(item => item.repo)), ['api', 'web'])
+    await accessPage.close()
     await click('[data-de-action=projects]')
     await loc('.sv-setup input[name=sv-project]').first().waitFor()
     await loc('#flow[data-state=ready]').waitFor()
@@ -375,6 +479,9 @@ try {
     await click('.lp-team [data-st-role=orchestrator]')
     await click('[data-lp-tab=mcp]')
     await loc('.lp-fields').getByText('mas não os conecta ao bot').waitFor()
+    await loc('.lp-fields').getByRole('checkbox', { name: /GitHub · Orca · http · github-fixture/ }).check()
+    await loc('.lp-editor').getByRole('button', { name: 'Salvar perfil', exact: true }).click()
+    await loc('.lp-editor').getByText('Perfil salvo.', { exact: true }).waitFor()
     await loc('.lp-fields').getByRole('button', { name: 'Abrir Integrações' }).click()
     await loc('.lp-integrations').getByRole('button', { name: 'Testar GitHub' }).click()
     await loc('.lp-probe').getByText('O Orca não entrega GitHub a este bot').waitFor()

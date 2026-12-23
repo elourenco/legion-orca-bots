@@ -265,6 +265,8 @@ test('despacha raízes homônimas em worktrees separadas e exige QA e revisão n
   f.options.loadTargets = async () => projects
   await run('plano')
   assert.equal(f.host.preparations.at(-1).workspace, b.project.path)
+  assert.equal(f.host.preparations.at(-1).target.key, refs.find(target => target.alias === primary).key)
+  assert.equal(f.host.preparations.at(-1).target.alias, primary)
   await settle('plano')
   f.approve(id)
   await f.prepare(id,aliasToCheckout)

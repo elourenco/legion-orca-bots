@@ -25,13 +25,10 @@
         "handoff",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "Sentry (leitura sob demanda)"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
-      "github_toolsets": "repos,issues,pull_requests,actions"
+      "github_leitura": false,
+      "github_toolsets": ""
     },
     {
       "chave": "researcher",
@@ -47,16 +44,10 @@
         "legion-researcher",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "codegraph",
-        "context7",
-        "Sentry (leitura sob demanda)",
-        "GA4 (leitura sob demanda)"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
-      "github_toolsets": "repos,issues,pull_requests,actions"
+      "github_leitura": false,
+      "github_toolsets": ""
     },
     {
       "chave": "product-designer",
@@ -82,16 +73,10 @@
         "figma-design-context",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "codegraph",
-        "Figma (leitura sob demanda)",
-        "legion-playwright",
-        "legionXcodeBuild (iOS)"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
-      "github_toolsets": "repos,issues,pull_requests,actions"
+      "github_leitura": false,
+      "github_toolsets": ""
     },
     {
       "chave": "planner",
@@ -111,16 +96,10 @@
         "design-handoff",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "codegraph",
-        "legion-context7",
-        "Sentry (leitura sob demanda)",
-        "legionOpenaiDocs"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
-      "github_toolsets": "repos,issues,pull_requests,actions"
+      "github_leitura": false,
+      "github_toolsets": ""
     },
     {
       "chave": "developer",
@@ -142,18 +121,10 @@
         "figma-design-context",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "codegraph",
-        "legion-context7",
-        "legion-playwright",
-        "Sentry (leitura sob demanda)",
-        "legionOpenaiDocs",
-        "legionXcodeBuild (iOS)"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
-      "github_toolsets": "repos,issues,pull_requests,actions"
+      "github_leitura": false,
+      "github_toolsets": ""
     },
     {
       "chave": "technical-writer",
@@ -170,15 +141,10 @@
         "diagram-design",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "codegraph",
-        "context7",
-        "legionOpenaiDocs"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
-      "github_toolsets": "repos,issues,pull_requests,actions"
+      "github_leitura": false,
+      "github_toolsets": ""
     },
     {
       "chave": "qa-engineer",
@@ -198,16 +164,9 @@
         "impeccable",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "codegraph",
-        "context7",
-        "legion-playwright",
-        "Sentry (leitura sob demanda)",
-        "legionXcodeBuild (iOS)"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
+      "github_leitura": false,
       "github_toolsets": "repos,pull_requests,actions"
     },
     {
@@ -226,15 +185,9 @@
         "software-design-principles",
         "legion-communication"
       ],
-      "mcp": [
-        "GitHub",
-        "codegraph",
-        "context7",
-        "Sentry (leitura sob demanda)",
-        "legionOpenaiDocs"
-      ],
+      "mcp": [],
       "herdar_mcp": false,
-      "github_leitura": true,
+      "github_leitura": false,
       "github_toolsets": "repos,pull_requests,actions"
     }
   ]

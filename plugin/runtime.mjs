@@ -390,6 +390,7 @@ export async function startWorker(
     const launch = prepare ?? (await import('./providers.mjs')).prepareWorker
     prepared = await launch({
       profile: scoped,
+      target: repositoryTargets(domain).find(t => t.alias === repo),
       workspace,
       workspaceProof,
       runId: job.runId,

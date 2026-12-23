@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "license": "MIT",
   "description": "Do pedido no chat ao pull request: especialistas de IA planejam, implementam, testam e revisam em paralelo. Você aprova o plano e a publicação no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",

@@ -352,7 +352,9 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       legacyPreview = undefined
     }
     if (!changed && previous?.botId !== next?.botId) resetCatalog()
-    if (!changed && next && origin !== 'profiles' && (JSON.stringify(previous?.profiles) !== JSON.stringify(next.profiles) ||
+    if (!changed && next && origin !== 'profiles' && (previous?.workspace !== next.workspace ||
+      JSON.stringify(previous?.targets) !== JSON.stringify(next.targets) || JSON.stringify(previous?.repos) !== JSON.stringify(next.repos) ||
+      JSON.stringify(previous?.profiles) !== JSON.stringify(next.profiles) ||
       JSON.stringify(previous?.draftProfiles) !== JSON.stringify(next.draftProfiles) ||
       JSON.stringify(previous?.skillOverrides) !== JSON.stringify(next.skillOverrides))) {
       profileDispose?.()
@@ -424,13 +426,25 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         versions: data.versions, models: data.models, agents: data.agents,
         integrationsFailed: data.integrationsFailed,
         loadBotIntegrations: current.botId ? () => request('botIntegrations', { domainId: current.id }, signal) : undefined,
+        skillTargets: data.skillTargets,
+        onStack: repo => request('projectStack', envelope({ repo }), signal),
+        discoveryStatus: data.discoveryStatus,
+        onRefresh: async () => {
+          const result = await request('refreshMcp', {}, signal)
+          signal.throwIfAborted()
+          if (catalog !== data) throw new Error('changed')
+          Object.assign(data, result)
+          return result
+        },
         onSave: ({ profiles, draftProfiles }) => patchDomain({ profiles, draftProfiles }, { origin: 'profiles' }),
         onSkill: ({ name, content }) => patchDomain({ skillOverrides: {
           ...current.skillOverrides, [name]: content,
         } }, { origin: 'profiles' }),
         onSkillRead: name => request('skillRead', { domainId: current.id, name }, scope.signal),
-        onDiagnose: ({ profile }) => request('profileDiagnosis', envelope({ profile }), scope.signal),
-        onProbe: ({ name, profileId }) => request('probeMcp', envelope({ name, profileId }), scope.signal),
+        onDiagnose: ({ profile, repo }) => request('profileDiagnosis', envelope({ profile, repo }), scope.signal),
+        onProbe: ({ name, profileId, repo }) => request('probeMcp', envelope({ name, profileId, repo }), scope.signal),
+        onListHttp: ({ binding, profileId, agent, repo }) =>
+          request('listHttpTools', envelope({ binding, profileId, agent, repo }), scope.signal),
         onExport: ({ profile }) => orca.files.saveAs({ suggestedName: profile.id + '.json',
           data: new TextEncoder().encode(JSON.stringify({ profile }, null, 2) + '\n').buffer,
           mimeType: 'application/json' }),

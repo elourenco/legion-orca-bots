@@ -13,6 +13,12 @@ export function requireState(condition, message = 'context') {
   if (!condition) throw new Error(message)
 }
 
+const skillDomainFormat = 'legion-project-skills-v1'
+const hasProjectSkills = domain => [...(domain.profiles ?? []), ...(domain.draftProfiles ?? [])]
+  .some(profile => profile.projectSkills?.length)
+const boundDomainFormat = 'legion-mcp-bindings-v1'
+const hasBindings = domain => [...(domain.profiles ?? []), ...(domain.draftProfiles ?? [])]
+  .some(profile => profile.mcpBindings?.length)
 const targetDomainFormat = 'legion-targets-v2'
 const schemaVersion = db => db.prepare('PRAGMA user_version').get().user_version
 const targetSchema = 2
@@ -24,12 +30,22 @@ function readValue(row) {
   return value
 }
 
+function domainFormat(value) {
+  if (hasProjectSkills(value)) return skillDomainFormat
+  if (hasBindings(value)) return boundDomainFormat
+  return value.targets ? targetDomainFormat : undefined
+}
+
+function domainBody(value) {
+  const format = domainFormat(value)
+  return format ? { format, domain: value } : value
+}
+
 function readDomainValue(row) {
   requireState(row)
   const body = JSON.parse(row.body)
-  const wrapped = body?.format === targetDomainFormat
-  const value = wrapped ? body.domain : body
-  requireState(value && (value.targets !== undefined) === wrapped && digest(value) === row.hash, 'integrity')
+  const value = body?.format ? body.domain : body
+  requireState(value && digest(value) === row.hash && body.format === domainFormat(value), 'integrity')
   return value
 }
 
@@ -249,7 +265,7 @@ export class Store {
         "SELECT 1 FROM jobs WHERE domain=? AND state NOT IN ('done','cancelled') LIMIT 1").get(id), 'busy')
       const current = this.domain(id, revision)
       const saved = { ...current, revision: revision + 1, botId: '', botName: '', updatedAt: Date.now() }
-      const body = saved.targets ? { format: targetDomainFormat, domain: saved } : saved
+      const body = domainBody(saved)
       this.db.prepare('UPDATE domains SET revision=?, bot=NULL WHERE id=?').run(saved.revision, id)
       this.db.prepare('INSERT INTO versions VALUES(?,?,?,?,?)')
         .run(id, saved.revision, JSON.stringify(body), digest(saved), saved.updatedAt)
@@ -284,9 +300,9 @@ export class Store {
     const { id, revision } = JSON.parse(row.reply)
     return this.domain(id, revision)
   }
-  saveDomain(value, requestId) {
+  saveDomain(value, requestId, submitted = value) {
     requireState(validTeamLimit(value.settings?.parallel), 'setup')
-    const { id, revision } = this.once({ requestId, type: 'domain', value }, () => {
+    const { id, revision } = this.once({ requestId, type: 'domain', value: submitted }, () => {
       const id = value.id || randomUUID()
       const prev = this.db.prepare('SELECT revision,bot FROM domains WHERE id=?').get(id)
       requireState(value.id ? prev?.revision === value.revision : value.revision === 0, 'conflict')
@@ -313,7 +329,7 @@ export class Store {
       const saved = { ...value, id, revision, updatedAt: Date.now() }
       // Keep the payload hash used by history and restoration. An old reader
       // hashes the envelope itself and therefore rejects this revision.
-      const body = saved.targets ? { format: targetDomainFormat, domain: saved } : saved
+      const body = domainBody(saved)
       this.db
         .prepare(
           `INSERT INTO domains VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
