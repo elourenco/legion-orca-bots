@@ -1,4 +1,5 @@
 import { boundSideChat } from './bound-chat.mjs'
+import { detectStack } from './project-stack.mjs'
 import { registerDocuments } from './document-navigation.mjs'
 import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
@@ -12,12 +13,14 @@ import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
 import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { counts, focusedTeam, registerStatus } from './status.mjs'
-import { probeIntegration } from './mcp-broker.mjs'
 import { botTools, mcpAccess, mcpInventory } from './bot-tools.mjs'
 import { computer, fitProfiles } from './environment.mjs'
 import { launcherPath } from './launcher.mjs'
 import { agentLabel, isAgentId } from './agents.mjs'
 import { setLocale, t } from './i18n.mjs'
+import { identifySelections, discovery, changedBindings, eligible, sameBinding } from './mcp-catalog.mjs'
+import { repositoryTargets } from './targets.mjs'
+import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
 import { chatKey, native, resolveWorkspace } from './runtime.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
@@ -292,16 +295,18 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       }
     }
   }
-  const save = async (domain, requestId) => {
-    const result = store().saveDomain(domain, requestId)
+  const save = async (domain, requestId, submitted) => {
+    const result = store().saveDomain(domain, requestId, submitted)
     changed()
     await signalStops(result.id).catch(() => {
       throw new Error('unknown')
     })
     return result
   }
+  const discover = discovery(read, policyCatalog)
+  handle('refreshMcp', (_, signal) => discover(true, signal))
   const machine = computer(read)
-  registerSelection({ handle, host: orca.host, read, store, save, draftSelection, machine })
+  registerSelection({ handle, host: orca.host, read, store, save, draftSelection, machine, discover })
   handle('overview', async (_, signal) => {
     const db = store()
     const all = db.list().map(d => db.domain(d.id))
@@ -345,7 +350,51 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(!Object.hasOwn(patch, 'targets') && !Object.hasOwn(patch, 'projectGroupId'), 'setup')
     const domain = store().domain(domainId, revision)
     const bot = botId ? await localBot(botId, signal) : null
-    return save(updateDomain(domain, patch, bot), requestId)
+    const next = updateDomain(domain, patch, bot)
+    const targets = repositoryTargets(next)
+    for (const profile of [...next.profiles, ...next.draftProfiles]) {
+      for (const scope of profile.projectSkills ?? []) {
+        // Retain inactive historic scopes when projects are detached. Never
+        // transfer their selections to a new project with the same alias.
+        if (targets.some(target => target.key === scope.targetKey)) continue
+        const previous = [...domain.profiles, ...domain.draftProfiles].filter(item => item.id === profile.id)
+        requireState(previous.some(item => item.projectSkills?.some(old => old.targetKey === scope.targetKey &&
+          scope.skills.every(name => old.skills.includes(name)))), 'binding')
+      }
+      for (const binding of profile.mcpBindings ?? []) {
+        for (const scope of binding.access ?? []) {
+          if (!scope.targetKey) {
+            const target = targets.find(row => row.alias === scope.repo)
+            requireState(target, 'binding')
+            scope.targetKey = target.key
+          }
+        }
+      }
+    }
+    if (!store().receipt({ requestId, type: 'domain', value: next })) {
+      const changes = changedBindings(domain, next)
+      if (changes.length) {
+        const { integrations } = await discover(true, signal)
+        let ownTools
+        for (const { profile, binding, added, name } of changes) {
+          if (!binding) {
+            if (integrations.some(row => row.source === 'orca' && row.status === 'unverified' && row.name === name)) continue
+            requireState(domain.botId && !integrations.some(row => row.name === name && row.id), 'profile')
+            ownTools ??= mcpInventory(await botTools(await assigned(domain, signal), read, signal))
+            requireState(ownTools.some(row => row.name === name), 'profile')
+            continue
+          }
+          const matches = integrations.filter(row => sameBinding(binding, row))
+          requireState(matches.length === 1 && eligible(matches[0], profile), 'changed')
+          for (const scope of added) {
+            requireState(targets.some(t => t.key === scope.targetKey && t.alias === scope.repo), 'binding')
+            const { tools } = await httpInventory(next, binding, profile, scope.repo, signal)
+            requireState(scope.tools.every(name => tools.some(tool => tool.name === name)), 'permission')
+          }
+        }
+      }
+    }
+    return save(next, requestId)
   })
   // Excluir a equipe pede o nome digitado, como confirmação. O bot fica livre
   // para outra equipe; os arquivos instalados nele continuam até a próxima ativação.
@@ -356,12 +405,16 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     changed()
     return result
   })
-  handle('saveContextualProfile', ({ domainId, revision, profileId, values, requestId }) => {
+  handle('saveContextualProfile', async ({ domainId, revision, profileId, values, requestId }, signal) => {
     const current = store().domain(domainId, revision)
     const profile = current.profiles.find(item => item.id === profileId)
     requireState(profile, 'profile')
     const profiles = current.profiles.map(item => item === profile ? contextualProfile(item, values) : item)
-    return save(updateDomain(current, { profiles }), requestId)
+    // Replaying a committed edit must not depend on today's host inventory.
+    const submitted = updateDomain(current, { profiles })
+    if (store().receipt({ requestId, type: 'domain', value: submitted })) return save(submitted, requestId)
+    const next = await identifySelections(current, structuredClone(submitted), discover, signal)
+    return save(updateDomain(next, {}), requestId, submitted)
   })
   handle('history', ({ domainId, before }) => store().history(domainId, before))
   handle('restoreDomain', ({ domainId, revision, selected, hash, requestId }) => {
@@ -398,9 +451,13 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const domain = domainId
       ? get(domainId)
       : await newDomain({ name: 'Legion', workspace: '~/Workspace', repos: ['exemplo'] })
-    const [roles, skills] = await Promise.all([templates(domain), catalog(domain)])
+    const [roles, skills, mcp] = await Promise.all([
+      templates(domain),
+      catalog(domain),
+      discover(!domainId, signal),
+    ])
     const suggested = defaultProfiles(roles)
-    const found = await machine(suggested, signal, { fresh: true })
+    const found = await machine(suggested, signal, { fresh: true, inventory: mcp })
     const versions = domainId
       ? db
           .history(domainId, domain.revision)
@@ -424,15 +481,14 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       : ''
     return {
       roles,
+      skillTargets: repositoryTargets(domain).map(({ alias, key }) => ({ alias, key })),
       defaults: fitProfiles(suggested, found).profiles.map(({ soul, ...profile }) => profile),
       skills,
       models,
       versions,
       command,
-      integrations: (found.servers ?? []).map(name => ({ name, status: 'cataloged', source: 'orca' })),
-      // Falha de leitura não é o mesmo que não ter MCPs.
-      integrationsFailed: !found.servers,
-      // Agentes que o Orca sabe iniciar neste computador, para o seletor de agente.
+      ...mcp,
+      integrationsFailed: !['ready', 'partial'].includes(mcp.discoveryStatus),
       agents: (found.agents ?? []).slice(0, 64),
     }
   })
@@ -472,6 +528,26 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     resolveWorkspace(domain, alias, workspace, write, {
       signal, load: async signal => (await selectionInventory(orca.host, signal, read)).projects,
     })
+  handle('projectStack', async ({ domainId, revision, repo }, signal) => {
+    const domain = owner(get(domainId), revision)
+    requireState(domain.repos.includes(repo), 'binding')
+    const workspace = await diagnosticPath(domain, repo, undefined, false, signal)
+    const result = await detectStack(workspace, signal)
+    signal.throwIfAborted()
+    owner(get(domainId), revision)
+    return result
+  })
+  async function httpInventory(domain, binding, profile, repo, signal) {
+    requireState(domain.repos.includes(repo), 'binding')
+    const workspace = await diagnosticPath(domain, repo, undefined, false, signal)
+    return listHttpTools(binding, profile, workspace, { signal, read })
+  }
+  handle('listHttpTools', async ({ domainId, revision, binding, profileId, agent, repo }, signal) => {
+    const domain = owner(get(domainId), revision)
+    const result = await httpInventory(domain, binding, { id: profileId, agente: agent }, repo, signal)
+    owner(get(domainId), revision)
+    return result
+  })
   handle('profileDiagnosis', async ({ domainId, revision, profile, repo, workspace }, signal) => {
     const d = owner(get(domainId), revision)
     const issues = validateProfiles([...d.profiles.filter(p => p.id !== profile.id), profile])
@@ -509,7 +585,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const target = workspace
       ? await diagnosticPath(d, name, workspace, profile.permissions.write, signal)
       : d.targets ? await diagnosticPath(d, name, undefined, false, signal) : join(d.workspace, name)
-    const result = await diagnoseProfile(profile, { workspace: target, signal, skillOverrides: d.skillOverrides })
+    const result = await diagnoseProfile(profile, { workspace: target, read, target: repositoryTargets(d).find(t => t.alias === name), signal, skillOverrides: d.skillOverrides })
     if (!workspace && profile.permissions.write && d.settings.strategy === 'isolated') {
       result.ready = false
       result.issues.push(t('Confira a worktree isolada da entrega em Equipe → Diagnóstico.'))
@@ -539,13 +615,15 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         : result.issues.join(' '),
     }
   })
-  handle('probeMcp', async ({ domainId, revision, profileId, name }, signal) => {
+  handle('probeMcp', async ({ domainId, revision, profileId, name, repo }, signal) => {
     const d = owner(get(domainId), revision)
     const profile = d.profiles.find(p => p.id === profileId)
     requireState(profile?.mcp.includes(name), 'profile')
     if (profileId === 'orchestrator') return mcpAccess(name, await botTools(await assigned(d, signal), read, signal))
-    const path = d.targets ? await diagnosticPath(d, d.repos[0], undefined, false, signal) : join(d.workspace, d.repos[0])
-    return probeIntegration(profile, name, path, signal)
+    const target = repositoryTargets(d).find(t => t.alias === (repo ?? d.repos[0]))
+    requireState(target, 'binding')
+    const path = await diagnosticPath(d, target.alias, undefined, false, signal)
+    return probeIntegration(profile, name, path, signal, { target, read })
   })
   for (const method of ['previewLegacy', 'importLegacy'])
     handle(method, async (input, signal) => {

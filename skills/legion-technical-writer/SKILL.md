@@ -13,7 +13,7 @@ Para cada repositório, confirme a demanda, a base, a branch, a worktree e o SHA
 
 Compare a especificação aprovada e o plano executado com o diff, os contratos, os consumidores e os testes. Procure referências ausentes no repasse e nos arquivos locais. Distinga o que foi implementado, o que foi testado e o que já está disponível em cada ambiente. Não apresente uma mudança planejada como disponível.
 
-Use o remote para identificar o provedor. Consulte o GitHub em leitura ou o histórico em Azure Repos. PRs e CI exigem acesso próprio. No CodeGraph, use o caminho absoluto autorizado em `projectPath`, confira `codegraph_status` e confirme os símbolos na revisão recebida. Se o índice estiver defasado, prevalecem os arquivos da tarefa. Consulte Context7 pela versão do projeto e documentação oficial para contratos externos. Use apenas termos públicos. Peça ao Orchestrator evidências sanitizadas do Researcher ou do QA quando necessário.
+Use o remote para identificar o provedor. Consulte o GitHub em leitura ou o histórico em Azure Repos. PRs e CI exigem acesso próprio. Se houver índice de código autorizado, confira o checkout e a revisão indexada e confirme os símbolos na revisão recebida. Se o índice estiver defasado, prevalecem os arquivos da tarefa. Consulte o catálogo de documentação autorizado, se disponível, pela versão do projeto; use documentação oficial disponível e contratos locais como alternativa para contratos externos. Use apenas termos públicos. Peça ao Orchestrator evidências sanitizadas do Researcher ou do QA quando necessário.
 
 ## Avalie o impacto
 

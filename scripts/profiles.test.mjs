@@ -19,7 +19,9 @@ test('o catálogo inicial mantém o orquestrador, os sete especialistas e suas i
     assert.equal(profile.id, roles[index].chave)
     assert.equal(profile.soul, roles[index].soul)
     assert.equal(profile.herdar_mcp, false)
-    assert.equal(profile.github_leitura, true)
+    assert.equal(profile.github_leitura, false)
+    assert.deepEqual(profile.mcp, [])
+    assert.equal(profile.github_toolsets, '')
   }
   assert.deepEqual(profiles.filter(profile => profile.permissions.write).map(({ id, permissions }) =>
     [id, permissions.paths]), [['developer', ['.']], ['technical-writer', ['docs']]])
@@ -75,7 +77,7 @@ test('valida caminhos, comandos, tipo das listas, herança e leitura do GitHub',
   assert.match(validateProfiles([{ ...payload, permissions: { ...payload.permissions, commands: ['cat docs | wc'] } }])
     .join(' '), /permissões inválidas/)
   assert.match(validateProfiles([{ ...lead, mcp: { includes: true } }]).join(' '), /mcp inválidos/)
-  assert.match(validateProfiles([{ ...lead, github_leitura: false }]).join(' '), /somente leitura/)
+  assert.match(validateProfiles([{ ...lead, mcp: ['GitHub'], github_leitura: false }]).join(' '), /somente leitura/)
   assert.match(validateProfiles([{ ...lead, herdar_mcp: true }]).join(' '), /explícitos/)
 })
 

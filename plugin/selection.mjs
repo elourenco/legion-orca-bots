@@ -1,3 +1,4 @@
+import { identifySelections } from './mcp-catalog.mjs'
 import { realpath } from 'node:fs/promises'
 import { mark, t } from './i18n.mjs'
 import { selectionInventory } from './orca.mjs'
@@ -23,7 +24,7 @@ function teamEntry(domain, projects) {
   }
 }
 
-export function registerSelection({ handle, host, read, store, save, draftSelection, machine }) {
+export function registerSelection({ handle, host, read, store, save, draftSelection, machine, discover }) {
   async function load(signal) {
     const inventory = await selectionInventory(host, signal, read)
     for (let i = 0; i < inventory.projects.length; i += 16) {
@@ -186,7 +187,8 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
         }
       }
       requireState(draft.revision === revision, 'conflict')
-      const result = await save(contextual ? applyDraft(domain, draft) : domain, requestId)
+      const next = contextual ? await identifySelections(domain, applyDraft(domain, draft), discover, signal) : domain
+      const result = await save(updateDomain(next, {}), requestId)
       if (contextual) await consume().catch(() => {}) // The SQLite receipt is authoritative.
       return result
     })

@@ -15,7 +15,7 @@ Confira demanda, escopo, critérios obrigatórios, documentação, repositório,
 
 Para um PR, confira a base efetiva, o ancestral comum, os commits e o diff até o SHA de destino. Para um patch sem commit, confira sua identidade e cobertura de mudanças em staging, fora do staging e arquivos novos do escopo. Se o patch não representar a worktree atual, revise a cópia imutável recebida. Sem base ou alvo confiável, peça a referência faltante ao Orchestrator.
 
-Consulte o provedor do remote em leitura. Git por SSH não comprova acesso a PRs ou CI. No CodeGraph, use o caminho absoluto autorizado em `projectPath`, confira `codegraph_status` e valide símbolos no código da revisão. Se o índice estiver defasado, use a busca local. Para contratos externos, consulte Context7 ou a documentação oficial da versão usada, sem enviar código privado ou identificadores internos.
+Consulte o provedor do remote em leitura. Git por SSH não comprova acesso a PRs ou CI. Se houver índice de código autorizado, confira o checkout e a revisão indexada e valide símbolos no código da revisão. Se o índice estiver defasado, use a busca local. Para contratos externos, consulte o catálogo de documentação autorizado, se disponível, ou a documentação oficial disponível da versão usada, sem enviar código privado ou identificadores internos.
 
 ## Forme uma avaliação independente
 

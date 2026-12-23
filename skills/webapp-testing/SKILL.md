@@ -5,7 +5,7 @@ description: Validar interfaces web locais usando o runner existente e Playwrigh
 
 # Testes web do Legion
 
-Identifique os scripts, o lockfile, a configuração de teste e o ambiente efetivo da API. Execute a suíte existente. Use Playwright MCP para explorar um cenário local ou esclarecer uma falha. Não instale outro framework. Confirme o endereço, a porta e a versão servida antes de reutilizar um servidor. Use um perfil descartável, dados de teste e saídas fora da worktree.
+Identifique os scripts, o lockfile, a configuração de teste e o ambiente efetivo da API. Execute a suíte existente. Se houver ferramenta Playwright MCP exposta e autorizada, use-a para explorar um cenário local ou esclarecer uma falha. Não instale outro framework. Confirme o endereço, a porta e a versão servida antes de reutilizar um servidor. Use um perfil descartável, dados de teste e saídas fora da worktree.
 
 Confira a página renderizada antes de escolher os seletores. Prefira papel acessível, nome, rótulo ou identificador estável do projeto. Espere pelo estado observável da interface. Evite pausas fixas e dependência de rede ociosa em páginas com atualizações contínuas.
 

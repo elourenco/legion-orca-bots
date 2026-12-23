@@ -14,10 +14,10 @@ Em `rtk orca project list --json`, confirme `displayName` e `id` do projeto. Cas
 ## Siga as dependências
 
 - Reuse uma investigação válida para a mesma revisão. Confirme a base e o SHA por repositório. Distinga alterações locais do conteúdo do commit. Busque PRs abertos, encerrados e integrados pela referência exata. Confirme a relação pelo diff e confira eventuais reversões, testes e estado da CI.
-- No CodeGraph, use `projectPath` com o caminho absoluto do checkout autorizado. Consulte `codegraph_status` antes da busca. Comece por `codegraph_search` com até cinco resultados ou `codegraph_explore` com até três arquivos. Siga chamadas e consumidores relevantes. Em outro repositório, repita a consulta com o caminho correto e confirme o vínculo pelo contrato comum.
+- Se houver ferramenta de busca de código exposta e autorizada, verifique o checkout e a revisão do índice. Comece por uma busca restrita aos símbolos relevantes. Siga chamadas e consumidores relevantes. Em outro repositório, repita a consulta com o caminho correto e confirme o vínculo pelo contrato comum.
 - O índice representa o checkout indexado. Se houver mudanças, outra worktree ou diferença de SHA, confirme diretamente com `git show`, `git grep` na revisão ou `rg` no checkout. Sem índice, prossiga com essas fontes. Não reconstrua o índice durante a investigação.
 - Verifique contrato de entrada, transformação, persistência, fila, saída e testes conforme o fluxo. Procure divergências de versão, consumidores atrasados, eventos duplicados e recuperação após falha quando relevantes.
-- Para incidentes, aplique `skills/systematic-debugging/SKILL.md`. Para detalhes de bibliotecas ou de releases, consulte `skills/research/SKILL.md`. Use GA4 e Metabase apenas para perguntas de impacto, com propriedade, período e agregação explícitos. Não consulte registros individuais ou credenciais. Não deduza a causa de uma falha por variação de métricas.
+- Para incidentes, aplique `skills/systematic-debugging/SKILL.md`. Para detalhes de bibliotecas ou de releases, consulte `skills/research/SKILL.md`. Consulte métricas de produto apenas com ferramentas expostas e autorizadas para perguntas de impacto, com propriedade, período e agregação explícitos. Não consulte registros individuais ou credenciais. Não deduza a causa de uma falha por variação de métricas. Sem essas fontes, use evidências agregadas fornecidas e registre limites de impacto e período.
 
 ## Devolva o resultado
 

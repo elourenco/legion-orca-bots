@@ -1,3 +1,4 @@
+import { blockedServer } from './mcp-catalog.mjs'
 import { contextualValues, profileMcpNotice } from './profiles.mjs'
 import { agentLabel } from './agents.mjs'
 import { esc, icon, errorMessage } from './ui.mjs'
@@ -151,7 +152,7 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, back, pr
     const mcp = tab === 'mcp'
     if (mcp) fromBot.start()
     const failed = mcp && catalog.integrationsFailed
-    const entries = new Map((mcp ? mergeIntegrations(catalog.integrations, fromBot.state.items) : catalog.skills)
+    const entries = new Map((mcp ? mergeIntegrations(catalog.integrations.filter(row => row.source !== 'policy'), fromBot.state.items) : catalog.skills)
       .map(item => [item.name, item]))
     if (!mcp) for (const name of team.skills) entries.set(name, { name, status: 'available' })
     for (const name of [...stored, ...values[tab]]) if (!entries.has(name)) entries.set(name, null)
@@ -170,7 +171,7 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, back, pr
       <div class="st-checks">${[...entries].sort(([a], [b]) => Number(values[tab].includes(b)) -
         Number(values[tab].includes(a)) || a.localeCompare(b, localeTag())).map(([name, item]) =>
         `<label data-st-option="${esc(name)}"><input type="checkbox" value="${esc(name)}" data-st-check
-          ${values[tab].includes(name) ? 'checked' : ''}>
+          ${values[tab].includes(name) ? 'checked' : mcp && blockedServer(item) ? 'disabled' : ''}>
           <span>${esc(name)}<small>${esc(detail(item))}</small></span></label>`).join('')}</div>`
     filter('')
   }
@@ -298,6 +299,7 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, back, pr
       case 'save': void persist(); break
       case 'restore': {
         const original = structuredClone(contextualValues(defaults.get(selected)))
+        original.mcp = [...base(selected).mcp]
         edits.set(selected, original)
         renderEditor({ focus: true })
         break

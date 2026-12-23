@@ -116,10 +116,10 @@ export function defaultProfiles(roles) {
     esforco: role.esforco,
     alternativas: [],
     skills: [...(role.skills ?? [])],
-    mcp: [...(role.mcp ?? [])],
+    mcp: [],
     herdar_mcp: false,
-    github_leitura: true,
-    github_toolsets: role.github_toolsets ?? '',
+    github_leitura: false,
+    github_toolsets: '',
     soul: role.soul ?? '',
     tools: [],
     permissions: role.chave === 'developer' ? { ...defaultPermissions(), write: true, paths: ['.'] } :
@@ -157,6 +157,31 @@ export function newProfile(id, template) {
 
 const permissionKeys = new Set(['write', 'network', 'paths', 'commands'])
 const profileKeys = new Set(Object.keys(newProfile('exemplo')))
+profileKeys.add('mcpBindings')
+profileKeys.add('projectSkills')
+const skillScopeKeys = new Set(['targetKey', 'skills'])
+
+export function skillsForTarget(profile, target) {
+  const extra = target?.key && profile.projectSkills?.find(scope => scope.targetKey === target.key)
+  return extra ? [...new Set([...profile.skills, ...extra.skills])] : profile.skills
+}
+
+const bindingKeys = new Set(['id', 'source', 'host', 'transport', 'name', 'access'])
+const scopeKeys = new Set(['repo', 'targetKey', 'tools'])
+export const httpTransport = entry => entry.source === 'orca' && ['http', 'streamable-http'].includes(entry.transport)
+
+function validAccess(entry, profile) {
+  if (entry.access === undefined) return true
+  if (!isCatalogName(entry.name) || !isCatalogName(entry.id) || profile.id === 'orchestrator' ||
+      !httpTransport(entry) || /asaas/i.test(entry.name + ' ' + entry.id) ||
+      (/^github$/i.test(entry.name) && profile.github_toolsets)) return false
+  return (
+    safeList(entry.access, 130, scope => plain(scope) && onlyKeys(scope, scopeKeys) &&
+      string(scope.repo, 128, { required: true, pattern: /^[\p{L}\d][\p{L}\d._ -]*$/u }) &&
+      (scope.targetKey === undefined || string(scope.targetKey, 80, { required: true, pattern: /^(project|legacy)-[a-f0-9]{64}$/ })) &&
+      safeList(scope.tools, LIMITS.tools, name => isCatalogName(name) && /^[a-zA-Z][\w-]{0,47}$/.test(name)) &&
+      scope.tools.length > 0) && new Set(entry.access.map(row => row.repo)).size === entry.access.length)
+}
 const selectionKeys = new Set(['agente', 'modelo', 'esforco'])
 const onlyKeys = (value, keys) => Object.keys(value).every(key => keys.has(key))
 
@@ -188,6 +213,23 @@ function validateEntries(profiles, allowedIds, draft) {
     fail(string(item.soul, LIMITS.soul, { required, multiline: true }), t('instruções inválidas ou com credenciais'))
     for (const field of ['skills', 'mcp', 'tools']) {
       fail(safeList(item[field], LIMITS[field], isCatalogName), t('{field} inválidos ou com credenciais', { field }))
+    }
+    if (item.projectSkills !== undefined) {
+      const scopes = item.projectSkills
+      fail(item.id !== 'orchestrator' && Array.isArray(item.skills) &&
+        safeList(scopes, 130, scope => plain(scope) && onlyKeys(scope, skillScopeKeys) &&
+          typeof scope.targetKey === 'string' && /^(project|legacy)-[a-f0-9]{64}$/.test(scope.targetKey) &&
+          safeList(scope.skills, LIMITS.skills, name => isCatalogName(name) && /^[a-z0-9][a-z0-9-]{0,83}$/.test(name)) &&
+          scope.skills.length > 0 && new Set([...item.skills, ...scope.skills]).size <= LIMITS.skills) &&
+        new Set(scopes.map(scope => scope.targetKey)).size === scopes.length, 'skills por projeto inválidas ou acima do limite')
+    }
+    if (item.mcpBindings !== undefined) {
+      const bindings = item.mcpBindings
+      fail(safeList(bindings, LIMITS.mcp, entry => plain(entry) && onlyKeys(entry, bindingKeys) && validAccess(entry, item) &&
+        entry.host === 'local' && ['orca', 'policy', 'pending'].includes(entry.source) &&
+        (entry.source !== 'policy' || entry.transport === 'stdio') && isCatalogName(entry.transport) &&
+        isCatalogName(entry.id) && Array.isArray(item.mcp) && item.mcp.includes(entry.name)) &&
+        new Set(bindings.map(entry => entry.name)).size === bindings.length, 'vínculos MCP inválidos')
     }
     fail(item.herdar_mcp === false && typeof item.github_leitura === 'boolean' &&
       (item.github_leitura || !Array.isArray(item.mcp) || !item.mcp.includes('GitHub')),
@@ -254,9 +296,12 @@ export function contextualProfile(base, values) {
       !['agente', 'modelo', 'esforco', 'skills', 'mcp'].every(key => Object.hasOwn(values, key)) ||
       !selection(values, base.enabled) || !safeList(values.skills, LIMITS.skills, isCatalogName) ||
       !safeList(values.mcp, LIMITS.mcp, isCatalogName)) throw new Error('profile')
+  const { mcpBindings, ...profile } = base
+  const retained = mcpBindings?.filter(row => values.mcp.includes(row.name))
   return {
-    ...base, ...values,
-    github_leitura: base.github_leitura || values.mcp.includes('GitHub'),
+    ...profile, ...values,
+    ...(retained?.length ? { mcpBindings: retained } : {}),
+    github_leitura: values.mcp.includes('GitHub') || (!base.mcp.includes('GitHub') && base.github_leitura),
     github_toolsets: values.mcp.includes('GitHub') ? base.github_toolsets : '',
   }
 }

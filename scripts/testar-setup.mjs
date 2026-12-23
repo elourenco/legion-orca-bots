@@ -461,22 +461,32 @@ try {
     await page.locator('input[name=sv-bot]').check({ force: true })
     await page.locator('.sv-warning').getByText('Agenda já tem instruções próprias', { exact: false }).waitFor()
     await page.getByRole('button', { name: 'Continuar com Agenda' }).click()
-    await page.locator('[data-sv-readiness=ok]').getByText('MCPs marcados: sentry.').waitFor()
+    await page.locator('[data-sv-readiness=ok]').getByText('3 MCPs no Orca, nenhum marcado. Escolha em Personalizar.').waitFor()
 
-    // A montagem mostra o que existe: só o sugerido vem marcado, e nada fica travado.
+    // A montagem lista o catálogo sem marcar MCPs automaticamente; a pessoa escolhe cada vínculo.
     await page.getByRole('button', { name: 'Personalizar' }).click()
     await page.locator('[data-st-role=orchestrator]').click()
     await page.locator('[data-st-tab=mcp]').click()
     await page.locator('[data-st-option="figma-dev"]').waitFor()
     const rows = await mcpRows(page)
     assert.deepEqual(rows.map(([name]) => name).sort(), ['figma-dev', 'jira', 'notion', 'sentry'])
-    assert.ok(rows.every(([, , disabled]) => !disabled))
+    assert.ok(rows.every(([, checked, disabled]) => !checked && !disabled))
     assert.match(rows.find(([name]) => name === 'jira')[3], /Cadastrado no Orca · não chega ao bot/)
     assert.match(rows.find(([name]) => name === 'figma-dev')[3], /Configurado no agente do bot · falta entrar na conta/)
     await page.locator('[data-st-option=jira] input').check()
+    await page.locator('[data-st-option=sentry] input').check()
+    await page.locator('[data-st-option=figma-dev] input').check()
     if (output) await page.screenshot({ path: join(output, 'setup-mcps-reais.png'), fullPage: true })
     await page.locator('[data-st=save]').click()
     await page.locator('[data-st-status]').getByText('Perfil salvo no rascunho da equipe.').waitFor()
+
+    // Restaurar o modelo sugerido preserva os vínculos MCP escolhidos e já salvos.
+    await page.locator('[data-st-role=orchestrator]').click()
+    await page.locator('[data-st=restore]').click()
+    await page.locator('[data-st-tab=mcp]').click()
+    for (const name of ['jira', 'sentry', 'figma-dev'])
+      assert.equal(await page.locator(`[data-st-option="${name}"] input`).isChecked(), true)
+    await page.locator('[data-st=cancel]').click()
 
     // Falha de leitura aparece como falha, com nova tentativa.
     f.state.servers = null
@@ -499,7 +509,12 @@ try {
     await page.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor({ timeout: 30000 })
     const { domains } = await call(f, 'overview')
     const team = await call(f, 'domain', { domainId: domains[0].id })
-    assert.ok(team.profiles.find(profile => profile.id === 'orchestrator').mcp.includes('jira'))
+    const leadProfile = team.profiles.find(profile => profile.id === 'orchestrator')
+    assert.deepEqual([...leadProfile.mcp].sort(), ['figma-dev', 'jira', 'sentry'])
+    assert.equal(leadProfile.agente, personal.agent)
+    assert.equal(team.botId, personal.id)
+    assert.deepEqual(f.state.tools, { own: [], inherited: [{ name: 'figma-dev' }], hostMcpServers: false,
+      problems: { 'figma-dev': { kind: 'sign-in' } } })
     await page.close()
 
     // 8 · Já com o Legion: editar a equipe não pede nova ativação; trocar as instruções pede.

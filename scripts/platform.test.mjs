@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -23,6 +24,7 @@ async function fixture(t, local) {
     await writeFile(join(path, 'SOUL.md'), soul)
   }
   const handlers = new Map(), commands = new Map()
+  let servers = [{ name: 'Local Fixture', id: 'local-1', transport: 'http' }]
   const cli = [], posts = []
   const roster = [bot, old, { id: 'paired', name: 'Remoto', agent: 'claude', server: 'remote' }]
   let projects = [{ id: 'fixture-project', path: join(workspace, 'repo'), hostId: 'local' }]
@@ -65,7 +67,7 @@ async function fixture(t, local) {
     local: async args => {
       cli.push(args)
       if (args.join(' ') === 'plugin list') return { plugins }
-      if (args.join(' ') === 'mcp list') return { servers: [{ name: 'Local Fixture' }] }
+      if (args.join(' ') === 'mcp list') return { servers }
       if (args.join(' ') === 'plugin open local.legion --panel legion') return {}
       if (local) return local(args, bot)
       assert.fail('Unexpected CLI call ' + args.join(' '))
@@ -89,7 +91,7 @@ async function fixture(t, local) {
     pendingProjects = { started, released }
     return { requested, release }
   }
-  return { bot, old, botsFolder, workspace, folder: join(folder, 'state'), ask, call, create, commands, cli, posts, deferProjectList,
+  return { setServers: value => { servers = value }, bot, old, botsFolder, workspace, folder: join(folder, 'state'), ask, call, create, commands, cli, posts, deferProjectList,
     projects: value => { projects = value }, plugins: value => { plugins = value } }
 }
 
@@ -792,4 +794,94 @@ test('Editar no Orca abre o arquivo da entrega na linha pedida e recusa o que n�
   for (const payload of [{ path: 'src/velho.ts' }, { path: '../fora.ts' }, { path: 'src/main.ts', line: 0 }]) assert.equal((await edit(payload)).error, 'binding')
   assert.equal(opened().length, 1)
   assert.equal(db.job(input.domainId, input.jobId).version, job.version)
+})
+
+test('descoberta não grava, vínculo é explícito e troca de ID não transfere acesso', async t => {
+  const { ask, call, create, setServers, cli } = await fixture(t)
+  const domain = await create('Equipe MCP', { repos: ['repo', 'outro'] })
+  const domainId = domain.id
+  const { integrations } = await ask('teamCatalog', { domainId })
+  assert.equal(integrations.find(s => s.name === 'Local Fixture').id, 'local-1')
+  assert.deepEqual(await ask('domain', { domainId }), domain)
+  const profiles = structuredClone(domain.profiles)
+  const dev = profiles.find(p => p.id === 'developer')
+  const binding = { name: 'Local Fixture', id: 'local-1', transport: 'http', host: 'local', source: 'orca' }
+  dev.mcp = [binding.name]
+  dev.soul = 'Instruções personalizadas'
+  const request = revision => ({ domainId, revision, requestId: randomUUID(), patch: { profiles } })
+  assert.equal((await call('saveDomain', request(1))).error, 'profile')
+  dev.mcpBindings = [binding]
+  const action = request(1)
+  const saved = await ask('saveDomain', action)
+  const calls = cli.length
+  setServers([{ ...binding, id: 'local-2' }])
+  assert.deepEqual(await ask('saveDomain', action), saved)
+  assert.equal(cli.length, calls)
+  await ask('refreshMcp')
+  assert.deepEqual(await ask('domain', { domainId }), saved)
+  dev.modelo = 'modelo-editado'
+  const edited = await ask('saveDomain', request(2))
+  assert.deepEqual(edited.profiles, profiles)
+  assert.deepEqual(edited.repos, domain.repos)
+  dev.mcpBindings = [{ ...binding, id: 'forged' }]
+  assert.equal((await call('saveDomain', request(3))).error, 'changed')
+  delete dev.mcpBindings
+  assert.equal((await call('saveDomain', request(3))).error, 'profile')
+  dev.mcp = []
+  await ask('saveDomain', request(3))
+  assert.deepEqual(await ask('domain', { domainId, revision: 2 }), saved)
+})
+
+test('stack usa o checkout registrado e a seleção por projeto mantém histórico, recibo e perfis originais', async t => {
+  const { ask, call, create, workspace } = await fixture(t)
+  const d = await create('Skills locais', { repos: ['app', 'api'] })
+  const domainId = d.id
+  for (const repo of d.repos) execFileSync('git', ['init', '-q', join(workspace, repo)])
+  await writeFile(join(workspace, 'app', 'package.json'), JSON.stringify({dependencies:{detox:'*'}, privateData:'secret'}))
+  await writeFile(join(workspace, 'api', 'go.mod'), 'module private')
+  const q = { domainId, revision: d.revision }
+  const app = await ask('projectStack', { ...q, repo:'app' })
+  assert.deepEqual(app, {tags:['detox','node'], partial:false})
+  assert.deepEqual((await ask('projectStack', { ...q, repo:'api' })).tags, ['go'])
+  assert.equal((await call('projectStack', { ...q, repo:'../app' })).error, 'binding')
+  const {skillTargets} = await ask('teamCatalog', {domainId})
+  assert.deepEqual(await ask('domain', {domainId}), d)
+  const profiles = structuredClone(d.profiles)
+  const qa = profiles.find(p => p.id === 'qa-engineer')
+  qa.projectSkills = [{targetKey:'legacy-' + '1'.repeat(64), skills:['detox-skill']}]
+  const action = {...q, patch:{profiles}, requestId:randomUUID()}
+  assert.equal((await call('saveDomain', action)).error, 'binding')
+  qa.projectSkills[0].targetKey = skillTargets.find(row => row.alias === 'app').key
+  const saved = await ask('saveDomain', action)
+  assert.deepEqual(saved.profiles, profiles)
+  assert.deepEqual(await ask('saveDomain', action), saved)
+  assert.deepEqual(await ask('domain', q), d)
+  assert.equal((await call('projectStack', { ...q, repo:'api' })).error, 'conflict')
+  const [old] = await ask('history', {domainId, before:saved.revision})
+  const restored = await ask('restoreDomain', {domainId, revision:saved.revision, selected:old.revision,
+    hash:old.hash, requestId:randomUUID()})
+  assert.deepEqual(restored.profiles, d.profiles)
+  assert.deepEqual(restored.repos, d.repos)
+})
+
+test('remarcar HTTP pelo setup não recupera acesso por nome nem transfere ferramentas entre projetos', async t => {
+  const { ask, create, setServers, call } = await fixture(t)
+  const domain = await create('Reconfiguração', { repos: ['app', 'api'] })
+  const profile = domain.profiles.find(row => row.id === 'developer')
+  const { agente, modelo, esforco, skills } = profile
+  const edit = (revision, mcp) => ({ domainId: domain.id, revision, profileId: profile.id,
+    requestId: randomUUID(), values: { agente, modelo, esforco, skills, mcp } })
+  const request = edit(1, ['Local Fixture'])
+  const first = await ask('saveContextualProfile', request)
+  const selected = team => team.profiles.find(row => row.id === profile.id)
+  assert.equal(selected(first).mcpBindings[0].id, 'local-1')
+  await ask('saveContextualProfile', edit(2, []))
+  setServers([{ name: 'Local Fixture', transport: 'http', id: 'local-2' }])
+  assert.deepEqual(await ask('saveContextualProfile', request), first)
+  const again = await ask('saveContextualProfile', edit(3, ['Local Fixture']))
+  assert.equal(selected(again).mcpBindings[0].id, 'local-2')
+  assert.equal(selected(again).mcpBindings[0].access, undefined)
+  setServers([{ name: 'Billing', id: 'billing', transport: 'stdio', pluginKey: 'org.asaas' }])
+  assert.equal((await call('saveContextualProfile', edit(4, ['Billing']))).error, 'permission')
+  assert.deepEqual(await ask('domain', { domainId: domain.id }), again)
 })
