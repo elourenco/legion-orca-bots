@@ -204,7 +204,9 @@ try {
     await once(handlers, 'welcomeSeen', {})
     assert.equal((await once(handlers, 'overview', {})).data.welcome, false)
     await page.goto('http://localhost/index.html')
-    // Setup v2: sem projeto em foco e com três opções, a etapa Projetos pede uma escolha.
+    // O setup começa pelo bot, já selecionado quando só há um livre.
+    await click('[data-sv=bot-continue]')
+    // Sem projeto em foco e com três opções, a etapa Projetos pede uma escolha.
     await loc('.sv-setup input[name=sv-project]').first().waitFor()
     assert.equal(await loc('input[name=sv-project]:checked').count(), 0)
     // Sem escolha não há botão de continuar, nem atalhos para sair da etapa.
@@ -255,11 +257,12 @@ try {
     await configurePage(second)
     await second.goto('http://localhost/index.html')
     const other = selector => second.locator(selector)
-    await other('#sv-tab-projects').waitFor()
+    await other('[data-sv=bot-continue]').waitFor()
     // Sem equipe, o cabeçalho mostra só a marca: abas e ações voltam após o setup.
     for (const selector of ['#flowTab', '#teamTab', '#expanded', '#refresh', '#settingsTab'])
       assert.equal(await other(selector).isVisible(), false, selector)
     assert.ok(await other('.bar .brand').isVisible())
+    await other('[data-sv=bot-continue]').click()
     await other('#sv-tab-projects').click()
     for (const i of [0, 1]) await other('input[name=sv-pick][value="repo-' + i + '"]').click()
     await other('[data-sv=projects-continue]').click()
@@ -324,7 +327,7 @@ try {
     assert.equal(await loc('[data-sv=later]').count(), 0)
     await click('[data-sv=back]')
     await loc('.sv-setup h1').getByText('Tudo pronto para configurar').waitFor()
-    for (const name of ['Orquestrador', 'Projetos']) {
+    for (const name of ['Projetos', 'Orquestrador']) {
       await click('[data-sv=back]')
       await loc('.sv-steps [aria-current=step]').getByText(name).waitFor()
     }
@@ -444,6 +447,7 @@ try {
     assert.deepEqual(await accessPage.evaluate(() => window.httpRequests.map(item => item.repo)), ['api', 'web'])
     await accessPage.close()
     await click('[data-de-action=projects]')
+    await click('[data-sv=bot-continue]')
     await loc('.sv-setup input[name=sv-project]').first().waitFor()
     await loc('#flow[data-state=ready]').waitFor()
     await shot('inicio')

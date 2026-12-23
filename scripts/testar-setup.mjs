@@ -155,7 +155,7 @@ try {
   // 1 · Nenhum projeto: explica como adicionar e detecta sozinho.
   if (runs(1)) {
     const f = await situation('sem-projetos', { bots: [botDona] })
-    // Boas-vindas: aparecem uma vez, antes do setup, e o botão abre a etapa Projetos.
+    // Boas-vindas: aparecem uma vez, antes do setup, e o botão abre a etapa Orquestrador.
     const first = await open(f, { welcome: true })
     await first.getByRole('heading', { name: 'Boas-vindas ao Legion' }).waitFor()
     assert.equal(await first.locator('.sv-setup').count(), 0)
@@ -163,14 +163,17 @@ try {
     assert.equal(await first.locator('.barActions').isVisible(), false)
     if (output) await first.screenshot({ path: join(output, 'setup-boas-vindas.png'), fullPage: true })
     await first.getByRole('button', { name: 'Configurar o Legion' }).click()
-    await first.getByRole('heading', { name: 'Nenhum projeto no Orca ainda' }).waitFor()
+    await first.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
+    assert.deepEqual(await first.locator('.sv-steps li').evaluateAll(items => items.map(li => li.textContent.trim())), ['Orquestrador', 'Projetos', 'Resumo'])
+    assert.equal(await first.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Orquestrador')
     // Voltar na primeira etapa leva às boas-vindas, e o botão abre o setup de novo.
     await first.getByRole('button', { name: 'Voltar' }).click()
     await first.getByRole('heading', { name: 'Boas-vindas ao Legion' }).waitFor()
     await first.getByRole('button', { name: 'Configurar o Legion' }).click()
-    await first.getByRole('heading', { name: 'Nenhum projeto no Orca ainda' }).waitFor()
+    await first.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
     await first.close()
     const page = await open(f, { welcome: true })
+    await page.getByRole('button', { name: 'Continuar com Dona' }).click()
     await page.getByRole('heading', { name: 'Nenhum projeto no Orca ainda' }).waitFor()
     assert.equal(await page.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Projetos')
     await shot(page, 'sem-projetos')
@@ -180,16 +183,16 @@ try {
     repo.path = join(tmp, 'sem-projetos', 'solo')
     execFileSync('git', ['init', '-q', repo.path])
     f.state.repos.push(repo)
-    // Um projeto e um bot: sem escolha pendente, o setup abre no Resumo.
-    await page.getByRole('heading', { name: 'Encontramos tudo' }).waitFor({ timeout: 9000 })
+    // Com o bot escolhido e um único projeto, o setup segue para o Resumo.
+    await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor({ timeout: 9000 })
     assert.match(await page.locator('.sv-summary').textContent(), /1 projeto/)
     assert.match(await page.locator('.sv-summary').textContent(), /Bot Dona · Claude/)
-    // Voltar segue a ordem das etapas: Resumo → Orquestrador → Projetos.
+    // Voltar segue a ordem das etapas: Resumo → Projetos → Orquestrador.
+    await page.getByRole('button', { name: 'Voltar' }).click()
+    await page.getByRole('heading', { name: 'Onde a equipe vai trabalhar?' }).waitFor()
     await page.getByRole('button', { name: 'Voltar' }).click()
     assert.equal(await page.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Orquestrador')
     await shot(page, 'voltar-orquestrador')
-    await page.getByRole('button', { name: 'Voltar' }).click()
-    await page.getByRole('heading', { name: 'Onde a equipe vai trabalhar?' }).waitFor()
     await page.close()
     f.app.dispose()
   }
@@ -211,18 +214,22 @@ try {
     // O painel recriado (ao sair para criar o bot no Orca) volta à mesma etapa.
     await page.reload()
     await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
-    await page.getByRole('button', { name: 'Voltar' }).click()
-    await page.getByRole('heading', { name: 'Onde a equipe vai trabalhar?' }).waitFor()
+    // O bot aparece no Orca: a tela detecta sozinha e segue para Projetos.
+    await f.register(botDona)
+    f.state.bots.push(botDona)
+    await page.getByRole('heading', { name: 'Onde a equipe vai trabalhar?' }).waitFor({ timeout: 9000 })
     assert.equal(await page.locator('input[name=sv-project]:checked').getAttribute('value'), 'group:dona')
     assert.match(await page.locator('.sv-detail').textContent(), /dona-app.*dona-bff.*dona-admin/s)
     assert.equal(await page.locator('input[name=sv-primary]:checked').getAttribute('value'), 'r-app')
     await shot(page, 'projetos')
     await page.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
-    await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
-    // O bot aparece no Orca: a tela detecta sozinha e segue para o Resumo.
-    await f.register(botDona)
-    f.state.bots.push(botDona)
-    await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor({ timeout: 9000 })
+    await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
+    // Trocar o bot no Resumo volta direto para lá, inclusive depois de recriar o painel.
+    await page.locator('.sv-summary li').filter({ hasText: 'Bot Dona' }).getByRole('button', { name: 'Trocar' }).click()
+    await page.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
+    await page.reload()
+    await page.getByRole('button', { name: 'Continuar com Dona' }).click()
+    await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
     await page.close()
     f.app.dispose()
     void atlas
@@ -243,6 +250,7 @@ try {
     await page.locator('details.sv-details summary').first().click()
     await shot(page, 'varios-bots-claro')
     await page.getByRole('button', { name: 'Continuar com Dona' }).click()
+    await page.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
     await shot(page, 'resumo-claro')
 
@@ -277,6 +285,31 @@ try {
     await again.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
     await again.locator('.nb-team').first().click()
     await again.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    // Nova equipe também começa pelo bot. Projetos de uma equipe que já tem bot mantêm o bot dela.
+    await again.locator('#teamTab').click()
+    await again.locator('[data-de-action=projects]:visible').click()
+    await again.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
+    assert.equal(await again.locator('input[name=sv-bot][value=bot-dona]').count(), 0)
+    await again.locator('input[name=sv-bot][value=bot-helper]').check({ force: true })
+    await again.getByRole('button', { name: 'Continuar com Assistente' }).click()
+    await again.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
+    await again.locator('.sv-summary').getByText('Esta equipe já usa o bot Dona. Ele continua como orquestrador.').waitFor()
+    await shot(again, 'equipe-com-bot')
+    // Se o bot dessa equipe sumiu do Orca, o setup avisa e Voltar leva aos projetos.
+    await again.getByRole('button', { name: 'Voltar' }).click()
+    const all = f.state.bots
+    f.state.bots = all.filter(bot => bot.id !== 'bot-dona')
+    await again.getByRole('button', { name: 'Voltar' }).click()
+    await again.reload()
+    await again.locator('#teamTab').click()
+    await again.locator('[data-de-action=projects]:visible').click()
+    await again.locator('input[name=sv-bot][value=bot-helper]').check({ force: true })
+    await again.getByRole('button', { name: 'Continuar com Assistente' }).click()
+    await again.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
+    await again.getByRole('heading', { name: 'O bot vinculado não foi encontrado' }).waitFor()
+    f.state.bots = all
+    await again.getByRole('button', { name: 'Verificar agora' }).click()
+    await again.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
     await again.close()
     f.app.dispose()
   }
@@ -303,6 +336,8 @@ try {
     await page.getByRole('button', { name: 'Escolher o orquestrador' }).click()
     await page.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
     assert.equal(await page.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Orquestrador')
+    // A equipe salva já tem os projetos: a etapa Projetos não aparece.
+    assert.equal(await page.locator('.sv-steps li').count(), 2)
     await page.getByRole('button', { name: 'Continuar com Dona' }).click()
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
     assert.match(await page.locator('.sv-summary').textContent(), /Existente · Dona/)
@@ -384,8 +419,9 @@ try {
     const f = await situation('novo-dev', { repos: structuredClone(app), agents: ['claude'] })
     f.state.models = claude
     const page = await open(f)
-    await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
+    await page.getByRole('heading', { name: 'Crie o bot orquestrador' }).waitFor()
     await page.locator('.sv-howto').getByText('Sugerido · Claude · claude-local').waitFor()
+    await shot(page, 'criar-bot')
     const bot = { id: 'bot-loja', name: 'loja', agent: 'claude' }
     await f.register(bot)
     await writeFile(join(f.base, bot.id, 'SOUL.md'), '# loja\n\nDescribe loja here: what it is for, how it talks, and what it must never do.\n')
@@ -431,7 +467,7 @@ try {
     const g = await situation('bot-criado-com-identidade', { repos: structuredClone(app), focus: 'r-loja', agents: ['claude'] })
     g.state.models = claude
     const next = await open(g)
-    await next.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
+    await next.getByRole('heading', { name: 'Crie o bot orquestrador' }).waitFor()
     await g.register(lead)
     await writeFile(join(g.base, lead.id, 'SOUL.md'), soul)
     g.state.bots.push(lead)

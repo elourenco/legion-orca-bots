@@ -1100,6 +1100,8 @@ export default {
   'Nenhum arquivo alterado na revisão.': '이 리비전에서 변경된 파일이 없습니다.',
   'Nenhum bloqueio ou falha registrada.': '기록된 차단이나 실패가 없습니다.',
   'Nenhum bot livre': '사용 가능한 봇 없음',
+  'Crie o bot orquestrador': '오케스트레이터 봇 만들기',
+  'Esta equipe já usa o bot {name}. Ele continua como orquestrador.': '이 팀은 이미 {name} 봇을 사용하고 있습니다. 계속 오케스트레이터로 유지됩니다.',
   'Nenhum bot livre ainda. Esta tela confere de novo sozinha.': '아직 사용 가능한 봇이 없습니다. 이 화면에서 자동으로 다시 확인합니다.',
   'Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.': '로컬 봇이 없습니다. Orca에서 첫 봇을 만들고 팀을 설정하세요.',
   'Nenhum bot selecionado': '선택된 봇 없음',

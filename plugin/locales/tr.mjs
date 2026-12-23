@@ -1174,6 +1174,8 @@ export default {
   'Nenhum arquivo alterado na revisão.': 'Revizyonda değişen dosya yok.',
   'Nenhum bloqueio ou falha registrada.': 'Kayıtlı engel veya hata yok.',
   'Nenhum bot livre': 'Serbest bot yok',
+  'Crie o bot orquestrador': 'Orkestratör botunu oluşturun',
+  'Esta equipe já usa o bot {name}. Ele continua como orquestrador.': 'Bu ekip zaten {name} botunu kullanıyor. Orkestratör olarak kalacak.',
   'Nenhum bot livre ainda. Esta tela confere de novo sozinha.': 'Henüz serbest bot yok. Bu ekran kendiliğinden tekrar kontrol eder.',
   'Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.': 'Yerel bot bulunamadı. Orca’da ilk botunuzu oluşturun ve ekibi kurun.',
   'Nenhum bot selecionado': 'Bot seçilmedi',

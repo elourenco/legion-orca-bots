@@ -1100,6 +1100,8 @@ export default {
   'Nenhum arquivo alterado na revisão.': '此修訂中沒有已變更的檔案。',
   'Nenhum bloqueio ou falha registrada.': '沒有記錄到阻礙或失敗。',
   'Nenhum bot livre': '沒有可用機器人',
+  'Crie o bot orquestrador': '建立編排器機器人',
+  'Esta equipe já usa o bot {name}. Ele continua como orquestrador.': '此團隊已在使用機器人 {name}。它會繼續擔任編排器。',
   'Nenhum bot livre ainda. Esta tela confere de novo sozinha.': '還沒有可用機器人。此畫面會自動重新檢查。',
   'Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.': '找不到本機機器人。請在 Orca 中建立你的第一個機器人並設定團隊。',
   'Nenhum bot selecionado': '未選擇機器人',

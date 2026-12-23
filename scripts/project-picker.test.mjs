@@ -94,13 +94,13 @@ test('does not restore a partial saved team with unavailable projects', () => {
 
 // Setup v2 · situações de projetos e equipe
 import { planTeam, suggestProjects, teamName } from '../plugin/project-picker.mjs'
-import { firstStep, pickedChoice, projectChoice, projectStep, projectTab } from '../plugin/onboarding.mjs'
+import { pickedChoice, projectChoice, projectStep, projectTab, stepAfterBot } from '../plugin/onboarding.mjs'
 
 test('setup: sem projetos mostra como adicionar e um inventário indisponível pede nova verificação', () => {
   assert.deepEqual(suggestProjects(createProjectSelection({ status: 'empty' })), { kind: 'none', key: null, primaryId: '' })
   assert.equal(projectStep({ projects: [], teams: [], status: 'unavailable' }).plan.kind, 'unavailable')
-  assert.equal(firstStep({ plan: { kind: 'none' }, bots: { pending: false } }), 'projects')
-  assert.equal(firstStep({ plan: { kind: 'unavailable' }, bots: { pending: false } }), 'projects')
+  assert.equal(stepAfterBot({ plan: { kind: 'none' } }), 'projects')
+  assert.equal(stepAfterBot({ plan: { kind: 'unavailable' } }), 'projects')
 })
 
 test('setup: um projeto é selecionado sem perguntar, mesmo sem foco', () => {
@@ -109,6 +109,7 @@ test('setup: um projeto é selecionado sem perguntar, mesmo sem foco', () => {
     const plan = suggestProjects(model)
     assert.equal(plan.kind, 'single')
     assert.equal(plan.primaryId, project.id)
+    assert.equal(stepAfterBot({ plan }), 'summary')
     const choice = projectChoice(model, plan.key, plan.primaryId)
     assert.deepEqual(choice.projects.map(p => p.id), [project.id])
     assert.equal(choice.groupId, project.groupId)
@@ -129,9 +130,11 @@ test('setup: sugere o grupo do projeto em foco com o principal, e as outras opç
   // Without a focus, a single group is still suggested; several options need a choice.
   assert.equal(suggestProjects(createProjectSelection({ projects: [atlasAPI, atlasApp] })).kind, 'group')
   assert.deepEqual(suggestProjects(createProjectSelection({ projects })), { kind: 'choice', key: null, primaryId: '' })
-  assert.equal(firstStep({ plan: { kind: 'choice' }, bots: { pending: false } }), 'projects')
-  assert.equal(firstStep({ plan, bots: { pending: false } }), 'summary')
-  assert.equal(firstStep({ plan, bots: { pending: true } }), 'bot')
+  // Depois do bot, o grupo sugerido ainda é conferido em Projetos. Trocar o bot no Resumo volta direto.
+  assert.equal(stepAfterBot({ plan: { kind: 'choice' } }), 'projects')
+  assert.equal(stepAfterBot({ plan }), 'projects')
+  assert.equal(stepAfterBot({ plan, settled: true }), 'summary')
+  assert.equal(stepAfterBot({ resume: { id: 'dona' } }), 'summary')
   // The focused project is the default primary, an explicit pick wins.
   assert.equal(projectChoice(model, 'group:atlas', atlasAPI.id).primaryId, atlasAPI.id)
   assert.equal(projectChoice(model, 'group:atlas', 'inexistente').primaryId, atlasApp.id)

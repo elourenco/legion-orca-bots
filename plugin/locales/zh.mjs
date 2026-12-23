@@ -1100,6 +1100,8 @@ export default {
   'Nenhum arquivo alterado na revisão.': '此修订中没有更改的文件。',
   'Nenhum bloqueio ou falha registrada.': '没有记录到阻塞或失败。',
   'Nenhum bot livre': '没有空闲机器人',
+  'Crie o bot orquestrador': '创建编排器机器人',
+  'Esta equipe já usa o bot {name}. Ele continua como orquestrador.': '此团队已在使用机器人 {name}。它将继续担任编排器。',
   'Nenhum bot livre ainda. Esta tela confere de novo sozinha.': '还没有空闲机器人。此页面会自动重新检查。',
   'Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.': '未找到本地机器人。请在 Orca 中创建你的第一个机器人并设置团队。',
   'Nenhum bot selecionado': '未选择机器人',

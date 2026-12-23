@@ -1100,6 +1100,8 @@ export default {
   'Nenhum arquivo alterado na revisão.': 'Aucun fichier modifié dans la révision.',
   'Nenhum bloqueio ou falha registrada.': 'Aucun blocage ni échec enregistré.',
   'Nenhum bot livre': 'Aucun bot libre',
+  'Crie o bot orquestrador': 'Créez le bot orchestrateur',
+  'Esta equipe já usa o bot {name}. Ele continua como orquestrador.': 'Cette équipe utilise déjà le bot {name}. Il reste l’orchestrateur.',
   'Nenhum bot livre ainda. Esta tela confere de novo sozinha.': 'Aucun bot libre pour l’instant. Cet écran vérifie à nouveau tout seul.',
   'Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.': 'Aucun bot local trouvé. Créez votre premier bot dans Orca et configurez l’équipe.',
   'Nenhum bot selecionado': 'Aucun bot sélectionné',

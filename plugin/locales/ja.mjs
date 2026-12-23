@@ -1100,6 +1100,8 @@ export default {
   'Nenhum arquivo alterado na revisão.': 'このリビジョンで変更されたファイルはありません。',
   'Nenhum bloqueio ou falha registrada.': '記録されたブロックや失敗はありません。',
   'Nenhum bot livre': '空きボットなし',
+  'Crie o bot orquestrador': 'オーケストレーターのボットを作成',
+  'Esta equipe já usa o bot {name}. Ele continua como orquestrador.': 'このチームはすでにボット {name} を使用しています。引き続きオーケストレーターを務めます。',
   'Nenhum bot livre ainda. Esta tela confere de novo sozinha.': 'まだ空きボットがありません。この画面は自動的に再確認します。',
   'Nenhum bot local encontrado. Crie seu primeiro bot no Orca e configure a equipe.': 'ローカルボットが見つかりません。Orca で最初のボットを作成し、チームを設定してください。',
   'Nenhum bot selecionado': 'ボットが選択されていません',

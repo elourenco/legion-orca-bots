@@ -9,7 +9,7 @@ import { selectionInventory, localProjects } from '../plugin/orca.mjs'
 import { registerHandlers } from '../plugin/worker.mjs'
 import { activeDomain } from '../plugin/status.mjs'
 import { policyHash } from '../plugin/executions.mjs'
-import { botStep, firstStep, projectChoice, projectStep } from '../plugin/onboarding.mjs'
+import { botStep, firstStep, projectChoice, projectStep, stepAfterBot } from '../plugin/onboarding.mjs'
 import { planTeam } from '../plugin/project-picker.mjs'
 
 function inventory(roots) {
@@ -269,7 +269,8 @@ test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe e
   assert.deepEqual(roster.skipped.map(row => [row.name, row.reason]), [['Servidor Dona', 'remote']])
   const bot = botStep({ roster, teamName: 'Dona' })
   assert.equal(bot.recommended.why, 'Mesmo nome')
-  assert.equal(firstStep({ plan: grouped.plan, bots: bot }), 'summary')
+  assert.equal(firstStep({ bots: bot }), 'bot')
+  assert.equal(stepAfterBot({ plan: grouped.plan }), 'projects')
 
   // Equipe existente: confirmada uma vez, reaparece com o mesmo conjunto e é reutilizada
   const inventoryNow = await ask('projectSelection')

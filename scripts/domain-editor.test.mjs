@@ -73,7 +73,6 @@ import { botStep, firstStep } from '../plugin/onboarding.mjs'
 const dona = { id: 'dona', name: 'Dona', agent: 'claude', model: 'claude-opus-5-5' }
 const helper = { id: 'helper', name: 'Assistente', agent: 'codex' }
 const research = { id: 'research', name: 'Pesquisa', agent: 'antigravity' }
-const group = { plan: { kind: 'group' } }
 
 test('setup: nenhum bot livre explica por que cada bot ficou de fora', () => {
   const roster = {
@@ -89,7 +88,7 @@ test('setup: nenhum bot livre explica por que cada bot ficou de fora', () => {
   const step = botStep({ roster, domains, teamName: 'Dona', ownId: 'dona' })
   assert.deepEqual(step.available, [])
   assert.equal(step.pending, true)
-  assert.equal(firstStep({ ...group, bots: step }), 'bot')
+  assert.equal(firstStep({ bots: step }), 'bot')
   assert.deepEqual(step.ignored.map(row => [row.name, ignoredReason(row)]), [
     ['Atlas Orq', 'já coordena a equipe Atlas. Exclua essa equipe para usar o bot aqui.'],
     ['Custom', 'o Orca informou um agente inválido (GPT CLI!)'],
@@ -109,12 +108,12 @@ test('setup: aceita qualquer agente que o Orca saiba iniciar', () => {
   assert.equal(step.recommended.bot, grok)
 })
 
-test('setup: um bot livre é pré-selecionado e o setup abre no Resumo', () => {
+test('setup: um bot livre é pré-selecionado e o setup abre no Orquestrador para confirmar', () => {
   const step = botStep({ roster: { bots: [helper], skipped: [] }, teamName: 'Dona' })
   assert.equal(step.recommended.bot, helper)
   assert.equal(step.recommended.why, '')
   assert.equal(step.pending, false)
-  assert.equal(firstStep({ ...group, bots: step }), 'summary')
+  assert.equal(firstStep({ bots: step }), 'bot')
 })
 
 test('setup: com vários bots recomenda o de mesmo nome ou o que já tem a skill Legion', () => {
@@ -127,7 +126,7 @@ test('setup: com vários bots recomenda o de mesmo nome ou o que já tem a skill
   const step = botStep({ roster: { bots: [helper, dona, research] }, teamName: 'Dona' })
   assert.equal(step.pending, true)
   assert.equal(step.recommended.bot, dona)
-  assert.equal(firstStep({ ...group, bots: step }), 'bot')
+  assert.equal(firstStep({ bots: step }), 'bot')
 })
 
 test('setup: equipe existente com bot vinculado não pede outro bot', () => {
@@ -135,10 +134,11 @@ test('setup: equipe existente com bot vinculado não pede outro bot', () => {
   const step = botStep({ roster: { bots: [dona, helper] }, domains, ownId: 'team-dona', boundId: 'dona' })
   assert.equal(step.bound, dona)
   assert.equal(step.pending, false)
-  assert.equal(firstStep({ ...group, bots: step }), 'summary')
+  assert.equal(firstStep({ resume: domains[0], bots: step }), 'summary')
   const lost = botStep({ roster: { bots: [helper] }, domains, ownId: 'team-dona', boundId: 'dona' })
   assert.equal(lost.missing, true)
   assert.equal(lost.pending, true)
+  assert.equal(firstStep({ resume: domains[0], bots: lost }), 'bot')
 })
 
 test('setup: bot com instruções próprias não é escolhido sozinho nem recomendado', () => {
@@ -147,6 +147,6 @@ test('setup: bot com instruções próprias não é escolhido sozinho nem recome
   assert.deepEqual(step.available, [personal])
   assert.deepEqual(step.free, [])
   assert.equal(step.recommended.bot, null)
-  assert.equal(firstStep({ ...group, bots: step }), 'bot')
+  assert.equal(firstStep({ bots: step }), 'bot')
   assert.equal(recommendBot([personal, helper], 'Dona').bot, helper)
 })
