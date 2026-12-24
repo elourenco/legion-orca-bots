@@ -306,7 +306,12 @@ details.lg-box:not([open]) { gap:0; }
 }
 .lg-readings small { display:flex; align-items:center; gap:6px; font-weight:var(--w-medium); font-size:var(--t-sm); line-height:1.35; }
 .lg-readings svg { color:var(--sky); }
-.lg-readings [data-value=tokens] svg { color:var(--sea); }
+.lg-readings :is([data-value=tokens],[data-value=sessions]) svg { color:var(--sea); }
+.lg-sessions { list-style:none; margin:8px 0 10px; padding:0; display:grid; gap:10px; }
+.lg-sessions li { display:grid; grid-template-columns:1fr auto; gap:2px 10px; }
+.lg-sessions span { color:var(--muted); font-variant-numeric:tabular-nums; }
+.lg-sessions small, .lg-sessions i { grid-column:1 / -1; }
+.lg-sessions i { width:auto; justify-self:stretch; height:3px; border-radius:var(--r-pill); background:linear-gradient(90deg, var(--sea) var(--share), var(--border) var(--share)); }
 .lg-readings [data-value=decisions] svg { color:var(--muted); }
 .lg-readings[data-pending=true] [data-value=decisions] :is(svg,b) { color:var(--amber); }
 .lg-readings b { font-size:clamp(17px,4.3cqw,23px); font-weight:var(--w-semi); line-height:1.25; letter-spacing:-.025em; }
@@ -325,6 +330,8 @@ details.lg-box:not([open]) { gap:0; }
   .lg-readings [data-value=decisions] { grid-column:1 / 4; grid-row:1; margin-left:50%; }
   .lg-readings [data-value=tokens] { grid-column:1 / 4; border-top:1px solid var(--border); border-radius:0 0 var(--r) var(--r); }
   .lg-readings [data-value=tokens]::before { display:none; }
+  .lg-readings:has([data-value=sessions]) { grid-template-columns:repeat(3,1fr); }
+  .lg-readings:has([data-value=sessions]) button { grid-column:auto; grid-row:auto; margin-inline:0; }
   .lg-readings b:has(span) { grid-template-columns:1fr 1fr; gap:12px; }
   .lg-readings b span { justify-content:start; gap:6px; }
 }

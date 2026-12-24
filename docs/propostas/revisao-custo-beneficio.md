@@ -46,7 +46,7 @@ Hoje o modelo do orquestrador chama `start` e `observe` para cada etapa. Numa en
 
 O resultado dos workers nativos não traz `usage`. Consequências: **Tokens** aparece vazio, o limite de consumo da equipe nunca dispara e o benchmark não compara custo. O consumo do orquestrador também não é medido.
 
-**Proposta:** ler o consumo da sessão no Orca, se ele expuser esse dado (**a provar**). Enquanto isso, mostrar o que já é conhecido: sessões abertas, tempo de trabalho e tamanho das instruções.
+**Proposta:** ler o consumo da sessão no Orca, se ele expuser esse dado. **Verificado em 24/12/2026:** nenhum comando do Orca informa tokens (`agent show`, `agent read`, `worker-list`, `worker-show`). Enquanto isso, mostrar o que já é conhecido: sessões abertas, tempo de trabalho e tamanho das instruções.
 
 ### C4. Dois verificadores para qualquer tamanho de mudança
 

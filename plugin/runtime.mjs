@@ -468,9 +468,12 @@ export async function startWorker(
       // O painel grava o idioma do Orca. Os relatórios aparecem nele.
       language: LOCALES.find(item => item.id === store.flag('locale', null))?.name,
     })
+    // O Orca não informa tokens. O tamanho do que o especialista recebe é a medida que o Legion controla.
+    const size = prepared.specFile ? (await (await import('node:fs/promises')).stat(prepared.specFile)).size : Buffer.byteLength(instructions)
     await checkWorkspaceProof(workspace, workspaceProof)
     check()
     update((j, n, t) => {
+      t.instructions = size
       t.contextDir = prepared.contextDir
       t.native = true
       t.phase = 'task'

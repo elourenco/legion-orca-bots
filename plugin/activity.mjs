@@ -1,6 +1,6 @@
 import { esc, duration } from './ui.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
-import { executionProjection, labels, metrics } from './observability.mjs'
+import { executionProjection, kilobytes, labels, metrics } from './observability.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
 
 // Formatos no idioma ativo, criados a cada renderização (o idioma é definido depois dos imports).
@@ -56,9 +56,11 @@ export function activityView(job) {
     [t('Duração'),elapsed(perf.elapsed)], [t('Primeiro resultado'),elapsed(perf.first)],
     [t('Espera por decisões'),elapsed(perf.decisionWaiting)], [t('Sessões ativas'),perf.simultaneous],
     [t('Repetições'),perf.retries], [t('Reaberturas'),perf.reopens],
-    ...Object.entries(metrics).map(([key,name]) => {
+    [t('Sessões abertas'),perf.sessions], ...(perf.instructions == null ? [] : [[t('Instruções enviadas'),kilobytes(perf.instructions)]]),
+    // Só as medidas que o agente informou.
+    ...Object.entries(metrics).filter(([key]) => perf.totals[key].value != null).map(([key,name]) => {
       const m = perf.totals[key]
-      return [t(name),m.value == null ? t('Indisponível') : m.value.toLocaleString(localeTag()) + ' · ' +
+      return [t(name),m.value.toLocaleString(localeTag()) + ' · ' +
         t('{count}/{expected} tentativas', { count: m.count, expected: m.expected })]
     }),
   ]

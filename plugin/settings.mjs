@@ -143,7 +143,7 @@ export function mountSettings(
           s.modelFallback
         )}
         ${input('tokenLimit', t('Limite por entrega em tokens observados'), s.tokenLimit, 'type="number" min="0" required')}
-        <p class="hint">${esc(t('Zero desativa o limite. Valores indisponíveis não entram na soma. O limite bloqueia novos despachos.'))}</p>
+        <p class="hint">${esc(t('Zero desativa o limite. Só conta os tokens que o agente informar, e o Orca ainda não informa esse dado.'))}</p>
         <button type="button" class="link" data-control="profiles">${esc(t('Revisar modelos por perfil'))} →</button>
       </details>
       <details><summary>${esc(t('Permissões'))}</summary>

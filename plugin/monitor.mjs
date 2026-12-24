@@ -1,5 +1,5 @@
 import { esc, stamp } from './ui.mjs'
-import { executionProjection, labels, metrics } from './observability.mjs'
+import { executionProjection, kilobytes, labels, metrics } from './observability.mjs'
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
 import { avatarMarkup } from './team-list.mjs'
@@ -59,6 +59,7 @@ const decisionStates = { open: mark('Pendente'), approved: mark('Aprovada'), cha
 const metricPaths = {
   time: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
   tokens: 'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  sessions: 'M4 5h16v11H4zM8 20h8M12 16v4M8 9l2 2-2 2M12 13h4',
   decisions: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M9 14l2 2 4-5',
 }
 
@@ -164,6 +165,18 @@ function consumption(perf) {
   }).join('')}<small>${esc(t('Chat do orquestrador excluído. — indica medição indisponível.'))}</small>`
 }
 
+// Uma linha por sessão: quem trabalhou, por quanto tempo e quanto texto recebeu. A barra compara os tempos.
+function sessionsDetail(perf) {
+  const sessions = perf.steps.filter(step => step.agent !== 'orchestrator')
+  const longest = Math.max(1, ...sessions.map(step => step.duration ?? 0))
+  return `<h3>${esc(t('Sessões abertas'))}</h3>${sessions.length ? `<ul class="lg-sessions">${sessions.map(step =>
+    `<li data-key="session-${esc(step.id)}"><b>${esc(roleName(step.agent))}</b><span>${esc(clock(step.duration))}</span>
+      <small>${esc([stepTitle(step.step), step.model || step.provider, step.instructions && kilobytes(step.instructions)].filter(Boolean).join(' · '))}</small>
+      <i style="--share:${Math.round((step.duration ?? 0) / longest * 100)}%" aria-hidden="true"></i></li>`).join('')}</ul>` : `<p>${esc(t('Nenhuma sessão aberta ainda.'))}</p>`}
+    ${perf.instructions == null ? '' : `<p>${esc(t('Instruções enviadas'))} · ${kilobytes(perf.instructions)}</p>`}
+    <small>${esc(t('O Orca ainda não informa os tokens de cada sessão.'))}</small>`
+}
+
 // Medidas da execução: ficam no Resumo, com o detalhe de cada uma a um toque.
 export function readingsView(job, card) {
   const { progress, performance: perf } = executionProjection(job)
@@ -172,6 +185,8 @@ export function readingsView(job, card) {
   const partial = tokens.status === 'partial' || (tokens.value == null &&
     ['inputTokens', 'outputTokens', 'cacheTokens'].some(k => perf.totals[k].count))
   const split = tokens.value == null && (perf.totals.inputTokens.count || perf.totals.outputTokens.count)
+  // Sem tokens informados pelo agente, o cartão mostra o que o Legion sabe medir.
+  const measured = Object.values(perf.totals).some(total => total.count)
   const reading = split
     ? `<span>${esc(t('Entrada'))} <strong>${number(perf.totals.inputTokens.value)}</strong></span>
        <span>${esc(t('Saída'))} <strong>${number(perf.totals.outputTokens.value)}</strong></span>`
@@ -185,14 +200,15 @@ export function readingsView(job, card) {
     work: clock(perf.work), waiting: clock(perf.waiting), unclassified: clock(perf.unclassified) }))}
     <p>${esc([tn(progress.attempts, '{n} tentativa', '{n} tentativas'), tn(progress.retries, '{n} repetição', '{n} repetições'),
       tn(progress.reopens, '{n} reabertura', '{n} reaberturas')].join(' · '))}</p>`
-  if (card === 'tokens') extra = consumption(perf) + perf.steps.filter(t => t.agent !== 'orchestrator').map(t =>
+  if (card === 'sessions') extra = sessionsDetail(perf)
+  if (card === 'tokens' && measured) extra = consumption(perf) + perf.steps.filter(t => t.agent !== 'orchestrator').map(t =>
     `<p data-key="usage-${esc(t.id)}">${esc(t.step)} · ${esc(t.provider)} · ${tokenDetail(t.metrics)}</p>`).join('')
   if (card === 'decisions') extra = job.decisions.map(d =>
     `<p>${stamp(d.at)} · ${esc(d.question)} · ${esc(Object.hasOwn(decisionStates, d.state) ? t(decisionStates[d.state]) : d.state)}</p>
     ${d.state === 'approved' ? decisionDetails(d) : ''}`).join('') || esc(t('Nenhuma decisão registrada.'))
   return `<div class="lg-monitor" data-key="readings"><div class="lg-readings" data-pending="${pending > 0}">
       ${metric('time',esc(t('Tempo total')),clock(perf.elapsed),'clock')}
-      ${metric('tokens', esc(partial ? t('Tokens · parcial') : t('Tokens · total')),reading, split
+      ${!measured ? metric('sessions', esc(t('Sessões')), number(perf.sessions)) : metric('tokens', esc(partial ? t('Tokens · parcial') : t('Tokens · total')),reading, split
         ? `${perf.totals.inputTokens.value}-${perf.totals.outputTokens.value}` : tokens.value)}
       ${metric('decisions',esc(t('Decisões abertas')),pending)}</div>${extraPanel(extra, card)}</div>`
 }

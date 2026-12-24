@@ -56,7 +56,7 @@ const spec2 = answerQuestion(spec, 'Q1', 0)
 const make = (extra = {}) => createExecution(store, { domainId: d.id, domainRevision: d.revision, requestId: randomUUID(), source: 'chat', chatId: randomUUID(), demand: { stage: 'entrega', title: 'Cupom de desconto no carrinho', repos: ['loja-app'], criteria: 'x', description: 'x', ...extra } }, { versionedPlanning: true, managedDelivery: true })
 const now = Date.now()
 const M = { planner: ['gpt-6.3-astra', 'codex'], developer: ['gpt-6.2-sol', 'codex'], 'qa-engineer': ['gemini-4-neon', 'antigravity'], reviewer: ['claude-opus-5-6', 'claude'] }
-const att = (n, state, ago) => n.attempts.push({ id: randomUUID(), profileId: n.profileId, state, start: now - ago, ...(state === 'done' ? { end: now - ago + 48000 } : {}), model: M[n.profileId]?.[0], provider: M[n.profileId]?.[1], metrics: {} })
+const att = (n, state, ago) => n.attempts.push({ id: randomUUID(), profileId: n.profileId, state, start: now - ago, ...(state === 'done' ? { end: now - ago + 48000 } : {}), model: M[n.profileId]?.[0], provider: M[n.profileId]?.[1], instructions: 24 * 1024, metrics: {} })
 const ids = ['R1.1', 'R1.2', 'R1.3', 'R2.1', 'R3.1'], ev = { 'R3.1': 'Navegador do Orca' }
 const proofs = (list, state) => list.map(id => ({ id, state, ...(state === 'done' ? { files: FILES[id] } : { evidence: ev[id] ?? 'aplicar.test.ts' }) }))
 const FILES = { 'R1.1': ['src/cupom/aplicar.ts', 'src/cupom/aplicar.test.ts'], 'R1.2': ['src/cupom/aplicar.ts'], 'R1.3': ['src/cupom/aplicar.ts'], 'R2.1': ['src/carrinho/carrinho.ts'], 'R3.1': ['src/resumo/Resumo.tsx'] }
@@ -257,6 +257,12 @@ try {
     const p = await panel('pronta')
     assert.match(await p.locator('.ds-numbers').innerText(), /5\/5\s*critérios/)
     await fits(p, 'pronta')
+    // O Resumo mostra o que o Legion sabe medir quando ninguém informa tokens.
+    await p.getByRole('button', { name: 'Ver detalhes' }).click()
+    await p.locator('.lg-readings [data-value=sessions]').click()
+    await p.locator('.lg-sessions li').first().waitFor()
+    assert.match(await p.locator('.lg-extra').innerText(), /Desenvolvedor[\s\S]*24 KB[\s\S]*O Orca ainda não informa/)
+    await fits(p, 'consumo')
   }, async () => {
     const p = await page('duvida', 'index.html', doc('duvida'))
     await p.setViewportSize({ width: 860, height: 820 })

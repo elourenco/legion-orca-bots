@@ -1,4 +1,4 @@
-import { mark, t } from './i18n.mjs'
+import { localeTag, mark, t } from './i18n.mjs'
 import { coverageOf, openQuestions } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
 
@@ -54,6 +54,7 @@ export const metrics = {
   toolCalls: mark('Chamadas de ferramentas'),
 }
 const metricKeys = Object.keys(metrics)
+export const kilobytes = bytes => `${Math.max(1, Math.round(bytes / 1024)).toLocaleString(localeTag())} KB`
 const count = value => Number.isSafeInteger(value) && value >= 0
 const isActive = state => ['starting', 'running', 'stopping'].includes(state)
 const applicable = node => !['start', 'finish'].includes(node.type)
@@ -197,6 +198,7 @@ export function performanceOf(job, now = Date.now()) {
       agent,
       duration,
       queue,
+      ...(count(attempt.instructions) ? { instructions: attempt.instructions } : {}),
       metrics: specialist ? normalizeMetrics(attempt.metrics) : {},
     }
     const provider = observation.provider || 'Legion'
@@ -222,11 +224,16 @@ export function performanceOf(job, now = Date.now()) {
   const observed = durationOfUnion(
     [...engaged, ...queueIntervals, ...pauseIntervals(events, end), ...halts], start, end
   ) - idle
+  const sessions = steps.filter(step => step.agent !== 'orchestrator')
+  const sized = sessions.filter(step => step.instructions)
   return {
     elapsed,
+    // Medidas que não dependem do agente: sessões abertas e texto enviado a elas.
+    sessions: sessions.length,
+    instructions: sized.length ? sized.reduce((sum, step) => sum + step.instructions, 0) : null,
     first: first ? Math.max(0, first.at - start) : null,
     steps,
-    totals: metricTotals(steps.filter(step => step.agent !== 'orchestrator')),
+    totals: metricTotals(sessions),
     providers: Object.fromEntries([...providers].map(([id, attempts]) => [id, metricTotals(attempts)])),
     // The current dispatcher records specialist attempts and no chat usage.
     orchestrator: { status: 'unavailable' },
@@ -416,6 +423,8 @@ export function reportFor(job, format) {
     ...data.artifacts.map(a => '- ' + literal(a.label) + ' · ' + literal(a.reference)),
     '',
     '## ' + t('Consumo observado'),
+    '- ' + t('Sessões abertas') + ' · ' + data.performance.sessions,
+    ...(data.performance.instructions == null ? [] : ['- ' + t('Instruções enviadas') + ' · ' + kilobytes(data.performance.instructions)]),
     ...Object.entries(data.performance.totals).map(
       ([k, total]) => '- ' + (metrics[k] ? t(metrics[k]) : metrics[k]) + ' · ' + (total.value ?? t('Indisponível'))
     ),
