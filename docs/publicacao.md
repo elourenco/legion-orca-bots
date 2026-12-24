@@ -35,9 +35,9 @@ Os testes locais exercitam contratos, permissões, migração, estados e instala
 
 Abra o estado que pretende verificar antes de usar `orca plugin shot`. Em **Fluxo**, espere a lista ou a execução renderizar. Em **Equipe**, confirme o domínio, os controles esperados e a aba selecionada. Compare os estados relevantes em largura estreita e na visão ampliada. A resposta `settled: true` do Orca pode chegar antes de a interface trocar o carregamento pelo conteúdo.
 
-### Capa e telas do catálogo
+### Imagens do catálogo e do README
 
-Quando a interface mudar, regrave a capa e as seis telas declaradas em `orca-plugin.json`. O script abre o painel real em um navegador, com uma equipe fictícia e sem acessar o Orca:
+Quando a interface mudar, regrave a capa e as seis telas declaradas em `orca-plugin.json`. O README usa as mesmas telas e mais uma, em `docs/assets/`. O script abre o painel real em um navegador, com uma equipe fictícia e sem acessar o Orca, e põe cada captura ao lado da frase que a explica:
 
 ```sh
 PLAYWRIGHT_MODULE=/caminho/para/playwright \

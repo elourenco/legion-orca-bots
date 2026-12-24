@@ -4,43 +4,43 @@
   "name": "Legion",
   "version": "1.0.14",
   "license": "MIT",
-  "description": "Do pedido no chat ao pull request: especialistas de IA planejam, implementam, testam e revisam em paralelo. Você aprova o plano e a publicação no Orca.",
+  "description": "Uma equipe de agentes de IA que combina o resultado com você, prova o que entregou e acompanha o PR até o merge. Você aprova o plano e a publicação no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
   "icon": "plugin/icone.png",
   "cover": {
     "path": "plugin/capa-legion.png",
-    "alt": "Legion para Orca: lista de entregas, especificação com requisitos numerados e Desenvolvedor e QA trabalhando ao mesmo tempo."
+    "alt": "Legion para Orca: lista de entregas, QA e revisão em paralelo com critérios comprovados e um PR acompanhado até o merge."
   },
   "screenshots": [
     {
       "path": "plugin/tela-entregas.png",
-      "alt": "Lista de entregas com duas esperando a pessoa e duas em andamento, cada uma com os critérios comprovados em escudos.",
-      "caption": "Veja o que precisa de você e acompanhe várias entregas ao mesmo tempo. Dados fictícios."
+      "alt": "Veja o que precisa de você: lista de entregas com duas esperando a pessoa, duas em andamento e uma na fila.",
+      "caption": "Várias entregas ao mesmo tempo, em um ou mais projetos, com os critérios de aceite em escudos. Dados fictícios."
     },
     {
       "path": "plugin/tela-documentos.png",
-      "alt": "Especificação com requisitos numerados, um critério selecionado e o botão Comentar no chat.",
-      "caption": "Leia os requisitos, selecione um trecho e comente no chat antes de aprovar. Dados fictícios."
+      "alt": "Combine o resultado antes do código: especificação com requisitos numerados e uma dúvida com duas respostas em botões.",
+      "caption": "Aprove requisitos numerados, responda às dúvidas e comente em qualquer trecho antes do código. Dados fictícios."
     },
     {
       "path": "plugin/tela-fluxo.png",
-      "alt": "Entrega em andamento com Desenvolvedor e Analista de QA em execução, critérios de aceite e etapas.",
-      "caption": "Acompanhe os especialistas em paralelo e a prova de cada critério. Dados fictícios."
+      "alt": "Especialistas em paralelo: QA e Revisor trabalhando ao mesmo tempo, com dois de três critérios comprovados.",
+      "caption": "QA e revisão avaliam a mesma versão em sessões separadas. O critério só se completa com a prova. Dados fictícios."
+    },
+    {
+      "path": "plugin/tela-revisao.png",
+      "alt": "Revise o código pelo requisito: arquivos agrupados por requisito ao lado do diff, com um arquivo sem requisito.",
+      "caption": "Veja cada arquivo junto do requisito que atende e o que mudou sem ter sido pedido. Dados fictícios."
     },
     {
       "path": "plugin/tela-pr.png",
-      "alt": "Entrega com o pull request aberto: um comentário pede mudança, três verificações passaram e o merge espera.",
-      "caption": "Siga o pull request até o merge e peça a correção dos comentários em um toque. Dados fictícios."
+      "alt": "Siga o PR até o merge: um comentário pede mudança e a pessoa escolhe o que enviar para correção.",
+      "caption": "Acompanhe comentários, verificações e conflitos e atualize o mesmo PR. Dados fictícios."
     },
     {
       "path": "plugin/tela-equipe.png",
-      "alt": "Orquestrador e especialistas em lista, com o editor do Developer aberto no seletor de modelo.",
-      "caption": "Toque em um especialista para escolher agente, modelo, skills e permissões. Dados fictícios."
-    },
-    {
-      "path": "plugin/tela-rotas.png",
-      "alt": "Grafo da rota Complexa com aprovação humana antes de Developer, QA e Technical Writer em paralelo.",
-      "caption": "Edite e simule as etapas de cada rota antes de usar. Dados fictícios."
+      "alt": "Monte a equipe do seu jeito: lista de especialistas e o editor do Developer com agente, modelo e esforço.",
+      "caption": "Escolha agente, modelo, esforço, skills e MCPs de cada especialista. Dados fictícios."
     }
   ],
   "engines": {

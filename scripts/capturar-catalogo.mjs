@@ -1,7 +1,7 @@
 /**
- * Grava a capa e as telas do catálogo do Orca a partir do painel real, com uma equipe fictícia.
+ * Grava as imagens do catálogo do Orca e do README a partir do painel real, com uma equipe fictícia.
  * Uso: PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=… node scripts/capturar-catalogo.mjs [pasta]
- * Sem pasta, grava em plugin/. Nenhum agente, conta ou projeto real é usado.
+ * Sem pasta, a capa e as seis telas vão para plugin/ e a do README, para docs/assets/. Nada real é usado.
  */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -16,9 +16,10 @@ import { contractOf } from '../plugin/requirements.mjs'
 import { advance } from '../plugin/executions.mjs'
 import { startFollow } from '../plugin/follower.mjs'
 import { parsePull } from '../plugin/follow-github.mjs'
+import { saveDiffs } from '../plugin/diffs.mjs'
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright')
-const output = resolve(process.argv[2] || 'plugin')
+const output = resolve(process.argv[2] || 'plugin'), extra = resolve(process.argv[2] || 'docs/assets')
 const tmp = await mkdtemp(join(tmpdir(), 'legion-catalogo-'))
 process.env.HOME = tmp
 const folder = join(tmp, 'db')
@@ -81,6 +82,12 @@ Quem organiza o evento pode enviar convites mesmo quando a conexão cai. O app g
 ## Fora do escopo
 
 - Editar um convite que já está na fila.
+
+## Perguntas
+
+- [ ] Q1 O convite na fila pode ser cancelado?
+  - Sim, até o envio começar → R1.3 Um convite pendente pode ser cancelado até o envio começar.
+  - Não, só depois de enviado → R1.3 Um convite pendente não pode ser cancelado.
 `
 const searchSpec = `# Busca de convidados por nome
 
@@ -108,6 +115,43 @@ const reminderSpec = `# Lembrete na véspera
 
 - **R2.1** Quem cancelou não recebe lembrete.
 `
+const attendanceSpec = `# Exportar a lista de presença
+
+## Requisitos
+
+### R1 · Baixar a lista
+
+- **R1.1** O arquivo traz nome, presença e acompanhantes.
+- **R1.2** A exportação respeita o filtro da tela.
+
+### R2 · Mostrar o botão
+
+- **R2.1** O botão aparece só com convidados na lista.
+`
+const change = (path, rows, created) => ({ path, diff: `diff --git a/${path} b/${path}\n${created ? 'new file mode 100644\n' : ''}--- ${created ? '/dev/null' : 'a/' + path}\n+++ b/${path}\n` +
+  `@@ -1,${rows.filter(row => row[0] !== '+').length} +1,${rows.filter(row => row[0] !== '-').length} @@\n${rows.join('\n')}\n` })
+const attendanceFiles = [
+  change('src/presenca/exportar.ts', [
+    " import { formatarNome } from '../convidados/nome'",
+    ' ',
+    '-export function exportar(convidados: Convidado[]) {',
+    "-  return convidados.map(c => c.nome).join('\\n')",
+    '+const colunas = [\'Nome\', \'Presença\', \'Acompanhantes\']',
+    '+',
+    '+export function exportar(convidados: Convidado[], filtro: Filtro) {',
+    '+  const linhas = convidados',
+    '+    .filter(convidado => filtro.aceita(convidado))',
+    '+    .map(c => [formatarNome(c), c.presenca, c.acompanhantes])',
+    "+  return [colunas, ...linhas].map(linha => linha.join(';')).join('\\n')",
+    ' }',
+    ' ',
+    ' export const nomeDoArquivo = (evento: Evento) =>',
+    '   `presenca-${evento.id}.csv`',
+  ]),
+  change('src/presenca/exportar.test.ts', ["+test('R1.1 traz nome, presença e acompanhantes', () => {", "+  expect(exportar([ana], todos)).toContain('Ana;Confirmada;2')", '+})', '+', "+test('R1.2 respeita o filtro', () => {", '+  expect(exportar([ana, rui], confirmados)).not.toContain(\'Rui\')', '+})'], true),
+  change('src/presenca/Lista.tsx', [' <Cabecalho titulo="Presença">', '+  {convidados.length > 0 && <BotaoExportar />}', ' </Cabecalho>']),
+  change('src/tema/cores.ts', [' export const cores = {', "-  destaque: '#0a7d62',", "+  destaque: '#0b8a6c',", ' }']),
+]
 const plan = '# Plano\n\nPersistir a fila localmente, usar uma chave por convite e validar a reconexão.\n'
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
@@ -119,55 +163,52 @@ try {
   await call('overview', {})
   await call('welcomeSeen', {})
 
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
-  page.setDefaultTimeout(8000)
+  // Em densidade 2, o texto do painel continua nítido dentro da composição.
+  const context = await browser.newContext({ viewport: { width: 420, height: 860 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
   const errors = []
-  page.on('pageerror', error => errors.push(error.message))
-  await page.exposeFunction('invoke', async (key, input) => handlers.get(key)(input, { signal: AbortSignal.timeout(10000) }))
-  await page.route('**/*', route => {
+  await context.exposeFunction('invoke', async (key, input) => handlers.get(key)(input, { signal: AbortSignal.timeout(10000) }))
+  await context.route('**/*', route => {
     const file = new URL(route.request().url()).pathname.slice(1)
     if (!/^(locales\/)?[\w-]+\.(html|mjs|css|png)$/.test(file)) return route.abort()
     const type = { mjs: 'application/javascript', css: 'text/css', png: 'image/png', html: 'text/html' }
     return route.fulfill({ path: resolve('plugin', file), contentType: type[file.split('.').at(-1)] })
   })
-  await page.addInitScript(() => {
-    window.orca = {
-      locale: 'pt-BR',
-      plugin: {
-        request: (name, input) => window.invoke(name, input),
-        on: (key, fn) => window.addEventListener('plugin-' + key, event => fn(event.detail)),
-      },
-      storage: {
-        get: async key => JSON.parse(localStorage.getItem(key) || 'null'),
-        set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)),
-      },
-    }
-    document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark'))
-  })
-  const loc = selector => page.locator(selector)
-  const click = selector => loc(selector).first().click()
-  const theme = dark => page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark)
-  const settle = async () => {
+  // `target` abre a aba central de um documento ou da revisão, como o Orca faz.
+  const open = async ({ target, width = 420, height = 860 } = {}) => {
+    const page = await context.newPage()
+    page.setDefaultTimeout(8000)
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setViewportSize({ width, height })
+    await page.addInitScript(target => {
+      const saved = new Map()
+      window.orca = {
+        locale: 'pt-BR',
+        document: target ? { get: async () => ({ content: { text: JSON.stringify(target) } }) } : undefined,
+        plugin: {
+          request: (name, input) => window.invoke(name, input),
+          on: (key, fn) => window.addEventListener('plugin-' + key, event => fn(event.detail)),
+        },
+        storage: {
+          // Sem memória entre janelas: cada captura começa na lista.
+          get: async key => saved.get(key) ?? null,
+          set: async (key, value) => { saved.set(key, value) },
+        },
+      }
+      document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark'))
+    }, target)
+    await page.goto('http://localhost/index.html')
+    return page
+  }
+  const grab = async (page, name) => {
     await page.mouse.move(0, 0)
     await page.waitForFunction(() => !document.getElementById('refreshFeedback')?.textContent, null, { timeout: 6000 }).catch(() => {})
-    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))))
-  }
-  const shot = async name => {
-    await settle()
+    await page.evaluate(() => { document.activeElement?.blur(); return Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))) })
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     assert.ok(wide <= 1, name + ' · ' + wide + ' px além da largura')
-    await page.screenshot({ path: join(output, name + '.png') })
-  }
-  // Os painéis da capa são capturas estreitas do mesmo estado, embutidas na composição.
-  const strip = async () => {
-    await page.setViewportSize({ width: 400, height: 696 })
-    await settle()
-    const image = await page.screenshot()
-    await page.setViewportSize({ width: 1280, height: 800 })
-    return 'data:image/png;base64,' + image.toString('base64')
+    return 'data:image/png;base64,' + (await page.screenshot()).toString('base64')
   }
 
-  await page.goto('http://localhost/index.html')
+  const page = await open()
   const domainId = await page.evaluate(async id => {
     const { parseDomainFields } = await import('./domain-editor.mjs')
     const { parsed } = parseDomainFields({ name: 'Atlas', workspace: '~/Workspace/Atlas', repos: 'atlas-app\natlas-api', botId: id })
@@ -192,10 +233,12 @@ try {
     step.attempts.push({ id: randomUUID(), profileId: step.profileId, start: end - 3 * minute, end, state: 'done',
       provider: 'codex', metrics: { inputTokens: tokens, outputTokens: Math.round(tokens / 6) } })
   }
+  const models = { developer: 'gpt-6.2-sol', 'qa-engineer': 'gemini-4-neon', reviewer: 'claude-opus-5-6' }
+  const agents = { 'qa-engineer': 'antigravity', reviewer: 'claude' }
   const run = (step, minutes, tokens) => {
     step.state = 'running'
     step.attempts.push({ id: randomUUID(), profileId: step.profileId, start: Date.now() - minutes * minute, state: 'running',
-      provider: 'codex', metrics: { inputTokens: tokens, outputTokens: Math.round(tokens / 6) } })
+      model: models[step.profileId], provider: agents[step.profileId] ?? 'codex', metrics: { inputTokens: tokens, outputTokens: Math.round(tokens / 6) } })
   }
 
   // 1. Uma entrega com especificação e plano à espera da decisão.
@@ -210,14 +253,23 @@ try {
     documents: { spec, plan },
   })
   // 2. Uma entrega aprovada, com Developer e QA em paralelo.
+  const proofs = join(tmp, 'provas')
+  await mkdir(proofs, { mode: 0o700 })
+  await writeFile(join(proofs, 'criterios.json'), JSON.stringify([{ id: 'R1.1', state: 'passed', evidence: 'busca.test.ts' }, { id: 'R1.2', state: 'passed', evidence: 'busca.test.ts' }]), { mode: 0o600 })
   const search = await begin({ stage: 'entrega', title: 'Busca de convidados por nome', integration: true, ux: true })
   inJob(store, domainId, search, row => {
     const steps = stepsOf(row)
-    const working = steps.findIndex(step => step.profileId === 'developer')
-    steps.slice(0, working).forEach((step, i) => finish(step, 24 - i, 5200 + 640 * i))
-    run(steps[working], 9, 18400)
-    const qa = steps.find((step, i) => i > working && step.profileId === 'qa-engineer')
-    run(qa, 6, 7300)
+    // O código está pronto. QA e revisão trabalham ao mesmo tempo, e o QA já provou dois critérios.
+    const checking = steps.filter(step => ['qa', 'review'].includes(step.type))
+    const before = steps.slice(0, steps.indexOf(checking[0]))
+    before.forEach((step, i) => {
+      if (step.auto || step.type === 'approval') step.state = 'done'
+      else finish(step, 24 - i, 5200 + 640 * i)
+      if (step.profileId === 'developer') step.result = { outcome: 'passed', summary: 'Busca pronta.', criteria: ['R1.1', 'R1.2', 'R2.1'].map(id => ({ id, state: 'done' })) }
+    })
+    checking.forEach((step, i) => run(step, 6 - i, 7300))
+    checking.find(step => step.type === 'qa').attempts.at(-1).contextDir = proofs
+    row.approval = 'demo'
     row.contract = contractOf(searchSpec)
     row.state = 'running'
     row.chatId = chatId
@@ -261,83 +313,139 @@ try {
     advance(row)
   })
 
-  await page.reload()
-  await click(`.nb-team[data-domain="${domainId}"]`)
   const card = id => `.lg-card[data-key="row-${id}"] [data-act=open], [data-act=open][data-value="${id}"]`
-  await loc(card(invites)).first().waitFor()
-  await loc('.lg-ready-ask').waitFor()
-  await shot('tela-entregas')
-  const stripDeliveries = await strip()
+  const flow = async (id, size) => {
+    const view = await open(size)
+    await view.locator(`.nb-team[data-domain="${domainId}"]`).first().click()
+    await view.locator('.lg-ready-ask').waitFor()
+    if (id) {
+      await view.locator(card(id)).first().click()
+      await view.locator('.ds-stage').waitFor()
+    }
+    return view
+  }
 
-  await click(card(search))
-  await loc('.lg-title').getByText('Busca de convidados por nome').waitFor()
-  await shot('tela-fluxo')
-  const stripFlow = await strip()
+  const list = await grab(await flow('', { width: 860, height: 700 }), 'entregas')
+  const listNarrow = await grab(await flow('', { height: 730 }), 'entregas estreita')
 
-  await click('[data-act=back]')
-  await click(card(reminder))
-  await page.getByText('O horário precisa usar').waitFor()
-  await shot('tela-pr')
+  const running = await flow(search, { height: 800 })
+  await running.getByText('2 de 3 comprovados').waitFor()
+  const scene = await grab(running, 'fluxo')
+  await running.locator('.sp-top').click()
+  await running.locator('.sp-pact').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 76))
+  const proof = await grab(running, 'provas')
 
-  await click('[data-act=back]')
-  await click(card(invites))
-  await click('[data-act=documents]')
-  const criterion = loc('#documentArticle .sp-crit').filter({ hasText: 'Uma resposta perdida' }).first()
-  await criterion.waitFor()
-  await criterion.evaluate(item => {
-    const text = document.createTreeWalker(item, NodeFilter.SHOW_TEXT)
-    while (text.nextNode() && !text.currentNode.data.includes('Uma resposta')) { /* o identificador vem antes ou depois do texto */ }
-    getSelection().setBaseAndExtent(text.currentNode, 0, text.currentNode, text.currentNode.data.trimEnd().length)
+  const pull = await flow(reminder, { height: 800 })
+  await pull.getByText('O horário precisa usar').waitFor()
+  const pullView = await grab(pull, 'pr')
+  await pull.getByRole('button', { name: 'Corrigir' }).click()
+  await pull.locator('#lg-fix').waitFor()
+  const fix = await grab(pull, 'correção')
+
+  const documents = await open({ target: { documents: { domainId, jobId: invites, at: 1 } }, width: 860, height: 800 })
+  await documents.locator('#documentArticle .sp-crit').first().waitFor()
+  await documents.locator('.sp-ask').waitFor()
+  const specification = await grab(documents, 'documentos')
+
+  // 5. Uma entrega com o código à espera da revisão da pessoa, com os arquivos ligados aos critérios.
+  const attendance = await begin({ stage: 'entrega', title: 'Exportar a lista de presença', local: true })
+  inJob(store, domainId, attendance, row => {
+    row.contract = contractOf(attendanceSpec)
+    const files = saveDiffs(store, row.id, attendanceFiles)
+    const built = [{ id: 'R1.1', files: ['src/presenca/exportar.ts', 'src/presenca/exportar.test.ts'] }, { id: 'R1.2', files: ['src/presenca/exportar.ts'] }, { id: 'R2.1', files: ['src/presenca/Lista.tsx'] }]
+    stepsOf(row).forEach((step, i) => {
+      if (step.profileId === 'orchestrator' || step.type === 'approval' || step.auto) step.state = 'done'
+      else finish(step, 40 - i, 4100)
+      if (step.type === 'qa') step.result = { outcome: 'passed', summary: 'Critérios conferidos.', criteria: built.map(({ id }) => ({ id, state: 'passed', evidence: 'exportar.test.ts' })) }
+      else if (step.profileId === 'developer') step.result = { outcome: 'passed', summary: 'Exportação pronta.', criteria: built.map(item => ({ ...item, state: 'done' })) }
+    })
+    const revision = 'b'.repeat(40)
+    Object.assign(row, { state: 'decision', gate: 'publication', approval: 'demo', revision, chatId, runId: 'demo-presenca', createdAt: Date.now() - 48 * minute,
+      item: { number: 53, uid: 'demo-presenca' }, branchReady: true, branchBindings: { 'atlas-app': { branch: 'exportar-presenca', base: 'main', workspace: '/tmp/atlas-app' } },
+      publication: { phase: 'review', revision, seen: [], comments: [], repos: [{ repo: 'atlas-app', branch: 'exportar-presenca', base: 'main', tree: 't', files }] } })
   })
-  await page.getByRole('button', { name: 'Comentar no chat' }).and(page.locator(':enabled')).waitFor()
-  await shot('tela-documentos')
-  const stripDocuments = await strip()
+  const review = await open({ target: { review: { domainId, jobId: attendance } }, width: 900, height: 660 })
+  await review.locator('.rv-item').filter({ hasText: 'exportar.ts' }).first().click()
+  await review.getByText('const colunas').first().waitFor()
+  const reviewView = await grab(review, 'revisão')
 
-  await click('#documentExit')
-  await click('#teamTab')
-  await click(`#team [data-de-team="${domainId}"]`)
-  await click('.lp-team [data-st-role=developer]')
-  await loc('.lp-editor .mp-card').first().waitFor()
-  await theme(false)
-  await page.evaluate(() => scrollTo(0, 0))
-  await shot('tela-equipe')
+  // 6. Uma consulta respondida, com um achado que pode virar entrega.
+  const organized = await begin({ stage: 'consulta', title: 'Como o aplicativo está organizado' })
+  const reading = inJob(store, domainId, organized, row => Object.assign(row, { runId: 'demo-consulta', state: 'running', source: 'chat', chatId, createdAt: Date.now() - 22_000 }))
+  leadReport(store, domainId, organized, { stepId: 'responder', requestId: randomUUID(), version: reading.version, outcome: 'passed',
+    summary: 'É uma SPA React, separada em telas, componentes e módulos por domínio.', answer: {
+      sections: [{ title: 'Onde fica', rows: [{ label: 'Telas', text: '`src/pages`' }, { label: 'Interface', text: '`src/components`' }, { label: 'Domínios', text: '`src/modules`' }] },
+        { title: 'De onde vêm os dados', rows: [{ label: 'API', text: 'Convites, presença e pagamentos' }, { label: 'Busca', text: 'Convidados e eventos' }] }],
+      attention: [{ text: 'A tela de modelos existe sem rota em `App.tsx`.', request: 'Criar a rota da tela de modelos em `App.tsx`' }] } })
+  const answerPage = await open({ height: 800 })
+  await answerPage.locator(`.nb-team[data-domain="${domainId}"]`).first().click()
+  await answerPage.locator(card(organized)).first().click()
+  await answerPage.locator('.cq').waitFor()
+  const answer = await grab(answerPage, 'consulta')
+  await answerPage.getByRole('button', { name: /Criar entrega/ }).click()
+  await answerPage.locator('.lg-compose-preview').waitFor()
+  const create = await grab(answerPage, 'criar entrega')
 
-  await click('[data-de-tab=routes]')
-  await loc('.route-graph').first().waitFor()
-  await loc('#team select:visible').filter({ hasText: 'Complexa' }).first().selectOption({ label: 'Complexa' })
-  await page.getByRole('button', { name: 'Expandir grafo' }).click()
-  await page.evaluate(() => document.activeElement?.blur())
-  await shot('tela-rotas')
-  await page.getByRole('button', { name: 'Fechar', exact: true }).click()
+  const profiles = await open({ height: 800 })
+  await profiles.locator('#teamTab').click()
+  await profiles.locator(`#team [data-de-team="${domainId}"]`).first().click()
+  await profiles.locator('.lp-team [data-st-role=developer]').waitFor()
+  await profiles.locator('.lp-team').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 58))
+  const people = await grab(profiles, 'equipe')
+  await profiles.locator('.lp-team [data-st-role=developer]').first().click()
+  await profiles.locator('.lp-editor .mp-card').first().waitFor()
+  await profiles.locator('.lp-editor').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 76))
+  const editor = await grab(profiles, 'perfil')
 
   const brand = (await readFile(resolve('plugin/index.html'), 'utf8')).match(/<symbol id="legion-mark"[\s\S]*?<\/symbol>/)[0]
   const waves = Array.from({ length: 9 }, (_, i) =>
     `<path d="M${1270 + i * 30} -10C${1200 + i * 34} 90 ${1500 + i * 14} 70 1620 ${236 - i * 22}"/>`).join('')
-  await page.setViewportSize({ width: 1600, height: 1000 })
-  await page.setContent(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>
-    body{margin:0;width:1600px;height:1000px;overflow:hidden;position:relative;color:#effcf8;
-      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:linear-gradient(115deg,#061c2b,#0a3a40 62%,#0c5450)}
-    .waves{position:absolute;inset:0;fill:none;stroke:#58d8b8;stroke-width:1.5;opacity:.32}
-    header{position:absolute;left:72px;top:54px;display:flex;align-items:center}
-    header svg{width:116px;height:132px}
-    h1{margin:0 0 0 38px;font-size:122px;line-height:1;letter-spacing:-.055em;font-weight:720}
-    .copy{margin-left:84px}
-    .copy small{display:block;color:#83f2cf;font-size:22px;font-weight:650;letter-spacing:.16em}
-    .copy b{display:block;margin-top:12px;font-size:40px;line-height:1.16;letter-spacing:-.02em;font-weight:620}
-    main{position:absolute;left:153px;top:254px;display:flex;gap:46px}
-    img{display:block;width:400px;height:696px;border-radius:22px;outline:2px solid #3f8f86;background:#14171d}
-  </style><svg width="0" height="0" style="position:absolute">${brand}</svg>
-  <svg class="waves" viewBox="0 0 1600 1000">${waves}</svg>
-  <header><svg><use href="#legion-mark"/></svg><h1>Legion</h1>
-    <div class="copy"><small>PLUGIN PARA ORCA</small><b>Do pedido no chat ao merge.<br>Você aprova o plano e a publicação.</b></div></header>
-  <main><img alt="" src="${stripDeliveries}"><img alt="" src="${stripDocuments}"><img alt="" src="${stripFlow}"></main></html>`)
-  await page.evaluate(() => Promise.all([...document.images].map(image => image.decode())))
-  await page.screenshot({ path: join(output, 'capa-legion.png') })
+  const canvas = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+  const compose = async (file, body) => {
+    await canvas.setContent(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>
+      body{margin:0;width:1600px;height:1000px;overflow:hidden;position:relative;color:#effcf8;
+        font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:linear-gradient(115deg,#061c2b,#0a3a40 62%,#0c5450)}
+      .waves{position:absolute;inset:0;fill:none;stroke:#58d8b8;stroke-width:1.5;opacity:.26}
+      img{display:block;border-radius:20px;outline:2px solid #3f8f86;background:#14171d;box-shadow:0 30px 70px rgb(2 14 20 / .5)}
+      .copy{position:absolute;left:84px;top:0;bottom:0;width:470px;display:flex;flex-direction:column;justify-content:center}
+      .copy .mark{display:flex;align-items:center;gap:14px;margin-bottom:46px;font-size:30px;font-weight:700;letter-spacing:-.03em}
+      .copy .mark svg{width:44px;height:50px}
+      .copy h1{margin:0;font-size:60px;line-height:1.06;letter-spacing:-.035em;font-weight:680;text-wrap:balance}
+      .copy p{margin:26px 0 0;color:#b9dcd6;font-size:25px;line-height:1.46;text-wrap:pretty}
+      .stage{position:absolute;left:626px;right:64px;top:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:30px}
+      .stage img{height:auto}.duo img{width:428px}.duo img+img{margin-top:76px}.duo img:first-child{margin-bottom:76px}.wide img{width:910px}
+    </style><svg width="0" height="0" style="position:absolute">${brand}</svg><svg class="waves" viewBox="0 0 1600 1000">${waves}</svg>${body}</html>`)
+    await canvas.evaluate(() => Promise.all([...document.images].map(image => image.decode())))
+    await canvas.screenshot({ path: file })
+  }
+  const feature = (name, title, text, ...images) => compose(name, `<div class="copy"><div class="mark"><svg><use href="#legion-mark"/></svg>Legion</div>
+    <h1>${title}</h1><p>${text}</p></div><div class="stage ${images.length > 1 ? 'duo' : 'wide'}">${images.map(src => `<img alt="" src="${src}">`).join('')}</div>`)
+  const screen = name => join(output, name + '.png')
+  await feature(screen('tela-entregas'), 'Veja o que precisa de você', 'Várias entregas ao mesmo tempo, em um ou mais projetos. Cada escudo é um critério de aceite.', list)
+  await feature(screen('tela-documentos'), 'Combine o resultado antes do código', 'Requisitos numerados e critérios que podem ser provados. Responda às dúvidas e comente em qualquer trecho.', specification)
+  await feature(screen('tela-fluxo'), 'Especialistas em paralelo', 'QA e revisão avaliam a mesma versão, sem ver o parecer um do outro. O critério só se completa com a prova.', scene, proof)
+  await feature(screen('tela-revisao'), 'Revise o código pelo requisito', 'Os arquivos aparecem junto do critério que atendem. O que ficou sem requisito fica à vista.', reviewView)
+  await feature(screen('tela-pr'), 'Siga o PR até o merge', 'Comentários, verificações e conflitos no mesmo lugar. Escolha o que corrigir e o mesmo PR é atualizado.', pullView, fix)
+  await feature(screen('tela-equipe'), 'Monte a equipe do seu jeito', 'Agente, modelo, esforço, skills e MCPs por especialista, com as contas que você já usa no Orca.', people, editor)
+  await feature(join(extra, 'legion-consulta.png'), 'Pergunte antes de mudar', 'A resposta vem em partes, com o que vale atenção. Um achado vira entrega com o pedido preenchido.', answer, create)
+  await compose(screen('capa-legion'), `<style>
+      header{position:absolute;left:72px;top:54px;display:flex;align-items:center}
+      header svg{width:116px;height:132px}
+      header h1{margin:0 0 0 38px;font-size:122px;line-height:1;letter-spacing:-.055em;font-weight:720}
+      header div{margin-left:84px}
+      header small{display:block;color:#83f2cf;font-size:22px;font-weight:650;letter-spacing:.16em}
+      header b{display:block;margin-top:12px;font-size:40px;line-height:1.16;letter-spacing:-.02em;font-weight:620}
+      main{position:absolute;left:123px;top:254px;display:flex;gap:46px}
+      main img{width:420px;height:690px;object-fit:cover;object-position:top}
+    </style><header><svg><use href="#legion-mark"/></svg><h1>Legion</h1>
+    <div><small>PLUGIN PARA ORCA</small><b>Do pedido no chat ao merge.<br>Você aprova o plano e a publicação.</b></div></header>
+    <main><img alt="" src="${listNarrow}"><img alt="" src="${scene}"><img alt="" src="${pullView}"></main>`)
   assert.deepEqual(errors, [])
-  console.log('OK · capa e 6 telas gravadas em ' + output)
+  console.log('OK · capa e 6 telas em ' + output + ', imagem do README em ' + extra)
 } finally {
   store?.close()
   app.dispose()
-  await browser.close()
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
   await rm(tmp, { recursive: true, force: true })
 }
+process.exit()

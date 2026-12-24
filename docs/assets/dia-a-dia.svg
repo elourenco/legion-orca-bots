@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1216" height="576" viewBox="0 0 1216 576" role="img" aria-labelledby="dia-a-dia-title dia-a-dia-desc">
   <title id="dia-a-dia-title">O dia a dia com o Legion</title>
-  <desc id="dia-a-dia-desc">Você faz o pedido, o Legion escolhe a rota e os especialistas escrevem a especificação e o plano. Depois da sua aprovação, eles implementam, testam e revisam. Você revisa o diff, autoriza a publicação e o Legion abre os PRs.</desc>
+  <desc id="dia-a-dia-desc">Você faz o pedido, o Legion escolhe a rota e os especialistas escrevem a especificação e o plano. Depois da sua aprovação, eles implementam, testam e revisam. Você revisa o diff, publica em um passo e o Legion acompanha o PR até o merge.</desc>
   <defs>
     <marker id="dia-a-dia-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#37736f"/></marker>
   </defs>
@@ -76,16 +76,16 @@
   <g>
     <rect x="1008" y="52" width="176" height="104" rx="10" fill="#fff1da" stroke="#bc7a26" stroke-width="2"/>
     <text x="1020" y="72" fill="#8a5310" font-size="14" font-weight="700" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">8</text>
-    <text x="1096" y="97" fill="#102f3c" font-size="20" font-weight="650" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Autorizar PRs</text>
-    <text x="1096" y="120" fill="#385861" font-size="16" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">commit, push e PR</text>
-    <text x="1096" y="140" fill="#385861" font-size="16" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">em separado</text>
+    <text x="1096" y="97" fill="#102f3c" font-size="20" font-weight="650" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Publicar</text>
+    <text x="1096" y="120" fill="#385861" font-size="16" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">commits, push e PR</text>
+    <text x="1096" y="140" fill="#385861" font-size="16" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">em um passo</text>
   </g>
   <g>
     <rect x="1008" y="212" width="176" height="104" rx="10" fill="#ffffff" stroke="#a9c3c0" stroke-width="1.6"/>
     <text x="1020" y="232" fill="#126958" font-size="14" font-weight="700" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">9</text>
-    <text x="1096" y="257" fill="#102f3c" font-size="20" font-weight="650" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Abrir os PRs</text>
+    <text x="1096" y="257" fill="#102f3c" font-size="20" font-weight="650" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Seguir o PR</text>
     <text x="1096" y="280" fill="#385861" font-size="16" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">um por projeto</text>
-    <text x="1096" y="300" fill="#385861" font-size="16" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">com mudanças</text>
+    <text x="1096" y="300" fill="#385861" font-size="16" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">até o merge</text>
   </g>
   <line x1="24" y1="504" x2="1192" y2="504" stroke="#c9dbd8" stroke-width="1"/>
   <rect x="24" y="528" width="28" height="20" rx="4" fill="#fff1da" stroke="#bc7a26" stroke-width="2"/>

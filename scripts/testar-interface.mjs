@@ -18,9 +18,7 @@ const tmp = await mkdtemp(join(tmpdir(), 'legion-integrated-'))
 process.env.HOME = tmp
 const folder = join(tmp, 'db'),
   base = join(tmp, '.orca', 'bots'),
-  output = process.env.LEGION_PREVIEWS,
-  // LEGION_README=docs/assets regrava as capturas do README (410 × 760, tema escuro).
-  readmeAssets = process.env.LEGION_README
+  output = process.env.LEGION_PREVIEWS
 const bot = { id: 'demo-legion', name: 'Legion Atlas', agent: 'claude' }
 const chatId = randomUUID()
 // Conversas criadas pelo Abrir chat e as que o Orca trouxe de volta.
@@ -182,22 +180,6 @@ try {
   const loc = selector => page.locator(selector)
   const click = selector => loc(selector).click()
   const fill = (selector, text) => loc(selector).fill(text)
-  const readme = async name => {
-    if (!readmeAssets) return
-    await page.setViewportSize({ width: 410, height: 760 })
-    await page.mouse.move(0, 0)
-    await page.evaluate(() => window.scrollTo(0, 0))
-    // As capturas do README são sempre no tema escuro; o tema da cena volta depois.
-    const light = await page.evaluate(() => {
-      const root = document.documentElement
-      const wasLight = !root.classList.contains('dark')
-      root.classList.add('dark')
-      return wasLight
-    })
-    await page.waitForFunction(() => !document.getElementById('refreshFeedback').textContent, null, { timeout: 5000 }).catch(() => {})
-    await page.screenshot({ path: join(readmeAssets, name + '.png') })
-    if (light) await page.evaluate(() => document.documentElement.classList.remove('dark'))
-  }
   const shot = async (name, width = 410) => {
     await page.setViewportSize({ width, height: 760 })
     await page.mouse.move(0, 0)
@@ -479,7 +461,6 @@ try {
     await loc(`#team [data-de-team="${atlas}"]`).waitFor()
     assert.equal(await loc('#team .lg-team-gear').count(), 0)
     await shot('equipe-lista', 380)
-    await readme('legion-equipes')
     await click(`#team [data-de-team="${atlas}"]`)
     await loc('.legion-profiles').waitFor()
     await loc('#team [data-de-action=teams]').getByText('Atlas').waitFor()
@@ -588,7 +569,6 @@ try {
     // Sem chat de bot em foco, o Fluxo abre na tela de espera; a equipe fica a um toque.
     await loc('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
     await shot('sem-bot', 380)
-    await readme('legion-sem-bot')
     await click(`.nb-team[data-domain="${reopened}"]`)
     await loc(`#deliveries[data-domain="${reopened}"]`).waitFor()
     await click('#settingsTab')
@@ -1241,7 +1221,6 @@ try {
     const dot = loc('.dl-ring[data-live=true] .dl-dot').first()
     assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), 'none')
     assert.deepEqual((await cardOf('ship').locator('.tl-tag').allTextContents()).slice(0, 2), ['Entrega', team.repos[0]])
-    await readme('legion-entregas')
     await shot('fluxo-paralelo', 360)
     await shot('fluxo-paralelo-estreito', 320)
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
