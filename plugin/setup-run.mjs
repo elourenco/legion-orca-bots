@@ -63,6 +63,7 @@ export function mountRun(root, { steps }) {
   const query = selector => view.querySelector(selector)
   const text = (el, value) => { if (el.textContent !== value) el.textContent = value }
   let crew = 0
+  let ending = ''
 
   function place(members) {
     const nodes = nodesOf(members)
@@ -103,8 +104,7 @@ export function mountRun(root, { steps }) {
         text(detail, row.detail)
         detail.hidden = !row.detail
       })
-      const area = query('[data-sr-end]')
-      if (end && !area.childElementCount) area.innerHTML = end
+      if (end && end !== ending) query('[data-sr-end]').innerHTML = ending = end
     },
   }
 }

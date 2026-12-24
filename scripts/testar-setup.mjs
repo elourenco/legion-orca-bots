@@ -419,22 +419,34 @@ try {
     assert.deepEqual(await page.locator('.sv-setup button').allTextContents().then(rows => rows.map(row => row.trim())), ['Começar'])
     await shot(page, 'pronto-claro')
     assert.equal((await f.handlers.get('overview')({}, { signal: AbortSignal.timeout(5000) })).data.domains.length, 1)
-    // Fechar o Orca na conclusão, sem escolher Começar, também encerra o setup.
-    const ended = async () => {
+    // Sair sem escolher Começar: ao voltar, a conclusão aparece de novo, com ou sem o bot em foco.
+    const reopen = async () => {
       f.restart()
       await page.reload()
-      await page.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
-      assert.equal(await page.locator('.sv-setup, .wl-screen').count(), 0)
+    }
+    const waiting = async () => {
+      await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).waitFor()
+      await page.locator('.sr-run header').getByText('Orquestrador e 7 especialistas · 3 projetos').waitFor()
+      assert.equal(await page.locator('.sr-steps > li[data-state=done]').count(), 4)
+      assert.match(await page.locator('.sr-steps').textContent(), /Equipe criada.*Bot Dona vinculado/s)
+      assert.deepEqual(await page.locator('.sv-setup button').allTextContents().then(rows => rows.map(row => row.trim())), ['Começar'])
       assert.equal(await page.evaluate(() => localStorage.getItem('setup-progress-v1')), 'null')
     }
-    await ended()
-    await page.locator('.nb-team').first().click()
-    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
-    await ended()
+    await reopen()
+    await waiting()
     f.state.botFocus = 'bot-dona'
-    f.restart()
-    await page.reload()
+    await reopen()
+    await waiting()
+    await shot(page, 'pronto-de-volta')
+    // Depois de Começar, reabrir leva direto ao Fluxo, e a conclusão não volta.
+    await page.getByRole('button', { name: 'Começar' }).click()
     await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    await reopen()
+    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    assert.equal(await page.locator('.sv-setup, .wl-screen').count(), 0)
+    f.state.botFocus = null
+    await reopen()
+    await page.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
     assert.equal(await page.locator('.sv-setup, .wl-screen').count(), 0)
     f.state.botFocus = null
     assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
@@ -542,9 +554,11 @@ try {
     await other.clock.fastForward(15000)
     await other.locator('[data-setup-notice]').waitFor({ state: 'hidden', timeout: 8000 })
     await other.close()
-    // Trocar de aba na conclusão também encerra o setup.
+    // Trocar de aba não encerra a conclusão: ela espera por Começar.
     await page.locator('#teamTab').click()
     await page.locator('#flowTab').click()
+    await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).waitFor()
+    await page.getByRole('button', { name: 'Começar' }).click()
     await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
     assert.equal(await page.locator('.sv-setup').count(), 0)
     assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
@@ -604,12 +618,14 @@ try {
     await page.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor({ timeout: 30000 })
     assert.match(await page.locator('.sr-run header').textContent(), /Orquestrador e 7 especialistas · 1 projeto/)
     await other.evaluate(() => window.events.changed({}))
+    await other.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor()
+    // Começar fecha o setup e abre o Fluxo da equipe; a conclusão não volta, nem no outro painel.
+    await page.getByRole('button', { name: 'Começar' }).click()
+    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    await other.evaluate(() => window.events.changed({}))
     await other.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
     assert.equal(await other.locator('.sv-setup').count(), 0)
     await other.close()
-    // Começar fecha o setup e abre o Fluxo da equipe; a conclusão não volta.
-    await page.getByRole('button', { name: 'Começar' }).click()
-    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
     assert.equal(await page.locator('.sv-setup').count(), 0)
     await page.locator('#teamTab').click()
     await page.locator('#flowTab').click()
@@ -733,6 +749,8 @@ try {
     assert.equal(team.botId, personal.id)
     assert.deepEqual(f.state.tools, { own: [], inherited: [{ name: 'figma-dev' }], hostMcpServers: false,
       problems: { 'figma-dev': { kind: 'sign-in' } } })
+    await page.getByRole('button', { name: 'Começar' }).click()
+    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
     await page.close()
 
     // 8 · Já com o Legion: editar a equipe não pede nova ativação; trocar as instruções pede.

@@ -308,6 +308,23 @@ test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe e
 
   // Os especialistas usam as contas do Orca: o Legion não pede chave de API
   assert.equal(handlers.has('providerReadiness'), false)
-  // Sem bot não há conversa para abrir
+  // Sem bot não há conversa para abrir, nem conclusão esperando por Começar
   assert.equal((await rpc('openLeadChat', { domainId: team.id })).error, 'binding')
+  assert.equal((await rpc('setupReady', { domainId: team.id })).error, 'binding')
+  // Com o bot, a conclusão espera até Começar ou até a primeira entrega aberta pelo chat
+  const bound = await ask('saveDomain', { domainId: team.id, revision: team.revision, patch: {}, botId: 'dona', requestId: randomUUID() })
+  const start = async () => (await ask('overview')).domains[0].start
+  assert.equal(await start(), null)
+  await ask('setupReady', { domainId: team.id, existing: false })
+  assert.deepEqual(await start(), { existing: false })
+  await ask('setupStarted', { domainId: team.id })
+  assert.equal(await start(), null)
+  await ask('setupReady', { domainId: team.id, existing: true })
+  assert.deepEqual(await start(), { existing: true })
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(join(folder, 'db', 'state.sqlite'))
+  db.function('legion_targets_v2', () => 1)
+  db.prepare("INSERT INTO jobs VALUES('entrega',?,?,'done',0,'{}','')").run(team.id, bound.revision)
+  db.close()
+  assert.equal(await start(), null)
 })

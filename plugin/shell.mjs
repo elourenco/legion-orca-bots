@@ -104,8 +104,8 @@ export function shell({ view, preferences, legacy }) {
   const visibleDomains = () => intent === 'decisions' ? overview.domains.filter(d => d.counts?.decisions) : overview.domains
   // Setup v2: Orquestrador → Projetos → Equipe → Resumo. Opens a saved team that
   // still needs its orchestrator when one is given.
-  function projects(resume = null) {
-    view('flow')
+  function projects(resume = null, ready = null) {
+    if (!ready) view('flow')
     if (picker) return
     ++seq
     selection?.abort()
@@ -124,12 +124,17 @@ export function shell({ view, preferences, legacy }) {
     }
     const instance = mountSetup(host, {
       domain: resume && resume.id ? resume : null,
+      ready,
       domains: () => overview.domains,
       focusedBot: overview.bot?.id ?? '',
       onSaved: record,
       onVerified: (id, revision) => {
         verified.set(id, revision)
         activation.set(id, { revision, state: 'ok' })
+      },
+      onReady: (id, state) => {
+        const row = overview.domains.find(d => d.id === id)
+        if (row) row.start = state
       },
       onAdvanced: id => {
         if (!leave()) return
@@ -148,6 +153,7 @@ export function shell({ view, preferences, legacy }) {
       },
       onBack: saved => {
         if (!leave()) return
+        if (ready) started(resume.id)
         if (saved) return void changed(saved, true)
         if (resume?.id) return void select(resume.id).catch(error)
         // Sem equipe, voltar leva às boas-vindas; com equipes, à lista.
@@ -155,11 +161,22 @@ export function shell({ view, preferences, legacy }) {
         list()
       },
       onFinish: next => {
-        if (leave()) changed(next, true)
+        if (!leave()) return
+        started(next.id)
+        void request('setupStarted', { domainId: next.id }).catch(() => {})
+        changed(next, true)
       },
     })
     picker = instance
   }
+  // Depois de Começar, a equipe abre no Fluxo.
+  function started(id) {
+    const row = overview.domains.find(d => d.id === id)
+    if (row) row.start = null
+  }
+  // Equipe pronta que ainda espera por Começar: a do bot em foco ou, sem bot em foco, a primeira.
+  const awaiting = () => domain ? overview.domains.find(d => d.id === domain.id && d.start)
+    : overview.bot ? null : overview.domains.find(d => d.start)
   // Boas-vindas: marcada como vista ao aparecer, fica na tela até o clique.
   function welcome(host) {
     if (!welcoming) {
@@ -231,9 +248,11 @@ export function shell({ view, preferences, legacy }) {
     })
   }
   function list(nextIntent = intent) {
+    intent = nextIntent
+    const ready = intent ? null : awaiting()
+    if (ready && picker?.concluded() === ready.id) return
     picker?.destroy()
     picker = null
-    intent = nextIntent
     flow?.destroy()
     flow = null
     const host = $('deliveries')
@@ -242,6 +261,12 @@ export function shell({ view, preferences, legacy }) {
     // Sem voltar: o Fluxo troca de equipe quando outro bot é selecionado na lateral do Orca.
     host.dataset.domain = domain?.id || ''
     pending.hidden = true
+    if (ready) {
+      // A primeira equipe ainda não começou: o cabeçalho continua só com a marca.
+      firstRun(domains.length === 1)
+      projects(ready, ready.start)
+      return
+    }
     if (domain) {
       // O fluxo entra deslizando a partir da lista.
       host.classList.remove('lg-slide-in')
@@ -342,7 +367,7 @@ export function shell({ view, preferences, legacy }) {
     const id = typeof frame.domainId === 'string' ? frame.domainId : ''
     overview.bot = bot
     overview.active = id || null
-    if (picker || $('flow').hidden || !initialized) {
+    if ((picker && !picker.concluded()) || $('flow').hidden || !initialized) {
       focusPending = frame
       return
     }
@@ -353,14 +378,12 @@ export function shell({ view, preferences, legacy }) {
     }
     // O evento é mais novo que a releitura do overview: o bot dele vale para a tela de espera.
     void select(id).then(() => {
-      if (domain || picker) return
+      if (domain || (picker && !picker.concluded())) return
       overview.bot = bot
       list()
     }).catch(error)
   }
   const followPending = () => focusPending && follow(focusPending)
-  // A tela de conclusão é o fim do setup: ao trocar de aba ela não volta mais.
-  const concludeSetup = () => picker?.finish?.()
   function showTeam() {
     if (!team)
       team = mountTeam($('team'), {
@@ -457,7 +480,17 @@ export function shell({ view, preferences, legacy }) {
   }
   function updateOverview(data) {
     const old = JSON.stringify(overview.domains)
+    const ready = picker?.concluded()
+    const waited = ready && overview.domains.find(d => d.id === ready)?.start
     overview = data
+    if (ready) {
+      // Começar em outro painel, ou uma entrega aberta pelo chat, também encerra esta conclusão.
+      if (!waited || data.domains.find(d => d.id === ready)?.start) return
+      picker.destroy()
+      picker = null
+      void select(data.active, undefined, false, data).catch(error)
+      return
+    }
     if (picker) {
       // O primeiro setup terminou em outro painel: este, aberto sozinho, não tem mais o que pedir.
       if (old !== '[]' || !data.domains.length || picker.busy()) return
@@ -476,7 +509,7 @@ export function shell({ view, preferences, legacy }) {
       if (flow) return flow.refresh(true, signal)
       const token = seq
       const data = await readOverview(signal)
-      if (!signal.aborted && token === seq && !domain) updateOverview(data)
+      if (!signal.aborted && token === seq && (!domain || picker)) updateOverview(data)
     },
     failed: error,
   })
@@ -523,7 +556,6 @@ export function shell({ view, preferences, legacy }) {
     setBots,
     refresh,
     observe: () => (auto() ? sync.resume() : sync.pause()),
-    concludeSetup,
     pause: sync.pause,
     feedback,
     configure,

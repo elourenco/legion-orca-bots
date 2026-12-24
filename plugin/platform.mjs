@@ -323,6 +323,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         botName: d.botName || '',
         repos: d.repos.slice(0, 12),
         counts: counts(db, d.id),
+        // Configurada, mas ainda sem Começar: o painel volta à conclusão do setup.
+        start: awaitingStart(db, d),
         sessionsInUse: usage.byTeam.get(d.id) ?? 0,
       })),
       active: focus.domain?.id ?? null,
@@ -334,6 +336,22 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       // Boas-vindas: só antes da primeira equipe e uma vez por banco do Legion.
       welcome: !all.length && !db.flag('welcomeSeen', false),
     }
+  })
+  // A conclusão do setup espera por Começar, mesmo que o painel ou o Orca fechem antes.
+  // Uma entrega aberta pelo chat também conta como início.
+  const startKey = id => 'setup-ready:' + id
+  const awaitingStart = (db, { id, botId }) => {
+    const ready = botId ? db.flag(startKey(id), null) : null
+    return ready && !db.db.prepare('SELECT 1 FROM jobs WHERE domain=? LIMIT 1').get(id) ? ready : null
+  }
+  handle('setupReady', ({ domainId, existing }) => {
+    requireState(store().domain(domainId).botId, 'binding')
+    store().setFlag(startKey(domainId), { existing: existing === true })
+    return { ok: true }
+  })
+  handle('setupStarted', ({ domainId }) => {
+    if (store().flag(startKey(store().domain(domainId).id), null)) store().setFlag(startKey(domainId), null)
+    return { ok: true }
   })
   handle('welcomeSeen', () => {
     store().setFlag('welcomeSeen', true)

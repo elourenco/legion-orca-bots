@@ -103,8 +103,8 @@ export function teamLabel(team, size = 0) {
 }
 
 export function mountSetup(host, {
-  domain: resume = null, domains = () => [], request = send, focusedBot = '',
-  onSaved, onVerified, onFinish, onAdvanced, onActivation, onBack,
+  domain: resume = null, ready = null, domains = () => [], request = send, focusedBot = '',
+  onSaved, onVerified, onReady, onFinish, onAdvanced, onActivation, onBack,
 } = {}) {
   // Saídas do setup descartam o progresso salvo.
   const exit = fn => (...args) => { forget(); return fn?.(...args) }
@@ -219,7 +219,31 @@ export function mountSetup(host, {
 
   const asked = () => bots?.available.find(bot => bot.id === focusedBot)
 
+  // Volta à conclusão de uma equipe já configurada que ainda não teve Começar.
+  async function reopen() {
+    try {
+      run = { phase: 'check', existing: ready.existing, domain: await request('domain', { domainId: resume.id }, scope.signal) }
+    } catch {
+      if (!disposed) onBack?.()
+      return
+    }
+    if (disposed) return
+    go('done', { focus: false })
+    await verify(scope.signal)
+    if (!disposed) render()
+  }
+  // Projetos e agentes da equipe pronta, para os avisos da conclusão.
+  async function verify(signal) {
+    const { id, revision, targets } = run.domain
+    const [coverage, found] = await Promise.all([
+      targets ? request('targetCoverage', { domainId: id, revision }, signal).catch(() => null) : null,
+      request('teamReadiness', { domainId: id }, signal).catch(() => null),
+    ])
+    Object.assign(run, { coverage, readiness: found })
+  }
+
   async function start() {
+    if (ready) return reopen()
     step = 'loading'
     render()
     const [projects, inventoryOfBots, progress] = await Promise.all([resume ? null : readProjects(), readBots(),
@@ -766,7 +790,7 @@ export function mountSetup(host, {
 
   // Uma linha por etapa: [concluída, em andamento, falhou, detalhe].
   function phaseLabels() {
-    const existing = resume || team.kind === 'reuse'
+    const { existing } = run
     const name = currentBot()?.name ?? run.domain?.botName ?? ''
     const size = tn(run.domain?.profiles?.filter(profile => profile.enabled).length || roles(), '{n} perfil', '{n} perfis') + ' · ' +
       projectCount(run.domain?.repos?.length ?? choice?.projects.length ?? 0)
@@ -814,7 +838,7 @@ export function mountSetup(host, {
     const gaps = found?.gaps ?? []
     const notes = [
       issues && tn(issues, '{n} projeto pede conferência', '{n} projetos pedem conferência') + '. ' + t('Confira o cadastro e a raiz Git em Equipe → Diagnóstico.'),
-      !found?.agents ? t('Não foi possível conferir os agentes deste computador.')
+      found === undefined ? null : !found?.agents ? t('Não foi possível conferir os agentes deste computador.')
         : !found.agents.length ? t('O Orca não encontrou nenhum agente neste computador. Instale um, como Claude ou Codex, antes de iniciar entregas.')
           : gaps.length && gapTexts(gaps).join(' ') + ' ' + t('Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.'),
     ].filter(Boolean)
@@ -933,6 +957,7 @@ export function mountSetup(host, {
     const bot = currentBot()
     if (!bot) return
     run ??= { phase: 'team', domain: null }
+    if (!run.domain) run.existing = Boolean(resume) || team.kind === 'reuse'
     // Só vale a confirmação dada sobre a prévia mostrada: o hash precisa ser o mesmo.
     const confirmed = takeover && run.review ? run.preview?.hash : null
     run.error = null
@@ -1000,9 +1025,11 @@ export function mountSetup(host, {
       }
       run.files = preview.changes?.length
       onVerified?.(run.domain.id, run.domain.revision)
+      // Daqui em diante a equipe está pronta: sair antes de Começar volta à conclusão.
+      const state = { existing: run.existing }
+      await request('setupReady', { domainId: run.domain.id, ...state }, signal).then(() => onReady?.(run.domain.id, state), () => {})
       await phase('check')
-      run.coverage = run.domain.targets ? await request('targetCoverage', snapshot, signal).catch(() => null) : null
-      run.readiness = await request('teamReadiness', { domainId: run.domain.id }, signal).catch(() => null)
+      await verify(signal)
       signal.throwIfAborted()
       forget()
       await settle()
@@ -1127,12 +1154,8 @@ export function mountSetup(host, {
   return {
     // Já há escolhas ou uma configuração em curso nesta tela?
     busy: () => Boolean(run),
-    // Sair da tela de conclusão por outro caminho (as abas do painel) também encerra o setup.
-    finish() {
-      if (step !== 'done' || !run?.domain) return false
-      onFinish?.(run.domain)
-      return true
-    },
+    // Equipe da tela de conclusão, enquanto ela espera por Começar.
+    concluded: () => step === 'done' ? run.domain.id : null,
     destroy() {
       disposed = true
       stop()
