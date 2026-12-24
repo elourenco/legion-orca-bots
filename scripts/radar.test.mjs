@@ -34,16 +34,16 @@ test('radar: o que já estava nas conversas não vira pedido, e um pedido novo �
   assert.deepEqual(posts, [])
   // Conversa nova, criada à mão: o pedido aparece enquanto o orquestrador trabalha.
   live.chats = [home, side('a', 'Pergunta antiga', 'Resposta antiga'), side('b', 'Atualizar libs')]
-  live.history.b = said('preciso atualizar as libs do dona-admin', 'working')
+  live.history.b = said('preciso atualizar as libs do loja-admin', 'working')
   await radar.tick()
-  assert.deepEqual(last(), [{ chatId: 'b', state: 'reading', text: 'preciso atualizar as libs do dona-admin', at: 1000 }])
+  assert.deepEqual(last(), [{ chatId: 'b', state: 'reading', text: 'preciso atualizar as libs do loja-admin', at: 1000 }])
   assert.equal(radar.reading('equipe'), 1)
   await radar.tick()
   assert.equal(posts.length, 1)
   // O orquestrador registrou: o painel recebe a entrega uma vez, e o radar solta a conversa.
   live.jobs = [{ id: 'entrega-1', state: 'running', chat: 'orca_session_id:b' }]
   await radar.tick()
-  assert.deepEqual(last(), [{ chatId: 'b', state: 'registered', text: 'preciso atualizar as libs do dona-admin', at: 1000, jobId: 'entrega-1' }])
+  assert.deepEqual(last(), [{ chatId: 'b', state: 'registered', text: 'preciso atualizar as libs do loja-admin', at: 1000, jobId: 'entrega-1' }])
   assert.deepEqual(radar.snapshot('equipe'), [])
   // Com a entrega aberta, outra mensagem na mesma conversa faz parte dela.
   live.chats = [home, side('b', 'Mais um detalhe', 'ok')]
@@ -57,15 +57,15 @@ test('radar: resposta sem registro vira sugestão; comando, cortesia e avisos do
   await radar.tick()
   live.chats = [home, side('a', 'Libs', 'Feito, quer que eu abra?'), side('b', 'Ajuda', 'Formatos…'), side('c', 'Valeu', 'Disponha'),
     side('d', 'Início', 'Iniciando')]
-  live.history = { a: said('atualiza as libs do dona-admin pra mim'), b: said('Ajuda Legion'), c: said('valeu, obrigado'),
+  live.history = { a: said('atualiza as libs do loja-admin pra mim'), b: said('Ajuda Legion'), c: said('valeu, obrigado'),
     d: said('Início solicitado pelo painel Legion. Abra a entrega 1.') }
   await radar.tick()
-  assert.deepEqual(last(), [{ chatId: 'a', state: 'answered', text: 'atualiza as libs do dona-admin pra mim', at: 1000 }])
+  assert.deepEqual(last(), [{ chatId: 'a', state: 'answered', text: 'atualiza as libs do loja-admin pra mim', at: 1000 }])
   // A sugestão sai ao dispensar, ou sozinha depois de meia hora.
   radar.dismiss('equipe', 'a')
   assert.deepEqual(last(), [])
   live.chats = [home, side('a', 'Outro pedido', 'Certo.'), side('b', 'Ajuda', 'Formatos…'), side('c', 'Valeu', 'Disponha'), side('d', 'Início', 'Iniciando')]
-  live.history.a = said('agora corrige o build do dona-app')
+  live.history.a = said('agora corrige o build do loja-app')
   await radar.tick()
   assert.equal(last()[0].state, 'answered')
   live.clock += 31 * 60_000

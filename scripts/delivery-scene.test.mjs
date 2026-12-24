@@ -5,7 +5,7 @@ import { monitor, verdicts } from '../plugin/monitor.mjs'
 
 const node = (id, profileId, state, extra = {}) => ({ id, type: 'task', label: id, profileId, state, deps: [], attempts: [], ...extra })
 const job = (nodes, extra = {}) => ({ id: 'e', state: 'running', createdAt: 1000, updatedAt: 23000, hasChat: true, version: 1,
-  request: { stage: 'entrega', title: 'x', repos: ['dona-bff'] }, waves: [], events: [], decisions: [],
+  request: { stage: 'entrega', title: 'x', repos: ['loja-bff'] }, waves: [], events: [], decisions: [],
   nodes: [node('inicio', null, 'done', { type: 'start' }), ...nodes, node('fim', null, 'pending', { type: 'finish' })], ...extra })
 const view = (value, { card = '', open = false } = {}) => monitor(value, '', card, step => `[${step.id}]`, () => '', open)
 const values = (html, name) => [...html.matchAll(new RegExp(`${name}="([^"]*)"`, 'g'))].map(match => match[1])
@@ -25,13 +25,13 @@ test('cena: só quem participa aparece, e o elmo enche com as etapas concluídas
 })
 
 test('cena: a consulta respondida no chat conta como trabalho e termina com o resultado', () => {
-  const request = { stage: 'consulta', title: 'x', repos: ['dona-admin'] }
+  const request = { stage: 'consulta', title: 'x', repos: ['loja-admin'] }
   const working = view(job([node('responder', 'orchestrator', 'ready')], { request }))
   assert.match(working, /Lendo o projeto para responder/)
   assert.doesNotMatch(working, /Etapas da entrega|0 de 1/)
   const done = view(job([node('responder', 'orchestrator', 'done', { result: { summary: 'React & Vite', outcome: 'passed' } })], { request, state: 'done' }))
   assert.match(done, /data-tone="done"/)
-  assert.match(done, /Respondida em 22 s<\/b> · dona-admin/)
+  assert.match(done, /Respondida em 22 s<\/b> · loja-admin/)
   assert.doesNotMatch(done, /ds-numbers|ds-now/)
   assert.match(done, /React &amp; Vite/)
   assert.match(done, /data-act="job-chat">Continuar no chat/)
@@ -40,26 +40,26 @@ test('cena: a consulta respondida no chat conta como trabalho e termina com o re
 
 test('cena: com mais de um projeto, os projetos entram no lugar dos especialistas', () => {
   const step = (repo, id, profileId, state, extra) => node(`${id}--${repo}`, profileId, state, { repo, ...extra })
-  const repos = ['dona-bff', 'dona-admin', 'dona-app']
-  const nodes = [node('plano', 'planner', 'done'), step('dona-bff', 'implementar', 'developer', 'done'), step('dona-bff', 'aceite', 'qa-engineer', 'pending'),
-    step('dona-admin', 'implementar', 'developer', 'running'), step('dona-app', 'implementar', 'developer', 'failed')]
+  const repos = ['loja-bff', 'loja-admin', 'loja-app']
+  const nodes = [node('plano', 'planner', 'done'), step('loja-bff', 'implementar', 'developer', 'done'), step('loja-bff', 'aceite', 'qa-engineer', 'pending'),
+    step('loja-admin', 'implementar', 'developer', 'running'), step('loja-app', 'implementar', 'developer', 'failed')]
   const html = view(job(nodes, { request: { stage: 'entrega', title: 'x', repos } }))
   assert.deepEqual(values(html, 'data-value').filter(value => value.startsWith('repo:')).slice(0, 3), repos.map(repo => 'repo:' + repo))
   assert.match(html, /data-key="token-developer"/)
-  assert.match(html, /<b>dona-bff<\/b><small>Esperando a vez/)
-  assert.match(html, /<b>dona-admin<\/b><small>Desenvolvedor implementando/)
-  assert.match(html, /<b>dona-app<\/b><small>Desenvolvedor: Falhou/)
+  assert.match(html, /<b>loja-bff<\/b><small>Esperando a vez/)
+  assert.match(html, /<b>loja-admin<\/b><small>Desenvolvedor implementando/)
+  assert.match(html, /<b>loja-app<\/b><small>Desenvolvedor: Falhou/)
   assert.match(html, /data-tone="halt"/)
   // Abrir um projeto mostra só as etapas dele.
-  const detail = view(job(nodes, { request: { stage: 'entrega', title: 'x', repos } }), { card: 'repo:dona-bff' }).split('data-key="extra"')[1].split('data-key="tasks"')[0]
-  assert.match(detail, /aceite--dona-bff/)
-  assert.doesNotMatch(detail, /dona-admin/)
+  const detail = view(job(nodes, { request: { stage: 'entrega', title: 'x', repos } }), { card: 'repo:loja-bff' }).split('data-key="extra"')[1].split('data-key="tasks"')[0]
+  assert.match(detail, /aceite--loja-bff/)
+  assert.doesNotMatch(detail, /loja-admin/)
 })
 
 test('cena: nomes curtos sem o prefixo comum, e no máximo seis lugares em volta', () => {
-  assert.deepEqual([...shortNames(['dona-bff', 'dona-admin']).values()], ['bff', 'admin'])
+  assert.deepEqual([...shortNames(['loja-bff', 'loja-admin']).values()], ['bff', 'admin'])
   assert.deepEqual([...shortNames(['api', 'web']).values()], ['api', 'web'])
-  assert.deepEqual([...shortNames(['dona-bff', 'site']).values()], ['dona-b', 'site'])
+  assert.deepEqual([...shortNames(['loja-bff', 'site']).values()], ['loja-b', 'site'])
   const projects = Array.from({ length: 9 }, (_, i) => ({ name: 'p-' + i, state: 'pending', text: '', progress: 0, tokens: i === 8 ? [{ id: 'developer', name: 'Dev' }] : [] }))
   const html = sceneView({ tone: 'live', fill: 0, tasks: [], people: [], projects, pressed: '', label: 'x', orchestrator: false })
   assert.equal(html.match(/data-value="repo:/g).length, 5)

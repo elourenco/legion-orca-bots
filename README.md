@@ -63,7 +63,7 @@ Uma consulta pode terminar na conversa. Um pedido de planejamento termina com os
 
 | Área | O que você pode fazer |
 | --- | --- |
-| **Fluxo** | Seguir o bot aberto na lateral do Orca; sem bot, a tela **Nenhum bot selecionado** leva às equipes. Pedir uma entrega pelo convite no topo e ver as abertas em **Precisa de você**, **Em andamento** e **Na fila**, seguidas das **Concluídas hoje**. Em **Histórico**, filtrar as encerradas por período, resultado ou `#item`. Abra uma entrega para ver tentativas, tempo, tokens, o grafo, a atividade e as evidências. |
+| **Fluxo** | Seguir o bot aberto na lateral do Orca; sem bot, a tela **Nenhum bot selecionado** leva às equipes. Pedir uma entrega pelo convite no topo e ver as abertas em **Precisa de você**, **Em andamento** e **Na fila**, seguidas das **Concluídas hoje**. Em **Histórico**, filtrar as encerradas por período, resultado ou `#item`. Abra uma entrega para ver tentativas, tempo, sessões, o grafo, a atividade e as evidências. |
 | **Equipe** | Escolher a equipe na lista e configurar o orquestrador, os sete especialistas de referência e perfis adicionais. Gerenciar rotas, acessos, biblioteca de skills e integrações. |
 | **Configuração** | Ajustar sessões simultâneas, limites, notificações, memória revisada e retomada. Conferir integridade, exportar e restaurar configurações. |
 
