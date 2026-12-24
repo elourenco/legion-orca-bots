@@ -207,7 +207,7 @@ async function panel() {
     const question = 'O resumo deve contar convites sem resposta?'
     const asked = await say(id, 'clarify', { requestId: randomUUID(), question })
     await appears('pergunta de escopo', asked.at, page.locator('#flow').getByText(question).first())
-    const waiting = () => page.locator('.lg-readings').getAttribute('data-pending')
+    const waiting = () => page.locator('.ds-stage').getAttribute('data-tone').then(tone => String(tone === 'you'))
     assert.equal(await waiting(), 'true')
     await say(id, 'clarify', { requestId: randomUUID(), answer: 'Sim, sem resposta conta como pendente' })
 
@@ -219,6 +219,7 @@ async function panel() {
     // 4 · Cada decisão tomada no painel chega ao chat sem ninguém pedir.
     const decide = async (name, act, message) => {
       const before = notices.length
+      if (['pause', 'cancel'].includes(act)) await page.locator('.ds-menu > summary').click()
       await page.locator(`[data-act=${act}]`).first().click()
       const clicked = Date.now()
       await page.locator('#lg-confirm [type=submit]').click()

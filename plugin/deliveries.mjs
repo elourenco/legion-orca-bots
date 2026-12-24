@@ -3,7 +3,7 @@ import { branchPreparationView, readBranchPreparation, updateBranchMode } from '
 import { evidenceView } from './evidence.mjs'
 import { activityView, captureFeed } from './activity.mjs'
 import { showEditReview } from './edit-review.mjs'
-import { decisionDetails, stepRole, stepTitle, monitor, clock, tokenDetail } from './monitor.mjs'
+import { decisionDetails, stepRole, stepTitle, monitor, clock, readingsView, tokenDetail, verbs, verdicts } from './monitor.mjs'
 import { patchView, esc, icon, request, errorMessage, stamp, duration, time } from './ui.mjs'
 import { labels, metrics, performanceOf, reportFor } from './observability.mjs'
 import { renderGraph } from './route-editor.mjs'
@@ -244,9 +244,6 @@ function chipState(state, full) {
 }
 const chipNames = { done: mark('concluída'), running: mark('rodando'), decision: mark('sua decisão'), blocked: mark('bloqueada'),
   waiting: mark('aguarda sessão'), ready: mark('pronta'), cancelled: mark('cancelada'), pending: mark('aguardando') }
-const verbs = { planner: mark('planejando'), 'product-designer': mark('desenhando a proposta'), researcher: mark('pesquisando'),
-  developer: mark('implementando'), 'qa-engineer': mark('testando'), reviewer: mark('revisando'), 'technical-writer': mark('documentando'),
-  orchestrator: mark('coordenando') }
 // "a, depois b, depois c": ondas da rota em sequência.
 const sequence = parts => parts.reduce((text, part, index) => index ? t('{before}, depois {after}', { before: text, after: part }) : part, '')
 
@@ -490,6 +487,9 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
 const canBegin = (job, d) => job.source === 'panel' && job.state === 'queued' && job.domainRevision === d.revision &&
   !job.item && !job.start && !job.runId
 
+const menuIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg>'
+const stageName = key => t(stageCopy.find(([stage]) => stage === key)?.[1] ?? 'Entrega')
+const publicationTab = job => job.publication.phase === 'review' ? mark('Code review') : mark('Publicação')
 function detailHeader(job, view, d) {
   const active = !['cancelled', 'done', 'cancelling'].includes(job.state)
   const intake = intakeLabels.get(job.intake?.kind)
@@ -497,11 +497,18 @@ function detailHeader(job, view, d) {
   const gaps = !active ? [] : [...(job.intake?.gaps ?? []), ...(job.clarification ? [job.clarification] : [])]
   return `<div class="lg-heading">${back(t('Entregas'))}<div class="lg-actions">
       ${job.documents?.revision ? action('documents', esc(t('Documentos')), 'link') : ''}
+      ${active || !['cancelled', 'done'].includes(job.state) ? `<details class="ds-menu" data-key="menu"><summary aria-label="${esc(t('Mais ações'))}" title="${esc(t('Mais ações'))}">${menuIcon}</summary><div>
+        ${active && job.state !== 'paused' ? action('pause', icon('pause') + esc(t('Pausar'))) : ''}
+        ${action('wake', icon('message') + esc(t('Avisar o Legion')))}
+        ${active ? action('cancel', icon('cross') + esc(t('Cancelar')), 'danger') : ''}</div></details>` : ''}
     </div></div>
     <div class="lg-title" data-key="title-${esc(job.id)}">
-      <div class="lg-title-top">${status(job.state)}<p class="hint">${intake ? `<span data-intake-kind>${esc(t('{kind} pelo chat', { kind: t(intake) }))}</span> · ` : ''}${
-        esc([job.route, ...(job.branchReady ? [] : job.request.repos), 'v' + job.version].join(' · '))}</p></div>
       <h1>${esc(job.request.title)}</h1>
+      <div class="lg-title-top"><div class="ds-tags">${status(job.state)}
+        <span class="tl-tag"${intake ? ' data-intake-kind' : ''}>${esc(intake ? t('{kind} pelo chat', { kind: t(intake) }) : stageName(job.request.stage))}</span>
+        ${job.request.repos.length > 1 ? `<span class="tl-tag">${esc(tn(job.request.repos.length, '{n} projeto', '{n} projetos'))}</span>` : job.request.repos.map(repo => `<span class="tl-tag">${esc(repo)}</span>`).join('')}
+        ${job.route && job.route.toLowerCase() !== job.request.stage ? `<span class="tl-tag">${esc(t('Rota {name}', { name: job.route.toLocaleLowerCase(localeTag()) }))}</span>` : ''}
+        ${job.state === 'done' ? verdicts(job).map(text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`).join('') : ''}<span class="hint">v${job.version}</span></div></div>
       ${job.branchReady ? `<div class="lg-branches" role="group" aria-label="${esc(t('Branches da entrega'))}">${Object.entries(job.branchBindings).map(([repo, b]) =>
         `<button type="button" data-act="copy-branch" data-value="${esc(b.branch)}" title="${esc(b.branch + ' → ' + b.base)}" aria-label="${esc(t('Copiar branch {branch}', { branch: b.branch }))}">${icon('branch')}<b>${esc(repo)}</b>
           <span><code>${esc(b.branch)}</code>${icon('arrow')}<code>${esc(b.base)}</code></span><span class="lg-branch-copy">${icon('copy')}${icon('check')}</span></button>`).join('')}</div>` : ''}
@@ -510,16 +517,18 @@ function detailHeader(job, view, d) {
       <h2>${esc(t('Informações solicitadas no chat'))}</h2>
       <ul class="lg-waves">${gaps.map(gap => `<li class="lg-pre">${esc(gap)}</li>`).join('')}</ul>
     </section>` : ''}
-    <div class="lg-actions lg-title-actions">
+    ${canBegin(job, d) || job.state === 'paused' ? `<div class="lg-actions lg-title-actions">
       ${canBegin(job, d) ? action('begin', esc(t('Enviar ao chat do bot')), 'lg-accent') : ''}
-      ${active ? action(job.state === 'paused' ? 'resume' : 'pause', icon(job.state === 'paused' ? 'play' : 'pause') + esc(job.state === 'paused' ? t('Retomar') : t('Pausar')), 'lg-secondary') : ''}
-      ${!['cancelled', 'done'].includes(job.state) ? action('wake', icon('message') + esc(t('Avisar o Legion')), 'lg-secondary') : ''}
-      ${active ? action('cancel', icon('cross') + esc(t('Cancelar')), 'danger') : ''}
-    </div>
-    <div class="switcher lg-filters lg-detail-tabs">${Object.entries(job.publication ? {...tabs,publication:job.publication.phase === "review" ? mark("Code review") : mark('Publicação')} : tabs)
+      ${job.state === 'paused' ? action('resume', icon('play') + esc(t('Retomar')), 'lg-accent') : ''}
+    </div>` : ''}
+    ${view === 'monitor' ? '' : `<div class="switcher lg-filters lg-detail-tabs">${Object.entries(job.publication ? {...tabs,publication:publicationTab(job)} : tabs)
       .map(([key, text]) => action('view', esc(t(text)), '', `data-value="${key}" aria-pressed="${view === key}"`))
-      .join('')}</div>`
+      .join('')}</div>`}`
 }
+
+// Com a publicação aberta, o próximo passo é dela.
+const publicationGate = job => job.publication && !['done', 'cancelled'].includes(job.state)
+  ? `<section class="lg-box">${action('view', esc(t(publicationTab(job))), 'lg-accent', 'data-value="publication"')}</section>` : ''
 
 function decisions(job) {
   return job.decisions
@@ -589,9 +598,9 @@ function stepDetail(step, job, observed, inline = false) {
     </div></section>`
 }
 
-function summaryView(job, selected) {
+function summaryView(job, selected, card) {
   return (
-    decisions(job) +
+    readingsView(job, card) + decisions(job) +
     `<details class="lg-info lg-scope"><summary>${esc(t('Escopo e aceite'))}</summary>${[
       [t('Objetivo'), job.request.description],
       [t('Informações solicitadas no chat'), job.request.clarifications?.map(c => c.question + '\n' + c.answer).join('\n\n')],
@@ -624,6 +633,22 @@ function summaryView(job, selected) {
   )
 }
 
+// Na conclusão, os números sobem até o valor final. Com menos movimento, já aparecem prontos.
+function countUp(root) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  for (const el of root.querySelectorAll('[data-ds-count]')) {
+    const total = Number(el.textContent)
+    if (!(total > 1)) continue
+    const start = performance.now()
+    const tick = now => {
+      const share = Math.min(1, (now - start) / 700)
+      if (el.isConnected) el.textContent = Math.round(total * (1 - (1 - share) ** 3))
+      if (share < 1 && el.isConnected) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }
+}
+
 export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, automatic, initialView, restored, onSync, onInvalidated }) {
   const domainId = d.id
   const memoryKey = 'delivery-' + domainId
@@ -634,6 +659,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   let fresh = false,
     // Entregas já listadas quando a pessoa abriu o chat: a primeira nova abre sozinha.
     awaiting = null,
+    counted = '', // entrega concluída cujos números já subiram nesta abertura
     // O que o radar vê nas conversas do orquestrador desta equipe.
     seen = [],
     draft = {},
@@ -749,13 +775,13 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const focus = job.nodes.find(n => n.id === selected)
     const body = {
       publication: () => '<div data-publication data-owned></div>',
-      monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen),
-      summary: () => summaryView(job, selected),
+      monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen, gateView() + publicationGate(job)),
+      summary: () => summaryView(job, selected, card),
       activity: () => activityView(job),
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
       evidence: () => evidenceView(job),
     }
-    const html = detailHeader(job, view, d) + gateView() + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
+    const html = detailHeader(job, view, d) + (view === 'monitor' ? '' : gateView()) + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
     const restoreFeed = (view === 'activity' || view === 'evidence') && captureFeed(content)
     patchView(content, html)
     if (view === 'publication') {
@@ -776,10 +802,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       else clear()
     }
     if (view === 'monitor' && !['done', 'cancelled'].includes(job.state)) {
-      const elapsed = $('[data-act=card][data-value=time] b')
+      const elapsed = $('[data-ds-clock]')
       ticker = setInterval(() => {
-        if (automatic()) elapsed.textContent = clock(performanceOf(job).elapsed)
+        if (automatic() && elapsed?.isConnected) elapsed.textContent = clock(performanceOf(job).elapsed)
       }, 1000)
+    }
+    if (view === 'monitor' && job.state === 'done' && counted !== job.id) {
+      counted = job.id
+      countUp(content)
     }
     if (view === 'graph') {
       if (graph) {
@@ -1188,6 +1218,15 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       })
     }
   }
+  // O menu fecha ao escolher, ao clicar fora e com Esc.
+  const menuListeners = new AbortController()
+  const closeMenu = event => {
+    const menu = $('.ds-menu[open]')
+    if (!menu || (event.type === 'keydown' ? event.key !== 'Escape' : event.target.closest?.('.ds-menu > summary'))) return
+    menu.open = false
+    if (event.type === 'keydown') menu.querySelector('summary').focus()
+  }
+  for (const type of ['click', 'keydown']) document.addEventListener(type, closeMenu, { signal: menuListeners.signal })
   host.onclick = event => {
     const button = event.target.closest('[data-act]')
     if (!button) return
@@ -1273,7 +1312,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         }
         draw()
         remember()
-      } else if (act === 'session')
+      } else if (act === 'job-chat') await request('openLeadChat', { domainId, chatId: job.chatId })
+      else if (act === 'session')
         await request('openSession', { ...refreshScope(), stepId: step })
       else if (act === 'json' || act === 'markdown') {
         const data = reportFor(job, act)
@@ -1310,6 +1350,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     destroy() {
       clearInterval(ticker)
       disposed = true
+      menuListeners.abort()
       generation++
       reading?.controller.abort()
       graph?.destroy()

@@ -714,6 +714,11 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }
     const known = open.find(chat => chatId && chatKey(chat.id) === chatId) ??
       open.find(chat => sideChat(chat) && chat.lastAsked === null && chat.lastSaid === null)
+    if (chatId && chatKey(known?.id) !== chatId) {
+      // O Orca fecha conversas quietas. A pedida volta com o histórico, em vez de abrir outra.
+      const all = await read(['bot', 'chats', '--bot', bot.id, '--all'], signal)
+      if (all.chats?.some(chat => chatKey(chat?.id) === chatId && (!chat.hostId || chat.hostId === 'local'))) return show(chatId)
+    }
     if (known) return show(chatKey(known.id))
     const homeId = chatKey(home.id)
     const place = await read(['agent', 'show', 'orca_session_id:' + homeId], signal)
