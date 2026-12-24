@@ -11,6 +11,15 @@ const folder = join(homedir(), 'Workspace', 'Atlas')
 const fields = { grupo: 'Atlas', workspace: '~/Workspace/Atlas', scope: 'group',
   ui: 'web', automacao: 'web', repos: 'api, mobile, web, api' }
 
+test('nenhum perfil nem skill fixa o inglês: o idioma vem do perfil ou do projeto', async () => {
+  const root = new URL('../', import.meta.url)
+  const files = [...roles.map(role => `bots/${role.chave}/SOUL.md`),
+    ...new Set(roles.flatMap(role => role.skills).map(name => `skills/${name}/SKILL.md`))]
+  for (const file of files) assert.doesNotMatch(await readFile(new URL(file, root), 'utf8'), /em ingl[eê]s/i, file)
+  for (const role of roles) assert.doesNotMatch(role.funcao, /ingl[eê]s/i, role.chave)
+  assert.match(await readFile(new URL('bots/technical-writer/SOUL.md', root), 'utf8'), /idioma definido nas instruções do perfil ou do projeto/)
+})
+
 test('registration reuses the scope and keeps the function specific to each role', () => {
   assert.deepEqual(repositoriesFor(fields), ['web', 'api', 'mobile'])
   assert.deepEqual(repositoriesFor({ ...fields, scope: 'single' }), ['web'])

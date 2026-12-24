@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { Store, digest, requireState } from './store.mjs'
 import { advance, approvalScope, activeStep, createExecution, event, latest, safeText, strategy } from './executions.mjs'
 import { documentPublication, maxPlanReportBytes } from './documents.mjs'
+import { coverageOf } from './requirements.mjs'
+import { followState } from './follow.mjs'
 import {
   chatKey,
   verifyRun,
@@ -10,6 +12,7 @@ import {
   recoverBinding,
   leadReport,
   startWorker,
+  settleRevision,
   observeWorker,
   sendGuidance,
   native,
@@ -100,7 +103,7 @@ function pendingImplementation(store, observed, { version, revision }) {
   requireState(job.version === observed.version && job.version === version &&
     domain.revision === job.domainRevision && job.documents?.revision === revision, 'changed')
   requireState(job.start?.id && job.request.stage === 'entrega' && job.state === 'decision' && job.documents, 'permission')
-  const pending = job.decisions.filter(decision => decision.state === 'open' && decision.type !== 'edits' &&
+  const pending = job.decisions.filter(decision => decision.state === 'open' &&
     job.nodes.some(step => step.id === decision.stepId && step.type === 'approval' && step.state === 'decision'))
   requireState(pending.length === 1 && pending[0].documentRevision === revision && pending[0].scope, 'changed')
   const [decision] = pending
@@ -182,6 +185,9 @@ export function summary(job) {
     branches: job.branchBindings && Object.entries(job.branchBindings).map(([repo, b]) => ({repo, branch:b.branch, base:b.base, workspace:b.workspace})),
     request: job.request,
     ...(job.documents ? { documents: job.documents } : {}),
+    // Critérios que ainda não têm prova, para o orquestrador não dizer que está tudo certo antes da hora.
+    ...(job.contract ? { criteria: coverageOf(job).items.map(({ id, state }) => ({ id, state })) } : {}),
+    ...(job.gate === 'merge' ? { pullRequestStage: followState(job).stage } : {}),
     route: job.route,
     limit: job.limit,
     ...(job.requiredEvidence ? { requiredEvidence: job.requiredEvidence } : {}),
@@ -391,16 +397,19 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     const { reviewCommand } = await import('./reviews.mjs')
     return reviewCommand(store, job, input, call)
   }
-  if (operation === 'observe') return summary(await observeWorker(store, domainId, id, input, options))
+  if (operation === 'observe') {
+    await observeWorker(store, domainId, id, input, options)
+    return summary(await settleRevision(store, domainId, id, options))
+  }
   if (operation === 'recover-attempt') {
     const { recoverAttempt } = await import('./recovery.mjs')
     return summary(await recoverAttempt(store, job, input, call, options.lifecycle))
   }
-  if (operation === 'recover-edits') {
-    const { reconcileEdits } = await import('./revisions.mjs')
-    return reconcileEdits(store, domainId, id, input)
-  }
   requireState(!['done', 'canceled'].includes(item.status), 'changed')
+  if (operation === 'continue') {
+    const { runTurn } = await import('./turn.mjs')
+    return runTurn(store, domainId, id, options)
+  }
   if (operation === 'decision-question') return approvalQuestion(store, job, input)
   if (operation === 'decision-intent') return recordApprovalIntent(store, job, input, options)
   if (operation === 'report') {
@@ -408,7 +417,9 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
       const { verifyRepositories } = await import('./revisions.mjs')
       await verifyRepositories(job, options.revisions, { load: options.loadTargets })
     }
-    return leadReport(store, domainId, id, input)
+    const receipt = leadReport(store, domainId, id, input)
+    const settled = await settleRevision(store, domainId, id, options)
+    return settled.version === receipt.version ? receipt : { ...receipt, version: settled.version }
   }
   if (operation === 'start') return summary(await startWorker(store, domainId, id, input, options))
   if (operation === 'clarify') return clarify(store, domainId, id, input)
@@ -440,7 +451,7 @@ export async function main() {
   try {
     requireState(domain && id && operation)
     let raw = ''
-    if (!['help', 'queue', 'show', 'card', 'status', 'begin'].includes(operation)) {
+    if (!['help', 'queue', 'show', 'card', 'status', 'begin', 'continue'].includes(operation)) {
       const parts = []
       const limit = ['report','review'].includes(operation) ? maxPlanReportBytes : 64000
       let bytes = 0

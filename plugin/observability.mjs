@@ -1,4 +1,6 @@
-import { mark, t } from './i18n.mjs'
+import { localeTag, mark, t } from './i18n.mjs'
+import { coverageOf, openQuestions } from './requirements.mjs'
+import { followHeadline, followState } from './follow.mjs'
 
 export const labels = {
   queued: mark('A iniciar'),
@@ -38,10 +40,10 @@ export const labels = {
   permission: mark('Permissão pendente'),
   edits: mark('Revisar alterações'),
   applied: mark('Alterações aplicadas'),
-  mailbox: mark('Orientação disponível para leitura'),
   read: mark('Lida pelo especialista'),
   unavailable: mark('Indisponível'),
   budget: mark('Limite de consumo atingido'),
+  checks: mark('Testes do projeto'),
 }
 export const metrics = {
   inputTokens: mark('Entrada'),
@@ -51,6 +53,7 @@ export const metrics = {
   toolCalls: mark('Chamadas de ferramentas'),
 }
 const metricKeys = Object.keys(metrics)
+export const kilobytes = bytes => `${Math.max(1, Math.round(bytes / 1024)).toLocaleString(localeTag())} KB`
 const count = value => Number.isSafeInteger(value) && value >= 0
 const isActive = state => ['starting', 'running', 'stopping'].includes(state)
 const applicable = node => !['start', 'finish'].includes(node.type)
@@ -194,6 +197,7 @@ export function performanceOf(job, now = Date.now()) {
       agent,
       duration,
       queue,
+      ...(count(attempt.instructions) ? { instructions: attempt.instructions } : {}),
       metrics: specialist ? normalizeMetrics(attempt.metrics) : {},
     }
     const provider = observation.provider || 'Legion'
@@ -211,17 +215,24 @@ export function performanceOf(job, now = Date.now()) {
   const decisionWaiting = durationOfUnion(decisionIntervals, start, end)
   // The clock stops while a halted step leaves nothing running and no decision to answer.
   const halts = haltIntervals(job, events, end)
+  // Esperar o merge não é trabalho da entrega.
+  halts.push(...(job.followSpans ?? []).map(([from, to]) => [from, to ?? end]))
   const engaged = [...workIntervals, ...decisionIntervals]
   const idle = durationOfUnion([...engaged, ...halts], start, end) - durationOfUnion(engaged, start, end)
   const elapsed = end - start - idle
   const observed = durationOfUnion(
     [...engaged, ...queueIntervals, ...pauseIntervals(events, end), ...halts], start, end
   ) - idle
+  const sessions = steps.filter(step => step.agent !== 'orchestrator')
+  const sized = sessions.filter(step => step.instructions)
   return {
     elapsed,
+    // Medidas que não dependem do agente: sessões abertas e texto enviado a elas.
+    sessions: sessions.length,
+    instructions: sized.length ? sized.reduce((sum, step) => sum + step.instructions, 0) : null,
     first: first ? Math.max(0, first.at - start) : null,
     steps,
-    totals: metricTotals(steps.filter(step => step.agent !== 'orchestrator')),
+    totals: metricTotals(sessions),
     providers: Object.fromEntries([...providers].map(([id, attempts]) => [id, metricTotals(attempts)])),
     // The current dispatcher records specialist attempts and no chat usage.
     orchestrator: { status: 'unavailable' },
@@ -303,6 +314,12 @@ export function executionProjection(job, now = Date.now()) {
   }
 }
 
+// O relógio da lista anda sozinho no painel enquanto a entrega conta tempo; parado, vai o valor pronto.
+function clockOf(job, now = Date.now()) {
+  const { elapsed } = performanceOf(job, now)
+  return !['done', 'cancelled'].includes(job.state) && performanceOf(job, now + 1000).elapsed > elapsed ? { since: now - elapsed } : { elapsed }
+}
+
 export function jobSummary(job) {
   const attempts = new Map()
   for (const { id, step, attempt } of attemptSnapshots(job)) {
@@ -321,8 +338,17 @@ export function jobSummary(job) {
     item: job.item?.number ?? null,
     updatedAt: job.updatedAt,
     createdAt: job.createdAt,
-    ...(['done', 'cancelled'].includes(job.state) ? { elapsed: performanceOf(job).elapsed } : {}),
+    ...clockOf(job),
     state: job.state,
+    stage: job.request.stage,
+    // Quem trabalha agora, para a etiqueta do modelo, e quantos PRs já existem.
+    worker: job.nodes.filter(n => isActive(n.state)).map(n => n.attempts?.at(-1)).filter(a => a?.model).map(({ provider, model }) => ({ provider, model }))[0] ?? null,
+    prs: job.publication?.repos?.filter(repo => repo.receipt?.url).length ?? 0,
+    // Um escudo por critério combinado, e o que o PR espera.
+    proof: coverageOf(job)?.items.map(row => row.state) ?? [],
+    questions: job.decisions.some(d => d.state === 'open') ? openQuestions(job.contract).length : 0,
+    follow: followState(job)?.stage ?? '',
+    merged: Object.values(job.follow?.pulls ?? {}).filter(pull => pull.state === 'merged').length,
     route: job.route,
     revision: job.revision,
     steps: steps.filter(n => n.applicable).map(({ attempts, latestAttemptId, ...step }) => step),
@@ -330,6 +356,7 @@ export function jobSummary(job) {
     // Ondas da rota só com as etapas visíveis: a lista desenha uma coluna por onda.
     waves: (job.waves ?? []).map(group => group.filter(id => shown.has(id))).filter(group => group.length),
     decisions: job.state === 'decision' && job.gate ? [job.gate === 'clarify' ? job.clarification : job.gate === 'branches' ? t('Confirmar branches') :
+      job.gate === 'merge' ? t(followHeadline[followState(job).stage]) :
       t(({commit:mark('Autorizar commits'),push:mark('Autorizar push'),pr:mark('Autorizar PRs')})[job.publication?.phase] || mark('Revisar código'))] :
       job.decisions.filter(d => d.state === 'open').map(d => d.question),
     blocked: job.nodes.filter(n => ['failed', 'blocked', 'unknown'].includes(n.state)).length,
@@ -395,6 +422,8 @@ export function reportFor(job, format) {
     ...data.artifacts.map(a => '- ' + literal(a.label) + ' · ' + literal(a.reference)),
     '',
     '## ' + t('Consumo observado'),
+    '- ' + t('Sessões abertas') + ' · ' + data.performance.sessions,
+    ...(data.performance.instructions == null ? [] : ['- ' + t('Instruções enviadas') + ' · ' + kilobytes(data.performance.instructions)]),
     ...Object.entries(data.performance.totals).map(
       ([k, total]) => '- ' + (metrics[k] ? t(metrics[k]) : metrics[k]) + ' · ' + (total.value ?? t('Indisponível'))
     ),

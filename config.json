@@ -15,7 +15,7 @@
     {
       "chave": "orchestrator",
       "nome": "Orchestrator",
-      "funcao": "Orienta a configuração da equipe e coordena as entregas.",
+      "funcao": "Recebe seus pedidos e coordena a equipe até a entrega.",
       "agente": "claude",
       "modelo": "claude-opus-5-5",
       "esforco": "medium",
@@ -33,7 +33,7 @@
     {
       "chave": "researcher",
       "nome": "Researcher",
-      "funcao": "Investiga tickets, PRs e código em modo de leitura.",
+      "funcao": "Investiga código, tickets e PRs sem alterar nada.",
       "agente": "antigravity",
       "modelo": "gemini-4-neon",
       "esforco": "medium",
@@ -52,7 +52,7 @@
     {
       "chave": "product-designer",
       "nome": "Product Designer",
-      "funcao": "Propõe a experiência e revisa a interface sob demanda.",
+      "funcao": "Propõe a experiência e revisa a interface.",
       "opcional": true,
       "agente": "claude",
       "modelo": "claude-opus-5-5",
@@ -81,7 +81,7 @@
     {
       "chave": "planner",
       "nome": "Planner",
-      "funcao": "Prepara a especificação e o plano para aprovação.",
+      "funcao": "Escreve a especificação e o plano para você aprovar.",
       "agente": "codex",
       "modelo": "gpt-6.3-astra",
       "esforco": "high",
@@ -104,7 +104,7 @@
     {
       "chave": "developer",
       "nome": "Developer",
-      "funcao": "Implementa o plano aprovado e cuida do draft PR quando autorizado.",
+      "funcao": "Implementa o plano aprovado e prepara o PR autorizado.",
       "agente": "codex",
       "modelo": "gpt-6.2-sol",
       "esforco": "medium",
@@ -129,7 +129,7 @@
     {
       "chave": "technical-writer",
       "nome": "Technical Writer",
-      "funcao": "Atualiza a documentação em inglês na pasta docs/.",
+      "funcao": "Mantém a documentação do projeto atualizada.",
       "agente": "antigravity",
       "modelo": "gemini-4-neon",
       "esforco": "medium",
@@ -149,7 +149,7 @@
     {
       "chave": "qa-engineer",
       "nome": "QA Engineer",
-      "funcao": "Testa os critérios de aceite e registra evidências por revisão.",
+      "funcao": "Testa os critérios de aceite e guarda as evidências.",
       "agente": "antigravity",
       "modelo": "gemini-4-neon",
       "esforco": "medium",
@@ -172,7 +172,7 @@
     {
       "chave": "reviewer",
       "nome": "Reviewer",
-      "funcao": "Revisa o diff e identifica riscos e regressões.",
+      "funcao": "Revisa as mudanças e aponta riscos e regressões.",
       "agente": "claude",
       "modelo": "claude-opus-5-5",
       "esforco": "high",

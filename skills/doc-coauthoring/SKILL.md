@@ -1,6 +1,6 @@
 ---
 name: doc-coauthoring
-description: Redigir e revisar documentação técnica em inglês a partir da entrega verificada, com uma leitura final pela perspectiva de quem executará a tarefa.
+description: Redigir e revisar documentação técnica no idioma do projeto a partir da entrega verificada, com uma leitura final pela perspectiva de quem executará a tarefa.
 ---
 
 # Revisão para o leitor

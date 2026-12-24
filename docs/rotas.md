@@ -2,11 +2,13 @@
 
 Em **Equipe → Rotas**, escolha uma rota publicada ou um rascunho. Use o grafo ou a lista para selecionar uma etapa. Arraste as etapas ou use os botões **Subir** e **Descer** para mudar a prioridade entre tarefas liberadas ao mesmo tempo. As dependências controlam a ordem obrigatória.
 
-No editor, cada etapa tem tipo, perfil, acesso, dependências, condições, entradas, resultados e recursos. O limite de paralelismo da rota combina com a capacidade informada. Recursos de mesmo nome que envolvam escrita são serializados. Recursos hierárquicos usam `:` como separador, como `workspace:api`; `workspace` abrange todos os seus subescopos. A escrita sem recurso explícito usa `workspace`. Declare a leitura dos recursos compartilhados que exigem isolamento. Os recursos descrevem a simulação. A execução aplica também as permissões do domínio e do perfil.
+No editor, cada etapa tem tipo, perfil, acesso, dependências, condições, entradas, resultados e recursos. O limite de paralelismo da rota combina com a capacidade informada. Recursos de mesmo nome que envolvam escrita são serializados. Recursos hierárquicos usam `:` como separador, como `workspace:api`; `workspace` abrange todos os seus subescopos. A escrita sem recurso explícito usa `workspace`. Em uma entrega com vários projetos, cada um recebe o próprio escopo, como `workspace:api`. Por isso eles andam em paralelo, e o mesmo perfil pode atuar em projetos diferentes ao mesmo tempo. Declare a leitura dos recursos compartilhados que exigem isolamento. Os recursos descrevem a simulação. A execução aplica também as permissões do domínio e do perfil.
 
 ## Etapas condicionais
 
 As condições **Decisão de experiência**, **Revisão de design**, **Impacto documental**, **Lacuna de evidência** e **Automação de testes pelo QA** ligam ou desligam etapas sem editar o grafo. Com a automação ligada, o QA escreve os testes que faltam depois da implementação e antes do congelamento. A etapa exige escrita do perfil QA Engineer nos caminhos de teste, autorizada em **Equipe → Perfis e acessos**. Sem essa permissão, a prévia aponta o bloqueio.
+
+Nas rotas originais, duas etapas não abrem sessão de agente. Sem documentação a escrever, a conferência de impacto documental sai da rota: quem implementa responde se a mudança pede documentação, e o Reviewer confere no diff. A revisão é fixada pelo próprio Legion assim que os projetos terminam. Uma etapa que você mudou no editor continua com o especialista definido.
 
 Ao concluir o plano, o orquestrador pode propor ligar ou desligar documentação, revisão de design e automação de testes, com um motivo. O ajuste aparece na decisão de implementação como **Ajuste de rota proposto** e só vale com a aprovação do plano. Etapas anteriores ao plano e etapas já iniciadas não mudam.
 

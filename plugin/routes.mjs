@@ -309,6 +309,14 @@ function checkShape(route) {
   return { issues, order }
 }
 
+// Duas etapas originais não precisam de uma sessão própria: sem documentação a escrever, quem implementa
+// já responde sobre ela, e fixar a revisão é uma medição que o Legion faz sozinho. Uma etapa que a equipe
+// mudou no editor de rotas continua como ela definiu.
+const originalImpact = entry => entry.id === 'impacto-docs' && entry.type === 'task' && entry.profileId === 'developer' &&
+  entry.label === 'Developer: conferir impacto documental'
+const originalFreeze = entry => entry.type === 'freeze-revision' && entry.profileId === 'developer' &&
+  entry.label === 'Developer: integrar e fixar revisão'
+
 function activeNodes(route, facts, limit, order) {
   const all = new Map(route.nodes.map(entry => [entry.id, entry]))
   const bypass = new Map()
@@ -317,7 +325,7 @@ function activeNodes(route, facts, limit, order) {
     const entry = all.get(id)
     const when = entry.when ?? {}
     const deps = [...new Set(entry.deps.flatMap(dep => bypass.get(dep) ?? [dep]))]
-    const enabled = (!when.stages || when.stages.includes(facts.stage)) &&
+    const enabled = !(facts.lean && !facts.docs && originalImpact(entry)) && (!when.stages || when.stages.includes(facts.stage)) &&
       (!when.minCapacity || limit >= when.minCapacity) &&
       conditions.every(key => when[key] === undefined || when[key] === condition(facts, key))
     if (enabled) {
@@ -325,6 +333,7 @@ function activeNodes(route, facts, limit, order) {
         ...entry,
         label: !facts.docs && entry.labelWithoutDocs ? entry.labelWithoutDocs : entry.label,
         deps,
+        ...(facts.lean && originalFreeze(entry) ? { auto: true } : {}),
       })
     } else {
       bypass.set(id, deps)
@@ -402,6 +411,18 @@ function checkPath(route, nodes, facts, issues) {
 // Escrita condicional, como a automação de testes pelo QA, só exige a permissão quando a demanda a ativa.
 const conditional = entry => conditions.some(key => entry.when?.[key] === true)
 
+// Perfis presentes em alguma etapa sem condição: tirá-los da equipe travaria a rota.
+export function fixedProfiles(routes) {
+  return new Set(['orchestrator', ...array(routes).flatMap(route => array(route?.nodes)
+    .filter(entry => entry.profileId && !conditional(entry)).map(entry => entry.profileId))])
+}
+
+// Perfil fora da equipe de que uma condição da rota depende, se houver.
+export function absentProfile(route, key, profiles) {
+  const ids = new Set(array(route?.nodes).filter(entry => entry.when?.[key] === true).map(entry => entry.profileId))
+  return array(profiles).find(profile => ids.has(profile.id) && !profile.enabled)
+}
+
 function checkProfiles(nodes, profiles, issues, requireAvailable, { deferConditionalWrites = false } = {}) {
   const known = profilesById(profiles)
   for (const entry of nodes) {
@@ -450,6 +471,9 @@ export function overlaps(a, b) {
   return a === b || a.startsWith(b + ':') || b.startsWith(a + ':')
 }
 
+// Projeto exclusivo da etapa. A integração global alcança todos, mesmo registrada no principal.
+export const repositoryOf = step => step.globalFreeze ? undefined : step.repo
+
 function contention(a, b) {
   const aw = array(a.writes).length ? a.writes : a.access === 'write' ? ['workspace'] : []
   const bw = array(b.writes).length ? b.writes : b.access === 'write' ? ['workspace'] : []
@@ -473,7 +497,9 @@ export function schedule(nodes, limit) {
         return resources.length ? [{ nodes: [other.id, entry.id], resources }] : []
       })
       conflicts.push(...blockers)
-      const sameProfile = entry.profileId && wave.some(other => other.profileId === entry.profileId)
+      // O mesmo perfil só anda em paralelo consigo mesmo em projetos diferentes.
+      const sameProfile = entry.profileId && wave.some(other => other.profileId === entry.profileId &&
+        !(repositoryOf(entry) && repositoryOf(other) && repositoryOf(entry) !== repositoryOf(other)))
       const runsAlone = item => item.exclusive === true || exclusive.has(item.type)
       if (wave.length < limit && !blockers.length && !sameProfile && !wave.some(runsAlone) && (!runsAlone(entry) || !wave.length)) {
         wave.push(entry)
@@ -521,8 +547,9 @@ export function simulate(route, options = {}) {
     level: effective?.level,
   }
   const facts = { ...options, stage: consultation ? 'consulta' : stage, gap }
-  const nodes = activeNodes(effective, facts, limit, result.order)
+  let nodes = activeNodes(effective, facts, limit, result.order)
   checkProfiles(nodes, options.profiles, issues, true)
+  if (facts.lean) nodes = nodes.map(entry => entry.auto ? { ...entry, profileId: null, label: 'Legion: fixar a revisão' } : entry)
   const { waves, conflicts } = schedule(nodes, limit)
   const failures = failurePaths(effective, nodes)
   return { valid: !issues.size, issues: [...issues], nodes, waves, conflicts, failures, limit, reclassify, level: effective.level }

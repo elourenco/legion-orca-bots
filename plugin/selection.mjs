@@ -4,6 +4,7 @@ import { mark, t } from './i18n.mjs'
 import { selectionInventory } from './orca.mjs'
 import { digest, requireState } from './store.mjs'
 import { contextualProfile } from './profiles.mjs'
+import { fixedProfiles } from './routes.mjs'
 import { fitProfiles, modelSummary, profileGap } from './environment.mjs'
 import { newDomain, updateDomain } from './domains.mjs'
 import { repairedRepositoryTargets, repositoryTargets, selectedRepositoryTargets, verifyTargetInventory } from './targets.mjs'
@@ -113,6 +114,7 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
       draftProfiles: domain.draftProfiles.map(withoutInstructions),
       settings: { write: domain.settings.write, network: domain.settings.network },
       skills: Object.keys(domain.skillOverrides),
+      fixed: [...fixedProfiles(domain.routes)],
     }
   }
 
@@ -157,6 +159,7 @@ export function registerSelection({ handle, host, read, store, save, draftSelect
     const { domain, key } = await prepare(choice, signal)
     const profile = domain.profiles.find(item => item.id === profileId)
     requireState(key && profile && Number.isSafeInteger(draftRevision), 'setup')
+    requireState(values?.enabled !== false || !fixedProfiles(domain.routes).has(profileId), 'profile')
     return draftSelection(key, signal, async (draft, write) => {
       // A stale onboarding surface must never update a materialized team.
       requireState(!store().list().some(item => item.name.toLowerCase() === domain.name.toLowerCase() &&

@@ -18,11 +18,11 @@ const tmp = await mkdtemp(join(tmpdir(), 'legion-integrated-'))
 process.env.HOME = tmp
 const folder = join(tmp, 'db'),
   base = join(tmp, '.orca', 'bots'),
-  output = process.env.LEGION_PREVIEWS,
-  // LEGION_README=docs/assets regrava as capturas do README (410 × 760, tema escuro).
-  readmeAssets = process.env.LEGION_README
+  output = process.env.LEGION_PREVIEWS
 const bot = { id: 'demo-legion', name: 'Legion Atlas', agent: 'claude' }
 const chatId = randomUUID()
+// Conversas criadas pelo Abrir chat e as que o Orca trouxe de volta.
+const newChats = [], openedChats = []
 const wakeRequest = randomUUID()
 const once = async (host, key, input) => host.get(key)(input, { signal: AbortSignal.timeout(10000) })
 const handlers = new Map(),
@@ -80,11 +80,18 @@ const app = registerHandlers(orca, {
       { orcaSessionId: chatId, state: occupied ? 'working' : 'done' },
     ] }
     if (args[0] === 'bot' && args[1] === 'tools') return { own: [], inherited: [], hostMcpServers: false, problems: {} }
-    if (args[0] === 'bot' && args[1] === 'chats')
-      return { bot: bot.name, chats: [{ id: 'orca_session_id:' + chatId, home: true }] }
+    if (args[0] === 'bot' && args[1] === 'chats') {
+      if (args[2] === 'open') openedChats.push(args[3])
+      return { bot: bot.name, chats: [{ id: 'orca_session_id:' + chatId, home: true }, ...newChats.map(id => ({ id, home: false, closed: false, lastAsked: null, lastSaid: null }))] }
+    }
+    if (args[0] === 'agent' && args[1] === 'launch') {
+      await new Promise(resolve => setTimeout(resolve, 400))
+      newChats.push(randomUUID())
+      return { outcome: { kind: 'structured', sessionId: newChats.at(-1) } }
+    }
     const address = 'orca_session_id:' + chatId
     if (args[0] === 'agent' && args[1] === 'show' && args[2] === address)
-      return { kind: 'chat', orcaSessionId: chatId, places: [{ hostId: 'local', kind: 'chat', orcaSessionId: chatId }] }
+      return { kind: 'chat', orcaSessionId: chatId, places: [{ hostId: 'local', kind: 'chat', orcaSessionId: chatId, worktreeId: 'folder:casa' }] }
     if (args[0] === 'agent' && args[1] === 'read' && args[2] === address)
       return { kind: 'chat', source: 'chat', orcaSessionId: chatId, limited: false, entries: [] }
     if (args[0] === 'agent' && args[1] === 'wait' && args[2] === wakeRequest)
@@ -173,22 +180,6 @@ try {
   const loc = selector => page.locator(selector)
   const click = selector => loc(selector).click()
   const fill = (selector, text) => loc(selector).fill(text)
-  const readme = async name => {
-    if (!readmeAssets) return
-    await page.setViewportSize({ width: 410, height: 760 })
-    await page.mouse.move(0, 0)
-    await page.evaluate(() => window.scrollTo(0, 0))
-    // As capturas do README são sempre no tema escuro; o tema da cena volta depois.
-    const light = await page.evaluate(() => {
-      const root = document.documentElement
-      const wasLight = !root.classList.contains('dark')
-      root.classList.add('dark')
-      return wasLight
-    })
-    await page.waitForFunction(() => !document.getElementById('refreshFeedback').textContent, null, { timeout: 5000 }).catch(() => {})
-    await page.screenshot({ path: join(readmeAssets, name + '.png') })
-    if (light) await page.evaluate(() => document.documentElement.classList.remove('dark'))
-  }
   const shot = async (name, width = 410) => {
     await page.setViewportSize({ width, height: 760 })
     await page.mouse.move(0, 0)
@@ -204,7 +195,9 @@ try {
     await once(handlers, 'welcomeSeen', {})
     assert.equal((await once(handlers, 'overview', {})).data.welcome, false)
     await page.goto('http://localhost/index.html')
-    // Setup v2: sem projeto em foco e com três opções, a etapa Projetos pede uma escolha.
+    // O setup começa pelo bot, já selecionado quando só há um livre.
+    await click('[data-sv=bot-continue]')
+    // Sem projeto em foco e com três opções, a etapa Projetos pede uma escolha.
     await loc('.sv-setup input[name=sv-project]').first().waitFor()
     assert.equal(await loc('input[name=sv-project]:checked').count(), 0)
     // Sem escolha não há botão de continuar, nem atalhos para sair da etapa.
@@ -234,15 +227,15 @@ try {
     assert.equal(await loc('input[name=sv-primary]').count(), 0)
     assert.equal(await loc('.sv-setup select').count(), 0)
     await click('[data-sv=projects-continue]')
+    await click('[data-st=finish]')
     await loc('.sv-setup h1').getByText('Tudo pronto para configurar').waitFor()
-    assert.match(await loc('.sv-summary').textContent(), /Equipe Legion · padrão com orquestrador e 7 especialistas/)
-    assert.match(await loc('.sv-summary').textContent(), /Bot Legion Atlas · Claude/)
+    assert.match(await loc('.sv-review').textContent(), /Equipe Legion\s*Orquestrador e 7 especialistas/)
+    assert.match(await loc('.sv-review').textContent(), /Bot Legion Atlas\s*Claude/)
     // A rename after the choice: the team preview asks to read the projects again.
     repos[0].name = 'api-renomeada'
     await click('[data-sv=customize]')
     await click('[data-st=inventory]')
     await loc('[data-sv-status]').getByText('Projetos atualizados. Confira e continue.').waitFor()
-    await click('[data-sv=customize]')
     await loc('[data-st-role=developer]').waitFor()
     assert.equal(await loc('[data-st-role]').count(), 8)
     await shot('equipe-sugerida')
@@ -255,15 +248,15 @@ try {
     await configurePage(second)
     await second.goto('http://localhost/index.html')
     const other = selector => second.locator(selector)
-    await other('#sv-tab-projects').waitFor()
+    await other('[data-sv=bot-continue]').waitFor()
     // Sem equipe, o cabeçalho mostra só a marca: abas e ações voltam após o setup.
     for (const selector of ['#flowTab', '#teamTab', '#expanded', '#refresh', '#settingsTab'])
       assert.equal(await other(selector).isVisible(), false, selector)
     assert.ok(await other('.bar .brand').isVisible())
+    await other('[data-sv=bot-continue]').click()
     await other('#sv-tab-projects').click()
     for (const i of [0, 1]) await other('input[name=sv-pick][value="repo-' + i + '"]').click()
     await other('[data-sv=projects-continue]').click()
-    await other('[data-sv=customize]').click()
     await other('[data-st-role=developer]').click()
     await other('.mp-card:has(input[value=":custom"])').click()
     await other('[data-mp-custom]').fill('edicao-de-outra-superficie')
@@ -275,15 +268,16 @@ try {
     await click('.mp-card:has(input[value=":custom"])')
     await fill('[data-mp-custom]', 'modelo-ficticio-03')
     await shot('editor-perfil', 480)
-    assert.ok(await loc('[data-st-role=developer]').evaluate(button => button.classList.contains('st-dirty')))
-    assert.ok(await loc('[data-st=finish]').isDisabled())
+    // Voltar com edição pendente não descarta nada: a barra pede para salvar ou descartar.
+    await click('[data-st=list]')
+    await loc('[data-tl-unsaved]:visible').waitFor()
+    assert.equal(await loc('[data-mp-custom]').inputValue(), 'modelo-ficticio-03')
+    assert.equal(await loc('[data-st=finish]').isVisible(), false)
     await click('[data-st-tab=skills]')
     await fill('[data-st-search]', 'legion-developer')
     assert.equal(await loc('[data-st-option]:visible').count(), 1)
     await fill('[data-st-search]', '')
-    await click('.st-ed-perms > summary')
     await shot('editor-skills', 480)
-    await click('.st-ed-perms > summary')
     await click('[data-st-tab=mcp]')
     assert.equal(await loc('[data-st-search]').count(), 1)
     await click('[data-st-tab=model]')
@@ -293,7 +287,7 @@ try {
     assert.equal(await loc('[data-mp-custom]').inputValue(), 'modelo-ficticio-03')
     await click('[data-st=save]')
     await loc('[data-st-role=developer].st-saved').waitFor()
-    assert.equal(await loc('[data-st-editor]').isVisible(), false)
+    assert.equal(await loc('[data-st-view=profile]').isVisible(), false)
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.stRole), 'developer')
     await other('[data-st=save]').click()
     await other('[data-st-error]:visible').waitFor()
@@ -301,33 +295,32 @@ try {
     assert.equal(await other('[data-mp-custom]').inputValue(), 'edicao-de-outra-superficie')
     await second.close()
     assert.equal((await once(handlers, 'overview', {})).data.domains.length, 0)
-    await click('[data-st=back]')
-    await click('[data-sv=customize]')
+    await click('[data-sv=back]')
+    await click('[data-sv=projects-continue]')
     await loc('[data-st-role=developer].st-saved').waitFor()
     await click('[data-st-role=developer]')
     await click('[data-st=restore]')
-    assert.ok(await loc('[data-st-role=developer].st-dirty').isVisible())
+    assert.ok(await loc('[data-st=save]').isVisible())
     await click('[data-st=cancel]')
     await click('[data-st-role=developer]')
     assert.equal(await loc('[data-mp-custom]').inputValue(), 'modelo-ficticio-03')
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
     await shot('equipe-editor-claro-ampliado', 1100)
-    await click('[data-st=cancel]')
+    await click('[data-st=list]')
     await click('[data-st=finish]')
-    await loc('.sv-summary').getByText(/personalizada/).waitFor()
-    // Sem Fazer depois. Configurar tudo salva a equipe; se o vínculo do bot falha, a tela de
-    // parada tem Voltar, e sair do setup leva a equipe salva ao Fluxo com o passo que falta.
+    await loc('.sv-review').getByText(/personalizada/).waitFor()
+    // Sem Fazer depois. Configurar tudo salva a equipe; se o vínculo do bot falha, o Resumo
+    // volta com o motivo, e sair do setup leva a equipe salva ao Fluxo com o passo que falta.
     assert.equal(await loc('[data-sv=later]').count(), 0)
     failNextBind = true
     await click('[data-sv=run]')
-    await loc('.sv-warning').waitFor()
+    await loc('.sv-failure').getByText('Bot não vinculado').waitFor()
     assert.equal(await loc('[data-sv=later]').count(), 0)
-    await click('[data-sv=back]')
     await loc('.sv-setup h1').getByText('Tudo pronto para configurar').waitFor()
-    for (const name of ['Orquestrador', 'Projetos']) {
-      await click('[data-sv=back]')
-      await loc('.sv-steps [aria-current=step]').getByText(name).waitFor()
-    }
+    // A equipe já foi salva: só o orquestrador ainda pode mudar.
+    await click('[data-sv=back]')
+    await loc('.sv-steps [aria-current=step]').getByText('Orquestrador').waitFor()
+    assert.equal(await loc('.sv-steps li').count(), 2)
     await click('[data-sv=back]')
     await loc('[data-setup-notice]').getByText('Falta 1 passo para usar a equipe').waitFor()
     for (const selector of ['#flowTab', '#teamTab', '#expanded', '#refresh', '#settingsTab'])
@@ -444,6 +437,7 @@ try {
     assert.deepEqual(await accessPage.evaluate(() => window.httpRequests.map(item => item.repo)), ['api', 'web'])
     await accessPage.close()
     await click('[data-de-action=projects]')
+    await click('[data-sv=bot-continue]')
     await loc('.sv-setup input[name=sv-project]').first().waitFor()
     await loc('#flow[data-state=ready]').waitFor()
     await shot('inicio')
@@ -451,7 +445,6 @@ try {
     // direto no worker, com o mesmo parser do formulário, e aberto pela aba Equipe.
     await click('input[name=sv-project][value="group:grupo-0"]')
     await click('[data-sv=projects-continue]')
-    await click('[data-sv=customize]')
     await loc('[data-st-role=developer]').waitFor()
     assert.equal(await loc('[data-st=advanced]').count(), 0)
     const atlas = await page.evaluate(async id => {
@@ -461,20 +454,27 @@ try {
       if (!result.ok) throw new Error(result.error)
       return result.data.id
     }, bot.id)
-    await click('[data-st=back]')
+    await click('[data-sv=back]')
     await click('#teamTab')
     await click('#refresh')
     // A aba Equipe abre na mesma lista de equipes do Fluxo; o cartão abre a configuração.
     await loc(`#team [data-de-team="${atlas}"]`).waitFor()
     assert.equal(await loc('#team .lg-team-gear').count(), 0)
     await shot('equipe-lista', 380)
-    await readme('legion-equipes')
     await click(`#team [data-de-team="${atlas}"]`)
     await loc('.legion-profiles').waitFor()
     await loc('#team [data-de-action=teams]').getByText('Atlas').waitFor()
     await shot('equipe')
     // A edição mostra a mesma equipe da montagem, e a exclusão fica no cabeçalho.
     assert.equal(await loc('.lp-team [data-st-role]').count(), 8)
+    assert.equal(await loc('.lp-team .st-diagram').count(), 0)
+    assert.ok((await loc('.lp-team .tl-rail').boundingBox()).height > 300, 'o trilho liga a equipe')
+    // No painel estreito o perfil ocupa a tela, e voltar devolve o foco à linha dele.
+    await click('.lp-team [data-st-role=planner]')
+    assert.equal(await loc('.lp-team .lp-list').isVisible(), false)
+    await click('.lp-back')
+    await loc('.lp-team [data-st-role=planner]').waitFor()
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.stRole), 'planner')
     // Marcar o MCP não o conecta: o teste do orquestrador mostra o que o Orca entrega ao bot.
     await click('.lp-team [data-st-role=orchestrator]')
     await click('[data-lp-tab=mcp]')
@@ -501,7 +501,7 @@ try {
       await shot('pendente')
       occupied = false
       await click('[data-de-action=activate]')
-      await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor({ timeout: 20000 })
+      await loc('.de-phase').filter({ hasText: '5 arquivos conferidos' }).waitFor({ timeout: 20000 })
       await shot('ativado', 320)
       await writeFile(join(base, 'atlas', 'SOUL.md'), 'Edição manual')
       await click('.de-details:has([data-de-action=activation-preview]) > summary')
@@ -569,7 +569,6 @@ try {
     // Sem chat de bot em foco, o Fluxo abre na tela de espera; a equipe fica a um toque.
     await loc('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
     await shot('sem-bot', 380)
-    await readme('legion-sem-bot')
     await click(`.nb-team[data-domain="${reopened}"]`)
     await loc(`#deliveries[data-domain="${reopened}"]`).waitFor()
     await click('#settingsTab')
@@ -581,7 +580,6 @@ try {
     await loc('#domainSettingsRoot .lg-feedback').getByText(/equipe · revisão/).waitFor()
     await click('#panelPrefs summary')
     await loc('#interval').selectOption('60')
-    await loc('#activity').selectOption('closed')
     await shot('configuracao')
     // A edição manual e as revisões salvas acima exigem nova ativação da equipe de teste.
     await click('#teamTab')
@@ -589,17 +587,18 @@ try {
     await click('[data-de-tab=activation]')
     await loc('[name=de-takeover-confirm]').check()
     await click('[data-de-action=takeover]')
-    await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor({ timeout: 20000 })
+    await loc('.de-phase').filter({ hasText: '5 arquivos conferidos' }).waitFor({ timeout: 20000 })
     await click('#flowTab')
-    // Sem entregas, o guia do chat ocupa o lugar dos contadores.
-    await loc('#lg-ready-title').getByText(/^Peça no chat do /).waitFor()
+    // Sem entregas, o convite do chat ocupa o lugar dos contadores: uma linha e um botão.
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
     assert.equal(await loc('.lg-totals').count(), 0)
     assert.equal(await loc('#lg-create').count(), 0)
-    assert.equal(await loc('.lg-guide-says [data-act=copy]').count(), 3)
-    await loc('.lg-ready code').getByText('Ajuda Legion').waitFor()
+    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Abrir chat'])
     await click('#refresh')
     await loc('#flow[data-activation=ok] .lg-ready').waitFor({ timeout: 15000 })
     await shot('06-equipe-pronta', 320)
+    await shot('06-equipe-pronta-410', 410)
+    await shot('06-equipe-pronta-ampliada', 1000)
     // Uma falha ao abrir a aba Ativação não transforma a equipe ativa em pendente.
     await click('#teamTab')
     await click(`#team [data-de-team="${atlas}"]`)
@@ -626,10 +625,42 @@ try {
     await loc('#lg-create [name=title]').waitFor()
     await click('[data-act=back]')
     await click('.lg-ready [data-act=ask]')
-    await loc('#lg-ready-title').getByText('Esperando seu pedido no chat', { exact: true }).waitFor()
-    await loc('.lg-guide-live').waitFor()
+    // Enquanto o Orca cria a conversa, o botão mostra que está abrindo.
+    await loc('.lg-ready button:disabled').getByText('Abrindo…').waitFor()
+    await loc('#lg-ready-title').getByText('Esperando seu pedido', { exact: true }).waitFor()
+    assert.deepEqual([newChats.length, openedChats.length], [1, 0])
+    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Voltar ao chat', ''])
+    await shot('06-esperando-pedido-320', 320)
+    await shot('06-esperando-pedido', 410)
+    // Voltar ao chat traz a mesma conversa, sem criar outra, e continua esperando.
+    await click('.lg-ready [data-act=ask]')
+    await loc('.lg-ready [data-act=ask]:enabled').getByText('Voltar ao chat').waitFor()
+    assert.deepEqual([newChats.length, openedChats], [1, [newChats[0]]])
+    // A espera não prende o cartão: dá para sair dela.
+    await click('[data-act=ask-cancel]')
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    // Radar: um pedido escrito numa conversa aberta à mão aparece sem passar pelo Abrir chat.
+    const radarFrame = entries => page.evaluate(([domainId, entries]) =>
+      window.dispatchEvent(new CustomEvent('plugin-radar', { detail: { domainId, entries } })), [atlas, entries])
+    await radarFrame([{ chatId: 'conversa-manual', state: 'reading', text: 'preciso atualizar as libs do projeto api', at: Date.now() }])
+    await loc('#lg-ready-title').getByText('Legion Atlas está lendo seu pedido', { exact: true }).waitFor()
+    await loc('.lg-ready q').getByText('preciso atualizar as libs do projeto api').waitFor()
+    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Ver conversa'])
+    await shot('06-radar-lendo', 410)
+    // Respondeu sem registrar: a pessoa cria a entrega com o texto que já escreveu.
+    await radarFrame([{ chatId: 'conversa-manual', state: 'answered', text: 'preciso atualizar as libs do projeto api', at: Date.now() }])
+    await loc('#lg-ready-title').getByText('Legion Atlas respondeu sem abrir uma entrega', { exact: true }).waitFor()
+    await shot('06-radar-respondeu', 410)
+    await click('[data-act=radar-create]')
+    assert.equal(await loc('#lg-create [name=title]').inputValue(), 'preciso atualizar as libs do projeto api')
+    await click('[data-act=back]')
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    // Equipe de outro painel ou conversa dispensada não deixam nada na tela.
+    await radarFrame([{ chatId: 'outra', state: 'answered', text: 'um pedido qualquer para dispensar', at: Date.now() }])
+    await click('[data-act=radar-dismiss]')
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
     // O formulário continua disponível para quem prefere preencher campos.
-    await click('.lg-guide-form [data-act=create]')
+    await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Resuma o README e a estrutura do projeto')
     await click('#lg-create .lg-stage:has([value=consulta])')
     await loc('#lg-preview [data-act=start]:enabled').waitFor()
@@ -654,6 +685,15 @@ try {
     await click(`[data-domain="${openTeam}"]`)
     await loc('#lg-ready-title').waitFor()
 
+    // Pausar, avisar e cancelar ficam no menu; no Painel, as outras vistas ficam atrás de Ver detalhes.
+    const menu = async act => {
+      if (!await loc('.ds-menu').evaluate(el => el.open)) await click('.ds-menu > summary')
+      await click(`.ds-menu [data-act=${act}]`)
+    }
+    const openView = async value => {
+      if (!await loc('.lg-detail-tabs').count()) await click('.ds-footer [data-act=view]')
+      await click(`.lg-detail-tabs [data-act=view][data-value=${value}]`)
+    }
     // Model the records handed to the panel by the coordinator in the local SQLite fixture.
     const store = new Store(folder)
     const domain = store.domain(await loc('#deliveries').getAttribute('data-domain'))
@@ -703,7 +743,8 @@ try {
     })
     await notifyFlow()
     await loc('.lg-title [data-status=done]').waitFor()
-    assert.match(await loc('.lg-title-top').innerText(), new RegExp('v' + done.version + '$'))
+    await loc(`.lg-title[data-version="${done.version}"]`).waitFor()
+    await page.getByText('O arquivo README apresenta o projeto de laboratório.').waitFor()
     assert.equal(await loc('[data-key=intake-gaps]').count(), 0)
     await click('[data-act=back]')
     await click('[data-act=filter][data-value=closed]')
@@ -725,7 +766,7 @@ try {
     })
     await notifyFlow()
     await loc('[data-act=open]').filter({ hasText: 'Confirmar versão local' }).waitFor()
-    await loc('[data-act=filter][data-value=closed][aria-pressed=true]').waitFor()
+    await loc('.dl-title').getByText('Histórico', { exact: true }).waitFor()
     // Histórico: período e resultado se combinam; o dia agrupa as linhas.
     await loc('[data-act=period][data-value=week][aria-pressed=true]').waitFor()
     await loc('.lg-group h2').getByText('Hoje').waitFor()
@@ -744,9 +785,11 @@ try {
     await loc('.lg-empty').getByText('Nenhum resultado').waitFor()
     await shot('06-historico-filtros', 320)
     await click('[data-act=filter][data-value=all]')
-    await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
+    // De volta a Agora: o convite continua no topo, e as concluídas de hoje fecham a lista.
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    await loc('#lg-group-done .lg-card').filter({ hasText: chatTitle }).getByText('Respondida no chat').waitFor()
+    assert.equal(await loc('.lg-empty').count(), 0)
     assert.equal(await loc('#lg-query').count(), 0)
-    assert.equal(await loc('.lg-totals [data-act=jump]:disabled').count(), 3)
     await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Sincronização offline dos convites')
     await loc('#lg-create .lg-stage').filter({ hasText: 'Entrega' }).click()
@@ -765,7 +808,7 @@ try {
     await shot('inicio-recusado', 410)
     await click('.lg-actions [data-act=begin]')
     await loc('#platformFeedback').getByText(/O Orca aceitou o aviso\. Aguarde a resposta do Legion\./).waitFor()
-    await click('[data-act=wake]')
+    await menu('wake')
     await click('#lg-confirm [type=submit]')
     await loc('#platformFeedback').getByText('O Orca aceitou o aviso. Aguarde a resposta do Legion.', { exact: true }).waitFor()
     assert.equal(sentNotices.length, 2)
@@ -790,7 +833,7 @@ try {
     await click('#refresh')
     await loc('.lg-decision').waitFor()
     await shot('fluxo')
-    const reviewer = loc('.lg-role[data-value=reviewer]')
+    const reviewer = loc('.ds-node[data-value=reviewer]')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await reviewer.focus()
     await page.keyboard.press('Enter')
@@ -809,8 +852,10 @@ try {
     assert.ok(await reviewer.evaluate(el => el === document.activeElement))
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({width:410,height:760})
-    const role = loc('.lg-role[data-value=developer]')
-    assert.equal(await role.locator('span').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+    const role = loc('.ds-node[data-value=developer]')
+    // Só quem participa da entrega aparece em volta do elmo.
+    assert.equal(await loc('.ds-node[data-value=researcher]').count(), 0)
+    assert.equal(await loc('.ds-stage').getAttribute('data-tone'), 'you')
     await role.focus()
     await page.keyboard.press('Enter')
     await loc('[data-key=extra] h3').first().waitFor()
@@ -824,17 +869,14 @@ try {
       for (let sequence = 1; sequence <= 4; sequence++)
         window.dispatchEvent(new CustomEvent('plugin-changed', {detail:{from:sequence-1,sequence,domains:[id]}}))
     }, domain.id)
-    await loc('.lg-title').getByText(new RegExp('v' + changed.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${changed.version}"]`).waitFor()
     assert.ok(await page.evaluate(() => window.role === document.activeElement &&
       window.role.isConnected && window.scrollY === window.topBefore))
     await page.keyboard.press('Space')
     assert.equal(await loc('[data-key=extra] h3').count(), 0)
-    assert.equal(await loc('#legacy:visible').count(), 0)
     assert.equal(await loc('[data-value=history]').count(), 0)
-    assert.equal(await loc('.lg-ratio:is(button, [data-act], [tabindex])').count(), 0)
-    await click('.lg-ratio')
-    assert.equal(await loc('[data-act=view][data-value=monitor]').getAttribute('aria-pressed'), 'true')
-    await click('[data-act=view][data-value=activity]')
+    assert.equal(await loc('.lg-detail-tabs').count(), 0)
+    await openView('activity')
     await loc('[data-act=view][data-value=activity][aria-pressed=true]').waitFor()
     await page.emulateMedia({ reducedMotion:'no-preference' })
     await loc('.lg-performance summary').first().click()
@@ -846,13 +888,13 @@ try {
       row.events.push({ seq: row.events.length + 1, kind: 'decision', at: Date.now(), message: 'Conferir a decisão de teste.' })
     })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + withEvent.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${withEvent.version}"]`).waitFor()
     assert.equal(await events.count(), oldCount + 1)
     assert.ok(await events.first().evaluate(el => el.getAnimations().length > 0))
     assert.ok(await events.nth(1).evaluate(el => el === window.oldEvent && !el.getAnimations().length))
     assert.ok(await loc('.lg-performance').first().evaluate(el => el.open))
     await page.emulateMedia({ reducedMotion:'reduce' })
-    await click('[data-act=view][data-value=monitor]')
+    await openView('monitor')
     const task = loc('.lg-task').first()
     const toggle = loc('.lg-stages-toggle')
     const rows = loc('.lg-row')
@@ -886,10 +928,12 @@ try {
     assert.equal(await task.getAttribute('aria-pressed'), 'true')
     await task.click()
     assert.equal(await task.getAttribute('aria-pressed'), 'false')
-    await click('[data-value=tokens]')
-    await loc('[data-key=extra]').getByText('Consumo observado').waitFor()
-    await click('[data-value=tokens]')
-    await click('[data-act=view][data-value=evidence]')
+    // As medidas ficam no Resumo.
+    await openView('summary')
+    await click('[data-value=sessions]')
+    await loc('[data-key=extra]').getByText('O Orca ainda não informa os tokens de cada sessão.').waitFor()
+    await click('[data-value=sessions]')
+    await openView('evidence')
     await loc('.lg-proof-empty').waitFor()
     await shot('evidencias-vazio', 575)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -898,7 +942,7 @@ try {
         row.artifacts.push({ label, reference, at: Date.now(), revision: '', stepId: 'plano', attempt: row.nodes.find(n => n.id === 'plano').attempts[0].id })
       })
       await click('#refresh')
-      await loc('.lg-title').getByText(new RegExp('v' + next.version + '$')).waitFor()
+      await loc(`.lg-title[data-version="${next.version}"]`).waitFor()
     }
     await addEvidence('Plano de validação', '<img src=x> Conteúdo de teste')
     const latestProof = loc('.lg-proof').first()
@@ -916,7 +960,7 @@ try {
     assert.equal(await latestProof.evaluate(el => el.getAnimations().length), 0)
     await shot('evidencias', 320)
     await page.setViewportSize({width:410,height:760})
-    await click('[data-act=view][data-value=summary]')
+    await openView('summary')
     await loc('.lg-info summary').click()
     await loc('.lg-info[open]').waitFor()
     await click('.lg-scope summary')
@@ -932,7 +976,7 @@ try {
     await click('.lg-step[data-value=plano]')
     assert.equal(await detail.count(), 0)
     await page.setViewportSize({width:410,height:760})
-    await click('[data-act=view][data-value=monitor]')
+    await openView('monitor')
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
     await shot('fluxo-claro', 320)
     await click('#expanded')
@@ -951,28 +995,29 @@ try {
       }
     })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + legacy.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${legacy.version}"]`).waitFor()
+    await openView('summary')
     assert.match(await loc('.lg-readings [data-value=tokens]').innerText(), /Entrada\s*0\s+Saída\s*18/)
-    assert.equal(await loc('.lg-travel').count(), 2)
-    assert.equal(await loc('.lg-travel').first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    await openView('monitor')
+    assert.equal(await loc('.ds-beam').count(), 2)
+    assert.equal(await loc('.ds-beam').first().evaluate(el => getComputedStyle(el).animationName), 'none')
     await page.emulateMedia({reducedMotion: 'no-preference'})
-    assert.equal(await loc('.lg-travel').first().evaluate(el => getComputedStyle(el).animationName), 'lg-travel')
+    assert.equal(await loc('.ds-beam').first().evaluate(el => getComputedStyle(el).animationName), 'ds-flow')
     await role.click()
     assert.match(await loc('[data-key=extra]').innerText(), /Entrada 0 · Saída 9 · Cache — · Total —/)
     const executing = loc('.lg-task[data-state=running]').first()
     assert.equal(await loc('.lg-task[data-state=running]').count(), 2)
     await executing.evaluate(el => {
-      window.linkMotion = document.querySelector('.lg-travel').getAnimations()[0]
+      window.linkMotion = document.querySelector('.ds-beam').getAnimations()[0]
       window.stageMotion = el.getAnimations({ subtree: true }).find(a => a.animationName === 'lg-orbit')
     })
     assert.ok(await executing.evaluate(el => !!window.stageMotion))
-    assert.equal(await loc('.lg-bars [data-state=running]').count(), 2)
-    assert.equal(await loc('.lg-bars [data-state=running]').first().evaluate(el => getComputedStyle(el, '::after').animationName), 'lg-glint')
+    assert.equal(await loc('.ds-part[data-state=running]').count(), 2)
     await shot('paralelo', 410)
     await role.click()
     assert.ok(await executing.evaluate(el => el.getAnimations({ subtree: true }).includes(window.stageMotion)))
-    assert.ok(await page.evaluate(() => window.linkMotion && document.querySelector('.lg-travel').getAnimations().includes(window.linkMotion)))
-    await click('[data-act=view][data-value=graph]')
+    assert.ok(await page.evaluate(() => window.linkMotion && document.querySelector('.ds-beam').getAnimations().includes(window.linkMotion)))
+    await openView('graph')
     const graphRoot = loc('[data-execution-graph]')
     await graphRoot.locator('[data-graph-node="implementar"]').waitFor()
     assert.equal(await graphRoot.locator('[data-edge=live]').count(), 2)
@@ -982,22 +1027,21 @@ try {
     const graphTop = await graphRoot.locator('.eg-viewport').evaluate(el => el.scrollTop)
     const transition = inJob(store, domain.id, job.id, row => { row.nodes.find(n => n.id === 'implementar').state = 'done' })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + transition.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${transition.version}"]`).waitFor()
     assert.equal(await graphRoot.locator('output').textContent(), savedZoom)
     assert.equal(await graphRoot.locator('.eg-viewport').evaluate(el => el.scrollTop), graphTop)
     assert.equal(await graphRoot.locator('[data-graph-node="implementar"]').getAttribute('aria-pressed'), 'true')
     assert.equal(await graphRoot.locator('[data-edge=live]').count(), 1)
     await graphRoot.locator('[data-graph-node="implementar"]').click()
-    await click('[data-act=view][data-value=monitor]')
+    await openView('monitor')
     await page.emulateMedia({reducedMotion: 'reduce'})
     assert.equal(await executing.evaluate(el => getComputedStyle(el, '::after').animationName), 'none')
-    assert.equal(await loc('.lg-bars [data-state=running]').first().evaluate(el => getComputedStyle(el, '::after').animationName), 'none')
     const restored = inJob(store, domain.id, job.id, row => {
       row.nodes = changed.nodes
       row.decisions = changed.decisions
     })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + restored.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${restored.version}"]`).waitFor()
     for (const [count, open] of [[0, 0], [4, 0], [1, 1], [3, 3], [4, 2]]) {
       reviewPreview = count ? { count, open, snapshot: 'preview-only' } : undefined
       await click('[data-act=approve]')
@@ -1026,7 +1070,7 @@ try {
     assert.ok(store.job(domain.id, job.id).approval)
     assert.equal(sentNotices.length, 3)
     await loc('#platformFeedback').getByText(/Ação registrada. O Orca aceitou o aviso/).waitFor()
-    await click('[data-act=view][data-value=graph]')
+    await openView('graph')
     await loc('[data-execution-graph] [data-graph-node]:visible').first().waitFor()
     await loc('[data-execution-graph] [data-graph-node="implementar"]:visible').click()
     await loc('[data-inspection] h3').waitFor()
@@ -1035,15 +1079,15 @@ try {
     const zoom = await loc('[data-execution-graph] output').textContent()
     const updated = inJob(store, domain.id, job.id, row => { row.messages.push({ state: 'sent', note: 'Grafo' }) })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + updated.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${updated.version}"]`).waitFor()
     assert.equal(await loc('[data-execution-graph] output').textContent(), zoom)
     await loc('[data-execution-graph] [data-graph-node="implementar"]:visible').click()
     assert.equal(await loc('[data-inspection] h3').count(), 0)
-    await click('[data-act=view][data-value=evidence]')
+    await openView('evidence')
     await click('[data-act=markdown]')
     await click('[data-act=json]')
     assert.deepEqual(await page.evaluate(() => window.saved.map(s => s.split('.').at(-1))), ['md', 'json'])
-    await click('[data-act=view][data-value=activity]')
+    await openView('activity')
     await shot('atividade')
     await page.reload()
     // A equipe aberta pela tela de espera retoma a última entrega e a aba vista.
@@ -1052,7 +1096,6 @@ try {
     assert.equal(await loc('[data-act=view][aria-pressed=true]').textContent(), 'Atividade')
     await click('#settingsTab')
     assert.equal(await loc('#interval').inputValue(), '60')
-    assert.equal(await loc('#activity').inputValue(), 'closed')
     await click('#memoryPanel summary')
     await fill('#proposal [name=origin]', 'Arquitetura v1')
     await fill('#proposal [name=content]', 'Usar chave estável por convite.')
@@ -1062,13 +1105,13 @@ try {
       .getByText(/Aprovada/)
       .waitFor()
     await click('#flowTab')
-    await click('[data-act=pause]')
+    await menu('pause')
     await click('#lg-confirm [type=submit]')
     await loc('[data-act=resume]').waitFor()
     await click('[data-act=resume]')
     await click('#lg-confirm [type=submit]')
-    await loc('[data-act=pause]').waitFor()
-    await click('[data-act=cancel]')
+    await loc('.ds-menu [data-act=pause]').waitFor({ state: 'attached' })
+    await menu('cancel')
     await click('#lg-confirm [type=submit]')
     await loc('.lg-title [data-status=cancelled]').waitFor()
     // A branch é só informação: uma linha por projeto, e o clique copia o nome.
@@ -1162,28 +1205,22 @@ try {
     await cardOf('wait').waitFor()
     assert.equal(await loc('.lg-group[data-group=attention]').locator(`[data-key="row-${parallel.plan}"]`).count(), 1)
     assert.equal(await loc('.lg-group[data-group=running] .lg-card').count(), 2)
-    assert.match(await cardOf('plan').locator('.lg-card-now').innerText(), /Aprovar o plano v1 · sua decisão/)
-    assert.equal(await cardOf('plan').locator('.lg-wchip[data-state=decision]').count(), 1)
-    assert.equal(await cardOf('ship').locator('.lg-wchip[data-state=running]').count(), 1)
-    assert.ok(await cardOf('ship').locator('.lg-wchip[data-state=done]').count() >= 1)
-    assert.match(await cardOf('ship').locator('.lg-card-now').innerText(), /Developer implementando/)
+    assert.match(await cardOf('plan').locator('.dl-now').innerText(), /Aprovar o plano v1/)
+    assert.equal(await cardOf('ship').locator('.dl-ring[data-live=true]').count(), 1)
+    assert.match(await cardOf('ship').locator('.dl-now').innerText(), /Desenvolvedor implementando/)
     await page.waitForFunction(() => !document.getElementById('refreshFeedback').textContent)
-    assert.equal(await cardOf('wait').locator('.lg-wchip[data-state=waiting]').count(), 1)
-    assert.match(await cardOf('wait').locator('.lg-card-now').innerText(), /Aguarda sessão livre/)
+    assert.match(await cardOf('wait').locator('.dl-now').innerText(), /Aguarda sessão livre/)
     assert.match(await loc('.lg-sessions header').innerText(), /2 de 2 em uso · no limite/)
-    // As sessões do computador ficam no rodapé, depois da lista e antes da contagem do dia.
+    // No limite, as sessões do computador explicam a fila, no rodapé.
     assert.ok(await page.evaluate(() => {
       const sessions = document.querySelector('.lg-sessions')
-      return sessions.nextElementSibling?.tagName === 'FOOTER' &&
+      return !sessions.nextElementSibling &&
         Boolean(document.querySelector('.lg-queue').compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING)
     }))
     assert.equal(await loc('.lg-slot[data-busy=true]').count(), 2)
-    assert.equal(await loc('.lg-wchip[data-state=running]').first().evaluate(el => getComputedStyle(el).animationName), 'none')
-    assert.deepEqual(await loc('.lg-totals [data-total]').evaluateAll(nodes => nodes.map(n => n.dataset.total)),
-      ['decisions', 'running', 'blocked'])
-    assert.equal(await cardOf('ship').locator('.lg-delivery-repo').innerText(), team.repos[0])
-    assert.equal(await cardOf('ship').locator('.lg-delivery-origin').innerText(), 'Painel')
-    await readme('legion-entregas')
+    const dot = loc('.dl-ring[data-live=true] .dl-dot').first()
+    assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), 'none')
+    assert.deepEqual((await cardOf('ship').locator('.tl-tag').allTextContents()).slice(0, 2), ['Entrega', team.repos[0]])
     await shot('fluxo-paralelo', 360)
     await shot('fluxo-paralelo-estreito', 320)
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
@@ -1193,12 +1230,12 @@ try {
 
     // Com movimento: a etapa que roda gira, a decisão aprovada leva o cartão ao grupo Em andamento deslizando.
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    assert.equal(await loc('.lg-wchip[data-state=running]').first().evaluate(el => getComputedStyle(el).animationName), 'lg-spin')
+    assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), 'dl-turn')
     await page.evaluate(() => {
       window.motions = []
       const original = Element.prototype.animate
       Element.prototype.animate = function (...args) {
-        if (this.matches('.lg-card, .lg-wchip, .lg-card-ghost')) window.motions.push(this.className + ' ' + (this.dataset.key || ''))
+        if (this.matches('.lg-card, .dl-ring, .lg-card-ghost')) window.motions.push(this.getAttribute('class') + ' ' + (this.dataset.key || ''))
         return original.apply(this, args)
       }
     })
@@ -1222,12 +1259,12 @@ try {
     await click('#refresh')
     await loc('.lg-group[data-group=running]').locator(`[data-key="row-${resolved.id}"]`).waitFor()
     await loc('.lg-group[data-group=attention]').locator(`[data-key="row-${parallel.ship}"]`).waitFor()
-    await cardOf('ask').waitFor({ state: 'detached' })
-    assert.match(await cardOf('ship').locator('.lg-card-now').innerText(), /Bloqueio/)
+    // A consulta concluída desce para Concluídas hoje.
+    await loc('.lg-group[data-group=done]').locator(`[data-key="row-${parallel.ask}"]`).waitFor()
+    assert.match(await cardOf('ship').locator('.dl-now').innerText(), /Desenvolvedor: Bloqueada/)
     const motions = await page.evaluate(() => window.motions)
     assert.ok(motions.some(m => m.includes('lg-card ') && m.includes(resolved.id)), 'FLIP na troca de grupo · ' + motions.join(' | '))
-    assert.ok(motions.some(m => m.includes('lg-wchip')), 'etapa que mudou de estado pulsa')
-    assert.ok(motions.some(m => m.includes('lg-card-ghost')), 'a entrega encerrada sai animada')
+    assert.ok(motions.some(m => m.includes('lg-card ') && m.includes(parallel.ask)), 'a entrega concluída desliza para as de hoje')
     await page.waitForTimeout(500)
     assert.equal(await loc('.lg-card-ghost').count(), 0)
 
@@ -1249,12 +1286,13 @@ try {
     store.close()
     console.log('OK · espera pelo chat, triagem, transição no Fluxo, histórico, criação avançada, aprovação, grafo, retomada, memória, recuperação e temas')
   } catch (error) {
-    console.error((await loc('body').innerText()).slice(-1000))
+    console.error(error, (await loc('body').innerText()).slice(-1000))
     if (output) await page.screenshot({ path: join(output, 'legion-erro.png'), fullPage: true })
     throw error
   }
 } finally {
   app.dispose()
-  await browser.close()
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
   await rm(tmp, { recursive: true, force: true })
 }
+process.exit()

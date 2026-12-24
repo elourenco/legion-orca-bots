@@ -8,6 +8,7 @@ import { gitReadEnvironment } from './immutable.mjs'
 import { verifyRevision } from './revisions.mjs'
 import { permittedPath, readProjectText } from './launch-workspace.mjs'
 import { draftPR, openGitHubPR } from './publication-pr.mjs'
+import { createUrl, hostOf } from './hosts.mjs'
 
 const run = promisify(execFile)
 const hashPattern = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
@@ -73,6 +74,9 @@ export async function remoteBinding(ctx) {
   return { remote, fetch: fetch[0], push: push[0], remoteFingerprint: digest([remote, ...fetch, ...push]) }
 }
 
+// O endereço do remoto sem usuário nem senha, para reconhecer o provedor depois.
+const safeRemote = value => value.replace(/^(https?:\/\/)[^@/]+@/, '$1')
+
 export async function inspectRepo(ctx) {
   await checkBranch(ctx)
   const head = ctx.revision.head
@@ -107,7 +111,7 @@ export async function inspectRepo(ctx) {
     const title = (ctx.title ?? '').replace(/\s+/g, ' ').trim() || 'Atualizar ' + ctx.repo
     if (rest.length) groups.push({ message: title, paths: rest })
     if (test.length) groups.push({ message: rest.length ? title + ' (tests)' : title, paths: test })
-    return { head, tree, mergeBase, files, groups, pending, remoteFingerprint: binding.remoteFingerprint }
+    return { head, tree, mergeBase, files, groups, pending, remote: safeRemote(binding.push), remoteFingerprint: binding.remoteFingerprint }
   })
   const { variants, ...pr } = await draftPR(ctx, {
     git: args => git(ctx, args), head, files: result.files, remote: binding.remote,
@@ -267,12 +271,21 @@ export async function pushRepo(ctx) {
   return { head: ctx.head }
 }
 
+export const pullState = async url => hostOf(url).kind === 'github' ? (await (await import('./follow-github.mjs')).readPull(url)).state : 'open'
+
 export async function createPR(ctx, pr) {
   const binding = await verifyPublishedCandidate(ctx)
   requireState(binding.fetch === binding.push, 'binding')
+  const manual = { manual: true, url: createUrl(binding.push, ctx), number: null, head: ctx.head }
+  // Sem adaptador para o provedor, a branch já está no remoto: a pessoa cria a revisão, e o Legion a reconhece.
+  if (hostOf(binding.push).kind !== 'github') return manual
   return openGitHubPR(ctx, pr, binding, async () => {
     const current = await verifyPublishedCandidate(ctx)
     const [head, base] = await Promise.all([remoteBranch(ctx, current.remote, ctx.branch), remoteBranch(ctx, current.remote, ctx.base)])
     requireState(head === ctx.head && base === ctx.baseSha, 'changed')
+  }).catch(error => {
+    // Sem o GitHub CLI ou sem login nele, vale o mesmo caminho manual.
+    if (error.code === 'ENOENT' || error.code === 4) return manual
+    throw error
   })
 }

@@ -14,6 +14,10 @@
   <link rel="stylesheet" href="./domain-editor.css">
   <link rel="stylesheet" href="./project-picker.css">
   <link rel="stylesheet" href="./onboarding.css">
+  <link rel="stylesheet" href="./team-list.css">
+  <link rel="stylesheet" href="./setup-run.css">
+  <link rel="stylesheet" href="./delivery-scene.css">
+  <link rel="stylesheet" href="./proof.css">
   <link rel="stylesheet" href="./reader.css">
 </head>
 <body>
@@ -24,6 +28,7 @@
         <path fill="var(--helm, #83f2cf)" d="M5 26Q6 13 17 7L32 24L47 7Q58 13 59 26L37 34V42L32 47L27 42V34Z"/>
         <path fill="var(--core, #e3fff6)" d="M32 1C34 6 36 8 42 10C36 12 34 14 32 19C30 14 28 12 22 10C28 8 30 6 32 1Z"/>
       </symbol>
+      <clipPath id="sp-cut"><path d="M12 1.8 20.4 5v7.2q0 6.4-8.4 10.4-8.4-4-8.4-10.4V5Z"/></clipPath>
     </defs>
   </svg>
   <header class="bar">
@@ -50,23 +55,6 @@
     <div id="notice" role="alert" hidden></div>
     <section id="flow" data-state="loading" aria-busy="true" aria-label="Carregando o fluxo" data-i18n-label>
       <div id="deliveries"><p class="hint" role="status" data-i18n>Lendo domínios…</p></div>
-      <details id="legacy" hidden>
-      <div id="intro"><p class="hint" role="status" data-i18n>Lendo os perfis locais…</p></div>
-      <div id="board" hidden>
-        <div class="scope">
-          <label class="picker"><span class="avatar" aria-hidden="true" id="initials"></span>
-            <select id="bot" aria-label="Bot acompanhado" data-i18n-label></select>
-          </label>
-          <button id="live" aria-pressed="true"><i></i><span data-i18n>Ao vivo</span></button>
-        </div>
-        <div class="switcher">
-          <button id="active" aria-pressed="true"><span data-i18n>Em aberto</span> <span id="count"></span></button>
-          <button id="closed" aria-pressed="false" data-i18n>Encerrados</button>
-        </div>
-        <div id="items"></div>
-        <footer><span id="fresh" role="status"></span><span id="version"></span></footer>
-      </div>
-      </details>
     </section>
     <section id="team" aria-label="Configuração da equipe" hidden data-i18n-label></section>
     <section id="settings" aria-labelledby="settingsTitle" hidden>
@@ -75,12 +63,12 @@
       <details id="panelPrefs"><summary data-i18n>Preferências do painel</summary>
       <p class="hint" data-i18n>Valem para todos os bots nesta instalação do Legion.</p>
       <fieldset id="preferences" disabled>
-        <legend data-i18n>Itens em aberto</legend>
+        <legend data-i18n>Fluxo</legend>
         <label class="preference">
           <span data-i18n>Atualização automática</span>
           <input type="checkbox" role="switch" id="autoRefresh" aria-describedby="refreshHelp">
         </label>
-        <p class="hint" id="refreshHelp" data-i18n>Só funciona com a aba Fluxo visível e na primeira página.</p>
+        <p class="hint" id="refreshHelp" data-i18n>Só funciona com a aba Fluxo visível.</p>
         <label class="preference" id="intervalRow">
           <span data-i18n>Intervalo entre consultas</span>
           <select id="interval">
@@ -90,15 +78,6 @@
           </select>
         </label>
       </fieldset>
-      <div>
-        <h2><label for="activity" data-i18n>Atividade ao abrir um item</label></h2>
-        <select id="activity" aria-describedby="activityHelp" disabled>
-          <option value="auto" data-i18n>Aberta se não houver marcos</option>
-          <option value="open" data-i18n>Sempre aberta</option>
-          <option value="closed" data-i18n>Sempre recolhida</option>
-        </select>
-        <p class="hint" id="activityHelp" data-i18n>Você pode expandir ou recolher o histórico a qualquer momento.</p>
-      </div>
       <div class="preferenceActions">
         <button id="defaults" class="link" disabled data-i18n>Restaurar padrões</button>
         <small id="saveFeedback" role="status"></small>

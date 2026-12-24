@@ -4,24 +4,29 @@ import { registerDocuments } from './document-navigation.mjs'
 import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { openReview, readLocal, root, selectionInventory } from './orca.mjs'
+import { openDocuments, openReview, readLocal, root, selectionInventory } from './orca.mjs'
 import { home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
 import { EFFORTS, containsCredential, contextualProfile, defaultProfiles, profileMcpNotice, validateProfiles } from './profiles.mjs'
 import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
-import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
+import { answerSpec, pendingReviews, createExecution, safeText, strategy, userAction, latest } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { botTools, mcpAccess, mcpInventory } from './bot-tools.mjs'
-import { computer, fitProfiles } from './environment.mjs'
+import { computer, fitProfiles, modelLabel } from './environment.mjs'
 import { launcherPath } from './launcher.mjs'
 import { agentLabel, isAgentId } from './agents.mjs'
 import { setLocale, t } from './i18n.mjs'
 import { identifySelections, discovery, changedBindings, eligible, sameBinding } from './mcp-catalog.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
-import { chatKey, native, resolveWorkspace } from './runtime.mjs'
+import { chatKey, native, resolveWorkspace, settleRevision, sideChat } from './runtime.mjs'
+import { createRadar, orcaSupport } from './radar.mjs'
+import { createFollower } from './follower.mjs'
+import { readDiffs } from './diffs.mjs'
+import { coverageOf, readProof } from './requirements.mjs'
+import { createCheckRunner, readChecks, saveChecks, suggestChecks } from './checks.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 const owner = (domain, revision) => {
@@ -135,7 +140,7 @@ function noticeText(job) {
 // Sent after a confirmed action that released work. The message only wakes the bot:
 // what it may do is whatever the record says when it reads it.
 function continueText(job) {
-  return `Continuação solicitada pelo painel Legion. A pessoa responsável confirmou uma ação na entrega ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Consulte o registro, sem stdin:\n\n${jobCommand(job)}\n\nSiga a seção de continuação da skill subagentes. As autorizações são somente as gravadas no registro.`
+  return `Continuação solicitada pelo painel Legion. A pessoa responsável confirmou uma ação na entrega ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Retome agora, sem stdin:\n\n${jobCommand(job, 'continue')}\n\nSiga a seção de continuação da skill subagentes. As autorizações são somente as gravadas no registro.`
 }
 
 function panelStartText(job) {
@@ -241,7 +246,7 @@ function wakeSummary(row) {
   return { status: row.status, requestId: row.requestId ?? null, history: row.history ?? null }
 }
 
-export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder, draftSelection }) {
+export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder, draftSelection, pulls }) {
   const agent = read === readLocal ? native : read
   let database
   const store = () => (database ??= new Store(folder))
@@ -252,10 +257,22 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     void invalidations?.changed()
     status?.changed()
   }
+  // Radar: pedidos escritos em qualquer conversa do orquestrador chegam ao painel e à barra de status.
+  const radar = createRadar({ store, read, post: (name, frame) => {
+    if (typeof orca.panels.post === 'function') void Promise.resolve(orca.panels.post(name, frame)).catch(() => {})
+    status?.changed()
+  } })
+  const supports = orcaSupport(read)
   const status =
     orca.commands && orca.events
-      ? registerStatus(orca, store, read, JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).id)
+      ? registerStatus(orca, store, read, JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).id, radar.reading)
       : null
+  if (status) radar.start()
+  handle('radar', ({ domainId }) => radar.snapshot(get(domainId).id))
+  handle('radarDismiss', ({ domainId, chatId }) => {
+    radar.dismiss(get(domainId).id, chatKey(chatId))
+    return { ok: true }
+  })
   const get = id => store().domain(id)
   // Idioma do Orca: o painel informa ao abrir. Fica guardado para o worker já
   // começar no idioma certo e para os cartões do chat (outro processo).
@@ -274,33 +291,9 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(bot.name === domain.botName, 'binding')
     return bot
   }
-  async function signalStops(domainId) {
-    const db = store()
-    const current = db.domain(domainId)
-    const holders = db.db.prepare('SELECT distinct job FROM claims WHERE domain=?').all(domainId)
-    for (const holder of holders) {
-      const job = db.job(domainId, holder.job)
-      const pinned = db.domain(domainId, job.domainRevision)
-      for (const node of job.nodes.filter(activeStep)) {
-        const task = latest(node)
-        if (!task?.contextOnly || !task.contextDir) continue
-        const profile = current.profiles.find(p => p.id === node.profileId)
-        const original = pinned.profiles.find(p => p.id === node.profileId)
-        const revoked = !profile?.enabled || policyHash(profile, current) !== policyHash(original, pinned)
-        if (!revoked && node.state !== 'stopping') continue
-        // A signal is not proof of exit. The coordinator still reconciles the
-        // native assignment before releasing resources in observeWorker.
-        const { cancelPreparedWorker } = await import('./providers.mjs')
-        await cancelPreparedWorker(task.contextDir)
-      }
-    }
-  }
   const save = async (domain, requestId, submitted) => {
     const result = store().saveDomain(domain, requestId, submitted)
     changed()
-    await signalStops(result.id).catch(() => {
-      throw new Error('unknown')
-    })
     return result
   }
   const discover = discovery(read, policyCatalog)
@@ -323,6 +316,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         botName: d.botName || '',
         repos: d.repos.slice(0, 12),
         counts: counts(db, d.id),
+        // Configurada, mas ainda sem Começar: o painel volta à conclusão do setup.
+        start: awaitingStart(db, d),
         sessionsInUse: usage.byTeam.get(d.id) ?? 0,
       })),
       active: focus.domain?.id ?? null,
@@ -334,6 +329,22 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       // Boas-vindas: só antes da primeira equipe e uma vez por banco do Legion.
       welcome: !all.length && !db.flag('welcomeSeen', false),
     }
+  })
+  // A conclusão do setup espera por Começar, mesmo que o painel ou o Orca fechem antes.
+  // Uma entrega aberta pelo chat também conta como início.
+  const startKey = id => 'setup-ready:' + id
+  const awaitingStart = (db, { id, botId }) => {
+    const ready = botId ? db.flag(startKey(id), null) : null
+    return ready && !db.db.prepare('SELECT 1 FROM jobs WHERE domain=? LIMIT 1').get(id) ? ready : null
+  }
+  handle('setupReady', ({ domainId, existing }) => {
+    requireState(store().domain(domainId).botId, 'binding')
+    store().setFlag(startKey(domainId), { existing: existing === true })
+    return { ok: true }
+  })
+  handle('setupStarted', ({ domainId }) => {
+    if (store().flag(startKey(store().domain(domainId).id), null)) store().setFlag(startKey(domainId), null)
+    return { ok: true }
   })
   handle('welcomeSeen', () => {
     store().setFlag('welcomeSeen', true)
@@ -408,7 +419,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('saveContextualProfile', async ({ domainId, revision, profileId, values, requestId }, signal) => {
     const current = store().domain(domainId, revision)
     const profile = current.profiles.find(item => item.id === profileId)
-    requireState(profile, 'profile')
+    // Em uma equipe já em uso, ativar ou desativar um perfil passa por Perfis e acessos.
+    requireState(profile && !Object.hasOwn(values ?? {}, 'enabled'), 'profile')
     const profiles = current.profiles.map(item => item === profile ? contextualProfile(item, values) : item)
     // Replaying a committed edit must not depend on today's host inventory.
     const submitted = updateDomain(current, { profiles })
@@ -485,6 +497,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       defaults: fitProfiles(suggested, found).profiles.map(({ soul, ...profile }) => profile),
       skills,
       models,
+      // Nomes dos modelos no Orca, para a equipe mostrar "Opus 5.6" em vez do identificador.
+      labels: Object.fromEntries([...suggested, ...domain.profiles].filter(({ modelo }) => modelo)
+        .map(profile => [profile.agente + ' ' + profile.modelo, modelLabel(profile, found)])
+        .concat(Object.entries(found.models).flatMap(([agent, rows]) => rows.slice(0, 64)
+          .filter(row => typeof row.label === 'string' && row.label && !containsCredential(row.label))
+          .map(row => [agent + ' ' + row.id, row.label.slice(0, 80)])))),
       versions,
       command,
       ...mcp,
@@ -516,6 +534,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         label: text(row.label, 80),
         description: text(row.description, 160),
         isDefault: row.isDefault === true,
+        // Apelidos, como `opus`, apontam para o modelo que o Orca usa hoje.
+        resolved: /^[\w.:/-]{1,100}$/.test(row.resolvedModel ?? '') ? row.resolvedModel : '',
         efforts: (Array.isArray(row.efforts) ? row.efforts : [])
           .map(item => item?.value).filter(value => EFFORTS.includes(value)),
         defaultEffort: EFFORTS.includes(row.defaultEffort) ? row.defaultEffort : '',
@@ -649,15 +669,53 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     owner(get(domainId), revision)
     return receipt
   })
-  // Opens the orchestrator Home after the setup. Only the owner Home of the
-  // bound bot qualifies, the same rule used by the delivery notices.
-  handle('openLeadChat', async ({ domainId }, signal) => {
+  // Opens a conversation for a new request. A chat the person already opened from the panel comes
+  // back; an untouched one is reused, so repeated clicks leave no empty tabs behind. Otherwise Orca
+  // starts a chat in the bot's own folder workspace, where the intake accepts requests typed by the person.
+  // Without that workspace, the owner Home of the bound bot is the way in.
+  handle('openLeadChat', async ({ domainId, chatId: asked, jobId }, signal) => {
     const domain = get(domainId)
+    // O painel não recebe o endereço da conversa de uma entrega: ele pede pela entrega.
+    const chatId = jobId ? chatKey(store().job(domainId, jobId).chatId) : asked
     requireState(domain.botId, 'binding')
     const bot = await assigned(domain, signal)
-    const chat = await contextChat(read, { botId: bot.id }, bot, signal)
-    await read(['bot', 'chats', 'open', chatKey(chat.id), '--bot', bot.id, '--focus'], signal)
-    return true
+    const home = await contextChat(read, { botId: bot.id }, bot, signal)
+    const { chats } = await read(['bot', 'chats', '--bot', bot.id], signal)
+    const open = chats.filter(chat => chatKey(chat?.id) && !chat.closed && (!chat.hostId || chat.hostId === 'local'))
+    // Conversas novas que ficaram vazias saem do caminho. Num Orca sem o comando, o painel avisa da versão.
+    const tidy = async id => {
+      const empty = open.filter(chat => chatKey(chat.id) !== id && sideChat(chat) && chat.lastAsked === null && chat.lastSaid === null)
+      if (!empty.length) return { chatId: id }
+      const { supported, version, needed } = await supports('closeChats', signal)
+      if (supported) await read(['bot', 'chats', 'close', ...empty.map(chat => chatKey(chat.id)), '--bot', bot.id], signal).catch(() => {})
+      return { chatId: id, ...(!supported && version && { update: { needed, current: version } }) }
+    }
+    const show = async id => {
+      await read(['bot', 'chats', 'open', id, '--bot', bot.id, '--focus'], signal)
+      return tidy(id)
+    }
+    const known = open.find(chat => chatId && chatKey(chat.id) === chatId) ??
+      open.find(chat => sideChat(chat) && chat.lastAsked === null && chat.lastSaid === null)
+    if (chatId && chatKey(known?.id) !== chatId) {
+      // O Orca fecha conversas quietas. A pedida volta com o histórico, em vez de abrir outra.
+      const all = await read(['bot', 'chats', '--bot', bot.id, '--all'], signal)
+      if (all.chats?.some(chat => chatKey(chat?.id) === chatId && (!chat.hostId || chat.hostId === 'local'))) return show(chatId)
+    }
+    if (known) return show(chatKey(known.id))
+    const homeId = chatKey(home.id)
+    const place = await read(['agent', 'show', 'orca_session_id:' + homeId], signal)
+      .then(session => session?.places?.find(row => row?.hostId === 'local' && /^folder:[\w-]+$/.test(row.worktreeId)), () => null)
+    signal?.throwIfAborted()
+    if (!place) return show(homeId)
+    const launched = await read(['agent', 'launch', '--agent', bot.agent, '--worktree', place.worktreeId, '--surface', 'chat',
+      ...(typeof bot.model === 'string' && bot.model ? ['--model', bot.model] : []), '--focus'], signal, { timeout: 30000 })
+      .catch(error => {
+        // Orca recusou a conversa nova. Uma resposta perdida não vira segunda tentativa: o próximo clique a encontra vazia.
+        if (error.message !== 'unavailable') throw error
+        return null
+      })
+    const created = launched?.outcome?.kind === 'structured' && chatKey(launched.outcome.sessionId)
+    return created ? tidy(created) : show(homeId)
   })
   handle('prepareBootstrap', async ({ domainId, revision }, signal) => {
     const domain = owner(get(domainId), revision)
@@ -744,20 +802,16 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       const job = store().job(d.id,input.jobId)
       requireState(job.item?.uid && job.runId && job.chatId, 'binding')
       await ownerContext(store(), d, job, signal)
-      if (job.decisions.some(row => row.id === input.decisionId && row.type === 'edits')) {
-        await proposedEditsFor(input)
-      }
     } else if (!['pause', 'cancel', 'stop'].includes(input.type)) await assigned(d, signal)
-    const result = userAction(store(), action)
+    let result = userAction(store(), action)
+    // Uma nova tentativa pode liberar a medição da revisão, que não espera o orquestrador.
+    const settled = await settleRevision(store(), d.id, result.id).catch(() => null)
+    if (settled && settled.version !== result.version) result = { ...result, version: settled.version, state: settled.state }
     changed()
-    if (['stop', 'cancel'].includes(input.type)) {
-      await signalStops(d.id).catch(() => {
-        throw new Error('unknown')
-      })
-    }
     // A cancelled delivery that already lives in a chat still has an open item to settle there.
     const cancelled = result.state === 'cancelled' && Boolean(store().job(d.id, result.id).item)
-    if (input.confirmed !== true || !(canNotify(result.state) || cancelled) || !d.botId) return result
+    // Com as branches preparadas em seguida, um aviso só basta: ele sai quando o trabalho estiver liberado.
+    if (input.hold === true || input.confirmed !== true || !(canNotify(result.state) || cancelled) || !d.botId) return result
     // The action is already committed. A transport failure must never turn it into a failed action.
     const notice = await notifyLead({
       domainId: d.id, jobId: result.id, version: result.version, confirmed: true,
@@ -780,6 +834,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const usage = db.sessionUsage()
     return {
       items,
+      // As concluídas de hoje fecham a lista de Agora.
+      ...(closed ? {} : { recent: db.jobs(domainId, { closed: true, before: null, state: 'done', since: new Date().setHours(0, 0, 0, 0) }).slice(0, 5).map(jobSummary) }),
       done,
       latestIntake: db.flag('latest-intake:' + domainId),
       totals: counts(db, domainId),
@@ -795,7 +851,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   })
   handle('branchOptions', async ({domainId,jobId,version},signal) => {
     const job = store().job(domainId,jobId)
-    requireState(job.version === version && job.gate === 'branches','conflict')
+    // Antes da aprovação do plano, as opções entram no mesmo diálogo.
+    requireState(job.version === version && (job.gate === 'branches' || (job.managedDelivery && !job.approval && job.state === 'decision')),'conflict')
     const {listDeliveryBranches} = await import('./branches.mjs')
     return listDeliveryBranches(job,get(domainId),{call:agent,signal})
   })
@@ -803,7 +860,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const {domainId,jobId,version,action,payload} = input
     const db = store()
     const job = db.job(domainId,jobId)
-    requireState(job.version === version && job.managedDelivery,'conflict')
+    requireState((job.version === version || (job.gate === 'merge' && ['fix','finish','attach'].includes(action))) && job.managedDelivery,'conflict')
     if (action === 'diff') {
       const target = job.publication?.repos.find(r => r.repo === payload.repo)
       requireState(target?.files.some(f => f.path === payload.path) && !payload.path.startsWith('-'),'binding')
@@ -813,7 +870,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (action === 'edit') {
       const file = job.publication?.repos.find(r => r.repo === payload.repo)?.files.find(f => f.path === payload.path)
       const line = payload.line ?? 1
-      requireState(file && !payload.path.startsWith('-') && !/^deleted file mode /m.test(file.diff) &&
+      requireState(file && !payload.path.startsWith('-') && (file.kind ? file.kind !== 'D' : !/^deleted file mode /m.test(file.diff)) &&
         Number.isSafeInteger(line) && line > 0,'binding')
       await agent(['file','open',payload.path,'--line',String(line),'--worktree','path:'+job.branchBindings[payload.repo].workspace,'--focus'],signal)
       return
@@ -829,18 +886,25 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       await openReview(job,{base,read:agent,signal})
       return
     }
-    if (['prepare','approve','commit','push','pr'].includes(action)) {
+    if (['prepare','approve','commit','push','pr','publish','fix','finish'].includes(action)) {
       requireState(input.confirmed === true,'permission')
       await ownerContext(db,get(domainId),job,signal)
     }
     const {publicationCommand} = await import('./publication.mjs')
-    try { await publicationCommand(db,input,{call:agent,signal}) }
-    finally { changed() }
+    try {
+      await publicationCommand(db,input,{call:agent,signal})
+      await settleRevision(db,domainId,jobId).catch(() => {})
+    } finally { changed() }
     const live = db.job(domainId,jobId)
-    if (action === 'pr' && live.state === 'done') {
+    if (['pr','publish'].includes(action) && live.state === 'done') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
     }
-    if (['prepare','adjust','edited'].includes(action) && live.state === 'running') {
+    if (action === 'finish' && live.state === 'done') {
+      return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
+    }
+    // O PR acabou de nascer ou mudou: a primeira leitura não espera o próximo ciclo.
+    if (live.gate === 'merge') void follower.refresh(domainId,jobId).catch(() => {})
+    if (['prepare','adjust','edited','fix'].includes(action) && live.state === 'running') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true,false,true).catch(()=>({status:'unknown'}))
     }
   })
@@ -851,25 +915,60 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (job.publication) {
       result.publication = job.publication
       result.reviewRounds = job.reviewRounds
+      // A pessoa lê exatamente o texto que será enviado. Ele já foi limpo na leitura.
+      if (job.follow) result.follow = job.follow
     }
-    return { ...result, command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
+    return { ...result, hasChat: Boolean(chatKey(job.chatId)), command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
   })
-  handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
-  async function proposedEditsFor({ domainId, jobId, version, decisionId }) {
+  // O andamento por critério de quem ainda trabalha. Sai direto do contexto do worker, sem mudar a versão da entrega.
+  handle('coverage', async ({ domainId, jobId }) => {
     const job = store().job(domainId, jobId)
-    const decision = job.decisions.find(d => d.id === decisionId && d.type === 'edits' && d.state === 'open')
-    requireState(job.version === version && decision, 'changed')
-    const task = latest(job.nodes.find(n => n.id === decision.stepId))
-    const { readWorkerResult } = await import('./providers.mjs')
-    requireState(task && editDecisionBound(job, decision, task.id), 'changed')
-    const report = await readWorkerResult(task.contextDir)
-    requireState(report?.outcome === 'succeeded' && report.proposedEdits?.length, 'changed')
-    const { proposedEdits } = report
-    requireState(editScope(job, task, proposedEdits) === decision.scope, 'changed')
-    for (const e of proposedEdits) safeText(e.content, 65536)
-    return proposedEdits
-  }
-  handle('proposedEdits', proposedEditsFor)
+    const live = {}
+    if (!job.contract) return { version: job.version, live, proof: null }
+    const { readProofFile } = await import('./providers.mjs')
+    for (const step of job.nodes.filter(node => ['starting', 'running'].includes(node.state))) {
+      const folder = latest(step)?.contextDir
+      const rows = folder ? readProof(await readProofFile(folder), job.contract) : []
+      if (rows.length) live[step.id] = rows
+    }
+    const coverage = coverageOf(job, live)
+    const saved = job.specPath && job.publication?.repos?.some(row => row.repo === job.specPath.repo && row.files.some(file => file.path === job.specPath.path))
+    return { version: job.version, live, proof: { ...coverage, revision: job.documents?.revision ?? 0, approved: Boolean(job.approval),
+      answerable: job.state === 'decision' && !job.approval && job.decisions.some(d => d.state === 'open' && d.documentRevision),
+      working: job.nodes.some(node => ['starting', 'running'].includes(node.state)), done: job.state === 'done', saved: saved ? job.specPath.path : '' } }
+  })
+  handle('answerSpec', input => {
+    requireState(input.confirmed === true, 'permission')
+    const result = answerSpec(store(), input)
+    changed()
+    return result
+  })
+  // Lê o documento em uma aba central, ao lado do chat e do painel.
+  handle('openDocuments', async ({ domainId, jobId, focus }, signal) => {
+    const job = store().job(domainId, jobId)
+    requireState(job.documents?.revision, 'binding')
+    const bot = await assigned(get(domainId), signal)
+    requireState(bot.id === job.botId, 'binding')
+    await openDocuments(job, { base, read: agent, signal, focus })
+    return true
+  })
+  // Comandos de teste por projeto. Ficam fora da revisão da equipe: mudar um comando não derruba uma aprovação aberta.
+  handle('checks', ({ domainId }) => readChecks(store(), get(domainId).id))
+  handle('saveChecks', ({ domainId, checks, confirmed }) => {
+    requireState(confirmed === true, 'permission')
+    saveChecks(store(), get(domainId), checks)
+    return readChecks(store(), domainId)
+  })
+  handle('suggestChecks', async ({ domainId, repo }, signal) => {
+    const domain = get(domainId)
+    requireState(domain.repos.includes(repo), 'binding')
+    const root = domain.targets ? repositoryTargets(domain).find(row => row.alias === repo).root : join(domain.workspace, repo)
+    signal?.throwIfAborted()
+    return suggestChecks(root)
+  })
+  handle('followRefresh', ({ domainId, jobId }) => follower.refresh(domainId, jobId))
+  handle('diffs', ({ domainId, jobId, hashes }) => readDiffs(store(), store().job(domainId, jobId).id, hashes))
+  handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
   handle('openSession', async ({ domainId, jobId, stepId, version }, signal) => {
     const job = store().job(domainId, jobId)
     requireState(job.version === version, 'changed')
@@ -965,10 +1064,18 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (automatic) return queued(wakeSummary(row))
     return queued(wakeSummary(await observeWake(agent, signal, address, message, row, save, !fresh)))
   }
+  // Quando todos os PRs entram, a entrega termina e o orquestrador fecha o item no chat.
+  const follower = createFollower(store, { call: agent, ...(pulls ? { read: pulls } : {}), onChange: () => changed(),
+    onDone: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true).catch(() => {}) })
+  const checker = createCheckRunner(store, { onChange: () => changed(),
+    notify: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true, false, true).catch(() => {}) })
   return {
     dispose() {
+      checker.dispose()
+      follower.dispose()
       disposeDocuments()
       invalidations?.dispose()
+      radar.dispose()
       status?.dispose()
       database?.close()
     },

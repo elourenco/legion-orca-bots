@@ -5,28 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { registerHandlers, bindingsFor } from '../plugin/worker.mjs'
-import { registry, listItems, detail, summary, root } from '../plugin/orca.mjs'
-import { elapsed, intro, renderBoard, milestones } from '../plugin/flow.mjs'
+import { registry, root } from '../plugin/orca.mjs'
 import { suggest } from '../plugin/equipe.mjs'
 
 const { bots: roles, config } = JSON.parse(await readFile(root + 'config.json', 'utf8'))
 const bot = { id: 'lead-1', name: 'Equipe Lead', agent: 'codex', role: 'orchestrator' }
-const epoch = 1797400000000
-const item = {
-  number: 42, uid: 'local-item', title: 'Fila <script>x</script>', updatedAt: epoch + 8000,
-  status: 'needs_you', owner: { botId: bot.id }, assignee: { kind: 'owner' },
-  description: 'private', question: { text: 'private', gist: 'Resumo', decisions: [{ question: 'Liberar?' }] },
-  chat: { id: 'chat:abc', kind: 'chat' }, lastEventId: 'e70',
-}
-const groupSession = 'bot-group-member-80a880f5-6991-492e-adfb-a0cf2208801f'
-const event = (n, text, actor = {}) => ({
-  id: 'e' + n, at: epoch + n * 1000, kind: 'commented', data: { text },
-  actor: { kind: 'bot', botId: bot.id, chatId: item.chat.id, ...actor },
-})
-const made = { id: 'e3', at: epoch, kind: 'made', data: { status: 'planned' } }
-const updated = { id: 'e70', at: epoch + 70000, kind: 'status', data: { from: 'planned', to: 'needs_you' } }
-const show = (...events) => async () => ({ item, events: [updated, ...events, made] })
-const read = (...events) => detail(bot, item, undefined, show(...events))
 
 async function sandbox(t) {
   const base = await mkdtemp(join(tmpdir(), 'legion-test-'))
@@ -100,128 +83,6 @@ test('the full inventory explains every skipped bot, a lookup by ID stays silent
   assert.deepEqual(remoteOnly.skipped.map(row => row.reason), ['remote'])
 })
 
-test('list scopes by ID, forwards only the pagination token and projects native decisions', async () => {
-  const page = await listItems(bot, { closed: false, cursor: 'opaque/==' }, undefined, async args => {
-    assert.deepEqual(args, ['item', 'list', '--bot', bot.id, '--limit', '50', '--cursor', 'opaque/=='])
-    return { items: [item], botId: bot.id, nextCursor: 'next' }
-  })
-  assert.equal(page.next, 'next')
-  assert.equal(page.items[0].question, 'Liberar?')
-  assert.equal(page.items[0].assignee, 'Você')
-  assert.equal(page.items[0].canOpen, true)
-  assert.doesNotMatch(JSON.stringify(page), /private|chat:abc/)
-  assert.equal(summary({ ...item, status: 'done' }, bot).question, '')
-  assert.equal(summary({ ...item, chat: { ...item.chat, gone: true } }, bot).canOpen, false)
-  await assert.rejects(listItems(bot, { closed: true, cursor: '--all' }), /context/)
-  await assert.rejects(listItems(bot, { closed: true }, undefined, async args => {
-    assert.deepEqual(args.slice(-2), ['--status', 'done,canceled'])
-    return { botId: 'another', items: [] }
-  }), /context/)
-})
-
-test('show and chat navigation reconcile the owner, version and item before the only UI action', async () => {
-  const calls = []
-  const open = overrides => detail(bot, { ...item, open: true, ...overrides }, undefined, async args => {
-    calls.push(args)
-    return { item }
-  })
-  await assert.rejects(open({ number: '42;false' }), /context/)
-  assert.equal(calls.length, 0)
-  await assert.rejects(open({ uid: 'replaced' }), /changed/)
-  await assert.rejects(open({ lastEventId: 'e69' }), /changed/)
-  await assert.rejects(detail({ ...bot, id: 'other' }, item, undefined, show()), /context/)
-  assert.equal(calls.length, 2)
-  assert.deepEqual(await open({ chat: { id: 'untrusted' } }), { opened: true })
-  assert.deepEqual(calls.slice(-2), [['item', 'show', '42'], ['chats', 'open', 'chat:abc', '--bot', bot.id, '--focus']])
-})
-
-test('native group items show the manual room route and never open a member session', async () => {
-  for (const id of [groupSession, 'chat:' + groupSession]) {
-    const groupItem = { ...item, chat: { kind: 'chat', id, title: 'private room title' } }
-    const { items: [current] } = await listItems(bot, { closed: false }, undefined, async () => ({
-      botId: bot.id, items: [groupItem],
-    }))
-    assert.equal(current.groupChat, true)
-    assert.equal(current.canOpen, false)
-    assert.doesNotMatch(JSON.stringify(current), /bot-group-member-|private room title/)
-    const calls = []
-    await assert.rejects(detail(bot, { ...current, open: true, groupChat: false, chat: item.chat },
-      undefined, async args => {
-        calls.push(args)
-        return { item: groupItem }
-      }), /context/)
-    assert.deepEqual(calls, [['item', 'show', '42']])
-    const html = renderBoard({ items: [current], current, readAt: epoch + 9000 })
-    assert.match(html, /Bots → sala coletiva.*Membros e Respostas/)
-    assert.doesNotMatch(html, /id="chat"|bot-group-member-|private room title/)
-  }
-})
-
-test('individual chat navigation depends on the native ID and availability', () => {
-  const current = summary({ ...item, chat: { ...item.chat, title: 'Sala coletiva da equipe' } }, bot)
-  assert.equal(current.groupChat, false)
-  assert.equal(current.canOpen, true)
-  const html = renderBoard({ items: [current], current, readAt: epoch + 9000 })
-  assert.match(html, /id="chat"/)
-  assert.doesNotMatch(html, /Membros e Respostas/)
-  for (const chat of [null, { ...item.chat, id: '--help' }, { ...item.chat, gone: true },
-    { ...item.chat, kind: 'home' }, { ...item.chat, kind: 'thread' }]) {
-    const unavailable = summary({ ...item, chat }, bot)
-    assert.equal(unavailable.groupChat, false)
-    assert.equal(unavailable.canOpen, false)
-  }
-})
-
-test('native activity works without markers, ignores free text and rejects inconsistent history', async () => {
-  const result = await read(event(30, 'private'), updated)
-  assert.equal(result.history, null)
-  assert.deepEqual(result.changes.map(e => e.id), ['e70', 'e3'])
-  assert.equal(result.since, updated.at)
-  assert.doesNotMatch(JSON.stringify(result), /private/)
-  await assert.rejects(read(event(70, 'duplicated')), /history/)
-  await assert.rejects(detail(bot, item, undefined, async () => ({ item, events: [made] })), /history/)
-  await assert.rejects(detail(bot, item, undefined, async () => ({ item, events: [updated] })), /history/)
-  const repeated = await read({ ...updated, at: epoch + 61000, id: 'e61' })
-  assert.equal(repeated.since, epoch + 61000)
-})
-
-test('the inline projection filters other chats and late reports, and suppresses superseded decisions', async () => {
-  const markers = [
-    event(9, 'Marco · Inicial\nRevisão · API v1\nAção · Confirmar\nQA · API v1 | Anterior'),
-    event(12, 'Marco · Outro\nAção · Outro chat', { chatId: 'elsewhere' }),
-    event(13, 'Marco · Outro\nAção · Outro bot', { botId: 'different' }),
-    event(31, 'Marco · Atual\nRevisão · API v2\nFrente · API | <img onerror=alert(1)>'),
-    event(50, 'Marco · Parecer\nReview · API v2 | Sem bloqueios\nQA · API v1 | Atrasado'),
-  ]
-  const { history } = await read(...markers)
-  assert.equal(history.total, 3)
-  assert.equal(history.posteriores, true)
-  assert.deepEqual(history.marcos[0].pareceres, { Review: 'Sem bloqueios' })
-  assert.equal(history.marcos[0].estado['Ação'], 'Confirmar')
-  assert.equal(history.marcos[2].pareceres.QA, 'Anterior')
-  assert.match(milestones(history), /Registro histórico/)
-  assert.doesNotMatch(milestones(history), /Atrasado|<img/)
-  assert.equal((await read(...markers, event(59, 'private', { kind: 'owner' }))).history.error, 'history')
-  assert.equal((await read(event(11, 'Marco · Incompleto\nReview · sem revisão'))).history.error, 'history')
-  const nonLead = await detail({ ...bot, role: null }, item, undefined, show(...markers))
-  assert.equal(nonLead.history, null)
-})
-
-test('durations reflect actual intervals, do not count time after closing or inverted timestamps', () => {
-  const changes = [{ status: 'done', at: 16 }, { status: 'waiting', at: 12 },
-    { status: 'waiting', at: 8 }, { status: 'planned', at: 5 }]
-  assert.deepEqual(elapsed(changes, 22), [{ status: 'planned', ms: 3 }, { status: 'waiting', ms: 8 }])
-  assert.deepEqual(elapsed(changes, 15), [])
-})
-
-test('rendered content stays literal and never turns into markup or handlers', async () => {
-  const current = summary(item, bot)
-  const text = renderBoard({ items: [current], current, detail: await read(), readAt: epoch + 75000 })
-  assert.doesNotMatch(text, /<script>|private/)
-  assert.match(text, /&lt;script&gt;/)
-  assert.doesNotMatch(intro([{ ...bot, name: '<iframe>' }]), /<iframe>/)
-})
-
 test('setup binds by unique ID, not by submitted names, and validates role keys', () => {
   assert.deepEqual(bindingsFor(roles, [bot], { planner: bot.id }).planner, { id: bot.id, name: bot.name, agent: bot.agent })
   for (const bad of [{}, { planner: 'other' }, { unknown: bot.id }, { planner: bot.id, reviewer: bot.id }]) {
@@ -274,43 +135,12 @@ test('worker rechecks local membership before every operation and fails closed o
   assert.deepEqual(data.bots, [{ ...bot, role: null }])
   assert.equal(data.version, JSON.parse(await readFile(root + 'orca-plugin.json')).version)
   roster = { bots: [], clients: [{ bots: [bot] }] }
-  for (const name of ['items', 'detail', 'openChat', 'prepare']) {
-    assert.deepEqual(await invoke(name, { bot: bot.id, ...item, selection: { planner: bot.id }, config }),
-      { ok: false, error: 'context' })
-  }
-  assert.deepEqual(calls, Array(5).fill(['list']))
+  assert.deepEqual(await invoke('prepare', { selection: { planner: bot.id }, config }), { ok: false, error: 'context' })
+  assert.deepEqual(calls, Array(2).fill(['list']))
   for (roster of [null, {}, { bots: {} }, { bots: [null] }, new Error('private')]) {
     assert.deepEqual(await invoke('profiles'), { ok: false, error: 'unavailable' })
   }
   assert.equal(await readFile(meta, 'utf8'), JSON.stringify(bot))
-})
-
-test('a refresh shares one roster across item reads but never authorizes actions', async t => {
-  const base = await sandbox(t)
-  await mkdir(join(base, 'folder'))
-  await writeFile(join(base, 'folder/bot.json'), JSON.stringify(bot))
-  let listed = 0
-  let bots = [bot]
-  const invoke = worker(base, async args => {
-    if (args[0] === 'list') {
-      listed++
-      return { bots }
-    }
-    if (args[1] === 'list') return { botId: bot.id, items: [item] }
-    assert.equal(args[1], 'show')
-    return show()()
-  })
-  const { data: { snapshotId } } = await invoke('profiles')
-  const input = { bot: bot.id, snapshotId, closed: false, ...item }
-  assert.equal((await invoke('items', input)).ok, true)
-  assert.equal((await invoke('detail', input)).ok, true)
-  assert.equal(listed, 1)
-  bots = []
-  assert.equal((await invoke('openChat', input)).error, 'context')
-  assert.equal((await invoke('prepare', { ...input, selection: { planner: bot.id } })).error, 'context')
-  await invoke('profiles')
-  assert.equal((await invoke('items', input)).error, 'context')
-  assert.equal(listed, 5)
 })
 
 test('missing local registration storage is not an empty roster', async t => {
@@ -356,31 +186,16 @@ test('worker keeps verified bots operable when other registrations cannot be rea
   })
 
   let roster = [bot, denied, vanished, duplicate, skillsFailed]
-  let itemReads = 0
   const invoke = worker(base, async args => {
-    if (args[0] === 'list') return { bots: roster }
-    itemReads++
-    assert.deepEqual(args, ['item', 'list', '--bot', bot.id, '--limit', '50'])
-    return { botId: bot.id, items: [item] }
+    assert.deepEqual(args, ['list'])
+    return { bots: roster }
   })
   const profiles = await invoke('profiles')
   assert.equal(profiles.ok, true)
-  const { bots, partial, unverifiedBotIds, snapshotId } = profiles.data
+  const { bots, partial, unverifiedBotIds } = profiles.data
   assert.deepEqual(bots, [{ ...bot, role: null }])
   assert.equal(partial, true)
   assert.deepEqual(unverifiedBotIds, [denied.id, vanished.id, skillsFailed.id])
-  for (const snapshot of [{ snapshotId }, {}]) {
-    assert.equal((await invoke('items', { bot: bot.id, closed: false, ...snapshot })).ok, true)
-    for (const row of [denied, vanished, skillsFailed]) {
-      assert.deepEqual(await invoke('items', { bot: row.id, closed: false, ...snapshot }),
-        { ok: false, error: 'unavailable' })
-    }
-    for (const row of [orphan, duplicate]) {
-      assert.deepEqual(await invoke('items', { bot: row.id, closed: false, ...snapshot }),
-        { ok: false, error: 'context' })
-    }
-  }
-  assert.equal(itemReads, 2)
   if (process.platform !== 'win32') {
     const { comunicacao, ...custom } = config
     const installer = await invoke('prepare', { config: custom, selection: { planner: bot.id } })
@@ -401,7 +216,7 @@ test('worker keeps verified bots operable when other registrations cannot be rea
   assert.equal((await invoke('profiles')).data.partial, false)
 })
 
-test('canceling a roster read stops the request before any item command', async t => {
+test('canceling a roster read stops the request', async t => {
   const controller = new AbortController()
   const calls = []
   const invoke = worker(await sandbox(t), async (args, signal) => {
@@ -410,7 +225,7 @@ test('canceling a roster read stops the request before any item command', async 
     controller.abort()
     return { bots: [bot] }
   })
-  const request = () => invoke('items', { bot: bot.id, closed: false }, controller.signal)
+  const request = () => invoke('profiles', {}, controller.signal)
   assert.equal((await request()).ok, false)
   assert.equal((await request()).ok, false)
   assert.deepEqual(calls, [['list']])

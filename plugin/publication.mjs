@@ -6,6 +6,10 @@ import { prepareDeliveryBranches } from './branches.mjs'
 import { validatePR } from './publication-pr.mjs'
 import * as git from './publication-git.mjs'
 import { fileKey, reviewFiles, reviewOpen } from './review-model.mjs'
+import { diffHash, saveDiffs } from './diffs.mjs'
+import { attachReview, endFollow, finishFollow, startFollow } from './follower.mjs'
+import { reviewLink } from './hosts.mjs'
+import { openThreads } from './follow.mjs'
 
 const phases = { commit: 'push', push: 'pr', pr: 'done' }
 const keys = { commit: 'committed', push: 'pushed', pr: 'receipt' }
@@ -22,16 +26,46 @@ function context(job, repo) {
 
 // O que a pessoa já leu continua lido na próxima versão, desde que o diff do arquivo seja o mesmo.
 function draftOf(p, comments = []) {
-  const diffs = new Map(reviewFiles(p).map(file => [file.key, digest(file.diff)]))
+  const diffs = new Map(reviewFiles(p).map(file => [file.key, diffHash(file)]))
   const seen = p.phase === 'review' ? p.seen : reviewFiles(p)
   return { comments, seen: seen.map(({repo,path}) => ({repo,path,hash:diffs.get(fileKey(repo,path))})) }
 }
 function fromDraft(draft, repos) {
-  const diffs = new Map(reviewFiles({repos}).map(file => [file.key, digest(file.diff)]))
+  const diffs = new Map(reviewFiles({repos}).map(file => [file.key, diffHash(file)]))
   return {
     seen: (draft?.seen ?? []).filter(s => diffs.get(fileKey(s.repo,s.path)) === s.hash).map(({repo,path}) => ({repo,path})),
     comments: (draft?.comments ?? []).filter(c => diffs.has(fileKey(c.repo,c.path))),
   }
+}
+
+// O pedido feito no PR volta para quem implementou. Vai só o que a pessoa leu e marcou, com a origem separada:
+// o texto foi escrito por terceiros no GitHub e não vale como orientação dela.
+function fixPull(job, heads, { threads, checks, note }) {
+  const { follow, publication } = job
+  requireState(Array.isArray(threads) && Array.isArray(checks), 'setup')
+  const comments = [], failures = [], repos = new Set()
+  for (const { repo } of publication.repos.filter(row => row.receipt)) {
+    const pull = follow.pulls[repo]
+    if (pull?.state !== 'open') continue
+    for (const thread of openThreads(follow, pull).filter(row => threads.includes(row.id) && !row.withheld)) {
+      comments.push({ id: randomUUID(), repo, path: thread.path, line: thread.line, text: thread.text, author: thread.author })
+      follow.handled[thread.id] = thread.at
+      repos.add(repo)
+    }
+    for (const { name, detail } of pull.checks.failed.filter(row => checks.includes(fileKey(repo, row.name)))) {
+      failures.push({ repo, name, detail })
+      repos.add(repo)
+    }
+  }
+  // Só a orientação da pessoa também vale: é o caminho quando o provedor não mostra os comentários.
+  if (!threads.length && !checks.length && note) for (const { repo } of publication.repos.filter(row => follow.pulls[row.repo]?.state === 'open')) repos.add(repo)
+  requireState(repos.size && comments.length === new Set(threads).size && new Set(failures.map(row => fileKey(row.repo, row.name))).size === new Set(checks).size, 'changed')
+  // Um commit feito direto no GitHub precisa chegar à worktree antes, ou o push da correção seria recusado no fim.
+  requireState([...repos].every(repo => !follow.pulls[repo].head || follow.pulls[repo].head === heads[repo]), 'pull-ahead')
+  const writers = job.nodes.filter(n => n.profileId === 'developer' && n.type === 'task' && n.access === 'write' && !n.localFreeze)
+  const steps = writers.filter(n => !n.repo || repos.has(n.repo))
+  endFollow(job)
+  reopen(job, steps.length ? steps : writers, heads, { note, comments, failures, source: 'pull-request' }, [])
 }
 
 function reopen(job, steps, heads, round, comments) {
@@ -52,7 +86,11 @@ export function humanReview(job, action, data, heads = {}) {
   requireState(job.revision && p?.revision === job.revision, 'changed')
   requireState(p.phase === 'review' || (reviewOpen(p) && ['comment','uncomment','adjust','edited'].includes(action)), 'permission')
   const {repo, path} = data
-  if (action === 'seen' || action === 'comment') {
+  if (action === 'seen' && data.files) {
+    requireState(Array.isArray(data.files) && data.files.length && data.seen === true && data.files.every(row =>
+      p.repos.find(r => r.repo === row.repo)?.files.some(f => f.path === row.path)), 'changed')
+    for (const row of data.files) if (!p.seen.some(f => f.repo === row.repo && f.path === row.path)) p.seen.push({ repo: row.repo, path: row.path })
+  } else if (action === 'seen' || action === 'comment') {
     const file = p.repos.find(r => r.repo === repo)?.files.find(f => f.path === path)
     requireState(file, 'changed')
     if (action === 'seen') {
@@ -95,9 +133,12 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
   ).get(jobId, workspace))
   const job = db.atomic(() => {
     const j = read()
-    requireState(j.version === version && j.managedDelivery && j.state === 'decision' && j.gate, 'conflict')
+    // A leitura do PR muda a versão a cada verificação. Aqui a seleção é conferida item a item.
+    requireState((j.version === version || (j.gate === 'merge' && ['fix','finish','attach'].includes(action))) && j.managedDelivery && j.gate &&
+      (j.state === 'decision' || (j.gate === 'merge' && j.state === 'running')), 'conflict')
     requireState(!publicationBusy(j.publicationLock),'busy')
-    policy(db,j,{access:'write'})
+    // Concluir só encerra o registro: não depende da autorização de escrita.
+    if (action !== 'finish') policy(db,j,{access:'write'})
     j.publicationLock = {id,pid:process.pid,action}
     db.put(j)
     return j
@@ -109,6 +150,90 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       if (final) delete job.publicationLock
       db.put(job)
     })
+  }
+  // Uma etapa da publicação, projeto por projeto. Cada recibo é gravado antes do próximo passo externo.
+  async function runPhase(action) {
+    const p = job.publication
+    requireState(p.phase === action && p.approved?.revision === job.revision,'permission')
+    const key = keys[action]
+    const planned = p.repos.filter(r => !r[key] && !(action === 'pr' && r.skipped)).map(r => {
+      const item = payload.repos?.find(row => row.repo === r.repo)
+      const proposal = action === 'commit' ? item?.groups : action === 'pr' ? item?.pr : {head:r.head}
+      requireState(proposal,'setup')
+      if (action === 'pr') requireState(safeText(proposal.title,256) && safeText(proposal.body,65536) &&
+        safeText(proposal.summary,4000) && typeof proposal.draft === 'boolean','setup')
+      if (action === 'pr') validatePR(proposal)
+      if (action === 'commit') git.validateGroups(proposal,r.pending)
+      return {r,proposal}
+    })
+    for (const {r,proposal} of planned) {
+      signal?.throwIfAborted()
+      const known = action === 'push' && job.pullRequests?.[r.repo]
+      if (known) {
+        const last = job.follow?.pulls?.[r.repo]
+        // Um projeto que já entrou e não mudou nesta rodada fica como está.
+        if (last?.state === 'merged' && last.head === r.head) { r.pushed = {head:r.head}; continue }
+        const live = await ops.pullState?.(known.url).catch(() => null)
+        if (live && live !== 'open') {
+          delete job.pullRequests[r.repo]
+          save()
+          throw new Error('pull-closed')
+        }
+      }
+      policy(db,job,{access:'write'})
+      const ctx = {...context(job,r.repo),head:r.head,tree:r.tree,snapshot:r}
+      const fingerprint = digest([action,r.repo,proposal])
+      requireState(!r.pendingIntent || r.pendingIntent === fingerprint,'conflict')
+      if (action === 'commit') r.groups = proposal
+      if (action === 'pr') r.pr = proposal
+      if (action === 'pr') {
+        ctx.beforeCreate = () => {
+          signal?.throwIfAborted()
+          policy(db,job,{access:'write'})
+          r.pendingIntent = fingerprint
+          save()
+        }
+      } else {
+        r.pendingIntent = fingerprint
+        save()
+      }
+      const result = action === 'commit' ? await ops.commitRepo(ctx,proposal)
+        : action === 'push' ? await ops.pushRepo(ctx) : await ops.createPR(ctx,proposal)
+      if (action === 'commit') {
+        requireState(result.tree === r.tree && result.head,'changed')
+        r.head = result.head
+        r.groups = proposal
+      } else requireState(result.head === r.head,'changed')
+      if (action === 'pr') {
+        requireState(result.manual || (result.number && result.url),'unknown')
+        r.pr = proposal
+        if (!result.manual) {
+          ;(job.pullRequests ??= {})[r.repo] = {number:result.number,url:result.url}
+          job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
+        }
+      }
+      r[key] = result
+      delete r.pendingIntent
+      event(job,'publication',null,r.repo+' · '+action+' · '+result.head)
+      save()
+      const binding = job.branchBindings[r.repo]
+      if (action === 'pr' && !result.manual && binding.worktreeId && call && !signal?.aborted) {
+        // The PR receipt, not sidebar decoration, determines completion.
+        try { await call(['reference','add',result.url,'--worktree','id:'+binding.worktreeId],signal) }
+        catch { event(job,'publication',null,r.repo+' · Não foi possível vincular a referência no Orca.') }
+      }
+    }
+    // Numa nova rodada o PR já existe: o push o atualiza, sem criar outro.
+    if (action === 'push') for (const r of p.repos) if (job.pullRequests?.[r.repo]) r.receipt = {...job.pullRequests[r.repo],head:r.head}
+    p.phase = phases[action]
+    if (p.phase === 'pr' && p.repos.every(r => r.receipt)) p.phase = 'done'
+    if (p.phase === 'done' && p.repos.some(r => r.receipt)) {
+      startFollow(job)
+      advance(job)
+    } else if (p.phase === 'done') {
+      delete job.gate
+      advance(job)
+    }
   }
   try {
     signal?.throwIfAborted()
@@ -132,6 +257,20 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       job.branchReady = true
       delete job.gate
       advance(job)
+    } else if (job.gate === 'merge') {
+      requireState(['fix','finish','attach'].includes(action), 'permission')
+      if (action === 'fix') {
+        const heads = {}
+        for (const repo of job.request.repos) heads[repo] = await ops.branchHead(context(job,repo))
+        fixPull(job, heads, {threads:payload.threads,checks:payload.checks,note:safeText(payload.note ?? '',2000)})
+      } else if (action === 'attach') {
+        const target = job.publication.repos.find(row => row.repo === payload.repo)
+        const link = target?.receipt && reviewLink(payload.url, target.remote ?? target.receipt.url)
+        requireState(link, 'review-link')
+        attachReview(job, target.repo, link)
+        if (job.follow.pulls[target.repo]) delete job.follow.pulls[target.repo].create
+        advance(job)
+      } else finishFollow(job)
     } else if (!job.publication) {
       requireState(action === 'inspect' && job.gate === 'publication' && job.branchReady && job.revision,'permission')
       await verify(job)
@@ -143,11 +282,12 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       }
       requireState(repos.length,'changed')
       requireState(Buffer.byteLength(JSON.stringify([repos,job.reviewRounds])) < 10*1024*1024,'capacity')
+      for (const row of repos) row.files = saveDiffs(db,job.id,row.files)
       job.publication = {phase:'review',revision:job.revision,repos,...fromDraft(job.reviewDraft,repos)}
       delete job.reviewDraft
     } else if (action === 'draft') {
       const target = job.publication.repos.find(r => r.repo === payload.repo)
-      requireState(job.publication.phase === 'pr' && target && !target.receipt && !target.pendingIntent,'permission')
+      requireState(Object.hasOwn(phases,job.publication.phase) && target?.pr && !target.receipt && !target.pendingIntent,'permission')
       validatePR(payload.pr)
       const {title,summary,body,draft} = payload.pr
       requireState(safeText(title,240) && safeText(summary,4000) && safeText(body,65536),'setup')
@@ -157,7 +297,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
     } else if (action === 'skip') {
       // O PR sai da entrega sem tocar na branch. Enquanto ela estiver aberta, a pessoa pode restaurar.
       const target = job.publication.repos.find(r => r.repo === payload.repo)
-      requireState(job.publication.phase === 'pr' && target && !target.receipt && !target.pendingIntent,'permission')
+      requireState(Object.hasOwn(phases,job.publication.phase) && target && !target.receipt && !target.pendingIntent,'permission')
       requireState(typeof payload.skipped === 'boolean')
       if (payload.skipped) target.skipped = true
       else delete target.skipped
@@ -171,65 +311,19 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       humanReview(job,action,payload,heads)
     } else {
       const p = job.publication
-      requireState(Object.hasOwn(phases,action) && p.phase === action && p.approved?.revision === job.revision,'permission')
-      const key = keys[action]
-      const planned = p.repos.filter(r => !r[key] && !(action === 'pr' && r.skipped)).map(r => {
-        const item = payload.repos?.find(row => row.repo === r.repo)
-        const proposal = action === 'commit' ? item?.groups : action === 'pr' ? item?.pr : {head:r.head}
-        requireState(proposal,'setup')
-        if (action === 'pr') requireState(safeText(proposal.title,256) && safeText(proposal.body,65536) &&
-          safeText(proposal.summary,4000) && typeof proposal.draft === 'boolean','setup')
-        if (action === 'pr') validatePR(proposal)
-        if (action === 'commit') git.validateGroups(proposal,r.pending)
-        return {r,proposal}
-      })
-      for (const {r,proposal} of planned) {
-        signal?.throwIfAborted()
-        policy(db,job,{access:'write'})
-        const ctx = {...context(job,r.repo),head:r.head,tree:r.tree,snapshot:r}
-        const fingerprint = digest([action,r.repo,proposal])
-        requireState(!r.pendingIntent || r.pendingIntent === fingerprint,'conflict')
-        if (action === 'commit') r.groups = proposal
-        if (action === 'pr') r.pr = proposal
-        if (action === 'pr') {
-          ctx.beforeCreate = () => {
-            signal?.throwIfAborted()
-            policy(db,job,{access:'write'})
-            r.pendingIntent = fingerprint
-            save()
+      requireState((action === 'publish' ? Object.hasOwn(phases,p.phase) : Object.hasOwn(phases,action)) && p.approved?.revision === job.revision,'permission')
+      if (action === 'publish') {
+        // Um pedido só para commits, push e PRs. Tudo o que a pessoa escreveu é conferido antes da primeira escrita.
+        for (const r of p.repos) {
+          const item = payload.repos?.find(row => row.repo === r.repo)
+          if (!r.committed) git.validateGroups(item?.groups,r.pending)
+          if (!r.receipt && !r.skipped && !job.pullRequests?.[r.repo]) {
+            requireState(safeText(item?.pr?.title ?? '',256) && safeText(item.pr.summary ?? '',4000),'setup')
+            validatePR(item.pr)
           }
-        } else {
-          r.pendingIntent = fingerprint
-          save()
         }
-        const result = action === 'commit' ? await ops.commitRepo(ctx,proposal)
-          : action === 'push' ? await ops.pushRepo(ctx) : await ops.createPR(ctx,proposal)
-        if (action === 'commit') {
-          requireState(result.tree === r.tree && result.head,'changed')
-          r.head = result.head
-          r.groups = proposal
-        } else requireState(result.head === r.head,'changed')
-        if (action === 'pr') {
-          requireState(result.number && result.url,'unknown')
-          r.pr = proposal
-          job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
-        }
-        r[key] = result
-        delete r.pendingIntent
-        event(job,'publication',null,r.repo+' · '+action+' · '+result.head)
-        save()
-        const binding = job.branchBindings[r.repo]
-        if (action === 'pr' && binding.worktreeId && call && !signal?.aborted) {
-          // The PR receipt, not sidebar decoration, determines completion.
-          try { await call(['reference','add',result.url,'--worktree','id:'+binding.worktreeId],signal) }
-          catch { event(job,'publication',null,r.repo+' · Não foi possível vincular a referência no Orca.') }
-        }
-      }
-      p.phase = phases[action]
-      if (p.phase === 'done') {
-        delete job.gate
-        advance(job)
-      }
+        while (Object.hasOwn(phases,p.phase)) await runPhase(p.phase)
+      } else await runPhase(action)
     }
     if (job.state !== 'done') event(job,'publication',null,action)
     save(true)

@@ -65,6 +65,33 @@ test('classificação escolhe consulta e investigação em leitura e rejeita ras
   assert.throws(() => strategy(domain, demand({ routeId: draft.id })), /route/)
 })
 
+test('perfil fora da equipe não derruba o pedido: outra pessoa da rota assume e o aviso registra a troca', async t => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const absent = ['researcher', 'product-designer', 'technical-writer']
+  const domain = await makeDomain(store, '1', next => {
+    for (const profile of next.profiles) if (absent.includes(profile.id)) profile.enabled = false
+  })
+  const plan = strategy(domain, demand({ local: true, ux: true, docs: true, designReview: true, gap: true }))
+  assert.equal(plan.reclassify, false)
+  // O risco continua o do pedido: a decisão de experiência ainda pede o plano do Planner.
+  assert.equal(plan.level, 2)
+  assert.equal(step(plan, 'plano').profileId, 'planner')
+  assert.ok(!plan.nodes.some(node => absent.includes(node.profileId)))
+  assert.deepEqual([plan.request.ux, plan.request.docs, plan.request.designReview, plan.request.gap], [false, false, false, false])
+  for (const text of [/A investigação fica com quem planeja/, /A proposta de experiência fica com quem planeja/,
+    /A documentação fica com quem implementa/, /Não haverá parecer visual/]) {
+    assert.match(plan.warnings.join('\n'), text)
+    assert.match(plan.request.criteria, text)
+  }
+  const query = strategy(domain, demand({ stage: 'consulta', gap: true }))
+  assert.deepEqual(query.nodes.map(node => node.id), ['inicio', 'responder', 'fim'])
+  // Com a equipe completa, nada muda.
+  const full = strategy(await makeDomain(store, '2'), demand({ docs: true, designReview: true }))
+  assert.ok(['documentar', 'revisar-design'].every(id => step(full, id)))
+  assert.ok(!full.warnings.some(text => /fora da equipe/.test(text)))
+})
+
 test('escrita aguarda aprovação da pessoa no painel, vinculada à versão e idempotente', async t => {
   const store = new Store(':memory:')
   t.after(() => store.close())

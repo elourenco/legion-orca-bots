@@ -1,15 +1,20 @@
 import { mountPublication } from './publication-ui.mjs'
-import { branchPreparationView, readBranchPreparation, updateBranchMode } from './branches-ui.mjs'
+import { branchPlanView, branchPreparationView, readBranchPreparation, updateBranchMode } from './branches-ui.mjs'
 import { evidenceView } from './evidence.mjs'
 import { activityView, captureFeed } from './activity.mjs'
-import { showEditReview } from './edit-review.mjs'
-import { decisionDetails, stepRole, stepTitle, monitor, clock, tokenDetail } from './monitor.mjs'
+import { decisionDetails, roleName, stepRole, stepTitle, monitor, clock, readingsView, tokenDetail, verbs, verdicts, working } from './monitor.mjs'
 import { patchView, esc, icon, request, errorMessage, stamp, duration, time } from './ui.mjs'
 import { labels, metrics, performanceOf, reportFor } from './observability.mjs'
 import { renderGraph } from './route-editor.mjs'
 import { downloadFile } from './settings.mjs'
 import { initials } from './team-cards.mjs'
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
+import { agentLabel } from './agents.mjs'
+import { fileCriteria, openQuestions } from './requirements.mjs'
+import { followHeadline, followState } from './follow.mjs'
+import { fixForm, shieldRow } from './proof-view.mjs'
+import { answered, answerText } from './answer.mjs'
+import { arrive } from './answer-view.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -70,13 +75,6 @@ export const examples = {
 }
 // O exemplo entra no formulário no idioma de quem vai enviar o pedido.
 const example = key => examples[key] ? { ...examples[key], title: t(examples[key].title) } : {}
-// Como começar a mensagem no chat: a primeira palavra diz até onde o Legion vai.
-export const phrases = {
-  consulta: mark('Consulta: como o projeto {repo} está organizado?'),
-  plano: mark('Plano: proponha testes automatizados para o fluxo mais usado de {repo}'),
-  entrega: mark('Entrega: corrija erros de digitação na documentação de {repo}'),
-}
-export const phrase = (key, d) => t(phrases[key], { repo: d.repos[0] || d.name })
 const stageCopy = [
   ['consulta', mark('Consulta'), mark('Responde em leitura')],
   ['plano', mark('Plano'), mark('Para antes de alterar')],
@@ -104,13 +102,14 @@ export function createView(d, draft = {}) {
   const stage = draft.stage || 'plano'
   const repos = d.repos.length === 1
     ? `<p class="hint lg-compose-repo">${t('Projeto <b>{name}</b>', { name: esc(d.repos[0]) })}</p><input type="hidden" name="repo" value="${esc(d.repos[0])}">`
-    : `<fieldset class="lg-chips"><legend>${esc(t('Projetos'))}</legend>${d.repos.map((r, i) => chip('repo', r, r, !i)).join('')}</fieldset>`
+    : `<fieldset class="lg-chips"><legend>${esc(t('Projetos'))}</legend>${d.repos.map((r, i) => chip('repo', r, r, draft.repos?.some(name => d.repos.includes(name)) ? draft.repos.includes(r) : !i)).join('')}</fieldset>`
   const experts = specialists(d)
   return `${back(t('Entregas'))}<h1>${esc(t('Nova entrega'))}</h1>
   <p class="hint">${esc(d.name)} · ${esc(t('Nada começa até você enviar.'))}</p>
   <form class="lg-form lg-compose" id="lg-create">
     <label>${esc(t('O que precisa?'))}<textarea name="title" required maxlength="160" rows="2"
       placeholder="${esc(t('Descreva a demanda como falaria com a equipe'))}">${esc(draft.title || '')}</textarea></label>
+    ${draft.source ? `<p class="hint">${esc(draft.source)}${draft.description ? ' · ' + esc(draft.description.replaceAll('`', '')) : ''}</p>` : ''}
     <fieldset class="lg-stages"><legend>${esc(t('Até onde o Legion vai?'))}</legend>
       ${stageCopy.map(([value, label, help]) => `<label class="lg-stage">
         <input type="radio" name="stage" value="${value}"${value === stage ? ' checked' : ''}>
@@ -134,9 +133,9 @@ export function createView(d, draft = {}) {
         .filter(r => r.version > 0)
         .map(r => option(r.id, r.name + ' · v' + r.version))
         .join('')}</select></label>
-      <label>${esc(t('Descrição'))}<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+      <label>${esc(t('Descrição'))}<textarea name="description" rows="3" maxlength="4000">${esc(draft.description || '')}</textarea></label>
       <label>${esc(t('Critérios de aceite'))}<textarea name="criteria" rows="2" maxlength="4000"></textarea></label>
-      <label>${esc(t('Origem'))}<input name="source" placeholder="${esc(t('Issue, PR ou referência'))}" maxlength="4000"></label>
+      <label>${esc(t('Origem'))}<input name="source" placeholder="${esc(t('Issue, PR ou referência'))}" maxlength="4000" value="${esc(draft.source || '')}"></label>
       <label>${esc(t('Branch ou revisão de referência'))}<input name="base" maxlength="250"></label>
       <label>${esc(t('Limites da demanda'))}<textarea name="constraints" maxlength="4000"></textarea></label>
       <label>${esc(t('Referências para a equipe'))}<textarea name="evidence" maxlength="4000"></textarea></label>
@@ -186,9 +185,8 @@ export function previewView(plan, d) {
     }</section>`
 }
 
-// O pedido nasce no Home Chat do orquestrador: o guia mostra como pedir e, depois de
-// abrir o chat, espera a entrega que a conversa registrar.
-export function readyView(d, { waiting = false } = {}) {
+// O pedido nasce no chat do orquestrador. Depois de abrir o chat, o cartão espera a entrega que a conversa registrar.
+export function readyView(d, { waiting = false, opening = false, update = null, seen = null } = {}) {
   const team = specialists(d)
   const shown = team.slice(0, 6)
   const name = d.botName || t('orquestrador')
@@ -200,22 +198,24 @@ export function readyView(d, { waiting = false } = {}) {
         `<span data-hue="${i % 3}" style="--i:${i}">${esc(roleMark(p.id, p.nome))}</span>`).join('')}
         ${team.length > shown.length ? `<span data-more style="--i:${shown.length}">+${team.length - shown.length}</span>` : ''}</div>` : ''}
     </div>
-    <h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido no chat') : t('Peça no chat do {name}', { name }))}</h2>
-    <p class="hint">${esc(t('Escreva no Home Chat como falaria com a equipe. O {name} registra a demanda, chama os especialistas e a entrega abre aqui sozinha.', { name }))}</p>
-    <div class="lg-actions">${action('ask', icon('message') + esc(t('Abrir chat do {name}', { name })), 'lg-accent')}</div>
-    ${waiting ? `<p class="lg-guide-live" role="status"><i></i>${esc(t('Assim que o {name} registrar o pedido, a entrega abre aqui.', { name }))}</p>` : ''}
-    <p class="hint">${esc(t('Comandos'))} · <code>Ajuda Legion</code></p>
-    <h3>${esc(t('Comece a mensagem com'))}</h3>
-    <div class="lg-guide-says">${stageCopy.map(([key, label, help], i) => `<button type="button" data-act="copy" data-value="${key}"
-      style="--i:${i}" title="${esc(t('Copiar para colar no chat'))}"><b>${esc(t(label))}</b><small>${esc(t(help))}</small>
-      <q>${esc(phrase(key, d))}</q><span class="lg-guide-copy">${icon('copy')}<em>${esc(t('Copiado'))}</em></span></button>`).join('')}</div>
-    <ol class="lg-ready-steps">
-      <li><span>1</span><div><b>${esc(t('Peça no chat'))}</b><small>${esc(t('Comece com Consulta, Plano ou Entrega e diga o projeto.'))}</small></div></li>
-      <li><span>2</span><div><b>${esc(t('A equipe começa sozinha'))}</b><small>${esc(t('O {name} registra a demanda e aciona os especialistas da rota.', { name }))}</small></div></li>
-      <li><span>3</span><div><b>${esc(t('Acompanhe e decida aqui'))}</b><small>${esc(t('Cada etapa, especialista e aprovação aparece no Fluxo.'))}</small></div></li>
-    </ol>
-    <p class="hint lg-guide-form">${esc(t('Prefere preencher campos?'))} ${action('create', esc(t('Usar o formulário')), 'link')}</p>
+    ${seen ? seenAsk(seen, name) : `<div class="lg-ready-ask"><div><h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido') : t('O que vamos fazer?'))}</h2>
+        <p class="hint"${waiting ? ' role="status"' : ''}>${esc(waiting ? t('A entrega abre aqui.') : t('Converse com {name} do seu jeito.', { name }))}</p></div>
+      ${opening ? `<button type="button" class="lg-guide-back" disabled><i class="lg-guide-live" aria-hidden="true"></i>${esc(t('Abrindo…'))}</button>` : action('ask', (waiting ? '<i class="lg-guide-live" aria-hidden="true"></i>' : icon('message')) + esc(waiting ? t('Voltar ao chat') : t('Abrir chat')), waiting ? 'lg-guide-back' : 'lg-accent')}</div>
+    ${waiting ? action('ask-cancel', icon('cross'), 'lg-guide-cancel', `aria-label="${esc(t('Parar de esperar'))}" title="${esc(t('Parar de esperar'))}"`) : ''}
+    ${update ? `<p class="lg-guide-note">${icon('alert')}<span>${esc(t('Há conversas vazias abertas. Para o Legion fechá-las, atualize o Orca para a versão {needed} ou mais nova. Você usa a {current}.', update))}</span></p>` : ''}`}
   </section>`
+}
+
+// O radar viu um pedido numa conversa: enquanto o orquestrador lê, o cartão acompanha; se ele
+// responder sem registrar, a pessoa cria a entrega com o texto que já escreveu.
+function seenAsk(entry, name) {
+  const reading = entry.state === 'reading'
+  const quote = entry.text.length > 160 ? entry.text.slice(0, 159).trimEnd() + '…' : entry.text
+  return `<div class="lg-ready-ask lg-ready-seen"><div><h2 id="lg-ready-title">${esc(reading ? t('{name} está lendo seu pedido', { name }) : t('{name} respondeu sem abrir uma entrega', { name }))}</h2>
+      <p class="hint" role="status">${quote ? `<q>${esc(quote)}</q>` : esc(reading ? t('A entrega abre aqui.') : t('Se era um pedido, crie a entrega com um clique.'))}</p></div>
+    ${reading ? action('radar-chat', '<i class="lg-guide-live" aria-hidden="true"></i>' + esc(t('Ver conversa')), 'lg-guide-back', `data-value="${esc(entry.chatId)}"`)
+      : action('radar-create', esc(t('Virar entrega')), 'lg-accent', `data-value="${esc(entry.chatId)}"`)}</div>
+    ${reading ? '' : action('radar-dismiss', icon('cross'), 'lg-guide-cancel', `data-value="${esc(entry.chatId)}" aria-label="${esc(t('Dispensar'))}" title="${esc(t('Dispensar'))}"`)}`
 }
 
 // Agora agrupa o que está aberto pelo que pede de você; o Histórico filtra o que já terminou.
@@ -229,7 +229,7 @@ export function periodStart(period, now = Date.now()) {
   return start.getTime() - days * 86400000
 }
 const groups = [
-  ['attention', mark('Precisa de você'), row => row.decisions.length || ['decision', 'blocked', 'unknown'].includes(row.state)],
+  ['attention', mark('Precisa de você'), row => row.decisions.length || row.blocked || ['decision', 'blocked', 'unknown'].includes(row.state)],
   ['running', mark('Em andamento'), row => ['running', 'paused', 'cancelling', 'starting'].includes(row.state)],
   ['queued', mark('Na fila'), () => true],
 ]
@@ -238,96 +238,83 @@ const matches = (row, query) => {
   return !text || row.title.toLocaleLowerCase().includes(text) || (row.item != null && String(row.item) === text)
 }
 
-// Estado visual de cada etapa no cartão. `ready` vira "aguarda sessão" quando as vagas acabaram.
-function chipState(state, full) {
-  if (state === 'done') return 'done'
-  if (state === 'running' || state === 'starting' || state === 'stopping') return 'running'
-  if (state === 'decision') return 'decision'
-  if (['blocked', 'failed', 'unknown'].includes(state)) return 'blocked'
-  if (state === 'ready') return full ? 'waiting' : 'ready'
-  if (state === 'cancelled') return 'cancelled'
-  return 'pending'
-}
-const chipNames = { done: mark('concluída'), running: mark('rodando'), decision: mark('sua decisão'), blocked: mark('bloqueada'),
-  waiting: mark('aguarda sessão'), ready: mark('pronta'), cancelled: mark('cancelada'), pending: mark('aguardando') }
-const verbs = { planner: mark('planejando'), 'product-designer': mark('desenhando a proposta'), researcher: mark('pesquisando'),
-  developer: mark('implementando'), 'qa-engineer': mark('testando'), reviewer: mark('revisando'), 'technical-writer': mark('documentando'),
-  orchestrator: mark('coordenando') }
 // "a, depois b, depois c": ondas da rota em sequência.
 const sequence = parts => parts.reduce((text, part, index) => index ? t('{before}, depois {after}', { before: text, after: part }) : part, '')
+const isRunning = step => ['running', 'starting', 'stopping'].includes(step.state)
+const isBlocked = step => ['blocked', 'failed', 'unknown'].includes(step.state)
 
-// Colunas na ordem das ondas da rota; etapas fora das ondas entram no fim, uma por coluna.
-function waveColumns(row) {
-  const byId = new Map(row.steps.map(step => [step.id, step]))
-  const placed = new Set()
-  const columns = (row.waves ?? []).map(group => group.map(id => byId.get(id)).filter(Boolean))
-    .filter(group => group.length)
-  columns.flat().forEach(step => placed.add(step.id))
-  for (const step of row.steps) if (!placed.has(step.id)) columns.push([step])
-  return columns
+// Anel com a fração concluída. O ponto gira só enquanto a entrega anda.
+const ringView = (share, live) => `<svg class="dl-ring" data-share="${Math.round(share * 100)}" data-live="${live}" viewBox="0 0 36 36" aria-hidden="true">
+  <circle class="dl-track" cx="18" cy="18" r="15"/><circle class="dl-share" cx="18" cy="18" r="15" pathLength="1" style="stroke-dasharray:${Math.round(share * 1000) / 1000} 1${share ? '' : ';stroke:none'}"/>
+  <circle class="dl-dot" cx="18" cy="3" r="2.7"/></svg>`
+
+// A frase do cartão: o que a entrega faz agora ou o que ela espera.
+function phraseOf(row, { profiles, full }) {
+  const who = step => step.profileId ? roleName(step.profileId, profiles.find(p => p.id === step.profileId)?.nome || step.profileId) : stepTitle(step.label)
+  const roles = steps => list([...new Set(steps.map(who))])
+  const running = row.steps.filter(isRunning), blocked = row.steps.filter(isBlocked)
+  const waiting = full ? row.steps.filter(step => step.state === 'ready') : []
+  if (row.questions) return tn(row.questions, 'Falta uma resposta sua', 'Faltam {n} respostas suas')
+  if (row.decisions.length) return row.decisions[0]
+  if (row.follow && row.state === 'running') return t(followHeadline[row.follow])
+  if (blocked[0]?.type === 'freeze-revision' && !blocked[0].profileId) return t('Os testes do projeto não passaram')
+  if (['blocked', 'unknown'].includes(row.state) || blocked.length) return blocked[0] ? who(blocked[0]) + ': ' + stateLabel(blocked[0].state) : stateLabel(row.state)
+  if (row.state === 'paused') return t('Pausada') + ' · ' + t('nenhum despacho novo')
+  if (running.length) {
+    const verb = t(verbs[running[0].profileId] ?? working)
+    // O mesmo especialista em vários projetos: "Desenvolvedor implementando em 2 projetos".
+    const same = running.every(step => step.profileId === running[0].profileId)
+    const doing = running.length === 1 ? verb
+      : same ? t('{doing} em {count}', { doing: verb, count: tn(running.length, '{n} projeto', '{n} projetos') }) : t('em paralelo')
+    return roles(running) + ' ' + doing + (waiting.length ? ' · ' + roles(waiting) + ' ' + t('aguarda sessão') : '')
+  }
+  if (waiting.length || (row.state === 'queued' && full)) return t('Aguarda sessão livre')
+  if (row.state === 'queued') return t('Aguarda o início pelo Legion')
+  // A consulta é respondida no próprio chat, sem despacho de especialista.
+  if (row.state === 'running' && row.stage === 'consulta') return t('Lendo o projeto para responder')
+  return stateLabel(row.state)
 }
 
-function deliveryCard(row, { profiles = [], full = false } = {}) {
-  const name = id => profiles.find(p => p.id === id)?.nome || id
-  const who = step => step.profileId ? name(step.profileId) : stepTitle(step.label)
-  const columns = waveColumns(row)
-  const states = new Map(row.steps.map(step => [step.id, chipState(step.state, full)]))
-  const chips = columns.map((group, index) => {
-    const link = index ? `<i class="lg-wlink" data-flow="${group.some(s => states.get(s.id) === 'running') ? 'live'
-      : columns[index - 1].every(s => states.get(s.id) === 'done') ? 'done' : 'idle'}"></i>` : ''
-    return link + `<span class="lg-wave">${group.map(step => {
-      const state = states.get(step.id)
-      return `<span class="lg-wchip" data-key="chip-${esc(step.id)}" data-state="${state}"
-        title="${esc(who(step) + ' · ' + stepTitle(step.label) + ' · ' + t(chipNames[state]))}">${step.profileId
-        ? esc(roleMark(step.profileId, name(step.profileId))) : icon('user')}</span>`
-    }).join('')}</span>`
-  }).join('')
-  const pick = state => row.steps.filter(step => states.get(step.id) === state)
-  const running = pick('running'), waiting = pick('waiting'), blocked = pick('blocked')
-  const roles = steps => [...new Set(steps.map(who))].join(' + ')
-  let now = '', cta = ''
-  if (row.decisions.length) {
-    now = `<b>${esc(row.decisions[0])}</b> · ${esc(t('sua decisão'))}`
-    cta = action('open', esc(t('Revisar')), 'lg-accent', `data-value="${esc(row.id)}"`)
-  } else if (['blocked', 'unknown'].includes(row.state) || blocked.length) {
-    now = `<b>${esc(t('Bloqueio'))}</b> · ${esc(blocked[0] ? who(blocked[0]) + ': ' + stepTitle(blocked[0].label) : stateLabel(row.state))}`
-    cta = action('open', esc(t('Ver bloqueio →')), 'link lg-card-link', `data-value="${esc(row.id)}"`)
-  } else if (row.state === 'paused') now = `<b>${esc(t('Pausada'))}</b> · ${esc(t('nenhum despacho novo'))}`
-  else if (running.length) {
-    const single = running.length === 1 && running[0].profileId
-    const doing = running.length > 1 ? t('em paralelo') : single && verbs[running[0].profileId] ? t(verbs[running[0].profileId]) : t('em execução')
-    now = `<b>${esc(roles(running))}</b> ${esc(doing)}`
-    if (waiting.length) now += ` · ${esc(roles(waiting))} ${esc(t('aguarda sessão'))}`
-  } else if (waiting.length || (row.state === 'queued' && full)) now = esc(t('Aguarda sessão livre'))
-  else if (row.state === 'queued') now = esc(t('Aguarda o início pelo Legion'))
-  else now = esc(stateLabel(row.state))
+const donePhrase = row => row.stage === 'consulta' ? t('Respondida no chat') : row.stage === 'plano' ? t('Plano pronto') : t('Entrega concluída')
+
+const proofLabel = states => t('{done} de {total} critérios comprovados', { done: states.filter(state => state === 'ok').length, total: states.length })
+
+// No máximo três etiquetas: o tipo, o projeto e o que mais importa naquele grupo.
+function tagsOf(row, group) {
+  const repos = row.repos ?? []
+  const last = group === 'done' ? row.prs ? `<span class="tl-tag ds-tag-ok">${esc(row.merged >= row.prs ? tn(row.prs, 'PR integrado', '{n} PRs integrados') : tn(row.prs, 'PR aberto', '{n} PRs abertos'))}</span>` : ''
+    : group === 'attention' ? !row.decisions.length ? `<span class="tl-tag ds-tag-you">${esc(t('Bloqueio'))}</span>` : ''
+    : row.worker ? `<span class="tl-tag" data-agent="${esc(row.worker.provider || '')}" title="${esc(agentLabel(row.worker.provider || ''))}">${esc(row.worker.model)}</span>` : ''
+  return `<span class="tl-tags">${row.stage ? `<span class="tl-tag" data-stage="${esc(row.stage)}">${esc(stageName(row.stage))}</span>` : ''}
+    ${repos.length ? `<span class="tl-tag" title="${esc(repos.join(', '))}">${esc(repos.length > 1 ? tn(repos.length, '{n} projeto', '{n} projetos') : repos[0])}</span>` : ''}${last}
+    ${row.proof?.length ? `<span class="sp-mini" title="${esc(proofLabel(row.proof))}"><span class="sv-visually-hidden">${esc(proofLabel(row.proof))}</span>${shieldRow(row.proof)}</span>` : ''}</span>`
+}
+
+// Um cartão, um toque: abre a entrega. O tipo do grupo decide o ícone e o que fica à direita.
+function deliveryCard(row, group, { profiles = [], full = false } = {}) {
   const done = row.progress?.completed ?? row.steps.filter(s => s.state === 'done').length
   const count = row.progress?.applicable ?? row.steps.length
-  return `<article class="lg-card" data-key="row-${esc(row.id)}" data-state="${esc(row.state)}">
-    <button type="button" class="lg-card-head" data-act="open" data-value="${esc(row.id)}">
-      ${deliveryHeader(row)}
-    </button>
-    ${columns.length ? `<div class="lg-waves" role="img" aria-label="${esc(sequence(columns.map(group =>
-      list(group.map(step => who(step) + ' ' + t(chipNames[states.get(step.id)]))))))}">${chips}</div>` : ''}
-    <p class="lg-card-now">${now}</p>
-    ${cta ? `<div class="lg-card-cta">${cta}</div>` : ''}
-    <div class="lg-card-progress">
-      <div class="lg-card-bar" role="progressbar" aria-label="${esc(t('{done} de {total} etapas', { done, total: count }))}" aria-valuemin="0" aria-valuemax="${count || 1}" aria-valuenow="${done}">
-        <i style="width:${count ? Math.round(done / count * 100) : 0}%"></i></div>
-      <span aria-hidden="true">${done}/${count}</span>
-    </div>
-  </article>`
+  const running = row.steps.filter(isRunning).length
+  const live = group === 'running' && row.state === 'running'
+  const share = count ? Math.min(1, (done + running * .4) / count) : 0
+  const mark = group === 'attention' ? `<span class="dl-icon">${icon(row.decisions.length ? 'user' : 'alert')}</span>`
+    : group === 'done' ? `<span class="dl-icon">${icon('check')}</span>` : ringView(share, live)
+  const side = group === 'attention' ? icon('next')
+    : row.since ? `<time data-dl-since="${row.since}">${clock(Date.now() - row.since)}</time>` : row.elapsed != null && group !== 'queued' ? `<time>${clock(row.elapsed)}</time>` : ''
+  return `<button type="button" class="lg-card dl-card" data-key="row-${esc(row.id)}" data-act="open" data-value="${esc(row.id)}" data-group="${group}" data-live="${live}">
+    ${mark}<span class="dl-text"><b>${esc(row.title)}</b><span class="dl-now">${esc(group === 'done' ? donePhrase(row) : phraseOf(row, { profiles, full }))}</span></span>
+    <span class="dl-side">${side}</span>${tagsOf(row, group)}
+    ${count && group !== 'done' ? `<span class="sv-visually-hidden">${esc(t('{done} de {total} etapas', { done, total: count }))}</span>` : ''}</button>`
 }
 
 // Anima a troca da lista: cartões deslizam do lugar antigo (FLIP), novos entram, os que saem
-// somem no lugar onde estavam e etapas que mudaram de estado pulsam. Sem movimento, só troca.
+// somem no lugar onde estavam e o anel que avançou pulsa. Sem movimento, só troca.
 export function animateList(root, apply) {
   const still = typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches
   const cards = () => [...root.querySelectorAll('.lg-card[data-key]')]
   if (still || !root.querySelector('.lg-card')) return apply()
   const before = new Map(cards().map(el => [el.dataset.key, { el, rect: el.getBoundingClientRect() }]))
-  const chips = new Map([...root.querySelectorAll('.lg-card .lg-wchip')].map(chip =>
-    [chip.closest('.lg-card').dataset.key + chip.dataset.key, chip.dataset.state]))
+  const shares = new Map([...root.querySelectorAll('.lg-card .dl-ring')].map(ring => [ring.closest('.lg-card').dataset.key, ring.dataset.share]))
   apply()
   const ease = 'cubic-bezier(.2,.8,.2,1)'
   const after = new Set()
@@ -345,10 +332,10 @@ export function animateList(root, apply) {
     if (Math.abs(dy) > 1 || Math.abs(dx) > 1)
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 480, easing: ease })
   }
-  for (const chip of root.querySelectorAll('.lg-card .lg-wchip')) {
-    const previous = chips.get(chip.closest('.lg-card').dataset.key + chip.dataset.key)
-    if (previous && previous !== chip.dataset.state)
-      chip.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' })
+  for (const ring of root.querySelectorAll('.lg-card .dl-ring')) {
+    const previous = shares.get(ring.closest('.lg-card').dataset.key)
+    if (previous && previous !== ring.dataset.share)
+      ring.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' })
   }
   for (const [key, { el, rect }] of before) {
     if (after.has(key) || el.isConnected) continue
@@ -430,16 +417,17 @@ const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="g
 export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
   const history = filter === 'closed'
   const visible = data.items.filter(row => matches(row, query))
-  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
-  if (ready && linked && !history && !query && !data.items.length) return heading + ready +
+  const create = action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')
+  const heading = history ? `<div class="lg-heading">${action('filter', '← ' + esc(t('Entregas')), 'link', 'data-value="all"')}</div><h1 class="dl-title">${esc(t('Histórico'))}</h1>`
+    : `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${create}</div>`
+  const recent = history || query ? [] : data.recent ?? []
+  if (ready && linked && !history && !query && !data.items.length && !recent.length && !data.past) return heading + ready +
     `<p class="hint lg-ready-wait" role="status">${esc(t('Conferindo o orquestrador…'))}</p>` +
     `<p class="hint lg-ready-later">${esc(t('Depois de ativar o orquestrador, o primeiro pedido começa por aqui.'))}</p>`
-  const modes = `<div class="switcher lg-filters lg-modes">${[['all', t('Agora')], ['closed', t('Histórico')]]
-    .map(([key, text]) => action('filter', esc(text), '', `data-value="${key}" aria-pressed="${filter === key}"`)).join('')}</div>`
   const search = history || query || data.items.length > 6
     ? `<input id="lg-query" type="search" placeholder="${esc(history ? t('Buscar por título ou #item') : t('Buscar nas abertas'))}"
       aria-label="${esc(t('Buscar entrega'))}" value="${esc(query)}">` : ''
-  const { totals, sessions } = data
+  const { sessions } = data
   const full = Boolean(sessions && (sessions.used >= sessions.limit || sessions.team >= sessions.teamLimit))
   let body
   if (history) {
@@ -457,45 +445,43 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
       const rows = visible.filter(row => !placed.has(row.id) && test(row))
       rows.forEach(row => placed.add(row.id))
       return rows.length ? `<section class="lg-group" id="lg-group-${key}" data-group="${key}" data-key="group-${key}">
-        <h2>${esc(t(label))} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, { profiles, full })).join('')}</div></section>` : ''
+        <h2>${esc(t(label))} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, key, { profiles, full })).join('')}</div></section>` : ''
     }).join('')
+    // O Histórico fica a um toque, no fim da lista.
+    const past = action('filter', esc(t('Histórico')), 'link', 'data-value="closed"')
+    if (!query) body += recent.length ? `<section class="lg-group" id="lg-group-done" data-group="done" data-key="group-done">
+        <h2>${esc(t('Concluídas hoje'))} <output>${recent.length}</output>${past}</h2><div class="lg-cards">${recent.map(row => deliveryCard(row, 'done', { profiles })).join('')}</div></section>`
+      : body || ready ? `<p class="dl-past" data-key="past">${past}</p>` : ''
   }
-  const waiting = linked && !history && !query && !visible.length
   const emptyTitle = query ? t('Nenhum resultado')
-    : waiting ? t('Aguardando uma nova demanda')
     : history ? t('Nenhuma entrega encerrada neste período') : t('Nenhuma entrega aberta')
   const emptyHint = query ? t('Confira a busca ou os outros filtros.')
     : history ? t('Escolha outro período ou resultado.') : t('Consulte o Histórico para ver as execuções encerradas.')
   return `${heading}
     ${history || query ? '' : ready}
-    ${modes}
     ${history ? `<div class="lg-history-filters">
       <div class="lg-delivery-search">${icon('search')}${search}</div>
       ${chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, t('Período'))}
       ${chips('result', Object.entries(results), result, t('Resultado'))}
-    </div>` : `<div class="lg-totals">${[
-      ['decisions', t('Decisões'), 'attention'],
-      ['running', t('Em execução'), 'running'],
-      ['blocked', t('Bloqueios'), 'attention'],
-    ].map(([key, label, group]) => action('jump', `<strong>${totals[key]}</strong><span>${esc(label)}</span>`, '',
-      `data-value="${group}" data-total="${key}" data-key="total-${key}" data-hot="${totals[key] > 0}"${totals[key] ? '' : ' disabled'}`)).join('')}</div>
-`}
+    </div>` : ''}
     ${!history && search ? `<div class="lg-delivery-search">${icon('search')}${search}</div>` : ''}
     <div class="lg-queue">${
       body ||
       `<div class="lg-empty">
-      <span>${icon(waiting ? 'clock' : 'check')}</span><h3>${esc(emptyTitle)}</h3>
-      <p class="hint">${esc(emptyHint)}</p></div>`
+      <span>${icon('check')}</span><h3>${esc(emptyTitle)}</h3>
+      <p class="hint">${esc(emptyHint)}</p>${history || query ? '' : action('filter', esc(t('Histórico')), 'link', 'data-value="closed"')}</div>`
     }</div>
     ${data.next ? action('more', esc(t('Mostrar mais')), 'link') : ''}
-    ${!history && data.items.length ? sessionsView(data, profiles, full) : ''}
-    <footer>${esc(tn(data.done, '{n} concluída nas últimas 24 h', '{n} concluídas nas últimas 24 h'))} <small>${time(Date.now())}</small></footer>`
+    ${!history && full && data.items.length ? sessionsView(data, profiles, full) : ''}`
 }
 
 // Só a entrega do painel ainda sem item nem Run aceita um novo pedido de início.
 const canBegin = (job, d) => job.source === 'panel' && job.state === 'queued' && job.domainRevision === d.revision &&
   !job.item && !job.start && !job.runId
 
+const menuIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg>'
+const stageName = key => t(stageCopy.find(([stage]) => stage === key)?.[1] ?? 'Entrega')
+const publicationTab = job => job.publication.phase === 'review' ? mark('Code review') : mark('Publicação')
 function detailHeader(job, view, d) {
   const active = !['cancelled', 'done', 'cancelling'].includes(job.state)
   const intake = intakeLabels.get(job.intake?.kind)
@@ -503,39 +489,61 @@ function detailHeader(job, view, d) {
   const gaps = !active ? [] : [...(job.intake?.gaps ?? []), ...(job.clarification ? [job.clarification] : [])]
   return `<div class="lg-heading">${back(t('Entregas'))}<div class="lg-actions">
       ${job.documents?.revision ? action('documents', esc(t('Documentos')), 'link') : ''}
+      ${active || !['cancelled', 'done'].includes(job.state) ? `<details class="ds-menu" data-key="menu"><summary aria-label="${esc(t('Mais ações'))}" title="${esc(t('Mais ações'))}">${menuIcon}</summary><div>
+        ${active && job.state !== 'paused' ? action('pause', icon('pause') + esc(t('Pausar'))) : ''}
+        ${action('wake', icon('message') + esc(t('Avisar o Legion')))}
+        ${active ? action('cancel', icon('cross') + esc(t('Cancelar')), 'danger') : ''}</div></details>` : ''}
     </div></div>
-    <div class="lg-title" data-key="title-${esc(job.id)}">
-      <div class="lg-title-top">${status(job.state)}<p class="hint">${intake ? `<span data-intake-kind>${esc(t('{kind} pelo chat', { kind: t(intake) }))}</span> · ` : ''}${
-        esc([job.route, ...(job.branchReady ? [] : job.request.repos), 'v' + job.version].join(' · '))}</p></div>
+    ${view === 'monitor' && job.request.stage === 'consulta' && job.state === 'done' ? '' : `<div class="lg-title" data-version="${job.version}" data-key="title-${esc(job.id)}">
       <h1>${esc(job.request.title)}</h1>
+      <div class="lg-title-top"><div class="ds-tags">${status(job.state)}
+        <span class="tl-tag"${intake ? ' data-intake-kind' : ''}>${esc(intake ? t('{kind} pelo chat', { kind: t(intake) }) : stageName(job.request.stage))}</span>
+        ${job.request.repos.length > 1 ? `<span class="tl-tag">${esc(tn(job.request.repos.length, '{n} projeto', '{n} projetos'))}</span>` : job.request.repos.map(repo => `<span class="tl-tag">${esc(repo)}</span>`).join('')}
+        ${job.route && job.route.toLowerCase() !== job.request.stage ? `<span class="tl-tag">${esc(t('Rota {name}', { name: job.route.toLocaleLowerCase(localeTag()) }))}</span>` : ''}
+        ${job.state === 'done' ? verdicts(job).map(text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`).join('') : ''}</div></div>
       ${job.branchReady ? `<div class="lg-branches" role="group" aria-label="${esc(t('Branches da entrega'))}">${Object.entries(job.branchBindings).map(([repo, b]) =>
         `<button type="button" data-act="copy-branch" data-value="${esc(b.branch)}" title="${esc(b.branch + ' → ' + b.base)}" aria-label="${esc(t('Copiar branch {branch}', { branch: b.branch }))}">${icon('branch')}<b>${esc(repo)}</b>
           <span><code>${esc(b.branch)}</code>${icon('arrow')}<code>${esc(b.base)}</code></span><span class="lg-branch-copy">${icon('copy')}${icon('check')}</span></button>`).join('')}</div>` : ''}
-    </div>
+    </div>`}
     ${gaps.length ? `<section class="lg-box" data-key="intake-gaps">
       <h2>${esc(t('Informações solicitadas no chat'))}</h2>
       <ul class="lg-waves">${gaps.map(gap => `<li class="lg-pre">${esc(gap)}</li>`).join('')}</ul>
     </section>` : ''}
-    <div class="lg-actions lg-title-actions">
+    ${canBegin(job, d) || job.state === 'paused' ? `<div class="lg-actions lg-title-actions">
       ${canBegin(job, d) ? action('begin', esc(t('Enviar ao chat do bot')), 'lg-accent') : ''}
-      ${active ? action(job.state === 'paused' ? 'resume' : 'pause', icon(job.state === 'paused' ? 'play' : 'pause') + esc(job.state === 'paused' ? t('Retomar') : t('Pausar')), 'lg-secondary') : ''}
-      ${!['cancelled', 'done'].includes(job.state) ? action('wake', icon('message') + esc(t('Avisar o Legion')), 'lg-secondary') : ''}
-      ${active ? action('cancel', icon('cross') + esc(t('Cancelar')), 'danger') : ''}
-    </div>
-    <div class="switcher lg-filters lg-detail-tabs">${Object.entries(job.publication ? {...tabs,publication:job.publication.phase === "review" ? mark("Code review") : mark('Publicação')} : tabs)
+      ${job.state === 'paused' ? action('resume', icon('play') + esc(t('Retomar')), 'lg-accent') : ''}
+    </div>` : ''}
+    ${view === 'monitor' ? '' : `<div class="switcher lg-filters lg-detail-tabs">${Object.entries(job.publication ? {...tabs,publication:publicationTab(job)} : tabs)
       .map(([key, text]) => action('view', esc(t(text)), '', `data-value="${key}" aria-pressed="${view === key}"`))
-      .join('')}</div>`
+      .join('')}</div>`}`
 }
 
+// Com a publicação aberta, o próximo passo é dela.
+// Na revisão, o cartão já diz quantos arquivos há e quantos ficaram sem requisito.
+function reviewCount(job) {
+  if (job.publication.phase !== 'review') return ''
+  const files = job.publication.repos.flatMap(target => target.files.map(file => [target.repo, file.path])), links = fileCriteria(job)
+  const apart = links ? files.filter(([repo, path]) => !links.has(JSON.stringify([repo, path])) && !(job.specPath?.repo === repo && job.specPath.path === path)).length : 0
+  return `<strong>${esc(tn(files.length, '{n} arquivo para revisar', '{n} arquivos para revisar'))}</strong>${apart ? `<small>${esc(tn(apart, '{n} ficou sem requisito', '{n} ficaram sem requisito'))}</small>` : ''}`
+}
+const publicationGate = job => job.publication && job.gate !== 'merge' && !['done', 'cancelled'].includes(job.state)
+  ? `<section class="lg-box">${reviewCount(job)}${action('view', esc(t(publicationTab(job))), 'lg-accent', 'data-value="publication"')}</section>` : ''
+
 function decisions(job) {
+  const questions = openQuestions(job.contract)
   return job.decisions
     .filter(d => d.state === 'open')
     .map(d => {
+      // A dúvida vem antes da aprovação: a resposta vira parte da especificação.
+      if (questions.length && d.documentRevision) return `<section class="lg-box lg-decision" data-key="ask-${esc(questions[0].id)}"><strong>${esc(questions[0].text)}</strong>
+        <small>${esc(t('Especificação e plano v{revision}', { revision: d.documentRevision }))}</small>
+        <div class="lg-actions">${action('documents', esc(t('Responder')), 'lg-accent', `data-value="${esc(questions[0].id)}"`)}
+        ${action('adjust', esc(t('Pedir ajustes')), 'link', `data-decision="${esc(d.id)}" data-step="${esc(d.stepId)}"`)}</div></section>`
       const at = `data-decision="${esc(d.id)}" data-step="${esc(d.stepId)}"`
       return `<section class="lg-box lg-decision" data-key="decision-${esc(d.id)}"><strong>${esc(d.question)}</strong>
       <small>${esc(d.documentRevision ? t('Especificação e plano v{revision}', { revision: d.documentRevision }) : t('Decisão'))} · ${stamp(d.at)}</small>
       ${decisionDetails(d)}
-      <div class="lg-actions">${action('approve', esc(d.type === 'edits' ? t('Revisar arquivos') : t('Revisar e aprovar')), 'lg-accent', at)}
+      <div class="lg-actions">${action('approve', esc(t('Revisar e aprovar')), 'lg-accent', at)}
       ${action('adjust', esc(t('Pedir ajustes')), 'link', at)}</div></section>`
     })
     .join('')
@@ -570,7 +578,7 @@ function stepDetail(step, job, observed, inline = false) {
     <small class="${inline ? 'lg-mode' : 'lg-access'}">${esc(step.access === 'write' ? t('Escrita autorizável') : t('Leitura'))}${step.repo ? ' · ' + esc(step.repo) : ''}</small>
     ${facts.length ? `<dl class="lg-facts">${facts.map(([label, values]) =>
       `<div><dt>${esc(label)}</dt><dd>${values.map(esc).join(' · ')}</dd></div>`).join('')}</dl>` : ''}
-    ${step.result ? `${inline ? `<b class="lg-result-title">${esc(t('Resultado da etapa'))}</b>` : ''}<p class="lg-pre">${esc(step.result.summary)}</p>` : ''}
+    ${step.result ? `${inline ? `<b class="lg-result-title">${esc(t('Resultado da etapa'))}</b>` : ''}<p class="lg-pre">${esc(step.result.summary)}</p>${step.result.signed === false ? `<small>${esc(t('Resultado informado pelo orquestrador: o especialista não gravou o próprio parecer.'))}</small>` : ''}` : ''}
     ${inline ? attemptSummary(step.attempts) : `
     ${attempt ? `<small>${esc([attempt.provider || 'Legion', attempt.model].filter(Boolean).join(' · '))} · ${fmt(observed ? observed.at(-1)?.duration : attempt.end ? attempt.end - attempt.start : null)}</small>` : ''}
     ${(observed || step.attempts).map((a, i) => `<p data-key="attempt-${esc(a.id || i)}"><small>${esc(t('Tentativa {n}', { n: i + 1 }))} · ${esc(stateLabel(a.status || a.state))} · ${esc(tokenDetail(a.metrics))}</small></p>`).join('')}`}
@@ -590,14 +598,14 @@ function stepDetail(step, job, observed, inline = false) {
       job.revision && step.result.revision === job.revision && !['done', 'cancelled'].includes(job.state)
         ? (step.contest?.revision === job.revision ? '' : action('contest', esc(t('Contestar')), 'link', key)) +
           action('waive', esc(t('Dispensar achado')), 'link danger', key)
-        : ''
+        : step.auto && step.state === 'blocked' && step.result?.outcome === 'rejected' && job.state !== 'cancelled' ? action('waive', esc(t('Seguir mesmo assim')), 'link danger', key) : ''
     }
     </div></section>`
 }
 
-function summaryView(job, selected) {
+function summaryView(job, selected, card) {
   return (
-    decisions(job) +
+    readingsView(job, card) + decisions(job) +
     `<details class="lg-info lg-scope"><summary>${esc(t('Escopo e aceite'))}</summary>${[
       [t('Objetivo'), job.request.description],
       [t('Informações solicitadas no chat'), job.request.clarifications?.map(c => c.question + '\n' + c.answer).join('\n\n')],
@@ -630,6 +638,22 @@ function summaryView(job, selected) {
   )
 }
 
+// Na conclusão, os números sobem até o valor final. Com menos movimento, já aparecem prontos.
+function countUp(root) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  for (const el of root.querySelectorAll('[data-ds-count]')) {
+    const total = Number(el.textContent)
+    if (!(total > 1)) continue
+    const start = performance.now()
+    const tick = now => {
+      const share = Math.min(1, (now - start) / 700)
+      if (el.isConnected) el.textContent = Math.round(total * (1 - (1 - share) ** 3))
+      if (share < 1 && el.isConnected) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }
+}
+
 export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, automatic, initialView, restored, onSync, onInvalidated }) {
   const domainId = d.id
   const memoryKey = 'delivery-' + domainId
@@ -640,6 +664,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   let fresh = false,
     // Entregas já listadas quando a pessoa abriu o chat: a primeira nova abre sozinha.
     awaiting = null,
+    counted = '', // entrega concluída cujos números já subiram nesta abertura
+    // O que o radar vê nas conversas do orquestrador desta equipe.
+    seen = [],
     draft = {},
     previewTimer,
     previewSeq = 0
@@ -662,7 +689,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     selected = '',
     creating = false,
     busy = false,
-    stepsOpen = false
+    stepsOpen = false,
+    // Critérios abertos na faixa, PR com todos os comentários à vista e o andamento parcial dos especialistas.
+    pactOpen = false,
+    pullOpen = '',
+    live = {},
+    follower
   let saved = Promise.resolve()
   const $ = selector => host.querySelector(selector)
   const content = document.createElement('div')
@@ -710,7 +742,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (action === 'check') return request('publication',{...scope,action,payload})
     try {
       const result = await request('publication',{...scope,action,payload,confirmed:true})
-      if (result?.status) noticeFeedback(result.status,action === 'pr' && job.publication.repos.some(r=>!r.skipped) ? t('PRs criados.') + ' ' : '')
+      if (result?.status) noticeFeedback(result.status,['pr','publish'].includes(action) && job.publication.repos.some(r=>!r.skipped) ? t('PRs criados.') + ' ' : '')
     } finally {
       if (!disposed && job?.id === scope.jobId && !['diff', 'edit', 'tab'].includes(action)) await load(scope.jobId)
     }
@@ -740,32 +772,44 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         content.innerHTML = createView(d, draft)
         if (draft.title) runPreview()
       } else if (latestList) {
-        const guide = d.botId && (awaiting || (fresh && !latestList.items.length)) ? readyView(d, { waiting: Boolean(awaiting) }) : ''
-        const html = queueView(latestList, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
+        const asked = seen.find(entry => entry.state === 'reading') ?? seen.find(entry => entry.state === 'answered')
+        const guide = !d.botId ? '' : asked ? readyView(d, { waiting: asked.state === 'reading', seen: asked })
+          : readyView(d, { waiting: Boolean(awaiting) && !awaiting.opening, opening: awaiting?.opening, update: awaiting?.update })
+        const html = queueView({ ...latestList, past: !fresh }, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
         animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
         if (search && search.value !== query) search.value = query
+        const clocks = [...content.querySelectorAll('[data-dl-since]')]
+        if (clocks.length) ticker = setInterval(() => {
+          if (automatic()) for (const el of clocks) el.textContent = clock(Date.now() - Number(el.dataset.dlSince))
+        }, 1000)
       }
       return
     }
     const focus = job.nodes.find(n => n.id === selected)
     const body = {
       publication: () => '<div data-publication data-owned></div>',
-      monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen),
-      summary: () => summaryView(job, selected),
+      monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen, gateView() + publicationGate(job),
+        { live, pactOpen, pullOpen }),
+      summary: () => summaryView(job, selected, card),
       activity: () => activityView(job),
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
       evidence: () => evidenceView(job),
     }
-    const html = detailHeader(job, view, d) + gateView() + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
+    const html = detailHeader(job, view, d) + (view === 'monitor' ? '' : gateView()) + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
     const restoreFeed = (view === 'activity' || view === 'evidence') && captureFeed(content)
+    // A consulta terminou à vista: a cena grande recolhe até o lugar dela no cabeçalho.
+    const before = view === 'monitor' && job.request.stage === 'consulta' && job.state === 'done' &&
+      $(`[data-key="monitor-${CSS.escape(job.id)}"]:not([data-tone=done]) .ds-stage`)?.getBoundingClientRect()
     patchView(content, html)
+    if (before) arrive(content, before)
     if (view === 'publication') {
       const element = $('[data-publication]')
       if (element !== pubElement) {
         publication?.destroy()
         pubElement = element
-        publication = mountPublication(element,{getJob:()=>job,command,nativeDiff:true})
+        publication = mountPublication(element,{getJob:()=>job,command,nativeDiff:true,
+          loadDiffs:hashes=>request('diffs',{domainId,jobId:job.id,hashes})})
       } else publication.update(job)
     }
     if (restoreFeed) restoreFeed()
@@ -778,10 +822,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       else clear()
     }
     if (view === 'monitor' && !['done', 'cancelled'].includes(job.state)) {
-      const elapsed = $('[data-act=card][data-value=time] b')
+      const elapsed = $('[data-ds-clock]')
       ticker = setInterval(() => {
-        if (automatic()) elapsed.textContent = clock(performanceOf(job).elapsed)
+        if (automatic() && elapsed?.isConnected) elapsed.textContent = clock(performanceOf(job).elapsed)
       }, 1000)
+    }
+    if (view === 'monitor' && job.state === 'done' && counted !== job.id) {
+      counted = job.id
+      countUp(content)
     }
     if (view === 'graph') {
       if (graph) {
@@ -802,6 +850,17 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       })
     }
   }
+  // Os escudos avançam enquanto o especialista trabalha, sem esperar a etapa terminar.
+  async function trackProof() {
+    const target = job
+    if (disposed || busy || !target?.contract || view !== 'monitor' || document.hidden || !automatic() ||
+        !target.nodes.some(node => ['starting', 'running'].includes(node.state))) return
+    const next = await request('coverage', { domainId, jobId: target.id }).catch(() => null)
+    if (disposed || busy || job !== target || !next?.live || next.version !== target.version || JSON.stringify(next.live) === JSON.stringify(live)) return
+    live = next.live
+    draw()
+  }
+  follower = setInterval(() => void trackProof(), 4000)
   const canRead = quiet => !disposed && (!quiet || (
     !busy && !dialog.open && !creating && automatic() && (job || !latestList?.paged)
   ))
@@ -851,7 +910,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         if (job?.id === id && job.version >= data.version) return
         if (job?.id === id && job.state === 'queued' && data.state !== 'queued') feedback('')
         if (job?.id !== id && job) selected = ''
-        if (data.publication && (!job?.publication || job.id !== id)) view = 'publication'
+        const phase = data.publication?.phase
+        // Depois do PR a entrega volta para a cena: o que falta aparece nela.
+        if (['follow', 'done'].includes(phase)) { if (view === 'publication' && job?.publication?.phase !== phase) view = 'monitor' }
+        else if (phase && (!job?.publication || job.id !== id)) view = 'publication'
+        if (job?.id !== id) { live = {}; pactOpen = false; pullOpen = '' }
+        if (data.gate === 'merge' && job?.id !== id) void request('followRefresh', { domainId, jobId: id }).catch(() => {})
         job = data
         awaiting = null
         markUsed()
@@ -890,9 +954,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     fresh = false
     void Promise.resolve(orca.storage.set(usedKey, true)).catch(() => {})
   }
-  // Abre o Home Chat do orquestrador (o intake só aceita pedidos de lá) e espera,
-  // na lista, a entrega que a conversa registrar.
+  // Abre uma conversa nova com o orquestrador, ou volta à que já abriu, e espera, na lista,
+  // a entrega que ela registrar.
   async function openChat() {
+    const before = awaiting
     awaiting = null
     creating = false
     if (job || filter === 'closed' || query || latestList?.paged) {
@@ -900,10 +965,13 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       query = ''
       await load()
     }
-    awaiting = { ids: new Set(latestList?.items.map(row => row.id) ?? []) }
+    const wait = awaiting = { ids: before?.ids ?? new Set(latestList?.items.map(row => row.id) ?? []), chatId: before?.chatId, opening: true }
     draw()
     try {
-      await request('openLeadChat', { domainId })
+      const { chatId, update } = await request('openLeadChat', { domainId, ...(wait.chatId && { chatId: wait.chatId }) })
+      if (awaiting !== wait) return
+      Object.assign(wait, { chatId, update, opening: false })
+      draw()
     } catch {
       awaiting = null
       draw()
@@ -1001,7 +1069,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const section = $('#lg-group-' + group)
     if (!section) return
     section.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-    section.querySelector('.lg-delivery')?.focus({ preventScroll: true })
+    section.querySelector('.lg-card')?.focus({ preventScroll: true })
   }
   async function init() {
     content.innerHTML = `<p class="hint" role="status">${esc(t('Lendo entregas…'))}</p>`
@@ -1086,14 +1154,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const reviews = type === 'approve' && step?.type === 'approval'
       ? await request('approvalReviews',pending) : null
     if (reviews) pending.reviewSnapshot = reviews.snapshot
-    const edits =
-      decision?.type === 'edits' && type === 'approve' ? await request('proposedEdits', pending) : []
+    // Sem as opções à mão, a escolha da branch continua disponível depois da aprovação.
+    const branches = reviews && job.managedDelivery ? await request('branchOptions', pending).catch(() => []) : []
     if (disposed || seq !== generation || job?.id !== pending.jobId || job.version !== pending.version) return
     currentAction = pending
-    if (decision?.type === 'edits' && type === 'approve') {
-      if (!edits.length) throw new Error('changed')
-      return showEditReview(dialog, job, step, edits)
-    }
     dialog.innerHTML = `<form class="lg-form" id="lg-confirm">
       <h2>${esc(t(controlNames[type]))}</h2>
       <p>${esc(d.name)} · ${esc(job.request.title)} · v${job.version}</p>
@@ -1104,6 +1168,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         ${decisionDetails(decision)}`
           : ''
       }
+      ${branchPlanView(job, branches)}
       ${reviewConfirmation(reviews)}
       ${extra[type] ? `<p class="hint">${esc(extra[type])}</p>` : ''}
       ${type === 'reassign' ? selectExpert(d, step) : ''}
@@ -1151,9 +1216,17 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
   }
   host.onchange = event => {
-    if (event.target.closest('[data-branch-preparation]')) updateBranchMode(event.target)
+    if (event.target.closest('[data-branch-preparation], .lg-branch-plan')) updateBranchMode(event.target)
+    const fix = event.target.closest('#lg-fix')
+    if (fix) fix.querySelector('[type=submit]').disabled = !fix.querySelector('.sp-pick :checked') && !fix.elements.note.value.trim()
   }
   host.onsubmit = event => {
+    if (event.target.matches('[data-attach]')) {
+      event.preventDefault()
+      const repo = event.target.dataset.attach, url = event.target.elements.url.value.trim()
+      void lock(() => publish('attach', { repo, url }))
+      return
+    }
     if (event.target.matches('[data-branch-preparation]')) {
       event.preventDefault()
       const choices = readBranchPreparation(event.target)
@@ -1162,11 +1235,16 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
     event.preventDefault()
     const data = new FormData(event.target)
-    if (creating) void runPreview()
+    if (event.target.id === 'lg-fix') {
+      dialog.close()
+      void lock(() => publish('fix', { threads: data.getAll('thread'), checks: data.getAll('check'), note: data.get('note') }))
+    } else if (creating) void runPreview()
     else if (event.target.id === 'lg-confirm') {
       dialog.close()
       void lock(async () => {
-        const action = { ...currentAction, ...Object.fromEntries(data) }
+        const plan = event.target.querySelector('.lg-branch-plan') ? readBranchPreparation(event.target) : null
+        for (const name of ['base', 'mode', 'newBranch', 'existingBranch']) data.delete(name)
+        const action = { ...currentAction, ...Object.fromEntries(data), ...(plan ? { hold: true } : {}) }
         if (action.alternative) action.alternative = Number(action.alternative)
         else delete action.alternative
         if (action.type === 'wake') {
@@ -1175,6 +1253,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
           const result = await request('action', action)
           const refreshed = await load(action.jobId)?.then(() => true, () => false)
           if (disposed) return
+          if (plan && refreshed && job?.id === action.jobId && job.gate === 'branches') return void await publish('prepare', { choices: plan })
           const prefix = (refreshed ? t('Ação registrada.') : t('Ação registrada. Atualize a tela para conferir o resultado.')) + ' '
           // Uma entrega cancelada não tem mais o botão “Avisar o Legion”.
           if (result.notice === 'unknown' && result.state === 'cancelled') feedback(prefix + t('Não foi possível confirmar o aviso ao chat. Abra a conversa e peça ao bot para fechar o item.'), true)
@@ -1186,14 +1265,31 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       })
     }
   }
+  // O menu fecha ao escolher, ao clicar fora e com Esc.
+  const menuListeners = new AbortController()
+  const closeMenu = event => {
+    const menu = $('.ds-menu[open]')
+    if (!menu || (event.type === 'keydown' ? event.key !== 'Escape' : event.target.closest?.('.ds-menu > summary'))) return
+    menu.open = false
+    if (event.type === 'keydown') menu.querySelector('summary').focus()
+  }
+  for (const type of ['click', 'keydown']) document.addEventListener(type, closeMenu, { signal: menuListeners.signal })
   host.onclick = event => {
     const button = event.target.closest('[data-act]')
     if (!button) return
     const { act, value, step, decision } = button.dataset
     if (act === 'dismiss') return dialog.close()
     if (act === 'documents' && job) {
-      host.dispatchEvent(new CustomEvent('legion:documents', { detail: { domainId, jobId: job.id } }))
+      const detail = { domainId, jobId: job.id, ...(value ? { focus: value } : {}) }
+      // A especificação abre em uma aba central. Se o Orca não abrir, ela aparece aqui mesmo.
+      void request('openDocuments', detail).then(opened => { if (opened !== true) throw new Error('context') })
+        .catch(() => { if (!disposed) host.dispatchEvent(new CustomEvent('legion:documents', { detail })) })
       return
+    }
+    if (act === 'pact' || act === 'follow-open') {
+      if (act === 'pact') pactOpen = !pactOpen
+      else pullOpen = pullOpen === value ? '' : value
+      return draw()
     }
     if (act === 'steps' && job) {
       stepsOpen = !stepsOpen
@@ -1209,6 +1305,20 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         const inventory = await request('branchOptions',refreshScope())
         if (panel.isConnected) panel.innerHTML = branchPreparationView(job,inventory)
       } else if (act === 'inspect') await publish('inspect')
+      else if (act === 'follow-fix') {
+        dialog.innerHTML = fixForm(job, followState(job))
+        dialog.showModal()
+      }
+      else if (act === 'follow-finish') {
+        const follow = followState(job)
+        if (['ready', 'merged'].includes(follow?.stage) || button.dataset.sure !== undefined) await publish('finish')
+        else {
+          // O segundo toque confirma: a entrega termina sem o PR integrado.
+          button.dataset.sure = ''
+          button.textContent = t('Confirmar: concluir sem merge')
+        }
+      } else if (act === 'follow-link') await publish('link', { url: value })
+      else if (act === 'follow-read') await request('followRefresh', { domainId, jobId: job.id })
       else if (act === 'back') {
         selected = ''
         view = 'monitor'
@@ -1216,8 +1326,24 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       } else if (act === 'create') {
         showCreate()
       } else if (act === 'ask') await openChat()
-      else if (act === 'copy') await copyText(button, phrase(value, d))
+      else if (act === 'ask-cancel') {
+        awaiting = null
+        draw()
+      } else if (act === 'radar-chat') await request('openLeadChat', { domainId, chatId: value })
+      else if (act.startsWith('radar-')) {
+        const entry = seen.find(row => row.chatId === value)
+        seen = seen.filter(row => row !== entry)
+        void request('radarDismiss', { domainId, chatId: value }).catch(() => {})
+        if (act === 'radar-create' && entry) showCreate({ title: entry.text })
+        else draw()
+      }
       else if (act === 'copy-branch') await copyText(button, value)
+      else if (act === 'answer-copy') await copyText(button, answerText(job, t('Vale atenção')))
+      else if (act === 'answer-delivery') {
+        const found = answered(job)?.answer?.attention?.[Number(value)]
+        if (found) showCreate({ stage: 'entrega', title: (found.request || found.text).replaceAll('`', '').slice(0, 160), repos: job.request.repos,
+          description: found.text, source: t('Consulta “{title}”', { title: job.request.title }) })
+      }
       else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {
         const result = await request('start', {
@@ -1241,8 +1367,6 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         if (act === 'period') period = value
         else result = value
         await load()
-      } else if (act === 'jump') {
-        jump(value)
       } else if (act === 'open') {
         view = 'monitor'
         selected = ''
@@ -1261,18 +1385,34 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         }
         draw()
         remember()
-      } else if (act === 'session')
+      } else if (act === 'job-chat') await request('openLeadChat', { domainId, jobId: job.id })
+      else if (act === 'session')
         await request('openSession', { ...refreshScope(), stepId: step })
       else if (act === 'json' || act === 'markdown') {
         const data = reportFor(job, act)
         await downloadFile('legion-' + job.id + (act === 'json' ? '.json' : '.md'), data)
       } else if (Object.hasOwn(controlNames, act)) await confirmAction(act, step, decision)
-      if (['open', 'back', 'create', 'example', 'start', 'enqueue', 'ask'].includes(act)) window.scrollTo(0, 0)
+      if (['open', 'back', 'create', 'example', 'start', 'enqueue', 'ask', 'answer-delivery'].includes(act)) window.scrollTo(0, 0)
     })
   }
+  // O radar avisa a cada mudança. Um pedido registrado abre a entrega quando a pessoa está na lista.
+  function radar(entries) {
+    if (disposed || !Array.isArray(entries)) return
+    const born = entries.find(entry => entry.state === 'registered' && entry.jobId)
+    seen = entries.filter(entry => entry.state !== 'registered')
+    if (born && !job && !creating && !busy && !dialog.open) {
+      awaiting = null
+      view = 'monitor'
+      selected = ''
+      return void Promise.resolve(load(born.jobId)).catch(() => {})
+    }
+    if (!job && !creating) draw()
+  }
   const ready = init().catch(reportError)
+  void ready.then(() => request('radar', { domainId })).then(radar, () => {})
   return {
     navigate,
+    radar,
     async refresh(quiet = false, signal) {
       await ready
       while (reading && !signal?.aborted) await reading.task.catch(() => {})
@@ -1282,7 +1422,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     },
     destroy() {
       clearInterval(ticker)
+      clearInterval(follower)
       disposed = true
+      menuListeners.abort()
       generation++
       reading?.controller.abort()
       graph?.destroy()

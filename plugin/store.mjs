@@ -89,7 +89,10 @@ function collision(existing, next) {
   if (!existing.startsWith('w:') && !next.startsWith('w:')) return false
   const left = existing.slice(2),
     right = next.slice(2)
-  return left.startsWith('asset:') && right.startsWith('asset:') ? overlaps(left, right) : left === right
+  if (left.startsWith('asset:') && right.startsWith('asset:')) return overlaps(left, right)
+  // Um projeto dentro da pasta de outro divide os mesmos arquivos.
+  if (left.startsWith('checkout:') && right.startsWith('checkout:')) return (left + '/').startsWith(right + '/') || (right + '/').startsWith(left + '/')
+  return left === right
 }
 
 // The bot CLI, plugin worker and recovery tools share this private store.
@@ -430,6 +433,9 @@ export class Store {
   }
   setFlag(key, value) {
     this.db.prepare('INSERT OR REPLACE INTO flags VALUES(?,?)').run(key, JSON.stringify(value))
+  }
+  clearFlag(key) {
+    this.db.prepare('DELETE FROM flags WHERE key=?').run(key)
   }
   integrity() {
     return (

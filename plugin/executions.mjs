@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { simulate, classifyRoute, stages } from './routes.mjs'
+import { absentProfile, simulate, classifyRoute, repositoryOf, stages } from './routes.mjs'
 import { containsCredential, verifierIndependence } from './profiles.mjs'
 import { digest, requireState } from './store.mjs'
-import { expandCoverage, assertCoverage } from './coverage.mjs'
+import { expandCoverage, assertCoverage, validSequence } from './coverage.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { defaultHostLimit, executionCapacity } from './capacity.mjs'
 import { documentBody, documentPublication, planningStep, publishDocuments } from './documents.mjs'
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark, t } from './i18n.mjs'
+import { followState } from './follow.mjs'
+import { answerParts, readAnswer } from './answer.mjs'
+import { answerQuestion, contractOf, openQuestions, provesCriteria, readProof } from './requirements.mjs'
 
 const completed = step => step.state === 'done'
 const terminal = ['done', 'cancelled']
@@ -47,6 +50,14 @@ export const safeText = (text, size = 4000) => {
   return text.trim()
 }
 
+// Quem assume cada condição quando o perfil dela está fora da equipe.
+const absences = {
+  gap: mark('A investigação fica com quem planeja ou responde, porque {name} está fora da equipe.'),
+  ux: mark('A proposta de experiência fica com quem planeja, porque {name} está fora da equipe.'),
+  docs: mark('A documentação fica com quem implementa, porque {name} está fora da equipe.'),
+  designReview: mark('Não haverá parecer visual, porque {name} está fora da equipe.'),
+}
+
 export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const stage = input.stage
   const title = safeText(input.title, 160)
@@ -71,6 +82,15 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     docs: !!input.docs,
     tests: !!input.tests,
   }
+  // Quem ficou fora da equipe não derruba o pedido: outra pessoa da rota assume, e o aviso registra a troca.
+  const handovers = []
+  const cover = (route, key, text) => {
+    const profile = facts[key] && absentProfile(route, key, domain.profiles)
+    if (!profile) return
+    facts[key] = false
+    handovers.push(t(text, { name: profile.nome || profile.id }))
+  }
+  cover(domain.routes.find(r => r.level === 0), 'gap', absences.gap)
   const level = classifyRoute(facts)
   const selected = input.routeId
     ? domain.routes.find(r => r.id === input.routeId)
@@ -84,7 +104,14 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     domain.profiles.find(p => p.id === selected.nodes.find(n => n.when?.tests && n.access === 'write')?.profileId)
   const handover = tester && tester.permissions?.write !== true
     ? t('Os testes que faltam ficam com quem implementa, porque o perfil {name} não tem escrita.', { name: tester.nome || tester.id }) : ''
-  if (handover) facts.tests = false
+  if (handover) {
+    facts.tests = false
+    handovers.push(handover)
+  }
+  if (stage !== 'consulta' && !facts.gap) {
+    cover(selected, 'ux', absences.ux)
+    if (stage === 'entrega') for (const key of ['docs', 'designReview']) cover(selected, key, absences[key])
+  }
   const reclassify = facts.gap && stage !== 'consulta'
   const route = reclassify ? domain.routes.find(r => r.level === 0) : selected
   const capacity = executionCapacity({
@@ -93,7 +120,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     levelLimit: domain.settings.limits[route.level],
     routeLimit: route.maxParallel,
   })
-  const plan = simulate(selected, { ...facts, capacity: capacity.limit, profiles: domain.profiles })
+  const plan = simulate(selected, { ...facts, lean: true, capacity: capacity.limit, profiles: domain.profiles })
   requireState(plan.valid, 'route')
   const request = { ...facts, title, repos, routeId: route.id }
   for (const field of ['description', 'source', 'base', 'criteria', 'constraints', 'evidence']) {
@@ -102,7 +129,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     requireState(!Array.isArray(value) || value.every(line => typeof line === 'string'), 'setup')
     request[field] = safeText(Array.isArray(value) ? value.map(line => '- ' + line.trim()).join('\n') : value)
   }
-  if (handover) request.criteria = safeText([request.criteria, '- ' + handover].filter(Boolean).join('\n'))
+  if (handovers.length) request.criteria = safeText([request.criteria, ...handovers.map(text => '- ' + text)].filter(Boolean).join('\n'))
   // Rótulo opcional para comparar braços de um benchmark controlado.
   const experiment = safeText(input.experiment ?? '', 80)
   requireState(!experiment || /^[\w .:-]+$/.test(experiment), 'setup')
@@ -138,7 +165,10 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const primary = domain.targets?.length
     ? repositoryTargets(domain).find(target => target.primary && repos.includes(target.alias))?.alias || repos[0]
     : undefined
-  const covered = expandCoverage(plan, repos, route.corrections || [], primary)
+  const sequence = input.sequence ?? []
+  requireState(validSequence(sequence, repos), 'setup')
+  if (sequence.length) request.sequence = [...sequence]
+  const covered = expandCoverage(plan, repos, route.corrections || [], primary, sequence)
   return {
     request,
     level: plan.level,
@@ -153,7 +183,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     corrections: covered.corrections,
     ...(route.evidence?.length ? { requiredEvidence: [...route.evidence] } : {}),
     // Só os perfis que a rota usa nesta demanda contam para o aviso.
-    warnings: [...(handover ? [handover] : []),
+    warnings: [...handovers,
       ...verifierIndependence(domain.profiles.filter(p => covered.nodes.some(n => n.profileId === p.id)))],
   }
 }
@@ -213,17 +243,6 @@ export function pendingReviews(store, job) {
 export const legacyApproval = job => !job.versionedPlanning && !job.documents &&
   !job.decisions?.some(decision => decision.documentRevision)
 
-export function editScope(job, task, edits) {
-  if (legacyApproval(job)) return digest([job.approval, task.id, edits])
-  return digest([job.approval, task.id, task.repo, task.workspace, task.workspaceProof, edits])
-}
-
-// Legacy edit decisions predate attemptId and parentScope.
-export function editDecisionBound(job, decision, attemptId) {
-  return (legacyApproval(job) && decision.attemptId === undefined) ||
-    (decision.attemptId === attemptId && decision.parentScope === job.approval)
-}
-
 function checkApproval(store, job, decision, action) {
   const current = store.domain(job.domainId)
   requireState(current.revision === job.domainRevision && current.botId === job.botId && current.settings.write, 'revoked')
@@ -241,6 +260,8 @@ function checkApproval(store, job, decision, action) {
   requireState(latestRevision.revision === key.revision, 'changed')
   requireState(digest(documentPublication(store,key)) === digest(job.documents), 'changed')
   if (action) {
+    // Uma dúvida aberta muda o que será implementado: ela vem antes da aprovação.
+    requireState(!openQuestions(job.contract).length, 'questions')
     for (const kind of ['spec','plan']) documentBody(store,{...key,kind})
     const reviews = pendingReviews(store,job)
     if (reviews.length || action.reviewSnapshot !== undefined) {
@@ -296,8 +317,12 @@ export function advance(job) {
       continue
     }
     if (job.managedDelivery && step.type === 'finish' && job.publication?.phase !== 'done') {
-      if (!job.gate) event(job,'decision',step,mark('Revise os arquivos da entrega.'))
-      job.gate = 'publication'
+      // Com o PR criado, a entrega acompanha até o merge.
+      if (job.publication?.phase === 'follow') job.gate = 'merge'
+      else {
+        if (!job.gate) event(job,'decision',step,mark('Revise os arquivos da entrega.'))
+        job.gate = 'publication'
+      }
       continue
     }
     step.readyAt = Date.now()
@@ -333,7 +358,7 @@ export function advance(job) {
     job.state = 'done'
     event(job, 'done')
   } else if (job.nodes.some(n => n.state === 'unknown')) job.state = 'unknown'
-  else if (job.gate || job.decisions.some(d => d.state === 'open')) job.state = 'decision'
+  else if ((job.gate && job.gate !== 'merge') || job.decisions.some(d => d.state === 'open') || followState(job)?.attention) job.state = 'decision'
   else if (job.nodes.some(n => ['failed', 'blocked', 'cancelled'].includes(n.state))) job.state = 'blocked'
   else job.state = job.runId ? 'running' : 'queued'
 }
@@ -395,6 +420,8 @@ export function invalidate(job, step) {
       delete job.repositoryRevisions
     }
     if (node.type === 'approval') job.approval = null
+    // Uma dispensa dos testes vale para o código daquele momento.
+    if (node.access === 'write' && !node.auto) delete job.checksWaived
     node.state = 'pending'
     delete node.result
     delete node.readyAt
@@ -403,7 +430,21 @@ export function invalidate(job, step) {
   if (affected.has(job.documentStep)) {
     delete job.documents
     delete job.documentStep
+    delete job.contract
   }
+}
+
+// Teste que não passou volta a quem implementou, com a saída do comando. Só os projetos que falharam reabrem.
+export const maxCheckRounds = 3
+export function correctChecks(job, step) {
+  requireState(step.auto && step.result?.outcome === 'rejected', 'conflict')
+  job.checkRounds = (job.checkRounds ?? 0) + 1
+  requireState(job.checkRounds <= maxCheckRounds, 'limit')
+  const repos = step.result.failedRepos ?? []
+  job.findings = { correction: 'testes', at: Date.now(), items: [{ stepId: step.id, label: step.label, revision: '', summary: step.result.summary, artifacts: [] }] }
+  const writers = job.nodes.filter(n => n.type === 'task' && n.access === 'write' && n.profileId === 'developer' && !n.localFreeze && (!n.repo || !repos.length || repos.includes(n.repo)))
+  requireState(writers.length, 'route')
+  for (const writer of writers) invalidate(job, writer)
 }
 
 export function publicationBusy(lock) {
@@ -437,29 +478,19 @@ export function userAction(store, action) {
             decision.state === 'open' &&
             decision.scope === action.scope &&
             step?.id === decision.stepId &&
-            step.state === (decision.type === 'edits' ? 'running' : 'decision') &&
+            step.state === 'decision' &&
             action.confirmed === true,
           'conflict'
         )
         requireState(action.source === 'panel' && job.state !== 'paused', 'permission')
-        if (action.type === 'approve' && !legacyApproval(job)) {
-          if (step.type === 'approval') {
-            requireState(job.request.stage === 'entrega', 'permission')
-            checkApproval(store, job, decision, action)
-          } else if (decision.type === 'edits') {
-            checkWrite(store, job, step)
-            requireState(step.access === 'write' && latest(step)?.id === decision.attemptId &&
-              decision.parentScope === job.approval, 'changed')
-          }
+        if (action.type === 'approve' && step.type === 'approval' && !legacyApproval(job)) {
+          requireState(job.request.stage === 'entrega', 'permission')
+          checkApproval(store, job, decision, action)
         }
         decision.state = action.type === 'approve' ? 'approved' : 'changes'
         decision.atResolution = Date.now()
         decision.note = note
         if (decision.documentRevision) decision.resolutionSource = action.source
-        if (decision.type === 'edits') {
-          requireState(!step.attempts.at(-1).applying && (action.type === 'approve' || note), 'conflict')
-          break
-        }
         if (action.type === 'approve') {
           if (step.type === 'approval') job.approval = decision.scope
           step.state = 'done'
@@ -496,6 +527,10 @@ export function userAction(store, action) {
           step && ['failed', 'cancelled', 'blocked'].includes(step.state) && action.confirmed === true,
           'conflict'
         )
+        if (action.type === 'retry' && step.auto && step.result?.outcome === 'rejected') {
+          correctChecks(job, step)
+          break
+        }
         const correction = job.corrections.find(c => c.from === step.id && step.result?.outcome === 'rejected')
         const target = correction ? job.nodes.find(n => n.id === correction.to) : step
         if (correction) {
@@ -535,6 +570,13 @@ export function userAction(store, action) {
       // ou aceitar o risco com justificativa registrada.
       case 'contest':
       case 'waive': {
+        if (action.type === 'waive' && step?.auto) {
+          // Seguir com um teste vermelho é escolha da pessoa, com motivo registrado. A revisão ainda precisa ser fixada.
+          requireState(step.state === 'blocked' && step.result?.outcome === 'rejected' && action.confirmed === true && action.source === 'panel' && note, 'conflict')
+          job.checksWaived = { note, at: Date.now() }
+          invalidate(job, step)
+          break
+        }
         requireState(
           step && blindTypes.has(step.type) && step.state === 'blocked' && step.result?.outcome === 'rejected' &&
             job.revision && step.result.revision === job.revision && action.confirmed === true,
@@ -627,7 +669,10 @@ export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
         locks.push(mode + ':asset:' + scope + name)
       }
     }
-    locks.push('w:profile:' + job.id + ':' + profile.id)
+    // Um perfil faz uma etapa por vez em cada projeto. Sem projeto definido, ele fica reservado inteiro.
+    const own = 'profile:' + job.id + ':' + profile.id
+    const repo = repositoryOf(step)
+    locks.push(...(repo ? ['r:' + own, 'w:' + own + ':' + repo] : ['w:' + own]))
     locks.push((step.exclusive ? 'w' : 'r') + ':execution:' + job.id)
     const workspaceMode = step.access === 'write' ? 'w:' : 'r:'
     locks.push(...workspaces.map(w => workspaceMode + 'checkout:' + w))
@@ -690,6 +735,12 @@ export function adjustRoute(store, job, step, proposal) {
   const changes = []
   for (const [key, value] of Object.entries(proposal)) {
     if (key === 'reason') continue
+    if (key === 'sequence') {
+      requireState(validSequence(value, job.request.repos), 'setup')
+      const from = job.request.sequence ?? []
+      if (digest(from) !== digest(value)) changes.push({ key, from, to: value })
+      continue
+    }
     requireState(adjustableConditions.includes(key) && typeof value === 'boolean', 'setup')
     if (!!job.request[key] !== value) changes.push({ key, from: !!job.request[key], to: value })
   }
@@ -697,7 +748,7 @@ export function adjustRoute(store, job, step, proposal) {
   const domain = store.domain(job.domainId, job.domainRevision)
   const plan = strategy(domain, { ...job.request, ...Object.fromEntries(changes.map(c => [c.key, c.to])) }, store.hostLimit())
   // No ajuste do plano o orquestrador escolhe a condição. Uma que a equipe não atende é recusada, não trocada.
-  requireState(changes.every(c => plan.request[c.key] === c.to), 'route')
+  requireState(changes.every(c => c.key === 'sequence' || plan.request[c.key] === c.to), 'route')
   const previous = new Map(job.nodes.map(n => [n.id, n]))
   for (const node of job.nodes) {
     // Só o trabalho ainda não iniciado pode sair da rota.
@@ -722,7 +773,39 @@ export function adjustRoute(store, job, step, proposal) {
     corrections: plan.corrections.map(c => (counts.get(c.id) ? { ...c, count: counts.get(c.id) } : c)),
     routeAdjustment: { stepId: step.id, changes, reason, at: Date.now() },
   })
-  event(job, 'route-adjusted', step, changes.map(c => (c.to ? '+' : '−') + c.key).join(' ') + ' · ' + reason)
+  event(job, 'route-adjusted', step, changes.map(c => c.key === 'sequence' ? c.to.join(' → ') || '−sequence' : (c.to ? '+' : '−') + c.key).join(' ') + ' · ' + reason)
+}
+
+// Os critérios numerados da especificação vigente. Sem numeração, a entrega segue como antes.
+export function setContract(job, spec) {
+  const contract = spec === undefined ? null : contractOf(spec)
+  if (contract) job.contract = contract
+  else delete job.contract
+}
+
+// A resposta entra na especificação como uma nova versão, e a decisão recomeça sobre ela.
+export function answerSpec(store, input) {
+  const { domainId, jobId, version, revision, questionId, choice } = input
+  return store.once({ domainId, jobId, version, revision, questionId, choice, requestId: input.requestId, type: 'answer' }, () => {
+    const job = store.job(domainId, jobId)
+    requireState(job.version === version && job.documents?.revision === revision, 'changed')
+    const step = job.nodes.find(n => n.id === job.documentStep)
+    const decision = job.decisions.find(d => d.state === 'open' && d.documentRevision === revision)
+    requireState(job.state === 'decision' && !job.approval && step?.state === 'done' && decision &&
+      Number.isSafeInteger(choice) && openQuestions(job.contract).some(row => row.id === questionId), 'changed')
+    const batches = store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_batches'").get()
+    requireState(!batches || !store.db.prepare('SELECT 1 FROM review_batches WHERE job=? AND target IS NULL').get(job.id), 'busy')
+    const key = { domainId, jobId, revision }
+    const spec = answerQuestion(documentBody(store, { ...key, kind: 'spec' }), questionId, choice)
+    job.documents = publishDocuments(store, job, step, { id: randomUUID() }, { plan: documentBody(store, { ...key, kind: 'plan' }), spec })
+    setContract(job, spec)
+    decision.state = 'obsolete'
+    job.nodes.find(n => n.id === decision.stepId).state = 'pending'
+    event(job, 'documents', step, questionId)
+    advance(job)
+    store.put(job)
+    return { id: job.id, version: job.version, revision: job.documents.revision }
+  })
 }
 
 export function finishStep(store, job, step, report) {
@@ -731,12 +814,18 @@ export function finishStep(store, job, step, report) {
     ['running', 'starting', 'stopping', 'unknown'].includes(step.state) && attempt.id === report.attempt,
     'conflict'
   )
-  const outcome = report.outcome
+  let outcome = report.outcome
   requireState(['failed', 'rejected', 'passed', 'cancelled'].includes(outcome), 'setup')
+  const criteria = outcome === 'cancelled' ? [] : readProof(report.criteria, job.contract)
+  const proves = provesCriteria(job, step)
+  // O veto é de quem verificou: nem o critério reprovado nem o parecer gravado viram aprovação no caminho.
+  const verifies = verifierTypes.has(step.type), claimed = outcome
+  if (claimed === 'passed' && ((proves && criteria.some(row => row.state === 'failed')) || (verifies && report.verdict?.outcome === 'rejected'))) outcome = 'rejected'
   const cancelled = step.state === 'stopping' || outcome === 'cancelled'
   const accepted = !cancelled && outcome === 'passed'
   if (accepted) assertCoverage(job, step, attempt)
-  const summary = safeText(report.summary, 16000)
+  const vetoed = outcome !== claimed
+  const summary = safeText(vetoed && (report.verdict?.reason || report.ownSummary?.slice(0, 16000)) || report.summary, 16000)
   requireState(summary, 'setup')
   if (accepted && step.type === 'freeze-revision') {
     requireState(
@@ -776,17 +865,30 @@ export function finishStep(store, job, step, report) {
       job.documents = publishDocuments(store, job, step, attempt, report.documents)
       job.documentStep = step.id
       attempt.documentRevision = job.documents.revision
+      setContract(job, report.documents.spec)
     } else {
       // Existing clients can still finish legacy jobs with only a summary.
       // An already versioned planning step cannot silently lose its revision.
       requireState(!job.versionedPlanning && !step.attempts.some(entry => entry.documentRevision), 'setup')
     }
   }
+  // As partes da resposta passam pela mesma recusa de credenciais que o resumo.
+  const answer = accepted && job.request.stage === 'consulta' ? readAnswer(report.answer) : undefined
+  if (answer) safeText(answerParts(answer).join('\n'), 20000)
   const result = {
     summary,
+    ...(answer ? { answer } : {}),
     outcome: cancelled ? 'cancelled' : outcome,
     revision: job.revision,
     ...(step.repo ? { repo: step.repo } : {}),
+    ...(criteria.length ? { criteria } : {}),
+    ...(accepted && report.docs ? { docs: report.docs } : {}),
+    ...(step.auto && report.failedRepos?.length ? { failedRepos: report.failedRepos } : {}),
+    // Sem o arquivo do verificador, o parecer é o que o orquestrador informou.
+    ...(verifies && !cancelled && outcome !== 'failed' ? { signed: Boolean(report.verdict) } : {}),
+  }
+  if (accepted && proves) for (const row of criteria) {
+    if (row.state === 'passed') (job.proven ??= {})[row.id] = { at: Date.now(), ...(row.evidence ? { evidence: row.evidence } : {}) }
   }
   const artifacts = report.artifacts || []
   requireState(Array.isArray(artifacts) && artifacts.length <= 30, 'setup')

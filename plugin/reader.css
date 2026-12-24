@@ -11,7 +11,7 @@ body.reading > :not(#documentReader, svg) { display: none; }
 .readerTop select { flex-shrink: 0; max-width: 42%; }
 .readerTabs { display: flex; border-bottom: 1px solid var(--border); }
 .readerTabs button { flex: 1; border-radius: 0; padding: 8px 3px; border-bottom: 2px solid transparent; color: var(--muted); }
-.readerTabs [aria-selected=true] { color: var(--sea); border-color: var(--sea); font-weight: 650; }
+.readerTabs [aria-selected=true] { color: var(--sea); border-color: var(--sea); font-weight: var(--w-bold); }
 .readerControls { min-height: 42px; padding-block: 6px; border-bottom: 1px solid var(--border); }
 .readerControls select { width: min(60%, 235px); margin-right: auto; }
 .readerControls [aria-pressed=true] { color: var(--sea); background: var(--tint); }
@@ -35,7 +35,7 @@ body.reading > :not(#documentReader, svg) { display: none; }
 #documentArticle :is(ol, ul) { padding-inline-start: 1.35em; margin-bottom: 0; }
 #documentArticle blockquote { border-inline-start: 2px solid var(--sea); background: var(--tint); padding: .75em 1em; margin-inline: 0; }
 #documentArticle :is(code, pre) { font: .92em/1.58 var(--mono); }
-#documentArticle code { background: var(--soft); padding: .12em .3em; border-radius: 4px; }
+#documentArticle code { background: var(--soft); padding: .12em .3em; border-radius: var(--r-sm); }
 #documentArticle pre { overflow-x: auto; background: var(--soft); border: 1px solid var(--border); border-radius: var(--r); padding: .8em; }
 #documentArticle pre code { padding: 0; background: transparent; }
 #documentArticle .readerSource { white-space: pre-wrap; }
@@ -45,7 +45,7 @@ body.reading > :not(#documentReader, svg) { display: none; }
 .readerTable th { background: var(--soft); }
 .readerDecision { margin: 1.2em 0 0; padding: .7em; border: 1px solid var(--border); border-radius: var(--r); }
 .readerDecision p { white-space: pre-wrap; margin-top: .6em; }
-.readerLarge #documentArticle { font-size: 16px; }
+.readerLarge #documentArticle { font-size: var(--t-xl); }
 .readerBottom { min-height: 40px; padding-block: 3px; border-top: 1px solid var(--border); }
 .readerBottom .link { font-size: inherit; }
 .readerDiscussionBar {
@@ -54,8 +54,8 @@ body.reading > :not(#documentReader, svg) { display: none; }
 }
 .discussionControls { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .discussionControls button, .discussionFallback button {
-  padding: 4px 7px; font-size: 12px; background: var(--soft);
-  border: 1px solid var(--border); transition: background-color 120ms, border-color 120ms, color 120ms;
+  padding: 4px 7px; font-size: var(--t-sm); background: var(--soft);
+  border: 1px solid var(--border); transition: background-color var(--d-fast), border-color var(--d-fast), color var(--d-fast);
 }
 .discussionControls :is([aria-pressed=true], [aria-expanded=true]) { color: var(--sea); background: var(--tint); border-color: var(--sea); }
 .discussionControls button:disabled { opacity: .65; }
@@ -64,10 +64,10 @@ body.reading > :not(#documentReader, svg) { display: none; }
 .discussionMessages:has(p:not(:empty)) small { display: none; }
 .readerDiscussionBar p:empty, #readerComments p:empty { display: none; }
 .discussionFallback textarea { width: 100%; resize: vertical; margin-block: 5px; }
-.discussionBadge { margin-inline-start: 5px; padding: 1px 5px; font-size: 11px; border-radius: 10px; background: var(--tint); color: var(--sea); }
+.discussionBadge { margin-inline-start: 5px; padding: 1px 5px; font-size: var(--t-xs); border-radius: var(--r-md); background: var(--tint); color: var(--sea); }
 :is(#readerComments, #readerComparison) { max-width: 76ch; margin: 0 auto; padding: 12px var(--space); }
 #readerComments { border-bottom: 1px solid var(--border); }
-:is(#readerComments, #readerComparison) > h2 { font-size: 15px; margin: 0 0 4px; }
+:is(#readerComments, #readerComparison) > h2 { font-size: var(--t-lg); margin: 0 0 4px; }
 :is(#readerComments, #readerComparison) > .hint { margin: 4px 0 8px; }
 .discussionThreads { display: grid; gap: 8px; margin-top: 8px; }
 .discussionThreads:empty { display: none; }
@@ -81,13 +81,13 @@ body.reading > :not(#documentReader, svg) { display: none; }
 .discussionThread blockquote { margin: 4px 0; padding: 4px 8px; border-inline-start: 2px solid var(--sea); }
 .discussionThread ol { margin: 4px 0 0; padding-inline-start: 20px; }
 #documentArticle ::highlight(legion-comment) { background: #fde7a5; color: #322317; }
-#readerComparison pre[tabindex]::first-line { font-weight: 650; }
+#readerComparison pre[tabindex]::first-line { font-weight: var(--w-bold); }
 #readerComparison pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 #readerComparison ins { background: #cdebd8; color: #155529; text-decoration: underline; }
 #readerComparison del { background: #f8dce0; color: #87263a; text-decoration: line-through; }
 .dark #readerComparison ins { background: #193f2c; color: #c7f7d4; }
 .dark #readerComparison del { background: #502a35; color: #ffd4dc; }
-.readerLarge #readerComparison pre { font-size: 16px; }
+.readerLarge #readerComparison pre { font-size: var(--t-xl); }
 @media (prefers-reduced-motion: reduce) {
   .discussionControls button, .discussionFallback button { transition: none; }
 }

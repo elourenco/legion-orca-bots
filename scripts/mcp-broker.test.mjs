@@ -179,7 +179,8 @@ test('falha opcional preserva outro servidor, sem exposição parcial e com praz
   for (const mode of ['hanging', 'missing', 'destructive']) {
     const unavailable = { ...server, id: 'unavailable', name: 'Unavailable',
       args: [...server.args.slice(0, -1), mode] }
-    const launch = { ...options, connectionTimeoutMs: 150, load: async () => [unavailable, server] }
+    // O prazo também vale para o servidor saudável, que abre um processo de verdade.
+    const launch = { ...options, connectionTimeoutMs: 900, load: async () => [unavailable, server] }
     const { grants } = await diagnoseMcp({ ...profile, mcp: ['Unavailable', 'Fixture'] }, launch)
     const broker = await openMcp(grants, launch)
     t.after(broker.cleanup)

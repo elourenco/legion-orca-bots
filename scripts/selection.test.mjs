@@ -9,7 +9,7 @@ import { selectionInventory, localProjects } from '../plugin/orca.mjs'
 import { registerHandlers } from '../plugin/worker.mjs'
 import { activeDomain } from '../plugin/status.mjs'
 import { policyHash } from '../plugin/executions.mjs'
-import { botStep, firstStep, projectChoice, projectStep } from '../plugin/onboarding.mjs'
+import { botStep, firstStep, projectChoice, projectStep, stepAfterBot } from '../plugin/onboarding.mjs'
 import { planTeam } from '../plugin/project-picker.mjs'
 
 function inventory(roots) {
@@ -174,17 +174,35 @@ test('rascunho contextual concorre por revisão, materializa uma vez e preserva 
   const legacy = (await ask('previewSelectedTeam', choice)).team.profiles.find(p => p.id === 'developer')
   assert.deepEqual(legacy.mcp, ['GitHub', 'legion-context7'])
   assert.equal(legacy.mcpBindings, undefined)
-  const confirmation = { ...choice, draftRevision: 1, requestId: randomUUID() }
+  // Tirar e incluir: só perfis de etapas condicionais saem, e o rascunho guarda a escolha.
+  assert.deepEqual([...baseline.team.fixed].sort(), ['developer', 'orchestrator', 'planner', 'qa-engineer', 'reviewer'])
+  const place = (id, enabled, draftRevision) => {
+    const { agente, modelo, esforco, skills, mcp } = baseline.team.profiles.find(p => p.id === id)
+    return rpc('saveSelectedProfile', { choice, profileId: id, draftRevision, values: { agente, modelo, esforco, skills, mcp, enabled } })
+  }
+  for (const id of baseline.team.fixed) assert.equal((await place(id, false, 1)).error, 'profile', id)
+  assert.equal((await place('technical-writer', 'não', 1)).error, 'profile')
+  const removed = await place('technical-writer', false, 1)
+  assert.deepEqual([removed.data.profile.enabled, removed.data.draftRevision], [false, 2])
+  const without = (await ask('previewSelectedTeam', choice)).team.profiles
+  assert.deepEqual(without.filter(p => !p.enabled).map(p => p.id), ['technical-writer'])
+  assert.equal((await place('technical-writer', true, 2)).data.profile.enabled, true)
+  assert.equal((await place('technical-writer', false, 3)).ok, true)
+  const confirmation = { ...choice, draftRevision: 4, requestId: randomUUID() }
   assert.equal((await rpc('confirmProjects', { ...confirmation, draftRevision: 0 })).error, 'conflict')
   const [created, retried] = await Promise.all([
     ask('confirmProjects', confirmation), ask('confirmProjects', { ...confirmation, requestId: randomUUID() }),
   ])
   assert.deepEqual(created, retried)
   assert.equal(created.botId, '')
+  assert.equal(created.profiles.find(p => p.id === 'technical-writer').enabled, false)
   assert.equal(created.targets[0].projectId, 'pr0')
   assert.deepEqual(created.profiles.find(p => p.id === 'developer').permissions, permissions)
   assert.equal((await ask('overview')).domains.length, 1)
   assert.equal((await rpc('saveSelectedProfile', edit)).error, 'conflict')
+  // Em uma equipe já salva, a composição não muda por aqui.
+  assert.equal((await rpc('saveContextualProfile', { domainId: created.id, revision: 1, profileId: 'researcher',
+    requestId: randomUUID(), values: { ...values, enabled: false } })).error, 'profile')
   assert.equal((await ask('previewSelectedTeam', choice)).draftRevision, 0)
 
   const editExisting = { domainId: created.id, revision: 1, profileId: 'developer', requestId: randomUUID(),
@@ -269,7 +287,8 @@ test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe e
   assert.deepEqual(roster.skipped.map(row => [row.name, row.reason]), [['Servidor Dona', 'remote']])
   const bot = botStep({ roster, teamName: 'Dona' })
   assert.equal(bot.recommended.why, 'Mesmo nome')
-  assert.equal(firstStep({ plan: grouped.plan, bots: bot }), 'summary')
+  assert.equal(firstStep({ bots: bot }), 'bot')
+  assert.equal(stepAfterBot({ plan: grouped.plan }), 'projects')
 
   // Equipe existente: confirmada uma vez, reaparece com o mesmo conjunto e é reutilizada
   const inventoryNow = await ask('projectSelection')
@@ -289,6 +308,23 @@ test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe e
 
   // Os especialistas usam as contas do Orca: o Legion não pede chave de API
   assert.equal(handlers.has('providerReadiness'), false)
-  // Sem bot não há conversa para abrir
+  // Sem bot não há conversa para abrir, nem conclusão esperando por Começar
   assert.equal((await rpc('openLeadChat', { domainId: team.id })).error, 'binding')
+  assert.equal((await rpc('setupReady', { domainId: team.id })).error, 'binding')
+  // Com o bot, a conclusão espera até Começar ou até a primeira entrega aberta pelo chat
+  const bound = await ask('saveDomain', { domainId: team.id, revision: team.revision, patch: {}, botId: 'dona', requestId: randomUUID() })
+  const start = async () => (await ask('overview')).domains[0].start
+  assert.equal(await start(), null)
+  await ask('setupReady', { domainId: team.id, existing: false })
+  assert.deepEqual(await start(), { existing: false })
+  await ask('setupStarted', { domainId: team.id })
+  assert.equal(await start(), null)
+  await ask('setupReady', { domainId: team.id, existing: true })
+  assert.deepEqual(await start(), { existing: true })
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(join(folder, 'db', 'state.sqlite'))
+  db.function('legion_targets_v2', () => 1)
+  db.prepare("INSERT INTO jobs VALUES('entrega',?,?,'done',0,'{}','')").run(team.id, bound.revision)
+  db.close()
+  assert.equal(await start(), null)
 })

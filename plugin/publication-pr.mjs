@@ -18,10 +18,10 @@ function githubRepo(value) {
 export async function draftPR(ctx, { git, head, files, remote }) {
   const project = await git(['symbolic-ref', '--quiet', 'refs/remotes/' + remote + '/HEAD']).catch(() => '')
   const templateRef = project.trim() || ctx.baseSha
-  const candidates = (await git(['ls-tree', '-r', '-z', '--name-only', templateRef, '--', '.github', 'docs', 'PULL_REQUEST_TEMPLATE', 'pull_request_template'])).split('\0')
+  const candidates = (await git(['ls-tree', '-r', '-z', '--name-only', templateRef, '--', '.github', '.gitlab', '.azuredevops', '.gitea', '.forgejo', 'docs', 'PULL_REQUEST_TEMPLATE', 'pull_request_template'])).split('\0')
   const roots = (await git(['ls-tree', '-z', '--name-only', templateRef, '--', '.'])).split('\0')
-  const normal = /^(?:(?:\.github|docs)\/)?pull_request_template(?:\.(?:md|txt))?$/i
-  const nested = /^(?:(?:\.github|docs)\/)?pull_request_template\/[^/]+\.(?:md|txt)$/i
+  const normal = /^(?:(?:\.github|\.gitea|\.forgejo|\.azuredevops|docs)\/)?pull_request_template(?:\.(?:md|txt))?$/i
+  const nested = /^(?:(?:(?:\.github|\.azuredevops|docs)\/)?pull_request_template|\.gitlab\/merge_request_templates)\/[^/]+\.(?:md|txt)$/i
   const names = [...new Set([...candidates, ...roots])].filter(path => (normal.test(path) && !candidates.some(child=>child.startsWith(path+'/'))) || nested.test(path))
     .sort((a, b) => Number(nested.test(a)) - Number(nested.test(b)) || a.localeCompare(b))
   const subject = (await git(['show', '-s', '--format=%s', head])).trim()
@@ -63,9 +63,9 @@ export function validatePR(pr) {
     Buffer.byteLength(pr.body) <= maxBody && typeof pr.draft === 'boolean', 'context')
 }
 
-async function gh(workspace, args) {
+export async function gh(workspace, args) {
   const env = { ...gitReadEnvironment(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' }
-  return (await run('gh', args, { cwd: workspace, env, timeout: 40000, maxBuffer: 1024 * 1024 })).stdout.trim()
+  return (await run('gh', args, { cwd: workspace, env, timeout: 40000, maxBuffer: 8 * 1024 * 1024 })).stdout.trim()
 }
 
 export async function openGitHubPR(ctx, pr, binding, check) {

@@ -13,6 +13,6 @@ Siga `skills/legion-product-designer/SKILL.md` até a etapa pedida. Preserve idi
 
 Encaminhe a proposta por `skills/design-handoff/SKILL.md` ao Planner via Orchestrator para aprovação de {{pessoa}} no plano. Use `skills/handoff/SKILL.md` em repasses.
 
-Em pt-BR, responda a {{pessoa}} no chat. Para perguntas do grupo, confirme remetente e use `rtk orca orchestration reply --id <id> --body "<resultado>" --json`. Se houver dúvida, confira o recibo sem reenviar.
+Responda a {{pessoa}} no chat, no idioma em que a pessoa escreve. Para perguntas do grupo, confirme remetente e use `rtk orca orchestration reply --id <id> --body "<resultado>" --json`. Se houver dúvida, confira o recibo sem reenviar.
 
 {{comunicacao}}

@@ -1,0 +1,82 @@
+// Cena da entrega: o elmo do Legion enche conforme as etapas terminam, um anel tem uma parte por
+// etapa e, em volta, ficam os especialistas que participam ou, com mais de um projeto, os projetos.
+// Tudo sai do registro da entrega; a marcação é estável para as animações não recomeçarem.
+import { esc } from './ui.mjs'
+import { avatarMarkup } from './team-list.mjs'
+
+const width = 320
+const height = 300
+const middle = [width / 2, height / 2]
+const maxParts = 18 // acima disso o anel vira um arco só, com o total
+const maxRepos = 6
+const guards = 'M6 31L17 36L19 44L27 50V62L9 49ZM58 31L47 36L45 44L37 50V62L55 49Z'
+const helm = 'M5 26Q6 13 17 7L32 24L47 7Q58 13 59 26L37 34V42L32 47L27 42V34Z'
+const star = 'M32 1C34 6 36 8 42 10C36 12 34 14 32 19C30 14 28 12 22 10C28 8 30 6 32 1Z'
+const round = value => Math.round(value * 100) / 100
+const point = (turn, radius) => {
+  const angle = (turn - .25) * 2 * Math.PI
+  return [round(middle[0] + Math.cos(angle) * radius), round(middle[1] + Math.sin(angle) * radius)]
+}
+const place = ([x, y]) => `left:${round(x / width * 100)}%;top:${round(y / height * 100)}%`
+
+function arc(from, to, radius) {
+  const steps = to - from > .5 ? [from, (from + to) / 2, to] : [from, to]
+  return steps.map((turn, i) => (i ? `A${radius} ${radius} 0 0 1 ` : 'M') + point(turn, radius).join(' ')).join('')
+}
+
+function ring(tasks, fill) {
+  if (tasks.length > maxParts) return `<path class="ds-track" d="${arc(0, .9999, 82)}"/>
+    <path class="ds-part" data-key="part-total" data-state="done" pathLength="1" style="stroke-dasharray:${round(fill)} 1" d="${arc(0, .9999, 82)}"/>`
+  const gap = tasks.length > 1 ? Math.min(.014, .16 / tasks.length) : 0
+  return tasks.map((task, i) => `<path class="ds-part" data-key="part-${esc(task.id)}" data-state="${esc(task.state)}"
+    d="${arc(i / tasks.length + gap, Math.min(.9999, (i + 1) / tasks.length - gap), 82)}"/>`).join('')
+}
+
+// 'loja-api' e 'loja-app' viram 'api' e 'app' dentro do círculo; o nome inteiro fica embaixo.
+export function shortNames(repos) {
+  const cut = repos[0]?.search(/[-_/](?=[^-_/]*$)/) ?? -1
+  const prefix = cut > 0 ? repos[0].slice(0, cut + 1) : ''
+  const shared = prefix && repos.every(repo => repo.startsWith(prefix) && repo.length > prefix.length)
+  return new Map(repos.map(repo => [repo, (shared ? repo.slice(prefix.length) : repo).slice(0, 6)]))
+}
+
+// tone: 'live', 'you' (espera a pessoa), 'halt' (parada) ou 'done'.
+export function sceneView({ tone, fill, tasks, people, projects, pressed, label, orchestrator }) {
+  const multiple = projects.length > 1
+  const shown = multiple && projects.length > maxRepos
+    ? [...projects].sort((a, b) => b.tokens.length - a.tokens.length || a.progress - b.progress).slice(0, maxRepos - 1) : projects
+  const around = multiple ? shown.length + (shown.length < projects.length ? 1 : 0) : people.length
+  const radius = multiple ? 108 : 120
+  const start = multiple || people.length < 2 ? 0 : .5
+  const spot = i => (i + start) / around
+  const beams = (multiple ? shown.map(item => [item.name, item.tokens.length > 0]) : people.map(item => [item.id, item.state === 'running']))
+    .map(([key, live], i) => {
+      const line = `M${point(spot(i), multiple ? 78 : 100).join(' ')}L${point(spot(i), 60).join(' ')}`
+      return `<g data-key="beam-${esc(key)}"><path class="ds-wire" d="${line}"/>${live ? `<path class="ds-beam" d="${line}"/>` : ''}</g>`
+    }).join('')
+  const names = shortNames(projects.map(item => item.name))
+  const nodes = multiple ? shown.map((item, i) => `<button type="button" class="ds-node ds-repo" data-key="node-${esc(item.name)}" data-act="card" data-value="repo:${esc(item.name)}"
+      data-state="${esc(item.state)}" style="${place(point(spot(i), radius))};--i:${i}" aria-pressed="${pressed === 'repo:' + item.name}" aria-label="${esc(item.name + ' · ' + item.text)}" title="${esc(item.name + ' · ' + item.text)}">
+      <svg viewBox="0 0 60 60" aria-hidden="true"><circle class="ds-track" cx="30" cy="30" r="27"/><circle class="ds-share" cx="30" cy="30" r="27" pathLength="1" style="stroke-dasharray:${round(item.progress)} 1${item.progress ? '' : ';stroke:none'}"/></svg>
+      <b>${esc(names.get(item.name))}</b><span>${esc(item.name)}</span></button>`).join('') +
+      (shown.length < projects.length ? `<span class="ds-node ds-repo ds-more" data-key="node-more" style="${place(point(spot(shown.length), radius))}"><b>+${projects.length - shown.length}</b></span>` : '')
+    : people.map((item, i) => `<button type="button" class="ds-node" data-key="node-${esc(item.id)}" data-act="role" data-value="${esc(item.id)}" data-state="${esc(item.state)}"
+      style="${place(point(spot(i), radius))};--i:${i}" aria-pressed="${pressed === item.id}" aria-label="${esc(item.name + ' · ' + item.text)}" title="${esc(item.name + ' · ' + item.text)}">${avatarMarkup({ id: item.id, nome: item.name })}</button>`).join('')
+  // Com vários projetos, o ícone de quem trabalha encosta no projeto da vez e desliza até o próximo.
+  const tokens = !multiple ? '' : shown.flatMap((item, i) => item.tokens.map((person, n) => {
+    const [x, y] = point(spot(i), radius)
+    return `<span class="ds-token" data-key="token-${esc(person.id)}" style="${place([x + (n % 2 ? -25 : 25), y - 22 + Math.floor(n / 2) * 30])}" aria-hidden="true">${avatarMarkup({ id: person.id, nome: person.name })}</span>`
+  })).join('')
+  return `<div class="ds-stage" data-key="stage" data-tone="${tone}" data-mode="${multiple ? 'repos' : 'roles'}">
+    <svg viewBox="0 0 ${width} ${height}" aria-hidden="true">
+      <defs><clipPath id="ds-level"><rect class="ds-level" width="64" height="64" style="transform:translateY(${round(64 - 64 * fill)}px)"/></clipPath></defs>
+      <circle class="ds-ticks" cx="${middle[0]}" cy="${middle[1]}" r="143"/><circle class="ds-orbit" cx="${middle[0]}" cy="${middle[1]}" r="58"/>
+      <circle class="ds-wave" cx="${middle[0]}" cy="${middle[1]}" r="120"/>${beams}
+      ${multiple ? '' : `<g data-key="ring">${ring(tasks, fill)}</g><g class="ds-comet" data-key="comet"><path d="${arc(.87, 1, 82)}"/><circle cx="${middle[0]}" cy="${middle[1] - 82}" r="4.2"/></g>`}
+      ${tone === 'done' ? `<g data-key="sparks">${Array.from({ length: 12 }, (_, i) => `<circle class="ds-spark" cx="${middle[0]}" cy="${middle[1]}" r="${i % 2 ? 2.6 : 4}" style="--x:${round(Math.cos(i * Math.PI / 6) * 128)}px;--y:${round(Math.sin(i * Math.PI / 6) * 120)}px"/>`).join('')}</g>` : ''}
+      <g transform="translate(${middle[0] - 40} ${middle[1] - 41}) scale(1.25)"><path class="ds-shell" d="${guards}${helm}"/>
+        <g clip-path="url(#ds-level)"><path class="ds-guard" d="${guards}"/><path class="ds-helm" d="${helm}"/></g><path class="ds-star" d="${star}"/></g>
+    </svg>
+    ${orchestrator ? `<button type="button" class="ds-core" data-key="node-orchestrator" data-act="role" data-value="orchestrator" aria-pressed="${pressed === 'orchestrator'}" aria-label="${esc(label)}" title="${esc(label)}"></button>` : ''}
+    ${nodes}${tokens}</div>`
+}

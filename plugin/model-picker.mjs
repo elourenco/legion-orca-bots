@@ -7,9 +7,21 @@ import { EFFORTS } from './profiles.mjs'
 import { request } from './ui.mjs'
 import { mark, t } from './i18n.mjs'
 
-const effortNames = { minimal: mark('Mínimo'), low: mark('Baixo'), medium: mark('Médio'), high: mark('Alto'),
+export const effortNames = { minimal: mark('Mínimo'), low: mark('Baixo'), medium: mark('Médio'), high: mark('Alto'),
   xhigh: mark('Muito alto'), max: mark('Máximo'), ultra: mark('Ultra') }
+const effortTexts = {
+  minimal: mark('Resposta quase imediata, com pouco raciocínio.'),
+  low: mark('Rápido, para tarefas simples e mecânicas.'),
+  medium: mark('Equilíbrio entre rapidez e profundidade.'),
+  high: mark('Mais raciocínio, para tarefas complexas.'),
+  xhigh: mark('Análise profunda. Demora mais.'),
+  max: mark('Raciocínio máximo. Demora e consome mais.'),
+  ultra: mark('Raciocínio máximo. Demora e consome mais.'),
+}
+const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i])
 const custom = ':custom'
+const mainModels = 4
+const agentButtons = 6
 const cache = new Map()
 let sequence = 0
 
@@ -28,6 +40,7 @@ function normalize(rows) {
       label: typeof item.label === 'string' && item.label ? item.label : id,
       description: typeof item.description === 'string' ? item.description : '',
       isDefault: item.isDefault === true,
+      resolved: typeof item.resolved === 'string' ? item.resolved : '',
       efforts,
       defaultEffort: EFFORTS.includes(item.defaultEffort) ? item.defaultEffort : '',
     }]
@@ -59,6 +72,18 @@ export function effortChoices(agent, model) {
   return listed?.length ? [...listed] : [...EFFORTS]
 }
 
+// Separa os modelos principais dos demais: o padrão vem primeiro, e os apelidos de um
+// modelo que já está na lista ficam por último. O escolhido nunca fica escondido.
+export function splitModels(models, selected = '') {
+  const ids = new Set(models.map(item => item.id))
+  const alias = item => Boolean(item.resolved) && item.resolved !== item.id && ids.has(item.resolved)
+  const direct = models.filter(item => !alias(item)).sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+  const rest = [...direct.slice(mainModels), ...models.filter(alias)]
+  const main = direct.slice(0, mainModels)
+  if (rest.length === 1) return { main: [...main, ...rest], more: [] }
+  return { main: [...main, ...rest.filter(item => item.id === selected)], more: rest.filter(item => item.id !== selected) }
+}
+
 // Escolhe o esforço depois de uma troca: mantém o atual se o modelo aceitar.
 export function fitEffort(current, choices, preferred) {
   if (choices.includes(current)) return current
@@ -73,18 +98,14 @@ export function modelPicker({ agents = [], known = {}, value, onChange, compact 
   let failed = false
   let typing = false
   let generation = 0
+  let expanded = false
   const root = node('div', 'mp' + (compact ? ' mp-compact' : ''))
-  const agentSelect = node('select', 'mp-select')
-  agentSelect.dataset.mpAgent = ''
-  agentSelect.setAttribute('aria-label', t('Agente'))
+  const agentBox = node('div', 'mp-agents')
   const list = node('div', 'mp-models')
   list.setAttribute('role', 'radiogroup')
   list.setAttribute('aria-label', t('Modelo'))
   const note = node('p', 'mp-note')
   note.setAttribute('aria-live', 'polite')
-  const efforts = node('div', 'mp-efforts')
-  efforts.setAttribute('role', 'radiogroup')
-  efforts.setAttribute('aria-label', t('Esforço'))
   const customInput = node('input', 'mp-custom')
   customInput.dataset.mpCustom = ''
   customInput.maxLength = 100
@@ -92,18 +113,40 @@ export function modelPicker({ agents = [], known = {}, value, onChange, compact 
   customInput.autocomplete = 'off'
   customInput.placeholder = t('Identificador do modelo')
   customInput.setAttribute('aria-label', t('Identificador do modelo'))
-  const label = (text, control) => node('div', 'mp-field', node('span', 'mp-label', text), control)
-  root.append(label(t('Agente'), agentSelect), label(t('Modelo'), node('div', 'mp-model-box', list, customInput, note)),
-    label(t('Esforço'), efforts))
+  const level = node('b', 'mp-level')
+  const track = node('div', 'mp-bars')
+  track.setAttribute('role', 'radiogroup')
+  track.setAttribute('aria-label', t('Esforço'))
+  const effortText = node('p', 'mp-note')
+  const label = (text, ...content) => node('div', 'mp-field', node('div', 'mp-label', text), ...content)
+  root.append(label(t('Agente'), agentBox), label(t('Modelo'), node('div', 'mp-model-box', list, customInput, note)),
+    node('div', 'mp-field', node('div', 'mp-label', t('Esforço'), level), track, effortText))
 
   const emit = () => onChange?.({ ...state })
   const current = () => models?.find(item => item.id === state.modelo)
 
+  // Poucos agentes cabem em botões, a um toque. Muitos, ou o modo compacto, usam o menu.
   function drawAgents() {
-    agentSelect.replaceChildren(...agentOptions(agents, state.agente).map(([value, text]) => {
-      const option = new Option(text, value)
-      option.selected = value === state.agente
-      return option
+    const options = agentOptions(agents, state.agente)
+    if (compact || options.length > agentButtons) {
+      const select = node('select', 'mp-select')
+      select.dataset.mpAgent = ''
+      select.setAttribute('aria-label', t('Agente'))
+      select.append(...options.map(([value, text]) => new Option(text, value, false, value === state.agente)))
+      agentBox.replaceChildren(select)
+      return
+    }
+    // Blocos do mesmo tamanho, sem sobrar um sozinho na linha.
+    agentBox.style.setProperty('--cols', String(options.length < 4 ? options.length : options.length === 4 ? 2 : 3))
+    agentBox.setAttribute('role', 'radiogroup')
+    agentBox.setAttribute('aria-label', t('Agente'))
+    agentBox.replaceChildren(...options.map(([value, text]) => {
+      const input = node('input')
+      input.type = 'radio'
+      input.name = id + '-agent'
+      input.value = value
+      input.checked = value === state.agente
+      return node('label', 'mp-agent', input, node('span', '', text))
     }))
   }
 
@@ -123,24 +166,52 @@ export function modelPicker({ agents = [], known = {}, value, onChange, compact 
 
   function drawModels() {
     if (!models) {
-      list.replaceChildren(...[0, 1, 2].map(index => {
+      list.replaceChildren(node('div', 'mp-main', ...[0, 1, 2, 3].map(index => {
         const ghost = node('span', 'mp-card mp-ghost')
         ghost.style.setProperty('--i', index)
         return ghost
-      }))
+      })))
       note.textContent = t('Buscando modelos de {agent} no Orca…', { agent: agentLabel(state.agente) })
       customInput.hidden = true
       return
     }
-    const cards = []
-    if (!requiresModel(state.agente)) cards.push(option('', t('Padrão do agente'), t('O Orca usa o modelo configurado no agente.')))
-    for (const item of models) {
-      cards.push(option(item.id, item.label, item.label === item.id ? item.description : [item.id, item.description].filter(Boolean).join(' · '),
-        { badge: item.isDefault ? t('Padrão') : '', index: cards.length }))
+    const { main, more } = splitModels(models, typing ? '' : state.modelo)
+    const labelOf = value => models.find(item => item.id === value)?.label ?? value
+    let index = 0
+    const card = item => {
+      const alias = item.resolved && item.resolved !== item.id && models.some(other => other.id === item.resolved)
+      // Alguns agentes repetem o nome no início da descrição.
+      const description = item.description.startsWith(item.label + ' · ') ? item.description.slice(item.label.length + 3) : item.description
+      const element = option(item.id, item.label, alias ? t('Acompanha a versão mais nova. Hoje, {model}.', { model: labelOf(item.resolved) }) : description,
+        { badge: item.isDefault ? t('Padrão') : '', index: index++ })
+      element.title = item.id
+      return element
     }
-    cards.push(option(custom, t('Outro modelo'), t('Digite o identificador'), { index: cards.length }))
-    list.replaceChildren(...cards)
-    list.classList.toggle('mp-scroll', cards.length > 5)
+    const other = () => option(custom, t('Outro modelo'), t('Digite o identificador'), { index: index++ })
+    const cards = node('div', 'mp-main')
+    const parts = [cards]
+    if (!requiresModel(state.agente)) cards.append(option('', t('Padrão do agente'), t('O Orca usa o modelo configurado no agente.'), { index: index++ }))
+    cards.append(...main.map(card))
+    if (!more.length) cards.append(other())
+    else {
+      if (typing) expanded = true
+      const rest = node('div', 'mp-rest', node('div', '', ...more.map(card), other()))
+      const toggle = node('button', 'mp-more', t('Mais modelos'), node('small', '', String(more.length)))
+      toggle.type = 'button'
+      toggle.dataset.mpMore = ''
+      const place = () => {
+        toggle.setAttribute('aria-expanded', String(expanded))
+        rest.classList.toggle('mp-open', expanded)
+        rest.inert = !expanded
+      }
+      toggle.addEventListener('click', () => {
+        expanded = !expanded
+        place()
+      })
+      place()
+      parts.push(toggle, rest)
+    }
+    list.replaceChildren(...parts)
     customInput.hidden = !typing
     if (typing && customInput.value !== state.modelo) customInput.value = state.modelo
     note.classList.toggle('mp-warn', failed)
@@ -148,28 +219,35 @@ export function modelPicker({ agents = [], known = {}, value, onChange, compact 
       : !models.length ? t('O Orca não listou modelos para {agent}.', { agent: agentLabel(state.agente) }) : ''
   }
 
-  // Medidor sob as pílulas: cresce conforme o esforço escolhido.
-  function level(offered = [...efforts.querySelectorAll('input')].map(input => input.value)) {
-    const index = offered.indexOf(state.esforco)
-    efforts.style.setProperty('--level', offered.length ? String((index + 1) / offered.length) : '0')
-  }
-
   function drawEfforts() {
     const choices = effortChoices(state.agente, current())
-    const offered = choices.includes(state.esforco) ? choices : [...choices, state.esforco].filter(Boolean)
-    level(offered)
-    efforts.replaceChildren(...offered.map((value, index) => {
+    const accepted = choices.includes(state.esforco)
+    // Um esforço que o modelo não aceita fica visível até a pessoa escolher outro.
+    const index = accepted ? choices.indexOf(state.esforco)
+      : Math.max(0, choices.findLastIndex(value => EFFORTS.indexOf(value) <= EFFORTS.indexOf(state.esforco)))
+    const name = Object.hasOwn(effortNames, state.esforco) ? t(effortNames[state.esforco]) : state.esforco || ''
+    const known = [...track.querySelectorAll('input')].map(input => input.value)
+    if (!same(known, choices)) track.replaceChildren(...choices.map((value, i) => {
       const input = node('input')
       input.type = 'radio'
       input.name = id + '-effort'
       input.value = value
-      input.checked = value === state.esforco
-      const item = node('label', 'mp-pill' + (choices.includes(value) ? '' : ' mp-off'), input,
-        node('span', '', Object.hasOwn(effortNames, value) ? t(effortNames[value]) : value))
-      item.style.setProperty('--i', index)
-      if (!choices.includes(value)) item.title = t('O modelo não aceita este esforço.')
-      return item
+      input.setAttribute('aria-label', Object.hasOwn(effortNames, value) ? t(effortNames[value]) : value)
+      const bar = node('label', 'mp-bar', input, node('i'))
+      bar.style.setProperty('--i', i)
+      bar.style.setProperty('--h', String(choices.length > 1 ? i / (choices.length - 1) : 1))
+      bar.title = input.getAttribute('aria-label')
+      return bar
     }))
+    ;[...track.children].forEach((bar, i) => {
+      bar.classList.toggle('mp-on', i <= index)
+      bar.firstChild.checked = accepted && i === index
+    })
+    level.textContent = name
+    level.classList.toggle('mp-warn', !accepted)
+    effortText.classList.toggle('mp-warn', !accepted)
+    effortText.textContent = !accepted ? t('O modelo não aceita este esforço.')
+      : Object.hasOwn(effortTexts, state.esforco) ? t(effortTexts[state.esforco]) : ''
   }
 
   // Ajusta modelo e esforço só depois de uma troca feita pela pessoa.
@@ -204,10 +282,11 @@ export function modelPicker({ agents = [], known = {}, value, onChange, compact 
     if (changed) emit()
   }
 
-  agentSelect.addEventListener('change', () => {
-    state.agente = agentSelect.value
+  agentBox.addEventListener('change', event => {
+    state.agente = event.target.value
     state.modelo = ''
     typing = false
+    expanded = false
     customInput.value = ''
     emit()
     void load('agent')
@@ -228,10 +307,9 @@ export function modelPicker({ agents = [], known = {}, value, onChange, compact 
     state.modelo = customInput.value.trim()
     emit()
   })
-  efforts.addEventListener('change', event => {
-    if (event.target.name !== id + '-effort') return
+  track.addEventListener('change', event => {
     state.esforco = event.target.value
-    level()
+    drawEfforts()
     emit()
   })
 

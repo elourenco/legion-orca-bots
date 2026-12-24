@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { coordinate } from '../plugin/coordinator.mjs'
-import { userAction, editScope } from '../plugin/executions.mjs'
+import { userAction } from '../plugin/executions.mjs'
 import { leadReport } from '../plugin/runtime.mjs'
 import { newDomain } from '../plugin/domains.mjs'
 import { Store } from '../plugin/store.mjs'
@@ -192,32 +192,3 @@ test('a aprovação recusa mudança de geração, rota, alvos, hashes e plano le
   }
 })
 
-test('aprovação do plano não consome proposta, e troca de tentativa, checkout, bytes ou pré-imagem muda o escopo', async t => {
-  const f = await fixture(t)
-  const job = f.fresh(), d = job.decisions.at(-1)
-  const action = {domainId:job.domainId,jobId:job.id,type:'approve',source:'panel',confirmed:true,
-    stepId:d.stepId,decisionId:d.id,version:job.version,scope:d.scope,requestId:randomUUID()}
-  userAction(f.store,action)
-  const live = f.fresh()
-  const step = live.nodes.find(n=>n.access==='write')
-  const task = {id:randomUUID(),repo:'api',workspace:'/tmp/checkout',state:'running'}
-  const edit = {path:'app.ts',content:'novo',beforeHash:'a'.repeat(64)}
-  const scope = editScope(live,task,[edit])
-  assert.notEqual(scope,live.approval)
-  for (const patch of [{id:randomUUID()},{workspace:'/tmp/other'},{repo:'other'}])
-    assert.notEqual(editScope(live,{...task,...patch},[edit]),scope)
-  for (const patch of [{beforeHash:null},{content:'outro'},{path:'b.ts'}])
-    assert.notEqual(editScope(live,task,[{...edit,...patch}]),scope)
-  step.state = 'running'
-  step.attempts.push(task)
-  const proposal = {id:randomUUID(),stepId:step.id,type:'edits',attemptId:task.id,
-    scope,parentScope:live.approval,state:'open'}
-  live.decisions.push(proposal)
-  f.store.atomic(()=>f.store.put(live))
-  const confirm = {...action,version:live.version,stepId:step.id,decisionId:proposal.id,requestId:randomUUID()}
-  assert.throws(()=>userAction(f.store,confirm),/conflict/)
-  assert.equal(f.fresh().decisions.at(-1).state,'open')
-  userAction(f.store,{...confirm,scope})
-  assert.equal(f.fresh().decisions.at(-1).state,'approved')
-  assert.equal(f.fresh().approval,d.scope)
-})

@@ -2,6 +2,8 @@ import { $, errorMessage, request } from './ui.mjs'
 import { renderMarkdown } from './reader-markdown.mjs'
 import { mountDiscussion } from './discussion.mjs'
 import { mark, t } from './i18n.mjs'
+import { contractOf } from './requirements.mjs'
+import { askView, decorateSpec, paintSpec, sealView } from './spec-view.mjs'
 
 const labels = { spec: mark('Especificação'), plan: mark('Plano') }
 const tabs = { spec: 'documentSpec', plan: 'documentPlan' }
@@ -63,7 +65,8 @@ async function ensureContent(data, target, metadata, signal) {
   }
 }
 
-export function mountReader({ onOpen, onClose, onDecision }) {
+// `tab`: o leitor sozinho em uma aba central, sem seguir os avisos de navegação do painel.
+export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
   const root = $('documentReader')
   const pane = $('documentPane')
   const body = $('documentArticle')
@@ -79,6 +82,8 @@ export function mountReader({ onOpen, onClose, onDecision }) {
   let starting = true, queued
   let source = false
   let opener
+  // O andamento dos critérios na versão vigente, o critério a mostrar e o que acabou de nascer.
+  let proof = null, focusId = '', fresh = '', answering = false
   const discussion = mountDiscussion({
     root, pane, article: body, progress, onVersion: refreshPublishedIndex,
     onMode: comparing => {
@@ -93,7 +98,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     return positionWrite
   }
   const stored = key => storage().get(key).catch(() => null)
-  const saveView = target => write(checkpoint, { sequence: lastSequence, target })
+  const saveView = target => tab ? undefined : write(checkpoint, { sequence: lastSequence, target })
 
   function savePosition() {
     clearTimeout(positionTimer)
@@ -194,7 +199,12 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     const hasTitle = result.content.firstElementChild?.tagName === 'H1'
     const content = textNode('div', '', 'readerRendered')
     content.append(result.content)
+    const contract = !source && current.target.kind === 'spec' ? contractOf(data.body) : null
+    decorateSpec(content, contract)
+    current.contract = contract
+    current.content = content
     body.replaceChildren(...(hasTitle ? [content] : [textNode('h1', metadata.title), content]))
+    showProof()
     decisionView(data.decision)
     summary.replaceChildren(new Option(t('Sumário'), ''), new Option(t('Início'), 'top'))
     if (!source) {
@@ -212,8 +222,95 @@ export function mountReader({ onOpen, onClose, onDecision }) {
       headings, markdown: data.body, signal })
     pane.scrollTop = source ? sourceTop : renderedTop
     current.ready = true
+    if (contract) {
+      reveal()
+      void readProof()
+    }
     updateProgress()
   }
+
+  const newest = () => loaded && proof && proof.revision === loaded.target.revision
+  // Dúvida e selo ficam fora do texto do documento, para não mexer nas posições dos comentários.
+  function showProof() {
+    if (!loaded?.contract || source || !loaded.content?.isConnected) return
+    const known = newest()
+    paintSpec(loaded.content, known ? proof : null)
+    const question = known && proof.answerable ? loaded.contract.questions.find(row => row.answer === undefined) : null
+    loaded.content.classList.toggle('sp-asking', Boolean(question))
+    const wanted = question ? 'ask-' + question.id : known && proof.total && proof.proven === proof.total ? 'seal' : ''
+    const shown = body.querySelector(':scope > :is(.sp-ask, .sp-seal)')
+    if ((shown?.dataset.key ?? '') === wanted) return
+    shown?.remove()
+    if (!wanted) return
+    const card = textNode('section', '', question ? 'sp-ask' : 'sp-seal')
+    card.dataset.key = wanted
+    if (question) {
+      card.innerHTML = askView(question, loaded.contract.questions.filter(row => row.answer === undefined).length)
+      card.onclick = event => {
+        const button = event.target.closest('[data-choice]')
+        if (button) void answer(question, Number(button.dataset.choice), button)
+      }
+    } else card.innerHTML = sealView(proof.saved)
+    body.prepend(card)
+  }
+  function reveal() {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (fresh) {
+      const item = loaded.content.querySelector(`[data-criterion="${CSS.escape(fresh)}"]`)
+      if (item) item.dataset.fresh = ''
+      focusId ||= fresh
+      fresh = ''
+    }
+    if (!focusId) return
+    const id = focusId
+    focusId = ''
+    if (id.startsWith('Q')) { pane.scrollTop = 0; return }
+    const item = loaded.content.querySelector(`[data-criterion="${CSS.escape(id)}"]`)
+    if (!item) return
+    item.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
+    item.dataset.focus = ''
+    setTimeout(() => delete item.dataset.focus, 2200)
+  }
+  async function readProof() {
+    const target = loaded?.target
+    if (!target || root.hidden || document.hidden) return
+    const next = await request('coverage', scopeOf(target)).catch(() => null)
+    if (loaded?.target !== target || !loaded.ready || next?.proof === undefined) return
+    const before = proof
+    proof = next.proof && { ...next.proof, version: next.version }
+    // Quem lê a versão vigente passa para a nova assim que ela sai.
+    if (proof && proof.revision > target.revision && (!before || before.revision === target.revision) && !source && !answering) {
+      if (before) return local({ ...scopeOf(target), revision: proof.revision, kind: target.kind }, false, true)
+    }
+    showProof()
+  }
+  async function answer(question, choice, button) {
+    if (answering || !newest()) return
+    const { target } = loaded
+    answering = true
+    const buttons = [...button.parentElement.children]
+    for (const item of buttons) item.disabled = true
+    button.dataset.picked = ''
+    status.textContent = ''
+    try {
+      const result = await request('answerSpec', { ...scopeOf(target), version: proof.version, revision: target.revision,
+        questionId: question.id, choice, confirmed: true, requestId: crypto.randomUUID() })
+      fresh = question.options[choice].criterion?.id ?? ''
+      if (loaded?.target === target) local({ ...scopeOf(target), revision: result.revision, kind: 'spec' }, false, true)
+    } catch (error) {
+      if (loaded?.target !== target) return
+      status.textContent = errorMessage(error)
+      for (const item of buttons) item.disabled = false
+      delete button.dataset.picked
+      void readProof()
+    } finally {
+      answering = false
+    }
+  }
+  // Só consulta enquanto há o que mudar: entrega aberta e versão vigente. Na aba, o aviso de mudança basta para o resto.
+  const watching = () => loaded?.contract && loaded.ready && !source && !root.hidden && !document.hidden && (!proof || (!proof.done && newest() && (proof.working || !tab)))
+  const proofTimer = setInterval(() => { if (watching()) void readProof() }, 4000)
+  proofTimer.unref?.()
 
   function clearReading(message) {
     discussion.clear()
@@ -245,6 +342,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     intent = { target, fresh, focus, remember }
     paused = false
     source = false
+    if (loaded && loaded.target.jobId !== target.jobId) proof = null
     if (fresh) index = null
     show(focus)
     if (!index) {
@@ -266,7 +364,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
         void saveView(scopeOf(target))
         return
       }
-      const pick = target.revision ? null : await stored(selectionKey(target))
+      const pick = target.revision || focusId ? null : await stored(selectionKey(target))
       signal.throwIfAborted()
       const wanted = target.revision ?? pick?.revision
       if (positive(wanted) && wanted < Number.MAX_SAFE_INTEGER && index.nextBefore &&
@@ -310,9 +408,9 @@ export function mountReader({ onOpen, onClose, onDecision }) {
   function validTop(value) {
     return Number.isFinite(value) && value >= 0 ? value : 0
   }
-  function local(target, focus = false) {
+  function local(target, focus = false, fresh = !target.revision) {
     localCount++
-    void open(target, { focus, fresh: !target.revision })
+    void open(target, { focus, fresh })
   }
   function switchKind(kind, focus = false) {
     if (!intent?.target?.revision || intent.target.kind === kind || !Object.hasOwn(labels, kind)) return
@@ -327,7 +425,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     root.hidden = true
     document.body.classList.remove('reading')
     paused = false
-    intent = index = loaded = null
+    intent = index = loaded = proof = null
     body.replaceChildren()
     void saveView(null)
     onClose?.()
@@ -335,7 +433,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
   }
   $('documentExit').onclick = exit
   root.addEventListener('keydown', event => {
-    if (event.key === 'Escape') exit()
+    if (event.key === 'Escape' && !tab) exit()
   })
   for (const [kind, id] of Object.entries(tabs)) $(id).onclick = () => switchKind(kind)
   tablist.addEventListener('keydown', event => {
@@ -412,7 +510,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
   }
 
   function receive(target) {
-    if (!boundDocument(target) || !positive(target.sequence)) return
+    if (tab || !boundDocument(target) || !positive(target.sequence)) return
     if (starting) {
       if (!queued || target.sequence > queued.sequence) queued = target
       return
@@ -434,6 +532,7 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     } else void open(target, { fresh: true, focus: true })
   }
   async function synchronize() {
+    if (tab) return
     const count = localCount
     try {
       const target = await request('documentNavigation')
@@ -457,7 +556,8 @@ export function mountReader({ onOpen, onClose, onDecision }) {
   document.addEventListener('visibilitychange', () => document.hidden ? pause() : resume())
   window.addEventListener('pagehide', pause)
   window.addEventListener('pageshow', event => { if (event.persisted) resume() })
-  void Promise.all([stored(checkpoint), request('documentNavigation').catch(() => null)]).then(([saved, navigation]) => {
+  if (tab) starting = false
+  else void Promise.all([stored(checkpoint), request('documentNavigation').catch(() => null)]).then(([saved, navigation]) => {
     receive(navigation)
     starting = false
     if (positive(saved?.sequence)) lastSequence = saved.sequence
@@ -465,5 +565,11 @@ export function mountReader({ onOpen, onClose, onDecision }) {
     else if (!localCount && bound(saved?.target)) void open(saved.target, { fresh: true })
     queued = null
   })
-  return { manual: target => local(scopeOf(target), true), get visible() { return !root.hidden } }
+  // No painel, o aviso de mudança já tem dono: ali o leitor confere a cada quatro segundos.
+  if (tab) orca.plugin.on?.('changed', () => { if (loaded?.contract && loaded.ready && !source) void readProof() })
+  return { manual(target) {
+    focusId = typeof target.focus === 'string' ? target.focus : ''
+    // Com um critério pedido, vale a especificação vigente, não a última leitura.
+    local(scopeOf(target), !tab)
+  }, get visible() { return !root.hidden } }
 }

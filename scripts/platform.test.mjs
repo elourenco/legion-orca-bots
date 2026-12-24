@@ -321,7 +321,8 @@ async function wakeFixture(t, stage = 'consulta') {
   const f = await fixture(t, async (args, bot) => {
     switch (args.slice(0, 2).join(' ')) {
       case 'bot chats':
-        if (args[2] === 'open') live.chats = live.closed.map(chat => ({ ...chat, closed: false }))
+        if (args[2] === 'close') return { closed: args.slice(3, -2) }
+        if (args[2] === 'open' && live.closed.length) live.chats = live.closed.map(chat => ({ ...chat, closed: false }))
         return { bot: bot.name, chats: args.includes('--all') ? [...live.chats, ...live.closed] : live.chats }
       case 'bot item': return { item: live.item }
       case 'orchestration run-show': return { run: live.run }
@@ -339,6 +340,8 @@ async function wakeFixture(t, stage = 'consulta') {
         assert.deepEqual(args, ['agent', 'read', address, '--limit', '32'])
         return live.history
       case 'plugin open': case 'file open': return {}
+      case 'agent launch': return live.launch(args)
+      case 'status': return { runtime: { appVersion: live.version ?? '1.4.321' } }
       default: assert.fail('Unexpected local command ' + args.join(' '))
     }
   })
@@ -644,7 +647,7 @@ test('ação que libera trabalho pede continuação no chat e o reaviso manual c
   assert.equal(resumed.notice, 'accepted')
   const message = wakes()[1][3]
   assert.match(message, /^Continuação solicitada pelo painel Legion\./)
-  assert.ok(message.includes('versão ' + resumed.version + ',') && message.includes(` ${input.domainId} ${input.jobId} show\n`))
+  assert.ok(message.includes('versão ' + resumed.version + ',') && message.includes(` ${input.domainId} ${input.jobId} continue\n`))
   live.history.entries = [{ kind: 'message', role: 'user', text: message }]
   live.nativeWait = { ...live.nativeWait, status: 'unproven' }
   const manual = await ask('notifyLead', { ...input, version: resumed.version })
@@ -660,6 +663,68 @@ test('cancelamento de entrega vinculada avisa a conversa para encerrar o item', 
   assert.match(wakes()[0][3], /^Reaviso do painel Legion\./)
   assert.equal((await call('notifyLead', { ...input, version: end.version })).error, 'changed')
   assert.equal(wakes().length, 1)
+})
+
+test('Abrir chat cria uma conversa nova, reaproveita a vazia e volta à que já foi aberta', async t => {
+  const { ask, call, input, bot, live, cli, wakes, address, db } = await wakeFixture(t)
+  const home = address.slice('orca_session_id:'.length)
+  const { domainId } = input
+  const opened = () => cli.filter(args => args[2] === 'open').map(args => args[3])
+  const launches = () => cli.filter(args => args[1] === 'launch')
+  // Sem a pasta do bot no Orca, o Home continua sendo a entrada.
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: home })
+  assert.deepEqual([opened(), launches().length], [[home], 0])
+  // Com ela, nasce uma conversa na pasta do bot, com foco, sem enviar nada por ele.
+  live.session.places[0].worktreeId = 'folder:bot-home'
+  const fresh = randomUUID()
+  live.launch = async () => ({ outcome: { kind: 'structured', sessionId: fresh } })
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: fresh })
+  assert.deepEqual(launches(), [['agent', 'launch', '--agent', bot.agent, '--worktree', 'folder:bot-home', '--surface', 'chat', '--focus']])
+  // A conversa vazia é reaproveitada: outro clique não cria mais uma aba.
+  live.chats = [{ id: fresh, home: false, closed: false, lastAsked: null, lastSaid: null }, ...live.chats]
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: fresh })
+  assert.deepEqual([opened().at(-1), launches().length], [fresh, 1])
+  // Depois do pedido, Voltar ao chat retorna à mesma conversa; um novo pedido abre outra.
+  live.chats = live.chats.map(chat => chat.id === fresh ? { ...chat, lastAsked: 'atualize as libs' } : chat)
+  assert.deepEqual(await ask('openLeadChat', { domainId, chatId: fresh }), { chatId: fresh })
+  assert.equal(launches().length, 1)
+  const next = randomUUID()
+  live.launch = async () => ({ outcome: { kind: 'structured', sessionId: next } })
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: next })
+  // Conversas que ficaram vazias são fechadas ao abrir outra. Num Orca antigo, o painel recebe o alerta de versão.
+  const closes = () => cli.filter(args => args[2] === 'close')
+  assert.equal(closes().length, 0)
+  const [idle, spare] = [randomUUID(), randomUUID()]
+  const empty = id => ({ id, home: false, closed: false, lastAsked: null, lastSaid: null })
+  live.chats = [empty(idle), empty(spare), ...live.chats]
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: idle })
+  assert.deepEqual(closes(), [['bot', 'chats', 'close', spare, '--bot', bot.id]])
+  live.version = '1.4.320'
+  const old = await wakeFixture(t)
+  old.live.version = '1.4.320'
+  old.live.chats = [empty(idle), empty(spare), ...old.live.chats]
+  assert.deepEqual(await old.ask('openLeadChat', { domainId: old.input.domainId }), { chatId: idle, update: { needed: '1.4.321', current: '1.4.320' } })
+  assert.equal(old.cli.filter(args => args[2] === 'close').length, 0)
+  live.chats = live.chats.filter(chat => ![idle, spare].includes(chat.id))
+  // Uma entrega leva à conversa que a pediu, sem expor o endereço dela, mesmo que o Orca a tenha fechado.
+  const origin = randomUUID()
+  inJob(db, domainId, input.jobId, row => { row.chatId = 'orca_session_id:' + origin })
+  const delivery = await ask('delivery', { domainId, jobId: input.jobId })
+  assert.equal(delivery.hasChat, true)
+  assert.equal(delivery.chatId, undefined)
+  const kept = live.chats
+  live.closed = [...kept, { id: origin, home: false, closed: true, lastAsked: 'pedido', lastSaid: 'resposta' }]
+  assert.deepEqual(await ask('openLeadChat', { domainId, jobId: input.jobId }), { chatId: origin })
+  live.closed = []
+  live.chats = kept
+  // Recusa do Orca leva ao Home; resposta perdida não tenta de novo.
+  live.launch = async () => { throw new Error('unavailable') }
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: home })
+  live.launch = async () => { throw new Error('timeout') }
+  const before = opened().length
+  assert.equal((await call('openLeadChat', { domainId })).ok, false)
+  assert.equal(opened().length, before)
+  assert.equal(wakes().length, 0)
 })
 
 test('aba fechada pelo Orca é reaberta sem foco e conversa excluída continua recusada', async t => {

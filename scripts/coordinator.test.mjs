@@ -1,5 +1,5 @@
 import { publicationCommand } from '../plugin/publication.mjs'
-import { inJob } from '../plugin/runtime.mjs'
+import { brief, inJob } from '../plugin/runtime.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -10,13 +10,19 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
-import { createExecution, userAction } from '../plugin/executions.mjs'
-import { resolveWorkspace } from '../plugin/runtime.mjs'
+import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
+import { measureRevision, resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
+import { createCheckRunner, saveChecks } from '../plugin/checks.mjs'
 import { Store } from '../plugin/store.mjs'
 import { jobSummary } from '../plugin/observability.mjs'
 import { counts } from '../plugin/status.mjs'
 import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 import { documentBody, documentHistory } from '../plugin/documents.mjs'
+import { coverageOf } from '../plugin/requirements.mjs'
+import { readDiffs } from '../plugin/diffs.mjs'
+import { parsePull } from '../plugin/follow-github.mjs'
+import { createFollower, recordPulls } from '../plugin/follower.mjs'
+import { performanceOf } from '../plugin/observability.mjs'
 
 const sha = '0a'.repeat(20)
 const altSha = '1b'.repeat(20)
@@ -175,9 +181,9 @@ async function fixture(t, configure) {
   }
   const throughFreeze = async (id, target = sha) => {
     host.revision=target
-    await complete(id, 'implementar')
-    await complete(id, 'impacto-docs')
-    await complete(id, 'fixar-revisao', { input: { targets: { api: target } } })
+    // Sem documentação a escrever, o Legion fixa a revisão sozinho quando a implementação termina.
+    await complete(id, 'implementar', { report: { docs: { needed: false, reason: 'Nenhum texto público mudou.' } } })
+    assert.equal(fresh(id).targets.api, target)
   }
   return { store, domain, host, options, perform, fresh, create, begin, start, observe, complete, report, action, approve, throughFreeze, publication, prepare }
 }
@@ -298,6 +304,7 @@ test('despacha raízes homônimas em worktrees separadas e exige QA e revisão n
       groups:[{paths:['a.js'],message:'Atualizar '+repo}],pr:{title:repo,summary:'Resumo',body:'Resumo',draft:true}}),
     commitRepo: async () => ({tree:sha,head:altSha}),
     pushRepo: async ({head}) => ({head}),
+    branchHead: async () => sha,
     createPR: async ({repo,head},pr) => {
       assert.equal(pr.title,repo)
       attempts.push(repo)
@@ -329,6 +336,11 @@ test('despacha raízes homônimas em worktrees separadas e exige QA e revisão n
   assert.equal(partial.publication.repos[1].receipt,undefined)
   await send('pr',{repos:repos.slice(1)})
   assert.deepEqual(attempts,[other,primary,primary])
+  // Com os PRs criados, a entrega acompanha até o merge. A pessoa também pode concluir antes.
+  assert.equal(f.fresh(id).state,'running')
+  assert.equal(f.fresh(id).gate,'merge')
+  await assert.rejects(send('fix',{threads:[],checks:[]}),/changed/)
+  await send('finish')
   assert.equal(f.fresh(id).state,'done')
   assert.equal(f.fresh(id).publication.phase,'done')
   await assert.rejects(send('pr',{repos}),/conflict/)
@@ -374,8 +386,8 @@ test('entrega legada aguarda decisão humana, encerra com QA e Reviewer independ
   assert.equal(finished.state, 'done')
   assert.equal(task(finished, 'aceite').result.revision, finished.revision)
   assert.equal(task(finished, 'revisao').result.revision, finished.revision)
-  assert.equal(f.host.calls.filter(args => args[1] === 'worker-start').length, 5)
-  assert.equal(f.host.cleaned.length, 5)
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-start').length, 3)
+  assert.equal(f.host.cleaned.length, 3)
 })
 
 test('parecer negativo só permite correção após o par estabilizar e invalida a revisão e os pareceres afetados', async t => {
@@ -780,7 +792,7 @@ test('revisão documental exige o Home, a Run e a versão da execução', async 
   await assert.rejects(read(1), /binding/)
 })
 
-test('o coordenador exige outra decisão para aplicar bytes e congela o resultado para QA e revisão', async t => {
+test('o resultado gravado no checkout é congelado para QA e revisão', async t => {
   const { project, checkout } = await gitProject(t, 'guest-search')
   const f = await fixture(t, domain => { domain.workspace = join(project.path, '..') })
   Object.assign(f.options, { resolve: resolveWorkspace, revisions: undefined })
@@ -790,25 +802,11 @@ test('o coordenador exige outra decisão para aplicar bytes e congela o resultad
   await f.prepare(id,{api:checkout})
   const start = stepId => f.perform(id, 'start', { stepId, version: f.fresh(id).version, workspace: checkout })
   await start('implementar')
-  const edit = { path: 'search.mjs', beforeHash: null, content: 'export const matches = (a, b) => a === b\n' }
-  const result = { report: { outcome: 'succeeded', proposedEdits: [edit] } }
-  await f.observe(id, 'implementar', result)
-  const proposal = f.fresh(id).decisions.at(-1)
-  assert.equal(proposal.type, 'edits')
-  assert.equal(proposal.state, 'open')
-  await assert.rejects(f.observe(id, 'implementar', result), /busy/)
-  await assert.rejects(readFile(join(checkout, edit.path)), { code: 'ENOENT' })
-  f.approve(id)
-  await f.observe(id, 'implementar', result)
-  const applied = attempt(f.fresh(id), 'implementar')
-  t.after(() => rm(applied.recoveryDir, { recursive: true, force: true }))
-  assert.equal(await readFile(join(checkout, edit.path), 'utf8'), edit.content)
+  const edit = { path: 'search.mjs', content: 'export const matches = (a, b) => a === b\n' }
+  await writeFile(join(checkout, edit.path), edit.content)
+  await f.observe(id, 'implementar')
   await assert.rejects(readFile(join(project.path, edit.path)), { code: 'ENOENT' })
-  await assert.rejects(f.observe(id, 'implementar', result), /conflict/)
-  for (const step of ['impacto-docs', 'fixar-revisao']) {
-    await start(step)
-    await f.observe(id, step)
-  }
+  await assert.rejects(f.observe(id, 'implementar'), /conflict/)
   const { revision, repositoryRevisions } = f.fresh(id)
   assert.ok(revision)
   for (const step of ['aceite', 'revisao']) {
@@ -882,7 +880,7 @@ test('entrega gerenciada exige branches e revisão humana da versão atual antes
   assert.equal(edited.nodes.find(n => n.id === 'revisao').state,'pending')
   diff = '+z'
   f.host.revision = altSha
-  await f.complete(id,'fixar-revisao',{input:{targets:{api:altSha}}})
+  await settleRevision(f.store, f.domain.id, id, f.options)
   const {revision} = f.fresh(id)
   for (const step of ['aceite','revisao']) await f.complete(id,step,{input:{revision}})
   await f.report(id,'verificar',{revision,ci:true,documentation:true})
@@ -920,7 +918,7 @@ test('correção leva os vetos da rodada ao Developer e os pareceres seguintes a
   const review = briefOf(f.host, -1)
   assert.deepEqual(qa.dependencies, [{ id: 'fixar-revisao', outcome: 'passed' }])
   assert.equal(qa.authorClaims, undefined)
-  assert.equal(review.authorClaims[0].claim, 'Evidência verificada')
+  assert.equal(review.authorClaims[0].claim, 'Revisão fixada pelo Legion.\nSem impacto na documentação: Nenhum texto público mudou.')
   const previous = f.fresh(id).revision
   await f.observe(id, 'aceite', { input: { revision: previous } })
   await f.observe(id, 'revisao', { input: { outcome: 'rejected', revision: previous, summary: 'P1: o parser aceita evento duplicado.' } })
@@ -932,10 +930,8 @@ test('correção leva os vetos da rodada ao Developer e os pareceres seguintes a
   const fix = briefOf(f.host)
   assert.equal(fix.findings[0].summary, 'P1: o parser aceita evento duplicado.')
   assert.equal(fix.findings[0].revision, previous)
-  await f.observe(id, 'implementar')
-  await f.complete(id, 'impacto-docs')
   f.host.revision = altSha
-  await f.complete(id, 'fixar-revisao', { input: { targets: { api: altSha } } })
+  await f.observe(id, 'implementar')
   await f.start(id, 'aceite')
   await f.start(id, 'revisao')
   const blindQa = briefOf(f.host, -2)
@@ -1002,6 +998,41 @@ test('o plano pode ajustar etapas condicionais e a aprovação humana cobre o gr
   assert.ok(adjusted.events.some(e => e.kind === 'route-adjusted'))
   f.approve(id)
   assert.equal(task(f.fresh(id), 'implementar').state, 'ready')
+})
+
+test('o plano define a ordem entre projetos e a aprovação mostra a mudança', async t => {
+  const f = await fixture(t, base => { base.repos = ['api', 'site'] })
+  const id = await f.begin({ repos: ['site', 'api'] }, { legacy: true })
+  const first = (job, repo) => job.nodes.find(n => n.originId === 'implementar' && n.repo === repo)
+  assert.ok(!first(f.fresh(id), 'site').deps.includes(first(f.fresh(id), 'api').id))
+  // Com mais de um projeto, quem planeja é o Planner.
+  await f.start(id, 'plano')
+  await assert.rejects(f.observe(id, 'plano', { input: { routeAdjustments: { sequence: ['api'], reason: 'Só um' } } }), /setup/)
+  await assert.rejects(f.observe(id, 'plano', { input: { routeAdjustments: { sequence: ['api', 'outro'], reason: 'Fora da demanda' } } }), /setup/)
+  await f.observe(id, 'plano', { input: { routeAdjustments: { sequence: ['api', 'site'], reason: 'O site usa o contrato novo.' } } })
+  const adjusted = f.fresh(id)
+  assert.deepEqual(adjusted.request.sequence, ['api', 'site'])
+  assert.deepEqual(adjusted.decisions.at(-1).routeChange.changes, [{ key: 'sequence', from: [], to: ['api', 'site'] }])
+  f.approve(id)
+  assert.equal(first(f.fresh(id), 'api').state, 'ready')
+  assert.equal(first(f.fresh(id), 'site').state, 'pending')
+})
+
+test('dois workers do mesmo perfil trabalham ao mesmo tempo, um em cada projeto', async t => {
+  const f = await fixture(t, base => { base.repos = ['api', 'site'] })
+  const id = await f.begin({ repos: ['api', 'site'] }, { legacy: true })
+  await f.complete(id, 'plano')
+  f.approve(id)
+  const node = repo => f.fresh(id).nodes.find(n => n.originId === 'implementar' && n.repo === repo)
+  const start = (repo, workspace) => f.perform(id, 'start', { stepId: node(repo).id, version: f.fresh(id).version, repo, workspace })
+  await start('api', '/tmp/worker-api')
+  // Uma recusa por recurso ocupado não derruba quem já está trabalhando.
+  await assert.rejects(start('site', '/tmp/worker-api'), /busySessions|binding|changed/)
+  assert.equal(node('api').state, 'running')
+  await start('site', '/tmp/worker-site')
+  assert.deepEqual(['api', 'site'].map(repo => node(repo).state), ['running', 'running'])
+  await f.observe(id, node('site').id)
+  assert.deepEqual(['api', 'site'].map(repo => node(repo).state), ['running', 'done'])
 })
 
 test('rota de manutenção exige o scanner rodado de novo na revisão final', async t => {
@@ -1099,4 +1130,405 @@ test('resposta perdida na criação do item ou da Run não repete o efeito exter
     assert.equal(f.adds(), 1)
     assert.equal(f.host.runs.size, lost ? 0 : 1)
   }
+})
+
+test('da dúvida ao merge: a resposta vira critério, a prova é por critério e o PR volta para correção', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  const spec = '# Cupom\n\n### R1 · Cupom\n- **R1.1** O total diminui.\n\n## Perguntas\n- [ ] Q1 Vale para o frete?\n  - Só produtos → R1.2 Vale só para os produtos.\n  - Tudo → R1.2 Vale para tudo.\n'
+  await f.report(id, 'plano', { documents: { spec, plan: '# Plano' } })
+  assert.equal(jobSummary(f.fresh(id)).questions, 1)
+  assert.throws(() => f.approve(id), /questions/)
+  const answer = (patch = {}) => answerSpec(f.store, { domainId: f.domain.id, jobId: id, version: f.fresh(id).version, revision: 1, questionId: 'Q1', choice: 0, requestId: randomUUID(), ...patch })
+  assert.throws(() => answer({ version: 1 }), /changed/)
+  assert.throws(() => answer({ questionId: 'Q2' }), /changed/)
+  const first = f.fresh(id).decisions.at(-1)
+  assert.equal(answer().revision, 2)
+  assert.throws(() => answer({ revision: 2 }), /changed/)
+  let job = f.fresh(id)
+  assert.match(documentBody(f.store, { domainId: f.domain.id, jobId: id, revision: 2, kind: 'spec' }), /- \*\*R1\.2\*\* Vale só para os produtos\./)
+  assert.equal(job.decisions.find(row => row.id === first.id).state, 'obsolete')
+  assert.equal(job.decisions.at(-1).documentRevision, 2)
+  f.approve(id)
+  await f.prepare(id)
+  const proof = state => ['R1.1', 'R1.2'].map(key => ({ id: key, state, ...(state === 'done' ? { files: ['src/' + key + '.ts'] } : { evidence: 'teste ' + key }) }))
+  const ops = {
+    inspectRepo: async () => ({ head: sha, tree: sha, pending: ['src/a.ts'], files: [{ path: 'src/a.ts', diff: '+x' }], groups: [{ paths: ['src/a.ts'], message: 'A' }], pr: { title: 'A', summary: 'S', body: 'S', draft: false } }),
+    branchHead: async () => altSha, commitRepo: async () => ({ tree: sha, head: altSha }), pushRepo: async ({ head }) => ({ head }),
+    createPR: async ({ head }) => { created++; return { url: 'https://github.com/example/test/pull/7', number: 7, head } },
+  }
+  let created = 0
+  const send = (action, payload) => f.publication(id, action, payload, { ops, verify: async () => {} })
+  async function round(target) {
+    f.host.revision = target
+    await f.start(id, 'implementar')
+    assert.deepEqual(f.host.preparations.at(-1).criteria, { role: 'build', ids: ['R1.1', 'R1.2'] })
+    await f.observe(id, 'implementar', { report: { criteria: { criteria: proof('done') } } })
+    const { revision } = f.fresh(id)
+    await f.start(id, 'aceite')
+    assert.equal(f.host.preparations.at(-1).criteria.role, 'prove')
+    await f.observe(id, 'aceite', { input: { revision }, report: { criteria: { criteria: proof('passed') } } })
+    await f.complete(id, 'revisao', { input: { revision } })
+    await f.report(id, 'verificar', { revision, ci: true, documentation: true })
+    assert.equal(coverageOf(f.fresh(id)).proven, 2)
+    await send('inspect')
+    if (!f.fresh(id).publication.seen.length) await send('seen', { repo: 'api', path: 'src/a.ts', seen: true })
+    await send('approve')
+    const repos = f.fresh(id).publication.repos.map(({ repo, groups, pr }) => ({ repo, groups, pr }))
+    await send('commit', { repos })
+    await send('push')
+    return repos
+  }
+  await send('pr', { repos: await round(sha) })
+  assert.equal(f.fresh(id).gate, 'merge')
+  assert.equal(f.fresh(id).state, 'running')
+
+  const thread = { id: 't1', isResolved: false, path: 'src/a.ts', line: 1, first: { nodes: [{ body: 'Diga o dia.', author: { login: 'pessoa' } }] }, comments: { nodes: [{ body: 'Diga o dia.', createdAt: '2026-01-02T00:00:00Z' }] } }
+  let row = { state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', headRefOid: altSha, reviewThreads: { nodes: [thread] } }
+  let reads = 0, fail = false
+  const done = []
+  const watch = () => createFollower(() => f.store, { interval: 3600000, onDone: value => { done.push(value.id) },
+    read: async (job, target) => { reads++; if (fail) throw new Error('rede'); return parsePull(target.receipt.url, row) } })
+  const look = async () => { const follower = watch(); await follower.tick(); follower.dispose() }
+  await look()
+  job = f.fresh(id)
+  assert.equal(job.state, 'decision')
+  assert.equal(jobSummary(job).follow, 'comments')
+  // Sem novidade, a versão não anda; sem rede, a última leitura fica e o erro aparece.
+  await look()
+  assert.equal(f.fresh(id).version, job.version)
+  fail = true
+  await look()
+  assert.equal(f.fresh(id).follow.error, 'review')
+  assert.equal(f.fresh(id).follow.pulls.api.threads.length, 1)
+  fail = false
+  await look()
+  assert.equal(reads, 4)
+
+  await assert.rejects(send('fix'), /setup/)
+  await assert.rejects(send('fix', { threads: ['t1', 'outro'], checks: [] }), /changed/)
+  // Um commit feito no GitHub aparece antes de gastar uma rodada inteira.
+  inJob(f.store, f.domain.id, id, row => { row.follow.pulls.api.head = sha })
+  await assert.rejects(send('fix', { threads: ['t1'], checks: [] }), /pull-ahead/)
+  inJob(f.store, f.domain.id, id, row => { row.follow.pulls.api.head = altSha })
+  // A leitura do PR muda a versão a cada minuto. A seleção da pessoa continua valendo.
+  await publicationCommand(f.store, { domainId: f.domain.id, jobId: id, version: 1, action: 'fix', payload: { threads: ['t1'], checks: [], note: 'Só a data' } }, { ops })
+  job = f.fresh(id)
+  assert.equal(job.state, 'running')
+  assert.equal(job.gate, undefined)
+  assert.equal(job.reviewRounds.at(-1).comments[0].text, 'Diga o dia.')
+  assert.deepEqual(coverageOf(job).items.map(item => item.state), ['old', 'old'])
+  // O texto do PR chega como texto de terceiros, separado da orientação da pessoa.
+  const data = JSON.parse(brief(job, task(job, 'implementar'), f.domain, []).split('--- DADOS ---\n')[1].split('\n--- FIM ---')[0])
+  assert.deepEqual(data.humanReview, { revision: job.reviewRounds.at(-1).revision, note: 'Só a data' })
+  assert.match(data.pullRequestRequests.origin, /terceiros/)
+  assert.deepEqual(data.pullRequestRequests.comments, [{ repo: 'api', path: 'src/a.ts', line: 1, author: 'pessoa', text: 'Diga o dia.' }])
+  // O PR já existe: o push da nova rodada o atualiza e volta a acompanhar, sem criar outro.
+  await round(altSha)
+  assert.equal(created, 1)
+  job = f.fresh(id)
+  assert.equal(job.gate, 'merge')
+  assert.equal(job.followSpans.length, 2)
+  await look()
+  assert.equal(jobSummary(f.fresh(id)).follow, 'ready')
+  row = { ...row, state: 'MERGED' }
+  await look()
+  job = f.fresh(id)
+  assert.equal(job.state, 'done')
+  assert.deepEqual(done, [id])
+  assert.ok(performanceOf(job).elapsed >= 0)
+  assert.equal(coverageOf(job).proven, 2)
+})
+
+test('um critério reprovado impede o parecer aprovado', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano', { documents: { spec: '### R1 · A\n- R1.1 Funciona.', plan: '# Plano' } })
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  await f.start(id, 'aceite')
+  await f.observe(id, 'aceite', { input: { revision: f.fresh(id).revision }, report: { criteria: [{ id: 'R1.1', state: 'failed' }] } })
+  assert.equal(task(f.fresh(id), 'aceite').result.outcome, 'rejected')
+  assert.equal(coverageOf(f.fresh(id)).items[0].state, 'bad')
+})
+
+test('o veto gravado pelo Reviewer vale mesmo que o orquestrador informe aprovação', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  const { revision } = f.fresh(id)
+  await f.start(id, 'aceite')
+  assert.equal(f.host.preparations.at(-1).verdict, true)
+  await f.observe(id, 'aceite', { input: { revision, verdict: { outcome: 'passed' } } })
+  // O arquivo é a única fonte da assinatura: o que o orquestrador envia não conta.
+  assert.equal(task(f.fresh(id), 'aceite').result.signed, false)
+  await f.start(id, 'revisao')
+  await f.observe(id, 'revisao', { input: { revision, summary: 'Tudo certo' }, report: { verdict: { outcome: 'rejected', reason: 'Falta validar a entrada.' } } })
+  const { result, state } = task(f.fresh(id), 'revisao')
+  assert.deepEqual([state, result.outcome, result.summary, result.signed], ['blocked', 'rejected', 'Falta validar a entrada.', true])
+  assert.equal(f.host.preparations.find(entry => !entry.verdict) !== undefined, true)
+})
+
+test('publicar em um passo confere tudo antes da primeira escrita e retoma de onde parou', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  const { revision } = f.fresh(id)
+  for (const step of ['aceite', 'revisao']) await f.complete(id, step, { input: { revision } })
+  await f.report(id, 'verificar', { revision, ci: true, documentation: true })
+  const done = []
+  let offline = true
+  const ops = {
+    inspectRepo: async () => ({ head: sha, tree: sha, pending: ['a.js'], files: [{ path: 'a.js', diff: '+a' }, { path: 'b.js', diff: '+b' }], groups: [{ paths: ['a.js'], message: 'A' }], pr: { title: 'A', summary: 'S', body: 'S', draft: true } }),
+    commitRepo: async () => { done.push('commit'); return { tree: sha, head: altSha } },
+    pushRepo: async ({ head }) => { done.push('push'); if (offline) throw Error('publication-uncertain'); return { head } },
+    createPR: async ({ head }) => { done.push('pr'); return { url: 'https://github.com/example/test/pull/9', number: 9, head } },
+  }
+  const send = (action, payload) => f.publication(id, action, payload, { ops, verify: async () => {} })
+  await send('inspect')
+  await assert.rejects(send('seen', { seen: true, files: [{ repo: 'api', path: 'outro.js' }] }), /changed/)
+  await send('seen', { seen: true, files: [{ repo: 'api', path: 'a.js' }, { repo: 'api', path: 'b.js' }] })
+  await assert.rejects(send('publish', {}), /reviews/)
+  await send('approve')
+  const repos = f.fresh(id).publication.repos.map(({ repo, groups, pr }) => ({ repo, groups, pr }))
+  await assert.rejects(send('publish', { repos: [{ ...repos[0], pr: { ...repos[0].pr, title: '' } }] }), /setup/)
+  assert.deepEqual(done, [])
+  await send('draft', { repo: 'api', pr: { ...repos[0].pr, title: 'Novo título' } })
+  repos[0].pr = f.fresh(id).publication.repos[0].pr
+  await assert.rejects(send('publish', { repos }), /publication-uncertain/)
+  assert.equal(f.fresh(id).publication.phase, 'push')
+  offline = false
+  await send('publish', { repos })
+  assert.deepEqual(done, ['commit', 'push', 'push', 'pr'])
+  assert.equal(f.fresh(id).gate, 'merge')
+  assert.equal(f.fresh(id).publication.repos[0].pr.title, 'Novo título')
+})
+
+test('o Legion fixa a revisão sem sessão de agente, registra a falha e deixa repetir', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  assert.equal(f.fresh(id).nodes.some(step => step.id === 'impacto-docs'), false)
+  const { capture } = f.options.revisions
+  f.options.revisions.capture = async () => { throw Error('capacity') }
+  await f.complete(id, 'implementar', { report: { docs: { needed: true, reason: 'O README cita o limite antigo.' } } })
+  const failed = task(f.fresh(id), 'fixar-revisao')
+  assert.equal(failed.state, 'failed')
+  assert.match(failed.result.summary, /capacity/)
+  assert.equal(f.fresh(id).state, 'blocked')
+  f.options.revisions.capture = capture
+  f.action(id, 'retry', { stepId: 'fixar-revisao' })
+  await settleRevision(f.store, f.domain.id, id, f.options)
+  const job = f.fresh(id)
+  assert.match(task(job, 'fixar-revisao').result.summary, /Falta documentar: O README cita o limite antigo\./)
+  assert.equal(task(job, 'aceite').state, 'ready')
+  assert.equal(f.host.dispatches.length, 1)
+  // Com documentação na rota, a etapa do Developer continua: quem escreve parte do que ele apontou.
+  const { nodes } = strategy(f.domain, demand({ local: true, docs: true }))
+  assert.ok(nodes.some(step => step.id === 'impacto-docs') && nodes.some(step => step.id === 'documentar'))
+  // Uma etapa que a equipe mudou no editor de rotas fica como ela definiu.
+  const own = structuredClone(f.domain)
+  for (const route of own.routes) for (const step of route.nodes) if (['impacto-docs', 'fixar-revisao'].includes(step.id)) step.label = 'Developer: rodar o build final'
+  const kept = strategy(own, demand({ local: true })).nodes
+  assert.ok(kept.some(step => step.id === 'impacto-docs'))
+  assert.equal(kept.find(step => step.id === 'fixar-revisao').profileId, 'developer')
+})
+
+test('uma chamada por despertar colhe, fixa a revisão e inicia o que está pronto', async t => {
+  const f = await fixture(t)
+  const id = await f.begin()
+  const turn = () => f.perform(id, 'continue')
+  // O worker_done chega pela caixa do Orca: aqui, o relatório e o estado do despacho.
+  const finish = (stepId, report = {}) => {
+    const row = attempt(f.fresh(id), stepId), dispatch = f.host.dispatches.find(value => value.id === row.dispatchId)
+    dispatch.status = 'completed'
+    f.host.reports.set(row.contextDir, { taskId: dispatch.taskId, dispatchId: dispatch.id, outcome: 'succeeded', summary: 'Feito ' + stepId, ...report })
+  }
+  let result = await turn()
+  assert.deepEqual([result.started, result.next], [['plano'], 'wait'])
+  assert.deepEqual((await turn()).started, undefined)
+  // Um ajuste que não vale não derruba o plano; um que vale entra na aprovação.
+  finish('plano', { documents: { spec: '### R1 · A\n- R1.1 Funciona.', plan: '# Plano' }, routeAdjustments: { tests: 'sim', reason: 'x' } })
+  result = await turn()
+  assert.deepEqual([result.finished[0].outcome, result.next, result.decisions.length], ['passed', 'person', 1])
+  assert.equal(f.fresh(id).routeAdjustment, undefined)
+  f.approve(id)
+  await f.prepare(id, { api: undefined })
+  result = await turn()
+  assert.deepEqual([result.started, result.next], [['implementar'], 'wait'])
+  finish('implementar')
+  result = await turn()
+  assert.deepEqual(result.started, ['aceite', 'revisao'])
+  assert.ok(result.revision)
+  // Sem o parecer assinado, a decisão volta para quem pode ler o relato.
+  finish('aceite')
+  finish('revisao', { verdict: { outcome: 'passed' } })
+  result = await turn()
+  assert.deepEqual([result.next, result.verdicts, result.finished.map(row => row.stepId)], ['verdict', [{ stepId: 'aceite', summary: 'Feito aceite' }], ['revisao']])
+  finish('aceite', { verdict: { outcome: 'passed' }, criteria: [] })
+  result = await turn()
+  assert.deepEqual([result.next, result.report.map(row => row.stepId), result.unproven], ['report', ['verificar'], ['R1.1']])
+  assert.ok(JSON.stringify(result).length < 1500, 'a resposta precisa ser curta: ela entra na conversa do orquestrador')
+  await f.report(id, 'verificar', { revision: f.fresh(id).revision, ci: true, documentation: true })
+  assert.deepEqual((({ next, gate }) => [next, gate])(await turn()), ['person', 'publication'])
+})
+
+test('o ajuste de rota gravado pelo Planner entra na aprovação do plano', async t => {
+  const f = await fixture(t)
+  const id = await f.begin()
+  await f.perform(id, 'continue')
+  const row = attempt(f.fresh(id), 'plano'), dispatch = f.host.dispatches[0]
+  dispatch.status = 'completed'
+  f.host.reports.set(row.contextDir, { taskId: dispatch.taskId, dispatchId: dispatch.id, outcome: 'succeeded', summary: 'Plano',
+    documents: { spec: '# Escopo', plan: '# Plano' }, routeAdjustments: { docs: true, reason: 'O README muda.' } })
+  await f.perform(id, 'continue')
+  assert.deepEqual(f.fresh(id).routeAdjustment.changes, [{ key: 'docs', from: false, to: true }])
+  assert.ok(f.fresh(id).nodes.some(step => step.id === 'documentar'))
+})
+
+test('os testes do projeto vêm antes dos pareceres: a falha volta uma vez sozinha e depois espera a pessoa', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  saveChecks(f.store, f.domain, { api: ['npm test'] })
+  let code = 1
+  const woken = []
+  const runner = createCheckRunner(() => f.store, { interval: 3600000, capture: async () => ({ head: 'h', files: {} }),
+    run: async (cwd, command) => ({ command, passed: code === 0, code, ms: 5, tail: 'esperava 2, veio 3' }),
+    measure: (store, job) => measureRevision(store, job, f.options), notify: async job => { woken.push(job.state) } })
+  t.after(() => runner.dispose())
+  await f.start(id, 'implementar')
+  await f.observe(id, 'implementar')
+  // Com testes configurados, o coordenador não mede: ele diz para esperar.
+  assert.equal(task(f.fresh(id), 'fixar-revisao').state, 'ready')
+  assert.equal((await f.perform(id, 'continue')).next, 'checks')
+  await runner.tick()
+  let job = f.fresh(id)
+  assert.deepEqual([task(job, 'implementar').state, job.checkRounds, woken.length], ['ready', 1, 1])
+  await f.start(id, 'implementar')
+  assert.match(f.host.preparations.at(-1).task, /esperava 2, veio 3/)
+  await f.observe(id, 'implementar')
+  await runner.tick()
+  job = f.fresh(id)
+  assert.deepEqual([job.state, task(job, 'fixar-revisao').state], ['blocked', 'blocked'])
+  // Seguir com o teste vermelho exige motivo e vale só para este código.
+  assert.throws(() => f.action(id, 'waive', { stepId: 'fixar-revisao' }), /conflict/)
+  f.action(id, 'retry', { stepId: 'fixar-revisao' })
+  assert.equal(f.fresh(id).checkRounds, 2)
+  await f.start(id, 'implementar')
+  await f.observe(id, 'implementar')
+  code = 0
+  await runner.tick()
+  job = f.fresh(id)
+  assert.match(task(job, 'fixar-revisao').result.summary, /Testes rodados pelo Legion: npm test\./)
+  assert.ok(job.revision)
+  await f.start(id, 'aceite')
+  assert.match(f.host.preparations.at(-1).task, /projectChecks/)
+})
+
+test('arquivo fora dos caminhos do perfil para na etapa, e repetir sem desfazer não passa', async t => {
+  const { project } = await gitProject(t, 'project-escopo')
+  const f = await fixture(t, domain => { domain.profiles.find(row => row.id === 'developer').permissions.paths = ['src'] })
+  f.options.resolve = async () => project.path
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id, { api: project.path })
+  const go = () => f.perform(id, 'start', { stepId: 'implementar', version: f.fresh(id).version, workspace: project.path })
+  await go()
+  await writeFile(join(project.path, 'fora.md'), 'x\n')
+  await f.observe(id, 'implementar')
+  assert.equal(task(f.fresh(id), 'implementar').state, 'failed')
+  assert.match(task(f.fresh(id), 'implementar').result.summary, /fora dos caminhos do perfil: fora\.md/)
+  f.action(id, 'retry', { stepId: 'implementar' })
+  await go()
+  assert.match(f.host.preparations.at(-1).task, /previousAttempt/)
+  await f.observe(id, 'implementar')
+  assert.equal(task(f.fresh(id), 'implementar').state, 'failed')
+  assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
+  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%'").get().n, 0)
+})
+
+test('mais de trinta pedidos no PR aparecem aos poucos, e textos longos vão em arquivo', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  const long = 'Parágrafo do plano. '.repeat(1200)
+  await f.report(id, 'plano', { documents: { spec: '# Escopo', plan: long } })
+  f.approve(id)
+  await f.prepare(id)
+  await f.start(id, 'implementar')
+  const { attachments, task: text } = f.host.preparations.at(-1)
+  assert.deepEqual(attachments.map(file => file.name), ['aprovado-especificacao.md', 'aprovado-plano.md'])
+  assert.ok(text.length < 8000 && !text.includes('Parágrafo do plano.'))
+  const threads = Array.from({ length: 40 }, (_, i) => ({ id: 't' + i, path: 'a.js', line: i, author: 'p', text: 'pedido ' + i, at: 5 }))
+  const pull = { url: 'https://github.com/example/test/pull/7', state: 'open', head: altSha, draft: false, conflict: false, unknown: false, waiting: false, checks: { total: 0, passed: 0, pending: 0, failed: [] }, threads }
+  inJob(f.store, f.domain.id, id, row => {
+    row.publication = { phase: 'follow', repos: [{ repo: 'api', files: [], receipt: { url: pull.url, number: 7 } }] }
+    row.gate = 'merge'
+    row.follow = { at: 1, changedAt: 1, pulls: {}, handled: Object.fromEntries(threads.slice(0, 30).map(row => [row.id, 5])) }
+  })
+  recordPulls(f.store, f.domain.id, id, { api: pull })
+  assert.deepEqual(f.fresh(id).follow.pulls.api.threads.map(row => row.id), threads.slice(30).map(row => row.id))
+})
+
+test('o diff sai do registro da entrega e continua disponível por conteúdo', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  const { revision } = f.fresh(id)
+  for (const step of ['aceite', 'revisao']) await f.complete(id, step, { input: { revision } })
+  await f.report(id, 'verificar', { revision, ci: true, documentation: true })
+  const diff = 'new file mode 100644\n@@ -0,0 +1,2000 @@\n' + '+linha de código\n'.repeat(2000)
+  const ops = { inspectRepo: async () => ({ head: sha, tree: sha, pending: ['a.js'], files: [{ path: 'a.js', diff }], groups: [], pr: {} }), branchHead: async () => sha }
+  const send = (action, payload) => f.publication(id, action, payload, { ops, verify: async () => {} })
+  await send('inspect')
+  const [file] = f.fresh(id).publication.repos[0].files
+  assert.deepEqual([file.kind, file.added, file.removed, file.diff], ['A', 2000, 0, undefined])
+  assert.ok(JSON.stringify(f.fresh(id).publication).length < 2000)
+  assert.equal(readDiffs(f.store, id, [file.hash])[file.hash], diff)
+  assert.deepEqual(readDiffs(f.store, 'outra', [file.hash]), {})
+  assert.throws(() => readDiffs(f.store, id, ["x' OR 1=1"]), /setup/)
+  // O mesmo conteúdo numa nova rodada continua visto.
+  await send('seen', { repo: 'api', path: 'a.js', seen: true })
+  await send('adjust', { note: 'Ajuste' })
+  assert.deepEqual(f.fresh(id).reviewDraft.seen, [{ repo: 'api', path: 'a.js', hash: file.hash }])
+})
+
+test('uma etapa aberta até a v1.0.4 falha com o motivo e pode ser repetida', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.start(id, 'implementar')
+  // O formato antigo: supervisor próprio, proposta à espera de aprovação e uma aplicação interrompida.
+  inJob(f.store, f.fresh(id).domainId, id, job => {
+    const step = job.nodes.find(node => node.id === 'implementar'), old = step.attempts.at(-1)
+    delete old.native
+    Object.assign(old, { contextOnly: true, applying: true })
+    job.decisions.push({ id: randomUUID(), type: 'edits', stepId: step.id, attemptId: old.id, scope: 'antigo', question: 'Aplicar a proposta em api?', state: 'open', at: Date.now(), plan: [] })
+  })
+  await f.observe(id, 'implementar')
+  const job = f.fresh(id), step = job.nodes.find(node => node.id === 'implementar')
+  assert.equal(step.state, 'failed')
+  assert.match(step.result?.summary ?? step.attempts.at(-1).result.summary, /versão antiga do Legion/)
+  assert.equal(step.attempts.at(-1).applying, undefined)
+  assert.equal(job.decisions.at(-1).state, 'obsolete')
+  assert.equal(f.store.db.prepare('SELECT count(*) n FROM claims').get().n, 0)
+  userAction(f.store, { domainId: job.domainId, jobId: id, version: job.version, type: 'retry', stepId: 'implementar', source: 'panel', confirmed: true, requestId: randomUUID(), note: 'De novo' })
+  assert.equal(f.fresh(id).nodes.find(node => node.id === 'implementar').state, 'ready')
 })

@@ -50,7 +50,7 @@ export function createPRCards({ body, getRepos, draw, execute, command, saved })
   let edit = null, preview
 
   const target = () => getRepos()[edit?.index]
-  const card = index => body.querySelectorAll('.lg-pr')[index]
+  const card = index => body.querySelector(`.lg-pr[data-key="${CSS.escape('pr-' + getRepos()[index]?.repo)}"]`)
   const changed = () => ['title', 'body', 'template', 'draft'].some(key => edit[key] !== (target().pr[key] ?? ''))
   const act = (action, name, text, options = '') => `<button type="button" class="lg-secondary lg-pr-act" data-pub="${action}" ${options}>${icons[name]}${esc(text)}</button>`
   const route = row => `<p class="lg-pr-route"><b>${esc(row.repo)}</b><span title="${esc(row.branch + ' → ' + row.base)}"><code>${esc(row.branch)}</code><i aria-hidden="true">→</i><code>${esc(row.base)}</code></span></p>`
@@ -77,7 +77,7 @@ export function createPRCards({ body, getRepos, draw, execute, command, saved })
         <div id="lg-pr-body" role="tabpanel" aria-labelledby="lg-pr-tab-${writing ? 'write' : 'preview'}">${writing
           ? `<textarea data-key="body-${esc(template)}" data-pr="body" spellcheck="false" aria-label="${esc(t('Conteúdo completo em Markdown'))}">\n${esc(source)}</textarea>`
           : '<div class="lg-pub-markdown" data-key="preview" data-pr-preview data-owned tabindex="0"></div>'}</div></div>
-      <label class="lg-pr-switch"><input type="checkbox" role="switch" data-pr="draft" ${draft ? 'checked' : ''}><i aria-hidden="true"></i><span>${esc(t('Criar como Draft'))}<small>${esc(t('Fica como rascunho até você marcar como pronto no GitHub.'))}</small></span></label>
+      <label class="lg-pr-switch"><input type="checkbox" role="switch" data-pr="draft" ${draft ? 'checked' : ''}><i aria-hidden="true"></i><span>${esc(t('Criar como Draft'))}<small>${esc(t('Fica como rascunho até você marcar como pronto na página do PR.'))}</small></span></label>
       <p class="lg-pr-alert" role="alert" ${alert ? '' : 'hidden'}>${esc(alert)}</p>
       <footer><button type="button" class="lg-secondary" data-pub="pr-cancel">${esc(t('Cancelar'))}</button>
         <button type="submit" class="lg-accent" data-save ${changed() ? '' : 'disabled'}>${esc(t('Salvar alterações'))}</button></footer></form>`

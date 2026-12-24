@@ -6,8 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Store } from '../plugin/store.mjs'
 import { newDomain } from '../plugin/domains.mjs'
-import { createExecution, finishStep, userAction } from '../plugin/executions.mjs'
-import { reconcileEdits, applicationIntent } from '../plugin/revisions.mjs'
+import { claimStep, createExecution, finishStep, strategy, userAction } from '../plugin/executions.mjs'
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'legion-coverage-home-')))
@@ -108,8 +107,10 @@ test('E2E multi-repo exige implementações, integração global, QA e Reviewer 
       assert.equal(node.result.outcome, 'passed')
     }
   const freeze = final.nodes.find(n => n.type === 'freeze-revision')
-  assert.equal(freeze.deps.length, 2)
-  assert.ok(freeze.deps.every(id => final.nodes.find(n => n.id === id).localFreeze))
+  // Uma medição só, depois da implementação dos dois projetos.
+  assert.equal(freeze.auto, true)
+  for (const repo of ['api', 'app']) assert.ok(freeze.deps.some(id => final.nodes.some(n => n.id === id && n.originId === 'implementar' && n.repo === repo)))
+  assert.equal(final.nodes.some(n => n.localFreeze), false)
 })
 
 test('relatório de api não pode completar etapa atribuída a app', async t => {
@@ -157,48 +158,47 @@ test('rejeição em app corrige app e invalida todos pareceres da revisão globa
   assert.equal(f.progress().state, 'done')
 })
 
-test('receipt privado e hashes recuperam crash após publicação antes de applyFinished', async t => {
-  const f = await fixture(t),
-    workspace = join(f.home, 'api'),
-    backup = join(f.home, 'recovery')
-  await mkdir(workspace)
-  await mkdir(backup, { mode: 0o700 })
-  await writeFile(join(workspace, 'code.txt'), 'new')
-  const application = applicationIntent(
-    workspace,
-    [{ path: 'code.txt', beforeHash: null, content: 'new' }],
-    { write: true, paths: ['.'] },
-    'scope'
-  )
-  await writeFile(
-    join(backup, 'intent.json'),
-    JSON.stringify({ version: 1, workspace, files: application.files }),
-    { mode: 0o600 }
-  )
-  let stepId
-  f.store.atomic(() => {
-    const job = f.get(),
-      node = job.nodes.find(n => n.originId === 'implementar')
-    stepId = node.id
-    node.state = 'running'
-    node.attempts.push({ id: 'attempt', repo: node.repo, applying: true, application, recoveryDir: backup })
-    f.store.put(job)
-  })
-  const recover = () => reconcileEdits(f.store, f.domain.id, f.id, { stepId, version: f.get().version })
-  assert.equal((await recover()).recoverable, false)
-  await writeFile(join(backup, 'receipt.json'), JSON.stringify({ ok: true, files: [] }), { mode: 0o600 })
-  assert.equal((await recover()).recoverable, false)
-  await writeFile(join(backup, 'receipt.json'), JSON.stringify({ ok: true, files: application.files }), {
-    mode: 0o600,
-  })
-  const result = await recover()
-  assert.equal(result.state, 'applied')
-  assert.equal(result.recoverable, true)
-  assert.equal(
-    f
-      .get()
-      .nodes.find(n => n.id === stepId)
-      .attempts.at(-1).applying,
-    false
-  )
+const step = (job, origin, repo) => job.nodes.find(n => n.originId === origin && n.repo === repo)
+const claim = (f, origin, repo, workspace = '/w/' + repo) => {
+  const job = f.get()
+  return claimStep(f.store, f.domain.id, f.id, step(job, origin, repo).id, [workspace], job.version)
+}
+
+test('projetos diferentes são implementados ao mesmo tempo, com uma escrita por projeto', async t => {
+  const f = await fixture(t)
+  const ready = f.progress(job => step(job, 'implementar', 'api').state === 'ready')
+  assert.equal(step(ready, 'implementar', 'app').state, 'ready')
+  assert.ok(ready.waves.some(wave => ['api', 'app'].every(repo => wave.includes(step(ready, 'implementar', repo).id))))
+  claim(f, 'implementar', 'api')
+  // O mesmo checkout, ou um dentro do outro, continua com um escritor só.
+  assert.throws(() => claim(f, 'implementar', 'app', '/w/api'), /busySessions/)
+  assert.throws(() => claim(f, 'implementar', 'app', '/w/api/app'), /busySessions/)
+  claim(f, 'implementar', 'app')
+  const active = f.get()
+  assert.deepEqual(['api', 'app'].map(repo => step(active, 'implementar', repo).state), ['starting', 'starting'])
+  // A integração só começa depois dos dois.
+  assert.equal(active.nodes.find(n => n.globalFreeze).state, 'pending')
+})
+
+test('a integração global e um escritor de projeto nunca dividem o tempo', async t => {
+  const f = await fixture(t)
+  const job = f.get()
+  const global = job.nodes.find(n => n.globalFreeze)
+  assert.deepEqual(global.writes, ['workspace'])
+  assert.deepEqual(step(job, 'implementar', 'api').writes, ['workspace:api'])
+  assert.deepEqual(job.waves.find(wave => wave.includes(global.id)), [global.id])
+})
+
+test('sequence faz um projeto esperar o outro e não prende os demais', async t => {
+  const f = await fixture(t)
+  const domain = { ...f.store.domain(f.domain.id), repos: ['api', 'app', 'site'] }
+  const demand = { title: 'Contrato novo', stage: 'entrega', repos: ['app', 'api', 'site'] }
+  const plan = strategy(domain, { ...demand, sequence: ['api', 'app'] })
+  assert.ok(step(plan, 'implementar', 'app').deps.includes(step(plan, 'implementar', 'api').id))
+  assert.deepEqual(step(plan, 'implementar', 'site').deps, step(plan, 'implementar', 'api').deps)
+  const wave = plan.waves.find(ids => ids.includes(step(plan, 'implementar', 'api').id))
+  assert.ok(wave.includes(step(plan, 'implementar', 'site').id) && !wave.includes(step(plan, 'implementar', 'app').id))
+  assert.equal(strategy(domain, demand).request.sequence, undefined)
+  for (const sequence of [['api'], ['api', 'api'], ['api', 'fora'], 'api'])
+    assert.throws(() => strategy(domain, { ...demand, sequence }), /setup/)
 })

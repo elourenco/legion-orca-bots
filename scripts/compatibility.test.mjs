@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { userAction } from '../plugin/executions.mjs'
-import { detail, focusedProject, summary } from '../plugin/orca.mjs'
+import { focusedProject } from '../plugin/orca.mjs'
 import { recoverAttempt } from '../plugin/recovery.mjs'
 import { Store } from '../plugin/store.mjs'
 import { activeRepository, projectCoverage } from '../plugin/workspace.mjs'
@@ -59,33 +59,6 @@ test('contexto e inventário usam as superfícies suportadas e degradam quando f
     ['Projeto · Atlas', 'Pasta fora do inventário'])
   assert.deepEqual(callsToCli, [['repo', 'list'], ['project', 'list']])
   await assert.rejects(projectCoverage({ workspace, names: ['web'] }, undefined, async () => ({})), /unavailable/)
-})
-
-test('histórico legado lê a decisão e exige item atual antes de navegar para a sessão', async () => {
-  const bot = { id: 'fixture-lead' }
-  const at = 1797472800000
-  const item = {
-    number: 1, uid: 'fixture-item', owner: { botId: bot.id }, status: 'needs_you', lastEventId: 'e2', updatedAt: at,
-    chat: { id: 'chat:orca_session_id:fixture-session', kind: 'chat' }, question: { gist: 'Manter o filtro?' },
-  }
-  assert.equal(summary(item, bot).question, 'Manter o filtro?')
-  for (const id of ['chat:', 'chat:-x', 'bot-group-member-fixture', 'chat:bot-group-member-fixture']) {
-    assert.equal(summary({ ...item, chat: { ...item.chat, id } }, bot).canOpen, false)
-  }
-  const events = [{ id: 'e1', at, kind: 'made', data: { status: 'planned' } },
-    { id: 'e2', at, kind: 'status', data: { to: 'needs_you' } }]
-  const read = async () => ({ item, events })
-  assert.deepEqual((await detail(bot, item, undefined, read)).changes.map(event => event.status), ['needs_you', 'planned'])
-  await assert.rejects(detail(bot, item, undefined, async () => ({ item, events: [events[0], null] })), /history/)
-  const calls = []
-  const open = (request, signal) => detail(bot, { ...item, open: true, ...request }, signal, async args => {
-    calls.push(args)
-    return { item }
-  })
-  await assert.rejects(open({ lastEventId: 'e1' }), /changed/)
-  assert.deepEqual(calls, [['item', 'show', '1']])
-  assert.deepEqual(await open({}), { opened: true })
-  assert.deepEqual(calls.at(-1), ['chats', 'open', item.chat.id, '--bot', bot.id, '--focus'])
 })
 
 async function worker(t, legacy) {

@@ -1,0 +1,193 @@
+/* Entrega em andamento e concluída: cena, frase do momento, projetos e resultado. */
+.ds-stage {
+  --ds-guard: #33c4b9; --ds-helm: #83f2cf; --ds-star: #e3fff6; --ds-ease: cubic-bezier(.2, .8, .2, 1);
+  --ds-line: color-mix(in srgb, var(--sea) 26%, var(--border)); --ds-off: color-mix(in srgb, var(--sea) 13%, var(--bg));
+  position: relative; width: min(100%, 350px); aspect-ratio: 320 / 300; margin: 2px auto 0;
+}
+:root:not(.dark) .ds-stage { --ds-guard: #1fa99e; --ds-helm: #5fdcbb; --ds-star: var(--sea); }
+.ds-stage::before {
+  content: ""; position: absolute; inset: 14%; border-radius: 50%; opacity: .5; transition: opacity var(--d-slow), background var(--d-slow);
+  background: radial-gradient(circle, color-mix(in srgb, var(--sea) 24%, transparent), transparent 68%);
+}
+.ds-stage[data-tone=you]::before { background: radial-gradient(circle, color-mix(in srgb, var(--amber) 20%, transparent), transparent 68%); }
+.ds-stage[data-tone=done]::before { opacity: 1; }
+.lg-monitor .ds-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: none; overflow: visible; }
+.ds-stage > svg > circle, .ds-comet { transform-origin: 160px 150px; }
+.ds-ticks { stroke: var(--ds-line); stroke-width: 5; stroke-linecap: butt; stroke-dasharray: 1.3 7.68; opacity: .75; }
+.ds-orbit { stroke: var(--ds-line); stroke-width: 1.2; stroke-dasharray: 2 8; stroke-linecap: round; }
+.ds-stage[data-mode=repos] .ds-ticks { stroke-dasharray: 2 9; stroke-width: 1.2; stroke-linecap: round; r: 108px; }
+.ds-wire { stroke: var(--ds-line); stroke-width: 1.2; }
+.ds-beam { stroke: var(--sea); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 5 13; }
+
+/* Anel: uma parte por etapa */
+.ds-track, .ds-part { stroke: color-mix(in srgb, var(--fg) 12%, transparent); stroke-width: 5; stroke-linecap: round; transition: stroke var(--d-slow), stroke-dasharray var(--d-slow) var(--ds-ease); }
+.ds-part[data-state=done] { stroke: var(--sea); }
+.ds-part:is([data-state=running], [data-state=starting]) { stroke: color-mix(in srgb, var(--sea) 46%, var(--bg)); }
+.ds-part:is([data-state=decision], [data-state=blocked], [data-state=unknown], [data-state=failed], [data-state=stopping]) { stroke: var(--amber); }
+.ds-comet { opacity: 0; transition: opacity var(--d-mid); }
+.ds-stage[data-tone=live] .ds-comet { opacity: 1; }
+.ds-comet path { stroke: var(--sea); stroke-width: 5; stroke-linecap: round; opacity: .7; }
+.ds-comet circle { fill: var(--ds-star); }
+
+/* Elmo: enche de baixo para cima */
+.ds-shell, .ds-star { fill: var(--ds-off); stroke: var(--ds-line); stroke-width: .8; }
+.ds-guard { fill: var(--ds-guard); }
+.ds-helm { fill: var(--ds-helm); }
+.ds-level { transition: transform var(--d-slow) var(--ds-ease); }
+.ds-star { transform-box: fill-box; transform-origin: center; transition: fill var(--d-slow); }
+.ds-stage[data-tone=done] .ds-star { fill: var(--ds-star); stroke: none; }
+.ds-wave { stroke: var(--sea); stroke-width: 2; opacity: 0; }
+.ds-spark { fill: var(--sea); opacity: 0; }
+
+/* Quem participa, e os projetos quando há mais de um */
+.lg-monitor .ds-node, .lg-monitor .ds-core { position: absolute; translate: -50% -50%; padding: 0; margin: 0; }
+.lg-monitor .ds-core { left: 50%; top: 50%; width: 25%; aspect-ratio: 1; border: 0; border-radius: 50%; background: none; }
+.lg-monitor .ds-node {
+  display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--border); border-radius: 32%;
+  color: var(--muted); background: var(--panel); font-size: var(--t-sm); font-weight: var(--w-bold); transition: color var(--d-mid), background var(--d-mid), border-color var(--d-mid), box-shadow var(--d-mid);
+}
+.lg-monitor .ds-node > svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.lg-monitor .ds-node:is([data-state=running], [data-state=starting]) { color: var(--sea); border-color: var(--sea); background: color-mix(in srgb, var(--sea) 15%, var(--bg)); }
+.lg-monitor .ds-node[data-state=done] { color: var(--bg); border-color: var(--sea); background: var(--sea); }
+.lg-monitor .ds-node[data-state=attention] { color: var(--amber); border-color: var(--amber); background: color-mix(in srgb, var(--amber) 13%, var(--bg)); }
+.lg-monitor .ds-core:is([aria-pressed=true], :hover, :not(:disabled):hover) { background: none; }
+.lg-role-title img { width: 22px; height: 22px; border-radius: var(--r-sm); }
+.lg-monitor :is(.ds-node, .ds-core)[aria-pressed=true] { outline: 2px solid var(--sky); outline-offset: 3px; }
+.lg-monitor :is(.ds-node, .ds-core):focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+.lg-monitor .ds-repo { width: 54px; height: 54px; border: 0; border-radius: 50%; color: var(--fg); }
+.lg-monitor .ds-repo > svg { position: absolute; inset: -3px; width: 60px; height: 60px; rotate: -90deg; }
+.ds-repo .ds-track { stroke-width: 4; }
+.ds-share { stroke: var(--sea); stroke-width: 4; stroke-linecap: round; transition: stroke-dasharray var(--d-slow) var(--ds-ease); }
+.ds-repo[data-state=attention] .ds-share { stroke: var(--amber); }
+.ds-repo > b { font-size: var(--t-sm); font-weight: var(--w-bold); }
+.ds-repo > span { position: absolute; top: calc(100% + 7px); max-width: 108px; overflow: hidden; color: var(--muted); font-size: var(--t-sm); font-weight: var(--w-medium); text-overflow: ellipsis; white-space: nowrap; }
+.ds-token {
+  position: absolute; z-index: 2; translate: -50% -50%; display: grid; place-items: center; width: 28px; height: 28px; border: 3px solid var(--bg); border-radius: 50%;
+  color: var(--bg); background: var(--sea); font-size: var(--t-xs); font-weight: var(--w-bold); pointer-events: none; transition: left var(--d-slow) cubic-bezier(.4, 1.4, .5, 1), top var(--d-slow) cubic-bezier(.4, 1.4, .5, 1);
+}
+.lg-monitor .ds-token svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
+
+/* A frase do momento */
+.ds-now { display: grid; justify-items: center; gap: 2px; margin: 4px 0 14px; text-align: center; }
+.ds-now > b { font-size: var(--t-xl); font-weight: var(--w-bold); line-height: 1.3; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.ds-now > span { color: var(--muted); font-size: var(--t-sm); }
+.ds-now time { color: var(--sea); font-weight: var(--w-semi); }
+.ds-stage[data-tone=you] ~ .ds-now > b { color: var(--amber); }
+
+/* Decisão: um bloco âmbar, um botão principal */
+.ds-monitor [data-key=pending] > .lg-decision, .ds-monitor .ds-gate > .lg-box { margin: 0 0 14px; padding: 14px; border: 0; border-radius: var(--r-lg); background: color-mix(in srgb, var(--amber) 11%, var(--bg)); }
+.ds-monitor .lg-decision .lg-actions { margin-top: 4px; }
+.ds-monitor :is(.lg-decision, .ds-gate) .lg-accent { flex: 1; min-height: 42px; border-radius: var(--r-lg); font-size: var(--t-md); }
+
+/* Projetos da entrega */
+.ds-repos { display: grid; gap: 6px; margin: 0 0 14px; }
+.lg-monitor .ds-line {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-content: stretch; gap: 3px 10px; width: 100%; padding: 11px 13px;
+  border: 0; border-radius: var(--r-lg); background: var(--ds-soft); text-align: start; font-size: var(--t-md);
+}
+.ds-monitor { --ds-soft: color-mix(in srgb, var(--fg) 5.5%, var(--bg)); --st-saved: light-dark(#6341a8, #cbb1ff); }
+.ds-line b { font-size: var(--t-md); font-weight: var(--w-semi); overflow-wrap: anywhere; }
+.ds-line small { grid-column: 1; color: var(--muted); font-size: var(--t-sm); }
+.ds-line .tl-tags { grid-area: 1 / 2 / 3 / 3; justify-content: end; margin: 0; max-width: 170px; }
+.ds-line .ds-meter { display: block; grid-column: 1 / -1; width: auto; height: 3px; margin-top: 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.ds-meter::after { content: ""; display: block; height: 100%; width: calc(var(--share) * 100%); border-radius: inherit; background: var(--sea); transition: width var(--d-slow) cubic-bezier(.2, .8, .2, 1); }
+.ds-line[data-state=attention] { background: color-mix(in srgb, var(--amber) 11%, var(--bg)); }
+.ds-line[data-state=attention] :is(small, b) { color: var(--amber); }
+.ds-line[data-state=attention] .ds-meter::after { background: var(--amber); }
+.lg-monitor .ds-line:not(:disabled):hover { background: color-mix(in srgb, var(--sea) 9%, var(--bg)); }
+.lg-monitor .ds-line[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--sky); }
+
+/* Etapas: linhas sem caixa, com etiqueta só em quem trabalha */
+.ds-monitor .lg-stages { margin: 0; padding: 0; border: 0; background: none; }
+.ds-monitor .lg-stages-toggle { padding: 9px 11px; font-size: var(--t-md); }
+.ds-monitor .lg-task { border-radius: var(--r-lg); }
+.ds-monitor .lg-task .tl-tags { justify-content: end; margin: 0; max-width: 180px; }
+.ds-monitor .lg-task:is([data-state=running], [data-state=starting]) { --phase: var(--sea); }
+.ds-monitor .lg-task:is([data-state=running], [data-state=starting]) .lg-node { outline-color: color-mix(in srgb, var(--sea) 16%, transparent); }
+.ds-monitor .lg-task:is([data-state=running], [data-state=starting]) .lg-node::after { border-top-color: var(--sea); border-right-color: var(--sea); }
+.ds-monitor .lg-task:is([data-state=running], [data-state=starting])::after { background: linear-gradient(90deg, transparent, var(--sea), transparent); }
+.ds-monitor .lg-extra .lg-box { border: 0; border-radius: var(--r-lg); background: var(--ds-soft); }
+.ds-footer { display: flex; justify-content: center; margin-top: 8px; }
+.ds-footer button { min-height: 40px; }
+.ds-tag-ok { color: var(--sea); background: var(--tint); }
+.ds-tag-you { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--bg)); }
+
+/* Conclusão */
+.ds-monitor[data-tone=done] .ds-stage { width: min(100%, 270px); }
+.ds-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; }
+.ds-numbers > div { display: grid; justify-items: center; gap: 1px; padding: 11px 6px; border-radius: var(--r-lg); background: var(--ds-soft); color: var(--muted); font-size: var(--t-sm); }
+.ds-numbers b { color: var(--fg); font-size: var(--t-xl); font-weight: var(--w-bold); letter-spacing: -.02em; }
+.ds-result { display: grid; gap: 8px; margin: 8px 0 0; padding: 14px; border-radius: var(--r-lg); background: var(--ds-soft); font-size: var(--t-md); line-height: 1.55; overflow-wrap: anywhere; }
+.ds-result p { margin: 0; white-space: pre-wrap; }
+.ds-end { display: grid; gap: 8px; margin: 12px 0 14px; }
+.ds-end button { min-height: 44px; border-radius: var(--r-lg); font-size: var(--t-md); font-weight: var(--w-bold); }
+.ds-end .ds-quiet { color: var(--sea); background: color-mix(in srgb, var(--sea) 12%, var(--bg)); }
+
+/* Consulta: a cena acompanha a leitura e, com a resposta pronta, fica ao lado do título. */
+.cq-hero[data-replied] { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; gap: 16px; margin: 10px 0 20px; }
+.ds-monitor .cq-hero[data-replied] .ds-stage { z-index: 1; width: 128px; margin: 0 -6px; }
+.ds-monitor .cq-title { gap: 5px; margin: 0; }
+.cq-title p { margin: 0; color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.cq-title p b { color: var(--sea); font-weight: var(--w-semi); }
+.cq { display: grid; gap: 22px; max-width: 680px; margin-bottom: 12px; font-size: var(--t-md); line-height: 1.55; overflow-wrap: anywhere; }
+.cq p, .cq h2, .cq dl, .cq dd { margin: 0; }
+.cq-lead { font-size: var(--t-lg); line-height: 1.6; white-space: pre-wrap; text-wrap: pretty; }
+.cq h2 { margin-bottom: 5px; color: var(--muted); font-size: var(--t-sm); font-weight: var(--w-medium); letter-spacing: 0; }
+.cq dl > div { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr); gap: 14px; margin: 0; padding: 9px 0; border-top: 1px solid var(--border); }
+.cq dt { color: var(--fg); font-weight: var(--w-semi); }
+.cq dd { color: var(--muted); }
+.cq code { padding: 0; background: none; color: inherit; font-size: .94em; }
+.cq-attention { display: grid; gap: 10px; padding-inline-start: 14px; border-inline-start: 2px solid var(--amber); }
+.cq .cq-attention h2 { margin: 0; color: var(--amber); font-weight: var(--w-semi); }
+.lg-monitor .cq-attention button { min-height: 32px; padding: 4px 0; color: var(--amber); }
+.cq-end { display: flex; gap: 8px; }
+.lg-monitor .cq-end button { min-height: 44px; border-radius: var(--r-lg); font-size: var(--t-md); }
+.lg-monitor .cq-end .lg-accent { flex: 1; font-weight: var(--w-bold); }
+.lg-monitor .cq-copy { display: grid; place-items: center; width: 44px; margin-inline-start: auto; padding: 0; border: 0; background: var(--ds-soft); }
+.lg-monitor .cq-copy svg { grid-area: 1 / 1; width: 17px; height: 17px; transition: opacity var(--d-fast), transform var(--d-fast); }
+.cq-copy svg + svg, .cq-copy[data-copied] svg:first-child { opacity: 0; transform: scale(.4); }
+.cq-copy[data-copied] svg + svg { opacity: 1; transform: none; color: var(--sea); }
+
+/* Cabeçalho: título, etiquetas e o menu com o que quase nunca se usa */
+.ds-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ds-tags > .hint { margin: 0 0 0 3px; font-size: var(--t-sm); }
+.lg-title-top .ds-tags .lg-status { min-height: 22px; padding: 1px 9px; border-radius: var(--r-sm); font-size: var(--t-sm); }
+.ds-menu { position: relative; }
+.ds-menu > summary { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: var(--r-md); color: var(--muted); list-style: none; }
+.ds-menu > summary::after { display: none; }
+.ds-menu > summary:hover, .ds-menu[open] > summary { color: var(--fg); background: var(--soft); }
+.ds-menu > div { position: absolute; z-index: 6; inset: calc(100% + 4px) 0 auto auto; display: grid; min-width: 200px; padding: 6px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); box-shadow: 0 14px 34px rgb(0 0 0 / .32); }
+.ds-menu > div button { justify-content: flex-start; gap: 10px; min-height: 42px; padding-inline: 11px; border: 0; border-radius: var(--r-md); background: none; font-size: var(--t-md); }
+.ds-menu > div button:not(:disabled):hover { background: var(--soft); }
+.ds-menu > div svg { width: 15px; height: 15px; }
+
+@keyframes ds-turn { to { transform: rotate(360deg); } }
+@keyframes ds-flow { to { stroke-dashoffset: -18; } }
+@keyframes ds-pop { from { opacity: 0; scale: .3; } 70% { scale: 1.1; } }
+@keyframes ds-halo { from { opacity: .8; transform: scale(.9); } to { opacity: 0; transform: scale(1.6); } }
+@keyframes ds-wave { from { opacity: .8; transform: scale(.4); } to { opacity: 0; transform: scale(1.2); } }
+@keyframes ds-spark { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate(var(--x), var(--y)); } }
+@keyframes ds-twinkle { 50% { transform: scale(.82); } }
+@keyframes ds-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes ds-wait { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ds-ticks { animation: ds-turn 90s linear infinite reverse; }
+  .ds-orbit { animation: ds-turn 22s linear infinite; }
+  .ds-stage[data-tone=live] .ds-comet { animation: ds-turn 2.8s linear infinite; }
+  .ds-beam { animation: ds-flow .7s linear infinite; }
+  .ds-stage[data-tone=you] .ds-part[data-state=decision] { animation: ds-wait 1.5s ease-in-out infinite; }
+  .lg-monitor .ds-node { animation: ds-pop .5s cubic-bezier(.3, 1.4, .5, 1) backwards; animation-delay: calc(.12s + var(--i, 0) * 80ms); }
+  .ds-token { animation: ds-pop .4s ease-out backwards; }
+  .ds-node:is([data-state=running], [data-state=starting])::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid var(--sea); border-radius: inherit; animation: ds-halo 1.8s ease-out infinite; pointer-events: none; }
+  .ds-now > b { animation: ds-rise .4s var(--ds-ease, ease-out); }
+  .ds-stage[data-tone=done] .ds-wave { animation: ds-wave 1.2s ease-out 2; }
+  .ds-stage[data-tone=done] .ds-spark { animation: ds-spark 1s ease-out .1s backwards; }
+  .ds-stage[data-tone=done] .ds-star { animation: ds-twinkle 2.6s ease-in-out infinite; }
+  .ds-monitor :is(.ds-numbers, .ds-result, .ds-end, .lg-decision, .ds-gate > .lg-box) { animation: ds-rise .45s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .ds-monitor .ds-result { animation-delay: .12s; }
+  .ds-monitor .ds-end { animation-delay: .22s; }
+  .ds-line { animation: ds-rise .35s ease-out backwards; animation-delay: calc(var(--i, 0) * 60ms); }
+  .ds-menu[open] > div { animation: ds-rise .18s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) { .ds-stage *, .ds-meter::after { transition: none !important; } }
+@media (forced-colors: active) { .ds-line, .ds-numbers > div, .ds-result { border: 1px solid CanvasText !important; } }

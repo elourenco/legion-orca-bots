@@ -54,7 +54,7 @@ const titles = {
   done: mark('Entrega concluída'),
   budget: mark('Limite de consumo atingido'),
 }
-export function registerStatus(orca, getStore, read = readLocal, pluginId = 'legion') {
+export function registerStatus(orca, getStore, read = readLocal, pluginId = 'legion', reading = () => 0) {
   let pending,
     generation = 0,
     navigation = 0,
@@ -81,6 +81,8 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       const label = active?.name || t('Legion global')
       const tail = [tn(totals.running, '{n} em execução', '{n} em execução'), tn(totals.decisions, '{n} decisão', '{n} decisões')]
       if (totals.blocked) tail.push(tn(totals.blocked, '{n} bloqueio', '{n} bloqueios'))
+      // O radar viu um pedido numa conversa do orquestrador e ainda espera o registro.
+      if (active && reading(active.id)) tail.unshift(t('lendo pedido'))
       const text = label + ' · ' + tail.join(' · ')
       const tone = totals.blocked ? 'danger' : totals.decisions ? 'warning' : 'neutral'
       const tooltip = t('{status} · {queued} na fila · {paused} em pausa. Abrir decisões.',

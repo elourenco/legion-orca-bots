@@ -4,7 +4,14 @@ import { requireState } from './store.mjs'
 const controls = new Set(['start', 'finish', 'approval', 'decision', 'verify', 'architecture-review'])
 const reviews = new Set(['qa', 'review', 'design-review'])
 
-export function expandCoverage(plan, repos, corrections, primary = repos.at(-1)) {
+// Ordem opcional entre projetos, como a API antes do site. Vazia, todos andam em paralelo.
+export const validSequence = (value, repos) => Array.isArray(value) && value.length !== 1 &&
+  new Set(value).size === value.length && value.every(repo => repos.includes(repo))
+
+// Cada projeto tem o próprio checkout: a escrita em um não disputa com a escrita no outro.
+const scoped = (names, repo) => names?.map(name => name === 'workspace' ? 'workspace:' + repo : name)
+
+export function expandCoverage(plan, repos, corrections, primary = repos.at(-1), sequence = []) {
   if (repos.length === 1) return { ...plan, corrections }
   const shared = n => controls.has(n.type) || n.outputs?.includes('plano') || n.profileId === 'orchestrator'
   const copies = new Map(
@@ -18,15 +25,27 @@ export function expandCoverage(plan, repos, corrections, primary = repos.at(-1))
       requireState(ids, 'route')
       return index === null || ids.length === 1 ? ids : [ids[index]]
     })
+  // A espera fica na primeira escrita de cada projeto; o resto da linha dele já depende dela.
+  const origins = new Map(plan.nodes.map(n => [n.id, n]))
+  const writesBefore = node => node.deps.some(id => origins.get(id)?.access === 'write' || writesBefore(origins.get(id)))
+  const previous = (node, repo) => {
+    const index = sequence.indexOf(repo)
+    if (index < 1 || node.access !== 'write' || writesBefore(node)) return []
+    return [copies.get(node.id)[repos.indexOf(sequence[index - 1])]]
+  }
   const nodes = plan.nodes.flatMap(node => {
     if (shared(node)) return [{ ...node, deps: deps(node, null) }]
+    // A medição automática alcança todos os projetos de uma vez, sem uma integração por checkout.
+    if (node.auto) return [{ ...node, repo: primary, globalFreeze: true, deps: deps(node, null) }]
     const local = repos.map((repo, i) => ({
       ...node,
       id: copies.get(node.id)[i],
       originId: node.id,
       repo,
       label: node.label + ' · ' + repo,
-      deps: deps(node, i),
+      deps: [...deps(node, i), ...previous(node, repo)],
+      ...(node.access === 'write' ? { writes: scoped(node.writes?.length ? node.writes : ['workspace'], repo) } : {}),
+      ...(node.reads?.length ? { reads: scoped(node.reads, repo) } : {}),
       ...(node.type === 'freeze-revision'
         ? { type: 'task', outputs: ['integração local'], localFreeze: true }
         : {}),
@@ -58,7 +77,8 @@ export function expandCoverage(plan, repos, corrections, primary = repos.at(-1))
 export function assertCoverage(job, step, attempt) {
   if (job.request.repos.length < 2) return
   if (step.repo) requireState(attempt.repo === step.repo, 'binding')
-  if (step.type === 'freeze-revision') {
+  if (step.auto) requireState(step.deps.every(id => job.nodes.find(n => n.id === id)?.state === 'done'), 'changed')
+  if (step.type === 'freeze-revision' && !step.auto) {
     for (const repo of job.request.repos) {
       const locals = job.nodes.filter(n => n.localFreeze && n.repo === repo)
       requireState(

@@ -292,14 +292,17 @@ export function validateSkillMarkdown(value) {
 
 // A seleção de MCPs é livre: ela não altera escrita, rede, caminhos nem comandos.
 export function contextualProfile(base, values) {
-  if (!plain(values) || Object.keys(values).length !== 5 ||
-      !['agente', 'modelo', 'esforco', 'skills', 'mcp'].every(key => Object.hasOwn(values, key)) ||
-      !selection(values, base.enabled) || !safeList(values.skills, LIMITS.skills, isCatalogName) ||
+  if (!plain(values)) throw new Error('profile')
+  // `enabled` é opcional: só a montagem da equipe tira ou inclui um perfil.
+  const { enabled = base.enabled, ...edited } = values
+  if (typeof enabled !== 'boolean' || Object.keys(edited).length !== 5 ||
+      !['agente', 'modelo', 'esforco', 'skills', 'mcp'].every(key => Object.hasOwn(edited, key)) ||
+      !selection(edited, enabled) || !safeList(values.skills, LIMITS.skills, isCatalogName) ||
       !safeList(values.mcp, LIMITS.mcp, isCatalogName)) throw new Error('profile')
   const { mcpBindings, ...profile } = base
   const retained = mcpBindings?.filter(row => values.mcp.includes(row.name))
   return {
-    ...profile, ...values,
+    ...profile, ...edited, enabled,
     ...(retained?.length ? { mcpBindings: retained } : {}),
     github_leitura: values.mcp.includes('GitHub') || (!base.mcp.includes('GitHub') && base.github_leitura),
     github_toolsets: values.mcp.includes('GitHub') ? base.github_toolsets : '',

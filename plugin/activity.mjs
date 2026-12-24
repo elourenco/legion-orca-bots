@@ -1,6 +1,6 @@
 import { esc, duration } from './ui.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
-import { executionProjection, labels, metrics } from './observability.mjs'
+import { executionProjection, kilobytes, labels, metrics } from './observability.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
 
 // Formatos no idioma ativo, criados a cada renderização (o idioma é definido depois dos imports).
@@ -14,6 +14,7 @@ const eventNames = new Map(Object.entries({
   requested:mark('Entrega solicitada'), documents:mark('Documentos atualizados'), replan:mark('Replanejamento'),
   running:mark('Execução iniciada'), starting:mark('Preparando execução'), decision:mark('Decisão solicitada'),
   approve:mark('Aprovação registrada'), adjust:mark('Ajustes solicitados'), failed:mark('Falha na etapa'),
+  checks:mark('Testes do projeto'),
 }))
 const symbols = {
   success:'M5 12l4 4L19 6', action:'M12 5v8m0 5v.2', error:'M7 7l10 10M17 7L7 17',
@@ -37,11 +38,7 @@ function current(job) {
   return `<section class="lg-now" data-key="now" data-tone="${tone(job.state)}" role="status">
     <div class="lg-heading"><b>${esc(title)}</b><small>${esc(job.request.repos.join(' · '))}</small></div>
     ${steps.map(n => {
-      const attempt = n.attempts.at(-1)
-      const edit = attempt && job.decisions.find(d => d.type === 'edits' && d.attemptId === attempt.id)
-      const note = edit?.state === 'approved' && !attempt.applied
-        ? attempt.applying ? t('Aplicando alterações') : t('Arquivos aprovados · aplicação pendente')
-        : edit?.state === 'changes' ? t('Ajustes solicitados') : n.state !== 'running' ? labels[n.state] && t(labels[n.state]) : ''
+      const note = n.state !== 'running' && labels[n.state] ? t(labels[n.state]) : ''
       return `<div data-key="current-${esc(n.id)}"><strong>${describe(n)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div>`
     }).join('')}
   </section>`
@@ -55,9 +52,11 @@ export function activityView(job) {
     [t('Duração'),elapsed(perf.elapsed)], [t('Primeiro resultado'),elapsed(perf.first)],
     [t('Espera por decisões'),elapsed(perf.decisionWaiting)], [t('Sessões ativas'),perf.simultaneous],
     [t('Repetições'),perf.retries], [t('Reaberturas'),perf.reopens],
-    ...Object.entries(metrics).map(([key,name]) => {
+    [t('Sessões abertas'),perf.sessions], ...(perf.instructions == null ? [] : [[t('Instruções enviadas'),kilobytes(perf.instructions)]]),
+    // Só as medidas que o agente informou.
+    ...Object.entries(metrics).filter(([key]) => perf.totals[key].value != null).map(([key,name]) => {
       const m = perf.totals[key]
-      return [t(name),m.value == null ? t('Indisponível') : m.value.toLocaleString(localeTag()) + ' · ' +
+      return [t(name),m.value.toLocaleString(localeTag()) + ' · ' +
         t('{count}/{expected} tentativas', { count: m.count, expected: m.expected })]
     }),
   ]
