@@ -55,13 +55,14 @@ export const statusOf = key => {
 }
 const messages = {
   branch: 'Confira a base e a branch de cada projeto.',
-  provider: 'A publicação requer um remote GitHub compatível.',
+  provider: 'Não reconheci o endereço do remoto deste projeto. Confira o “origin” no Git.',
   'publication-commit-hooks': 'Há hooks Git ativos. A publicação automática não pode ignorá-los.',
   'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',
   'publication-pr-failed': 'O GitHub CLI não criou o PR. Confira `gh auth status` e a conexão, depois autorize novamente.',
   'publication-remote': 'O projeto não tem o remoto “origin”, que a revisão final usa para preparar o PR. Adicione o remoto no Git e tente de novo. O trabalho da entrega está salvo na branch.',
-  'pull-ahead': 'A branch do PR mudou no GitHub. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.',
+  'pull-ahead': 'A branch do PR mudou no remoto. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.',
   'pull-closed': 'O PR foi integrado ou fechado durante a correção. Publique de novo para abrir outro PR com o que falta.',
+  'review-link': 'Use o endereço completo do PR, no mesmo site do repositório.',
   'publication-conflict': 'Há um PR diferente para essa branch. Confira o destino e o conteúdo.',
   reviews: 'Reabra a aprovação para conferir os comentários atuais. Para aprovar com pendências, marque a opção de continuar sem resolvê-las.',
   questions: 'Responda às dúvidas da especificação antes de aprovar.',

@@ -77,7 +77,7 @@ export function createPRCards({ body, getRepos, draw, execute, command, saved })
         <div id="lg-pr-body" role="tabpanel" aria-labelledby="lg-pr-tab-${writing ? 'write' : 'preview'}">${writing
           ? `<textarea data-key="body-${esc(template)}" data-pr="body" spellcheck="false" aria-label="${esc(t('Conteúdo completo em Markdown'))}">\n${esc(source)}</textarea>`
           : '<div class="lg-pub-markdown" data-key="preview" data-pr-preview data-owned tabindex="0"></div>'}</div></div>
-      <label class="lg-pr-switch"><input type="checkbox" role="switch" data-pr="draft" ${draft ? 'checked' : ''}><i aria-hidden="true"></i><span>${esc(t('Criar como Draft'))}<small>${esc(t('Fica como rascunho até você marcar como pronto no GitHub.'))}</small></span></label>
+      <label class="lg-pr-switch"><input type="checkbox" role="switch" data-pr="draft" ${draft ? 'checked' : ''}><i aria-hidden="true"></i><span>${esc(t('Criar como Draft'))}<small>${esc(t('Fica como rascunho até você marcar como pronto na página do PR.'))}</small></span></label>
       <p class="lg-pr-alert" role="alert" ${alert ? '' : 'hidden'}>${esc(alert)}</p>
       <footer><button type="button" class="lg-secondary" data-pub="pr-cancel">${esc(t('Cancelar'))}</button>
         <button type="submit" class="lg-accent" data-save ${changed() ? '' : 'disabled'}>${esc(t('Salvar alterações'))}</button></footer></form>`

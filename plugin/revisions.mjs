@@ -13,17 +13,18 @@ import { repositoryIdentity, repositoryTargets, verifiedRepositoryTarget, verify
 
 const run = promisify(execFile)
 const sha = value => createHash('sha256').update(value).digest('hex')
-const git = async (workspace, args) =>
+const git = async (workspace, args, network = false) =>
   (
     await run('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', workspace, ...args], {
-      timeout: 10000,
+      timeout: network ? 45000 : 10000,
       maxBuffer: 16 * 1024 * 1024,
       encoding: 'buffer',
-      env: gitReadEnvironment(),
+      env: { ...gitReadEnvironment(), ...(network ? { GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:ssh:file' } : {}) },
     })
   ).stdout
 
-export const gitText = async (workspace, args) => (await git(workspace, args)).toString('utf8')
+// Com rede, a credencial é a que a pessoa já configurou no Git, sem perguntar nada.
+export const gitText = async (workspace, args, { network = false } = {}) => (await git(workspace, args, network)).toString('utf8')
 
 // Hashing is bounded and never follows a worktree symlink. A changing checkout
 // is rejected instead of producing a fingerprint assembled from two revisions.

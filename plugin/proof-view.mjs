@@ -63,9 +63,9 @@ export function fixForm(job, follow) {
     ...openThreads(job.follow, pull).map(row => item('thread', row.id, [row.author, row.path && row.path + (row.line ? ':' + row.line : ''), 'PR #' + number].filter(Boolean).join(' · '), row.text, row.withheld)),
     ...pull.checks.failed.filter((row, i, all) => all.findIndex(other => other.name === row.name) === i).map(row => item('check', JSON.stringify([repo, row.name]), t('Verificação que falhou') + ' · ' + row.name, row.detail))])
   return `<form class="lg-form sp-fix" id="lg-fix"><h2>${esc(t('Enviar para correção'))}</h2>
-    <p class="hint">${esc(t('Este texto foi escrito no GitHub por outras pessoas. Leia antes de enviar e desmarque o que não faz sentido.'))}</p>
-    <div class="sp-picks">${rows.join('')}</div>
-    <label>${esc(t('Orientação sua (opcional)'))}<textarea name="note" rows="2" maxlength="2000"></textarea></label>
+    ${!rows.length ? '' : `<p class="hint">${esc(t('Este texto foi escrito no PR por outras pessoas. Leia antes de enviar e desmarque o que não faz sentido.'))}</p>
+    <div class="sp-picks">${rows.join('')}</div>`}
+    <label>${esc(rows.length ? t('Orientação sua (opcional)') : t('O que precisa mudar?'))}<textarea name="note" rows="${rows.length ? 2 : 5}" maxlength="2000" ${rows.length ? '' : 'required'}></textarea></label>
     <div class="lg-actions"><button type="button" class="lg-secondary" data-act="dismiss">${esc(t('Voltar'))}</button><button type="submit" class="lg-accent">${esc(t('Enviar'))}</button></div></form>`
 }
 
@@ -77,7 +77,12 @@ export function followView(job, follow, open = '') {
     const live = pull?.state === 'open', threads = live ? openThreads(job.follow, pull) : [], failed = live ? pull.checks.failed : [], checks = pull?.checks
     const fixing = threads.length ? 'comments' : stage === 'failed' ? 'failed' : ''
     const expanded = open === repo
-    const rows = !pull ? line(repo + '-read', t('PR #{n}', { n: number }), follow.error ? t('Não foi possível ler o PR. Confira o GitHub CLI.') : t('Lendo o PR'), follow.error ? press(t('Tentar de novo'), 'follow-read', '', 'lg-secondary') : '', follow.error ? 'you' : 'live')
+    if (stage === 'create') return `<div class="sp-after" data-key="pull-${esc(repo)}" data-stage="create">${line(repo + '-create', several ? repo : t('Falta criar o PR'), t('A branch já está no remoto. O Legion reconhece o PR quando ele existir.'), url ? press(t('Criar PR'), 'follow-link', url) : '', 'you')}
+      <form class="sp-attach" data-attach="${esc(repo)}" data-key="${esc(repo)}-attach"><input name="url" type="url" required maxlength="400" placeholder="https://" aria-label="${esc(t('Endereço do PR'))}"><button type="submit" class="lg-secondary">${esc(t('Já criei'))}</button></form></div>`
+    // Sem adaptador para o provedor, o Legion sabe do merge pelo Git e não finge saber do resto.
+    if (pull?.via === 'git') return `<div class="sp-after" data-key="pull-${esc(repo)}" data-stage="${stage}">${line(repo + '-page', several ? 'PR · ' + repo : number ? t('PR #{n}', { n: number }) : 'PR', stage === 'gone' ? t('Se ela já entrou na base, conclua a entrega.') : t('Comentários e verificações ficam na página do PR.'), press(t('Pedir ajustes'), 'follow-fix', '', 'link'), stage === 'gone' ? 'you' : '')}
+      ${line(repo + '-merge', t('Merge'), stage === 'merged' ? t('PR integrado') : t('O Legion avisa quando a branch entrar na base'), stage === 'merged' ? good(t('Tudo certo')) : press(t('Abrir PR'), 'follow-link', url), stage === 'review' ? 'live' : '')}</div>`
+    const rows = !pull ? line(repo + '-read', t('PR #{n}', { n: number }), follow.error ? t('Não foi possível ler o PR. Confira a conexão e o acesso ao remoto.') : t('Lendo o PR'), follow.error ? press(t('Tentar de novo'), 'follow-read', '', 'lg-secondary') : '', follow.error ? 'you' : 'live')
       : [line(repo + '-comments', t('Comentários'), threads.length ? tn(threads.length, '{n} pedido de mudança', '{n} pedidos de mudança') : pull.sent ? t('Correção já enviada') : t('Nenhum pedido aberto'),
           threads.length ? press(t('Corrigir'), 'follow-fix') : good(t('Tudo certo')), threads.length ? 'you' : ''),
         threads.length ? `<div class="sp-threads" data-key="${esc(repo)}-threads">${(expanded ? threads : threads.slice(0, 1)).map(item => `<blockquote data-key="${esc(item.id)}"><small>${esc([item.author, item.path && item.path + (item.line ? ':' + item.line : '')].filter(Boolean).join(' · '))}</small><p>${esc(item.text)}</p></blockquote>`).join('')}
@@ -86,8 +91,8 @@ export function followView(job, follow, open = '') {
           : checks.total ? tn(checks.total, '{n} passou', '{n} passaram') : t('O projeto não tem verificações'),
           failed.length ? fixing === 'failed' ? press(t('Corrigir'), 'follow-fix') : `<span class="tl-tag ds-tag-you">${esc(t('Falhou'))}</span>` : checks.pending || !checks.total ? '' : good(t('Tudo certo')),
           failed.length ? stage === 'checking' ? 'live' : 'you' : checks.pending ? 'live' : ''),
-        line(repo + '-merge', several ? t('Merge') + ' · ' + repo : t('Merge'), { merged: t('PR integrado'), closed: t('Fechado sem merge'), conflict: t('Resolva o conflito no GitHub'), draft: t('Marque como pronto no GitHub'),
-          ready: t('Liberado para você'), review: t('Falta uma aprovação no GitHub') }[stage] ?? t('Espera os itens acima'),
+        line(repo + '-merge', several ? t('Merge') + ' · ' + repo : t('Merge'), { merged: t('PR integrado'), closed: t('Fechado sem merge'), conflict: t('Resolva o conflito na página do PR'), draft: t('Marque como pronto na página do PR'),
+          ready: t('Liberado para você'), review: t('Falta uma aprovação no PR') }[stage] ?? t('Espera os itens acima'),
           stage === 'merged' ? good(t('Tudo certo')) : press(t('Abrir PR'), 'follow-link', url, ['ready', 'draft', 'conflict', 'closed'].includes(stage) ? 'lg-accent' : 'link'), ['draft', 'conflict', 'closed'].includes(stage) ? 'you' : '')].join('')
     return `<div class="sp-after" data-key="pull-${esc(repo)}" data-stage="${stage}">${rows}</div>`
   }

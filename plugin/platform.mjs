@@ -23,7 +23,7 @@ import { repositoryTargets } from './targets.mjs'
 import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
 import { chatKey, native, resolveWorkspace, settleRevision, sideChat } from './runtime.mjs'
 import { createRadar, orcaSupport } from './radar.mjs'
-import { createFollower } from './follow-github.mjs'
+import { createFollower } from './follower.mjs'
 import { coverageOf, readProof } from './requirements.mjs'
 import { createCheckRunner, readChecks, saveChecks, suggestChecks } from './checks.mjs'
 
@@ -891,7 +891,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const {domainId,jobId,version,action,payload} = input
     const db = store()
     const job = db.job(domainId,jobId)
-    requireState((job.version === version || (job.gate === 'merge' && ['fix','finish'].includes(action))) && job.managedDelivery,'conflict')
+    requireState((job.version === version || (job.gate === 'merge' && ['fix','finish','attach'].includes(action))) && job.managedDelivery,'conflict')
     if (action === 'diff') {
       const target = job.publication?.repos.find(r => r.repo === payload.repo)
       requireState(target?.files.some(f => f.path === payload.path) && !payload.path.startsWith('-'),'binding')
@@ -1110,7 +1110,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return queued(wakeSummary(await observeWake(agent, signal, address, message, row, save, !fresh)))
   }
   // Quando todos os PRs entram, a entrega termina e o orquestrador fecha o item no chat.
-  const follower = createFollower(store, { ...(pulls ? { read: pulls } : {}), onChange: () => changed(),
+  const follower = createFollower(store, { call: agent, ...(pulls ? { read: pulls } : {}), onChange: () => changed(),
     onDone: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true).catch(() => {}) })
   const checker = createCheckRunner(store, { onChange: () => changed(),
     notify: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true, false, true).catch(() => {}) })

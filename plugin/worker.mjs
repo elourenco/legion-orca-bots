@@ -9,7 +9,7 @@ import { refreshLauncher } from './launcher.mjs'
 
 const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
-const exposed = new Set(['branch','provider','publication-commit-hooks','publication-uncertain','publication-pr-failed','publication-conflict','publication-remote','pull-ahead','pull-closed','migrationBusy', 'target', 'partial', 'python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'busySessions', 'setup',
+const exposed = new Set(['branch','provider','publication-commit-hooks','publication-uncertain','publication-pr-failed','publication-conflict','publication-remote','pull-ahead','pull-closed','review-link','migrationBusy', 'target', 'partial', 'python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'busySessions', 'setup',
   'conflict', 'capacity', 'permission', 'integrity', 'unknown', 'binding', 'profile', 'skill', 'route', 'secret',
   'reviews', 'questions', 'budget', 'limit', 'revoked', 'storage', 'bootstrap', 'confirmation'])
 

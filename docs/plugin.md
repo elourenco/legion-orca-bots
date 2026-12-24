@@ -127,10 +127,19 @@ O Legion também compara o checkout antes e depois de cada etapa. A etapa falha 
 
 #### Depois do PR
 
-O Legion lê cada PR com a CLI `gh` da pessoa: comentários de revisão abertos, verificações, conflito, rascunho e merge. A leitura acontece a cada minuto e, sem novidade há duas horas, a cada dez. O tempo de espera não entra no tempo da entrega.
+O acompanhamento tem uma base igual para todos os provedores e um complemento por provedor:
+
+| | GitHub.com com `gh` | Outros provedores, ou sem `gh` |
+| --- | --- | --- |
+| Criar o PR | O Legion cria | O Legion abre a página de criação preenchida |
+| Reconhecer o PR | Na criação | Pelo vínculo que o Orca guarda na worktree, ou pelo endereço que você cola em **Já criei** |
+| Merge | Leitura do PR | Git: a branch ou o conteúdo dela entrou na base |
+| Comentários e verificações | Lidos no painel | Na página do PR. **Pedir ajustes** abre uma rodada com a sua orientação |
+
+A leitura acontece a cada minuto e, sem novidade há duas horas, a cada dez. O tempo de espera não entra no tempo da entrega.
 
 - **Corrigir** abre a lista completa do que será enviado ao Developer: o texto inteiro dos comentários abertos e o detalhe das verificações que falharam. Desmarque o que não faz sentido e, se quiser, acrescente uma orientação sua. A nova versão passa por QA, revisão e sua aprovação, e o push atualiza o mesmo PR. Um comentário já enviado só volta a pedir atenção se alguém escrever de novo nele.
-- Rascunho, conflito com a base e aprovação pendente são resolvidos no GitHub. O Legion não responde comentários, não marca conversas como resolvidas e não faz merge.
+- Rascunho, conflito com a base e aprovação pendente são resolvidos na página do PR. O Legion não responde comentários, não marca conversas como resolvidas e não faz merge.
 - Quando todos os PRs entram, a entrega termina sozinha. **Concluir sem esperar o merge** encerra antes.
 - O texto do PR é de terceiros. Ele chega ao Developer com essa origem, separado da sua orientação, e sem caracteres invisíveis. Isso reduz o risco de uma instrução escondida, mas não o elimina: leia antes de enviar.
 
@@ -142,7 +151,7 @@ Se o projeto já tiver `docs/superpowers/specs`, `docs/specs`, `specs` ou `.ai/s
 
 ### Limites e recuperação
 
-- O destino é origin do mesmo repositório no GitHub.com. Requer Git e gh autenticado. Não há push forçado. O checkout precisa permanecer na branch aprovada. Um remoto divergente, staging prévio, hooks de commit ativos ou alterações após o aceite bloqueiam a operação.
+- O destino é o remoto origin do mesmo repositório. A CLI `gh` autenticada só é necessária para o Legion criar o PR e ler comentários no GitHub.com. Para detectar o merge nos outros casos, ele baixa apenas os objetos da base, sem mover nenhuma branch. Não há push forçado. O checkout precisa permanecer na branch aprovada. Um remoto divergente, staging prévio, hooks de commit ativos ou alterações após o aceite bloqueiam a operação.
 - Cada repositório admite até 400 arquivos e 768 KiB de diff textual. Binários, submódulos, symlinks e caminhos proibidos ficam bloqueados. Diffs com mais de 2.500 linhas usam texto simples. O conjunto de revisões tem limite de 10 MiB na inspeção. Diffs e comentários ficam no SQLite local. Proteja-o como código-fonte.
 - Um resultado parcial conserva os recibos. Retome somente as pendências. Após uma criação incerta, o Legion verifica o PR pelo destino, branch, SHA e conteúdo. Sem confirmação não repete a criação. Uma worktree sem recibo e sem identificador de retomada exige reconciliação manual. Não apague uma trava de índice sem conferir o processo Git e o estado do checkout.
 - A mudança vale para novas entregas gerenciadas. Consultas, investigações, planos e entregas preexistentes preservam o fluxo anterior. Não há migração de schema. Antes de reverter o código, conclua ou preserve as execuções gerenciadas em um perfil separado. Voltar a versão não desfaz branches, commits, push ou PRs.

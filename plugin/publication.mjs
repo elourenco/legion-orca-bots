@@ -6,7 +6,8 @@ import { prepareDeliveryBranches } from './branches.mjs'
 import { validatePR } from './publication-pr.mjs'
 import * as git from './publication-git.mjs'
 import { fileKey, reviewFiles, reviewOpen } from './review-model.mjs'
-import { endFollow, finishFollow, startFollow } from './follow-github.mjs'
+import { attachReview, endFollow, finishFollow, startFollow } from './follower.mjs'
+import { reviewLink } from './hosts.mjs'
 import { openThreads } from './follow.mjs'
 
 const phases = { commit: 'push', push: 'pr', pr: 'done' }
@@ -55,6 +56,8 @@ function fixPull(job, heads, { threads, checks, note }) {
       repos.add(repo)
     }
   }
+  // Só a orientação da pessoa também vale: é o caminho quando o provedor não mostra os comentários.
+  if (!threads.length && !checks.length && note) for (const { repo } of publication.repos.filter(row => follow.pulls[row.repo]?.state === 'open')) repos.add(repo)
   requireState(repos.size && comments.length === new Set(threads).size && new Set(failures.map(row => fileKey(row.repo, row.name))).size === new Set(checks).size, 'changed')
   // Um commit feito direto no GitHub precisa chegar à worktree antes, ou o push da correção seria recusado no fim.
   requireState([...repos].every(repo => !follow.pulls[repo].head || follow.pulls[repo].head === heads[repo]), 'pull-ahead')
@@ -130,7 +133,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
   const job = db.atomic(() => {
     const j = read()
     // A leitura do PR muda a versão a cada verificação. Aqui a seleção é conferida item a item.
-    requireState((j.version === version || (j.gate === 'merge' && ['fix','finish'].includes(action))) && j.managedDelivery && j.gate &&
+    requireState((j.version === version || (j.gate === 'merge' && ['fix','finish','attach'].includes(action))) && j.managedDelivery && j.gate &&
       (j.state === 'decision' || (j.gate === 'merge' && j.state === 'running')), 'conflict')
     requireState(!publicationBusy(j.publicationLock),'busy')
     // Concluir só encerra o registro: não depende da autorização de escrita.
@@ -201,17 +204,19 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
         r.groups = proposal
       } else requireState(result.head === r.head,'changed')
       if (action === 'pr') {
-        requireState(result.number && result.url,'unknown')
+        requireState(result.manual || (result.number && result.url),'unknown')
         r.pr = proposal
-        ;(job.pullRequests ??= {})[r.repo] = {number:result.number,url:result.url}
-        job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
+        if (!result.manual) {
+          ;(job.pullRequests ??= {})[r.repo] = {number:result.number,url:result.url}
+          job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
+        }
       }
       r[key] = result
       delete r.pendingIntent
       event(job,'publication',null,r.repo+' · '+action+' · '+result.head)
       save()
       const binding = job.branchBindings[r.repo]
-      if (action === 'pr' && binding.worktreeId && call && !signal?.aborted) {
+      if (action === 'pr' && !result.manual && binding.worktreeId && call && !signal?.aborted) {
         // The PR receipt, not sidebar decoration, determines completion.
         try { await call(['reference','add',result.url,'--worktree','id:'+binding.worktreeId],signal) }
         catch { event(job,'publication',null,r.repo+' · Não foi possível vincular a referência no Orca.') }
@@ -252,11 +257,18 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       delete job.gate
       advance(job)
     } else if (job.gate === 'merge') {
-      requireState(['fix','finish'].includes(action), 'permission')
+      requireState(['fix','finish','attach'].includes(action), 'permission')
       if (action === 'fix') {
         const heads = {}
         for (const repo of job.request.repos) heads[repo] = await ops.branchHead(context(job,repo))
         fixPull(job, heads, {threads:payload.threads,checks:payload.checks,note:safeText(payload.note ?? '',2000)})
+      } else if (action === 'attach') {
+        const target = job.publication.repos.find(row => row.repo === payload.repo)
+        const link = target?.receipt && reviewLink(payload.url, target.remote ?? target.receipt.url)
+        requireState(link, 'review-link')
+        attachReview(job, target.repo, link)
+        if (job.follow.pulls[target.repo]) delete job.follow.pulls[target.repo].create
+        advance(job)
       } else finishFollow(job)
     } else if (!job.publication) {
       requireState(action === 'inspect' && job.gate === 'publication' && job.branchReady && job.revision,'permission')

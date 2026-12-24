@@ -94,9 +94,9 @@ O limite de **1 a 10 sessões por equipe** vale para o conjunto das entregas. O 
 3. QA e revisão de código avaliam a mesma revisão congelada, sem ver o parecer um do outro nem o relato do Developer. Se um deles vetar, você corrige, contesta ou dispensa o achado com justificativa. Em **Revisar diff final**, examine os arquivos, marque os vistos e comente por linha. Se pedir ajustes, uma nova rodada preserva o histórico.
 4. Use **Publicar** para criar os commits, enviar a branch e abrir os PRs de uma vez, com tudo à vista antes. Na aba de revisão, **Aprovar e publicar** faz o mesmo com o que foi sugerido. Se preferir autorizar cada parte, escolha **Passo a passo**. Revise o título e o Markdown de cada repositório alternando entre **Editar** e **Visualizar**.
 
-A publicação usa Git e a CLI `gh` autenticada para o mesmo repositório em GitHub.com. Em falha parcial, confira os recibos e retome apenas as pendências.
+A publicação usa Git e funciona com qualquer provedor. No GitHub.com, com a CLI `gh` autenticada, o Legion também cria o PR. Em GitLab, Azure DevOps, Bitbucket, Gitea e outros, ele envia a branch e abre a página de criação já preenchida. Em falha parcial, confira os recibos e retome apenas as pendências.
 
-Com os PRs criados, a entrega continua no Fluxo até o merge. O Legion lê no GitHub os comentários abertos, as verificações e os conflitos, e avisa quando é a sua vez. **Corrigir** leva os pedidos e as falhas de volta ao Developer, e a nova versão passa de novo por QA, revisão e sua aprovação antes de atualizar o mesmo PR. O Legion não responde comentários, não faz merge nem deploy. Para encerrar antes, use **Concluir sem esperar o merge**. [Limites e recuperação](docs/plugin.md#limites-e-recuperação)
+Com os PRs criados, a entrega continua no Fluxo até o merge. O merge é detectado pelo próprio Git, inclusive com squash. No GitHub, o Legion também lê comentários abertos, verificações e conflitos, e avisa quando é a sua vez. **Corrigir** leva os pedidos e as falhas de volta ao Developer, e a nova versão passa de novo por QA, revisão e sua aprovação antes de atualizar o mesmo PR. O Legion não responde comentários, não faz merge nem deploy. Para encerrar antes, use **Concluir sem esperar o merge**. [Limites e recuperação](docs/plugin.md#limites-e-recuperação)
 
 ## Guias
 

@@ -19,7 +19,8 @@ import { counts } from '../plugin/status.mjs'
 import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 import { documentBody, documentHistory } from '../plugin/documents.mjs'
 import { coverageOf } from '../plugin/requirements.mjs'
-import { createFollower, parsePull, recordPulls } from '../plugin/follow-github.mjs'
+import { parsePull } from '../plugin/follow-github.mjs'
+import { createFollower, recordPulls } from '../plugin/follower.mjs'
 import { performanceOf } from '../plugin/observability.mjs'
 
 const sha = '0a'.repeat(20)
@@ -1196,7 +1197,7 @@ test('da dúvida ao merge: a resposta vira critério, a prova é por critério e
   let reads = 0, fail = false
   const done = []
   const watch = () => createFollower(() => f.store, { interval: 3600000, onDone: value => { done.push(value.id) },
-    read: async url => { reads++; if (fail) throw new Error('rede'); return parsePull(url, row) } })
+    read: async (job, target) => { reads++; if (fail) throw new Error('rede'); return parsePull(target.receipt.url, row) } })
   const look = async () => { const follower = watch(); await follower.tick(); follower.dispose() }
   await look()
   job = f.fresh(id)
@@ -1207,7 +1208,7 @@ test('da dúvida ao merge: a resposta vira critério, a prova é por critério e
   assert.equal(f.fresh(id).version, job.version)
   fail = true
   await look()
-  assert.equal(f.fresh(id).follow.error, 'github')
+  assert.equal(f.fresh(id).follow.error, 'review')
   assert.equal(f.fresh(id).follow.pulls.api.threads.length, 1)
   fail = false
   await look()

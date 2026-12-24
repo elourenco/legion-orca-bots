@@ -1216,9 +1216,15 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   host.onchange = event => {
     if (event.target.closest('[data-branch-preparation], .lg-branch-plan')) updateBranchMode(event.target)
     const fix = event.target.closest('#lg-fix')
-    if (fix) fix.querySelector('[type=submit]').disabled = !fix.querySelector('.sp-pick :checked')
+    if (fix) fix.querySelector('[type=submit]').disabled = !fix.querySelector('.sp-pick :checked') && !fix.elements.note.value.trim()
   }
   host.onsubmit = event => {
+    if (event.target.matches('[data-attach]')) {
+      event.preventDefault()
+      const repo = event.target.dataset.attach, url = event.target.elements.url.value.trim()
+      void lock(() => publish('attach', { repo, url }))
+      return
+    }
     if (event.target.matches('[data-branch-preparation]')) {
       event.preventDefault()
       const choices = readBranchPreparation(event.target)

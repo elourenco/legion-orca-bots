@@ -199,7 +199,7 @@ function pr(publication, cards) {
   const { active } = cards, only = publication.repos.length === 1
   const authorize = primary(esc(active.length ? t('Autorizar PRs') : t('Concluir sem PR')), 'pr')
   const inside = only && active.length && !active[0].pendingIntent
-  return `${intro(t('Criar pull requests'), t('Confira cada PR. Nada vai para o GitHub antes da sua autorização.'))}${publication.repos.map((target, index) => {
+  return `${intro(t('Criar pull requests'), t('Confira cada PR. Nada sai do seu computador antes da sua autorização.'))}${publication.repos.map((target, index) => {
     if (target.receipt) return receipt(target)
     if (target.pendingIntent) return pendingPR(target)
     return cards.view(target, index, inside ? authorize : '')
@@ -213,6 +213,8 @@ function receipt(target) {
     const url = new URL(target.receipt?.url)
     if (url.protocol === 'https:' && !url.username && !url.password) href = url.href
   } catch {}
+  if (target.receipt?.manual) return `<section class="lg-pub-card" data-created>${identity(target)}
+    <div class="lg-pub-state">${success(t('Branch enviada. Falta criar o PR.'))}${href ? button(esc(t('Criar PR')), 'link', `data-href="${esc(target.receipt.url)}"`) : ''}</div></section>`
   if (!target.receipt) return `<section class="lg-pub-card">${identity(target)}
     <p>${esc(t('Sem PR. A branch continua no remoto.'))}</p></section>`
   return `<section class="lg-pub-card" data-created>${identity(target)}
@@ -222,8 +224,8 @@ function receipt(target) {
 }
 
 function done(publication) {
-  const created = publication.repos.filter(target => target.receipt).length
-  return `${intro(publication.phase === 'follow' ? t('PR criado') : t('Entrega concluída'), created ? tn(created, '{n} pull request criado.', '{n} pull requests criados.') : t('Nenhum pull request foi criado.'))}${publication.repos.map(receipt).join('')}`
+  const created = publication.repos.filter(target => target.receipt && !target.receipt.manual).length
+  return `${intro(publication.phase === 'follow' ? t('PR criado') : t('Entrega concluída'), publication.repos.some(target => target.receipt?.manual) ? t('Crie o PR na página do provedor. A entrega continua no Fluxo.') : created ? tn(created, '{n} pull request criado.', '{n} pull requests criados.') : t('Nenhum pull request foi criado.'))}${publication.repos.map(receipt).join('')}`
 }
 
 export function mountPublication(element, { getJob, command, nativeDiff = false }) {

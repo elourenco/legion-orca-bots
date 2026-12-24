@@ -16,7 +16,7 @@ Em **Code review**, escolha **Requisitos** para ver os arquivos pelo critério q
 
 ### Depois do PR
 
-A entrega continua no Fluxo até o merge, com comentários, verificações e conflitos do GitHub. **Corrigir** mostra o texto completo dos pedidos, deixa você escolher o que enviar e atualiza o mesmo PR. O texto chega ao Developer marcado como de terceiros. O Legion não responde comentários nem faz merge.
+A entrega continua no Fluxo até o merge, com comentários, verificações e conflitos quando o provedor permite ler. O merge é detectado pelo Git em qualquer um. **Corrigir** mostra o texto completo dos pedidos, deixa você escolher o que enviar e atualiza o mesmo PR. O texto chega ao Developer marcado como de terceiros. O Legion não responde comentários nem faz merge.
 
 ### Pareceres e contexto
 
@@ -24,4 +24,4 @@ QA, Reviewer e Design gravam o próprio veredito, e um veto não vira aprovaçã
 
 ### Como atualizar
 
-Atualize o plugin e reative o orquestrador em **Equipe** para ele receber a orientação nova. Entregas abertas e especificações sem números continuam como antes. O acompanhamento do PR usa a CLI `gh` autenticada. As telas e o ciclo foram testados com dados simulados; a leitura do PR foi conferida em um PR real, e a correção depois do PR ainda não.
+Atualize o plugin e reative o orquestrador em **Equipe** para ele receber a orientação nova. Entregas abertas e especificações sem números continuam como antes. No GitHub, criar e ler o PR usa a CLI `gh` autenticada. Nos outros provedores, você cria o PR na página que o Legion abre. As telas e o ciclo foram testados com dados simulados; a leitura do PR foi conferida em um PR real, e a correção depois do PR ainda não.
