@@ -30,9 +30,8 @@ Você descreve a mudança no chat. O Legion escreve a especificação, coordena 
 
 ## Veja por dentro
 
-| | |
-| :---: | :---: |
 | [![Lista de entregas agrupadas pelo que precisa de você](plugin/tela-entregas.png)](plugin/tela-entregas.png) | [![Especificação com requisitos numerados e uma dúvida respondida com botões](plugin/tela-documentos.png)](plugin/tela-documentos.png) |
+| :---: | :---: |
 | **Entregas em paralelo**, em um ou mais projetos | **Especificação** com critérios que podem ser provados |
 | [![Revisão de código com os arquivos agrupados por requisito](plugin/tela-revisao.png)](plugin/tela-revisao.png) | [![Entrega com o PR aberto e a escolha do que corrigir](plugin/tela-pr.png)](plugin/tela-pr.png) |
 | **Revisão** pelo requisito que cada arquivo atende | **PR** acompanhado até o merge |
@@ -86,32 +85,7 @@ Se quiser escolher até onde o Legion vai, comece com **Consulta:**, **Plano:** 
 
 ## Como funciona por dentro
 
-```mermaid
-flowchart LR
-  voce(["Você"])
-  subgraph orca["Orca Desktop"]
-    chat["Chat do orquestrador"]
-    painel["Painel do Legion"]
-    workers["Workers dos especialistas<br/>uma sessão por etapa"]
-  end
-  subgraph legion["Legion, no seu computador"]
-    coord["Coordenador<br/>rota, dependências, aprovações"]
-    banco[("SQLite<br/>~/.orca/legion")]
-    provas["Provas<br/>testes, arquivos, revisão"]
-  end
-  git[("Worktrees Git")]
-  remoto["GitHub, GitLab, Azure,<br/>Bitbucket, Gitea"]
-
-  voce --> chat & painel
-  chat --> coord
-  painel <--> banco
-  coord <--> banco
-  coord -- "orca orchestration" --> workers
-  workers --> git
-  provas --> git
-  coord --> provas
-  coord -- "depois da sua aprovação" --> remoto
-```
+[![Arquitetura: painel, chat e workers no Orca; registro, coordenador e provas no Legion; worktree e provedor Git](docs/assets/arquitetura.svg)](docs/assets/arquitetura.svg)
 
 O orquestrador conversa com você, mas não guarda o estado da entrega: ele chama o coordenador, que decide a próxima etapa pelo registro. O chat e o painel leem o mesmo banco local.
 
