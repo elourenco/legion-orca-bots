@@ -1,11 +1,10 @@
 import { blockedServer } from './mcp-catalog.mjs'
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { link, lstat, mkdir, mkdtemp, open, readdir, realpath, rm, unlink, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, open, realpath, rm, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { boundedProcess, findProgram } from './processes.mjs'
-import { checkWorkspaceProof, editInScope, permittedPath, readProjectText, verifyEdits } from './launch-workspace.mjs'
+import { checkWorkspaceProof, permittedPath, readProjectText } from './launch-workspace.mjs'
 import { containsCredential, isCatalogName, LIMITS, profileMcpNotice, skillsForTarget } from './profiles.mjs'
 import { maxPlanReportBytes, validateDocumentInput } from './documents.mjs'
 import { acceptsEffort, agentLabel, isAgentId, requiresModel } from './agents.mjs'
@@ -13,7 +12,6 @@ import { mark, t } from './i18n.mjs'
 import { readLocal } from './orca.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const editLauncher = fileURLToPath(new URL('./launch-apply.py', import.meta.url))
 const validId = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/
 const safeModel = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/
 const safeSkill = /^[a-z0-9][a-z0-9-]{0,83}$/
@@ -98,24 +96,6 @@ export async function writeWorkerRecord(context, name, data) {
   }
 }
 
-async function optionalRecord(context, name) {
-  try {
-    return await readPrivate(context, name)
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error
-    return null
-  }
-}
-
-export async function workerBinding(contextDir, contract) {
-  const binding = await optionalRecord(contextDir, 'binding.json')
-  if (binding && (!validId.test(binding.taskId || '') || !validId.test(binding.dispatchId || '') ||
-      binding.runId !== contract.runId || binding.resultToken !== contract.resultToken)) {
-    throw new Error('Vínculo de worker inválido.')
-  }
-  return binding
-}
-
 export async function workerState(path) {
   const contextDir = await openContext(path)
   const contract = await readPrivate(contextDir, 'contract.json')
@@ -123,116 +103,7 @@ export async function workerState(path) {
       typeof contract.resultToken !== 'string' || !/^[a-f0-9]{48}$/.test(contract.resultToken)) {
     throw new Error('Contrato de worker incompatível.')
   }
-  return { contextDir, contract, binding: await workerBinding(contextDir, contract) }
-}
-
-function matchesContext(record, contract) {
-  return record?.runId === contract.runId && record.resultToken === contract.resultToken
-}
-
-export async function workerCancelled(contextDir, contract) {
-  const cancellation = await optionalRecord(contextDir, 'cancel.json')
-  if (cancellation && !matchesContext(cancellation, contract)) throw new Error('Cancelamento de worker inválido.')
-  return cancellation !== null
-}
-
-export async function readWorkerLifecycle(path) {
-  const { contextDir, contract, binding } = await workerState(path)
-  const [launcher, cancellation, stopped] = await Promise.all(['launcher.json', 'cancel.json', 'stopped.json']
-    .map(name => optionalRecord(contextDir, name)))
-  for (const record of [launcher, cancellation, stopped]) {
-    if (record && !matchesContext(record, contract)) throw new Error('Estado do supervisor inválido.')
-  }
-  const status = stopped ? 'stopped' : cancellation ? 'cancel_requested' : binding && launcher ? 'running' : launcher ? 'waiting' : 'prepared'
-  return { status, runId: contract.runId, taskId: binding?.taskId, dispatchId: binding?.dispatchId,
-    startedAt: launcher?.startedAt, stoppedAt: stopped?.stoppedAt, reason: stopped?.reason }
-}
-
-export async function cancelPreparedWorker(path) {
-  const { contextDir, contract } = await workerState(path)
-  const { runId, resultToken } = contract
-  try {
-    await writeWorkerRecord(contextDir, 'cancel.json', { runId, resultToken, cancelledAt: Date.now() })
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error
-  }
-  return readWorkerLifecycle(path)
-}
-
-const hasMailbox = contract => !contract.native && Boolean(contract.grants?.length || contract.permissions?.paths.length)
-const guidanceKeys = ['runId', 'taskId', 'dispatchId']
-const messageRef = id => `guidance-${id}.json`
-const readingRef = id => `read-${id}.json`
-
-function guidanceMatches(record, binding) {
-  return record && guidanceKeys.every(field => record[field] === binding[field]) && record.resultToken === binding.resultToken
-}
-
-export async function guidanceStatus(path, id) {
-  if (typeof id !== 'string' || !validId.test(id)) throw new Error('Identificador de orientação inválido.')
-  const { contextDir, contract, binding } = await workerState(path)
-  if (!binding || !hasMailbox(contract)) return { state: 'unavailable' }
-  const folder = join(contextDir, 'mailbox')
-  const message = await optionalRecord(folder, messageRef(id))
-  if (!message) return { state: 'unavailable' }
-  const read = await optionalRecord(folder, readingRef(id))
-  if (!guidanceMatches(message, binding) || (read && !guidanceMatches(read, binding))) throw new Error('Orientação vinculada a outro despacho.')
-  return { state: read ? 'read' : 'queued' }
-}
-
-export async function queueGuidance(path, { id, runId, taskId, dispatchId, from, note } = {}) {
-  if (typeof id !== 'string' || !validId.test(id) || typeof from !== 'string' || !from.trim() ||
-      Buffer.byteLength(from) > 160 || /[\x00-\x1f\x7f]/.test(from) || containsCredential(from) ||
-      typeof note !== 'string' || !note.trim() || Buffer.byteLength(note) > 4096 ||
-      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note) || containsCredential(note)) {
-    throw new Error('A orientação excede o formato ou o limite permitido.')
-  }
-  const { contextDir, contract, binding } = await workerState(path)
-  if (!binding || !hasMailbox(contract)) return { state: 'unavailable' }
-  if ([runId, taskId, dispatchId].some((value, index) => binding[guidanceKeys[index]] !== value)) {
-    throw new Error('A orientação pertence a outro despacho.')
-  }
-  const folder = await privateDirectory(join(contextDir, 'mailbox'), true)
-  const known = await optionalRecord(folder, messageRef(id))
-  function verify(record) {
-    if (!guidanceMatches(record, binding) || record.from !== from || record.note !== note) throw new Error('O identificador da orientação já foi usado.')
-    return guidanceStatus(path, id)
-  }
-  if (known) return verify(known)
-  if ((await readWorkerLifecycle(path)).status !== 'running' || await optionalRecord(contextDir, 'result.json')) return { state: 'unavailable' }
-  if ((await readdir(folder)).filter(name => /^guidance-/.test(name)).length >= 40) throw new Error('Limite de orientações deste despacho atingido.')
-  try {
-    await writeWorkerRecord(folder, messageRef(id), { ...binding, id, from, note, sentAt: Date.now() })
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error
-    return verify(await readPrivate(folder, messageRef(id)))
-  }
-  return { state: 'queued' }
-}
-
-export async function readWorkerResult(path) {
-  const { contextDir, contract, binding } = await workerState(path)
-  if (!binding) return null
-  const result = await optionalRecord(contextDir, 'result.json')
-  if (!result) return null
-  const matches = record => ['taskId', 'dispatchId', 'runId', 'resultToken'].every(field => record[field] === binding[field])
-  if (!matches(result) || !['succeeded', 'failed'].includes(result.outcome) || typeof result.summary !== 'string' || containsCredential(result.summary)) {
-    throw new Error('Resultado de worker inválido.')
-  }
-  if (result.documents !== undefined) {
-    if (!contract.planningDocument || result.outcome !== 'succeeded') throw new Error('Resultado de planejamento inválido.')
-    validateDocumentInput(result.documents)
-  } else if (contract.planningDocument && result.outcome === 'succeeded') {
-    throw new Error('O resultado do planejamento não contém o plano integral.')
-  }
-  const report = await optionalRecord(contextDir, 'report.json')
-  if (report && (!matches(report) || !['accepted', 'unconfirmed'].includes(report.status))) {
-    throw new Error('Recibo de worker inválido.')
-  }
-  const { resultToken, proposedEdits: edits, ...verified } = result
-  if (edits !== undefined && (!Array.isArray(edits) || edits.length > 16)) throw new Error('Proposta de worker inválida.')
-  const proposedEdits = edits?.map(edit => editInScope(contract.permissions, edit))
-  return { ...verified, ...(proposedEdits?.length ? { proposedEdits } : {}), reportStatus: report?.status || 'pending' }
+  return { contextDir, contract }
 }
 
 export async function cleanupWorker(path) {
@@ -473,7 +344,7 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
       { flag: 'wx', mode: 0o600 })
     return { transport: 'orca', contextDir, specFile, resultToken, diagnosis,
       agent: profile.agente, model: profile.modelo, effort: profile.esforco,
-      cancel: () => cancelPreparedWorker(contextDir), cleanup: () => cleanupWorker(contextDir) }
+      cleanup: () => cleanupWorker(contextDir) }
   } catch (error) {
     await rm(contextDir, { recursive: true, force: true })
     throw error
@@ -599,7 +470,7 @@ async function readOwnFile(path, limit = maxPlanReportBytes) {
 // despacho na Run e, no planejamento, os documentos gravados no contexto.
 export async function readNativeResult(path, { call, runId, taskId, dispatchId }) {
   const { contextDir, contract } = await workerState(path)
-  if (!contract.native || contract.runId !== runId) throw new Error('Contrato de worker incompatível.')
+  if (contract.runId !== runId) throw new Error('Contrato de worker incompatível.')
   // Só a caixa do coordenador da Run: é para lá que o worker_done vai.
   const inbox = await call(['orchestration', 'inbox', '--terminal', 'run:' + runId, '--limit', '200', '--full'])
   const done = (inbox.messages || []).filter(message => message.type === 'worker_done').map(message => {
@@ -639,39 +510,4 @@ export async function readNativeResult(path, { call, runId, taskId, dispatchId }
     }
   }
   return result
-}
-
-// Invoke only after the caller has matched the approved patch hash to these exact edits.
-// The helper shares the installer's fd-based publish/recovery primitives.
-export async function applyEdits(workspace, proposedEdits, permissions, { env = process.env, signal, onPrepared, workspaceProof } = {}) {
-  signal?.throwIfAborted()
-  if (typeof workspace !== 'string' || !isAbsolute(workspace) || permissions?.write !== true ||
-      !Array.isArray(permissions.paths) || permissions.paths.some(path => !permittedPath(path, { root: true }))) {
-    throw new Error('Autorização de escrita inválida.')
-  }
-  workspace = await realpath(workspace)
-  await checkWorkspaceProof(workspace, workspaceProof)
-  const verified = await verifyEdits(workspace, permissions, proposedEdits)
-  signal?.throwIfAborted()
-  const python = await findProgram('python3', env.PATH)
-  if (!python) throw new Error('Python 3 é necessário para publicar a proposta com recuperação.')
-  const recoveryDir = await makeContext('apply-')
-  try {
-    await onPrepared?.(recoveryDir)
-    signal?.throwIfAborted()
-  } catch (error) {
-    throw Object.assign(error, { recoveryDir })
-  }
-  const result = await boundedProcess(python, ['-I', '-B', editLauncher, workspace, recoveryDir],
-    { cwd: workspace, env: { PATH: '/usr/bin:/bin', LANG: 'C', HOME: recoveryDir },
-      stdin: JSON.stringify(workspaceProof ? { proof: workspaceProof, proposal: verified } : verified), timeout: 30000 })
-  let receipt
-  try { receipt = JSON.parse(result.stdout) } catch {}
-  if (result.code === 0 && !result.reason && !result.signal && receipt?.ok === true && Array.isArray(receipt.files)) {
-    return { files: receipt.files, recoveryDir }
-  }
-  throw Object.assign(new Error(receipt?.rolledBack === true ?
-    'A aplicação encontrou um conflito e recuperou as alterações que havia publicado.' :
-    'A aplicação não foi confirmada. Confira o registro de recuperação antes de repetir.'),
-  { recoveryDir, pending: Array.isArray(receipt?.pending) ? receipt.pending : undefined })
 }

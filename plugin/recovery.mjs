@@ -19,10 +19,8 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
     t &&
       job.version === input.version &&
       ['starting', 'stopping', 'unknown'].includes(node.state) &&
-      !t.applying &&
       !t.armed &&
-      !t.dispatchId &&
-      !t.application,
+      !t.dispatchId,
     'conflict'
   )
   const record = change =>
@@ -34,11 +32,6 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
       return live
     })
   const api = lifecycle || (await import('./providers.mjs'))
-  if (t.contextOnly && t.contextDir) {
-    const state = await api.cancelPreparedWorker(t.contextDir)
-    requireState(state.runId === job.runId && !state.dispatchId, 'unknown')
-    if (state.startedAt && state.status !== 'stopped') throw new Error('busy')
-  }
   // --brief mantém a listagem pequena: cada especificação nativa carrega o briefing inteiro.
   const nativeTasks = await call(['orchestration', 'task-list', '--run', job.runId, '--full', '--brief'])
   requireState(nativeTasks.runId === job.runId && Array.isArray(nativeTasks.tasks), 'unknown')
@@ -82,9 +75,9 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
     }
   }
   // No model can have been armed in the task phase. A lost dispatch receipt
-  // requires a known assignment (above) or a fenced local supervisor. A native
-  // start whose Task shows no dispatch never got a worker: it was failed above.
-  if (t.phase === 'dispatch' && !t.contextOnly && !(t.native && task)) throw new Error('unknown')
+  // requires a known assignment (above). A start whose Task shows no dispatch
+  // never got a worker: it was failed above.
+  if (t.phase === 'dispatch' && !task) throw new Error('unknown')
   const result = record((live, step) => {
     finishStep(store, live, step, {
       attempt: t.id,
@@ -92,18 +85,13 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
       summary: 'Tentativa revogada antes de iniciar o modelo.',
     })
   })
-  if (t.contextDir && (t.contextOnly || t.native)) await api.cleanupWorker(t.contextDir).catch(() => {})
+  if (t.contextDir) await api.cleanupWorker(t.contextDir).catch(() => {})
   return result
 }
 
-export async function stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input, lifecycle }) {
+export async function stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input }) {
   // Persist intent before asking the host. A previous receipt is replayed only
   // if the same host still confirms it, never by generating a new request.
-  if (task.contextOnly) {
-    const api = lifecycle || (await import('./providers.mjs'))
-    const state = await api.cancelPreparedWorker(task.contextDir)
-    requireState(state.runId === job.runId && (!state.dispatchId || state.dispatchId === dispatch), 'binding')
-  }
   if (task.stop?.state === 'accepted') return job
   const previous = task.stop
   let replay = []
@@ -117,7 +105,7 @@ export async function stopAttempt({ job, step, task, dispatch, update, call, rev
     requireState(input.confirmStop === dispatch && input.version === job.version, 'unknown')
   }
   const intent = update((j, n, t) => {
-    requireState(j.version === job.version && !t.applying, 'conflict')
+    requireState(j.version === job.version, 'conflict')
     t.stop = { state: 'requested', at: Date.now(), dispatch, receipt: previous?.receipt, ...(expired || previous?.expired ? { expired: true } : {}) }
     n.state = 'stopping'
     event(j, 'stopping', n, revoked ? mark('Permissão revogada.') : expired ? mark('Tempo máximo da etapa excedido.') : '')

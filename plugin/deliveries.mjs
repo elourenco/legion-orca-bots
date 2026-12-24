@@ -2,7 +2,6 @@ import { mountPublication } from './publication-ui.mjs'
 import { branchPlanView, branchPreparationView, readBranchPreparation, updateBranchMode } from './branches-ui.mjs'
 import { evidenceView } from './evidence.mjs'
 import { activityView, captureFeed } from './activity.mjs'
-import { showEditReview } from './edit-review.mjs'
 import { decisionDetails, roleName, stepRole, stepTitle, monitor, clock, readingsView, tokenDetail, verbs, verdicts, working } from './monitor.mjs'
 import { patchView, esc, icon, request, errorMessage, stamp, duration, time } from './ui.mjs'
 import { labels, metrics, performanceOf, reportFor } from './observability.mjs'
@@ -541,7 +540,7 @@ function decisions(job) {
       return `<section class="lg-box lg-decision" data-key="decision-${esc(d.id)}"><strong>${esc(d.question)}</strong>
       <small>${esc(d.documentRevision ? t('Especificação e plano v{revision}', { revision: d.documentRevision }) : t('Decisão'))} · ${stamp(d.at)}</small>
       ${decisionDetails(d)}
-      <div class="lg-actions">${action('approve', esc(d.type === 'edits' ? t('Revisar arquivos') : t('Revisar e aprovar')), 'lg-accent', at)}
+      <div class="lg-actions">${action('approve', esc(t('Revisar e aprovar')), 'lg-accent', at)}
       ${action('adjust', esc(t('Pedir ajustes')), 'link', at)}</div></section>`
     })
     .join('')
@@ -1150,14 +1149,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (reviews) pending.reviewSnapshot = reviews.snapshot
     // Sem as opções à mão, a escolha da branch continua disponível depois da aprovação.
     const branches = reviews && job.managedDelivery ? await request('branchOptions', pending).catch(() => []) : []
-    const edits =
-      decision?.type === 'edits' && type === 'approve' ? await request('proposedEdits', pending) : []
     if (disposed || seq !== generation || job?.id !== pending.jobId || job.version !== pending.version) return
     currentAction = pending
-    if (decision?.type === 'edits' && type === 'approve') {
-      if (!edits.length) throw new Error('changed')
-      return showEditReview(dialog, job, step, edits)
-    }
     dialog.innerHTML = `<form class="lg-form" id="lg-confirm">
       <h2>${esc(t(controlNames[type]))}</h2>
       <p>${esc(d.name)} · ${esc(job.request.title)} · v${job.version}</p>

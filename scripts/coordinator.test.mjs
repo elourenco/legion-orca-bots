@@ -792,7 +792,7 @@ test('revisão documental exige o Home, a Run e a versão da execução', async 
   await assert.rejects(read(1), /binding/)
 })
 
-test('o coordenador exige outra decisão para aplicar bytes e congela o resultado para QA e revisão', async t => {
+test('o resultado gravado no checkout é congelado para QA e revisão', async t => {
   const { project, checkout } = await gitProject(t, 'guest-search')
   const f = await fixture(t, domain => { domain.workspace = join(project.path, '..') })
   Object.assign(f.options, { resolve: resolveWorkspace, revisions: undefined })
@@ -802,21 +802,11 @@ test('o coordenador exige outra decisão para aplicar bytes e congela o resultad
   await f.prepare(id,{api:checkout})
   const start = stepId => f.perform(id, 'start', { stepId, version: f.fresh(id).version, workspace: checkout })
   await start('implementar')
-  const edit = { path: 'search.mjs', beforeHash: null, content: 'export const matches = (a, b) => a === b\n' }
-  const result = { report: { outcome: 'succeeded', proposedEdits: [edit] } }
-  await f.observe(id, 'implementar', result)
-  const proposal = f.fresh(id).decisions.at(-1)
-  assert.equal(proposal.type, 'edits')
-  assert.equal(proposal.state, 'open')
-  await assert.rejects(f.observe(id, 'implementar', result), /busy/)
-  await assert.rejects(readFile(join(checkout, edit.path)), { code: 'ENOENT' })
-  f.approve(id)
-  await f.observe(id, 'implementar', result)
-  const applied = attempt(f.fresh(id), 'implementar')
-  t.after(() => rm(applied.recoveryDir, { recursive: true, force: true }))
-  assert.equal(await readFile(join(checkout, edit.path), 'utf8'), edit.content)
+  const edit = { path: 'search.mjs', content: 'export const matches = (a, b) => a === b\n' }
+  await writeFile(join(checkout, edit.path), edit.content)
+  await f.observe(id, 'implementar')
   await assert.rejects(readFile(join(project.path, edit.path)), { code: 'ENOENT' })
-  await assert.rejects(f.observe(id, 'implementar', result), /conflict/)
+  await assert.rejects(f.observe(id, 'implementar'), /conflict/)
   const { revision, repositoryRevisions } = f.fresh(id)
   assert.ok(revision)
   for (const step of ['aceite', 'revisao']) {
@@ -1516,4 +1506,29 @@ test('o diff sai do registro da entrega e continua disponível por conteúdo', a
   await send('seen', { repo: 'api', path: 'a.js', seen: true })
   await send('adjust', { note: 'Ajuste' })
   assert.deepEqual(f.fresh(id).reviewDraft.seen, [{ repo: 'api', path: 'a.js', hash: file.hash }])
+})
+
+test('uma etapa aberta até a v1.0.4 falha com o motivo e pode ser repetida', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.start(id, 'implementar')
+  // O formato antigo: supervisor próprio, proposta à espera de aprovação e uma aplicação interrompida.
+  inJob(f.store, f.fresh(id).domainId, id, job => {
+    const step = job.nodes.find(node => node.id === 'implementar'), old = step.attempts.at(-1)
+    delete old.native
+    Object.assign(old, { contextOnly: true, applying: true })
+    job.decisions.push({ id: randomUUID(), type: 'edits', stepId: step.id, attemptId: old.id, scope: 'antigo', question: 'Aplicar a proposta em api?', state: 'open', at: Date.now(), plan: [] })
+  })
+  await f.observe(id, 'implementar')
+  const job = f.fresh(id), step = job.nodes.find(node => node.id === 'implementar')
+  assert.equal(step.state, 'failed')
+  assert.match(step.result?.summary ?? step.attempts.at(-1).result.summary, /versão antiga do Legion/)
+  assert.equal(step.attempts.at(-1).applying, undefined)
+  assert.equal(job.decisions.at(-1).state, 'obsolete')
+  assert.equal(f.store.db.prepare('SELECT count(*) n FROM claims').get().n, 0)
+  userAction(f.store, { domainId: job.domainId, jobId: id, version: job.version, type: 'retry', stepId: 'implementar', source: 'panel', confirmed: true, requestId: randomUUID(), note: 'De novo' })
+  assert.equal(f.fresh(id).nodes.find(node => node.id === 'implementar').state, 'ready')
 })

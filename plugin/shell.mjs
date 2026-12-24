@@ -12,7 +12,7 @@ import { localeTag, t } from './i18n.mjs'
 const key = 'navigation-v1'
 const modes = ['last', 'decisions', 'list']
 
-export function shell({ view, preferences, legacy }) {
+export function shell({ view, preferences }) {
   let overview = { domains: [], hostLimit: 3 },
     options = { landing: 'last' },
     domain = null
@@ -549,7 +549,6 @@ export function shell({ view, preferences, legacy }) {
     $('expanded').setAttribute('aria-pressed', String(expanded))
     $('wideHelp').hidden = !expanded
   }
-  $('legacy').ontoggle = () => legacy($('legacy').open)
   return {
     ready,
     navigate,

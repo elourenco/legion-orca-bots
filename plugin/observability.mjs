@@ -40,7 +40,6 @@ export const labels = {
   permission: mark('Permissão pendente'),
   edits: mark('Revisar alterações'),
   applied: mark('Alterações aplicadas'),
-  mailbox: mark('Orientação disponível para leitura'),
   read: mark('Lida pelo especialista'),
   unavailable: mark('Indisponível'),
   budget: mark('Limite de consumo atingido'),

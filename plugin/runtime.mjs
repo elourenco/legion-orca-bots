@@ -3,7 +3,7 @@ import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { cli } from './orca.mjs'
 import { verifyManualChat } from './side-chat.mjs'
-import { digest, requireState } from './store.mjs'
+import { requireState } from './store.mjs'
 import { stopAttempt } from './recovery.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { checkWorkspaceProof } from './launch-workspace.mjs'
@@ -18,8 +18,6 @@ import {
   verifierTypes,
   claimStep,
   checkWrite,
-  editDecisionBound,
-  editScope,
   dependencies,
   event,
   finishStep,
@@ -36,7 +34,6 @@ import {
   freezeRepositories,
   verifyRepositories,
   verifyBranchCheckout,
-  applicationIntent,
 } from './revisions.mjs'
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark } from './i18n.mjs'
@@ -619,7 +616,7 @@ export async function observeWorker(
   domainId,
   id,
   input,
-  { call = native, readResult, cleanup, revisions, lifecycle, loadTargets } = {}
+  { call = native, readResult, cleanup, revisions, loadTargets } = {}
 ) {
   const job = store.job(domainId, id)
   await ownChat(call, job)
@@ -636,11 +633,9 @@ export async function observeWorker(
       info.dispatch.runId === job.runId &&
       info.dispatch.taskId === task.taskId &&
       handle(terminal) &&
-      (task.contextOnly
-        ? info.dispatch.assigneeHandle === task.terminal && info.dispatch.processIncarnation === task.incarnation
-        : info.worker?.agentTerminalHandle === terminal ||
-          info.dispatch.assigneeHandle === terminal ||
-          info.terminalResource?.terminalHandle === terminal) &&
+      (info.worker?.agentTerminalHandle === terminal ||
+        info.dispatch.assigneeHandle === terminal ||
+        info.terminalResource?.terminalHandle === terminal) &&
       !info.handedOnTo,
     'binding'
   )
@@ -662,7 +657,7 @@ export async function observeWorker(
   const expired = !settled && Number.isSafeInteger(task.deadline) && Date.now() > task.deadline
   if (!settled) {
     if (step.state === 'stopping' || revoked || expired) {
-      return stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input, lifecycle })
+      return stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input })
     }
     if (info.observation?.agentWait && !task.attention)
       return update((j, n, t) => {
@@ -673,31 +668,26 @@ export async function observeWorker(
   }
   const cancel = step.state === 'stopping' || revoked
   const passed = info.dispatch.status === 'completed'
-  if (task.contextOnly) {
-    const api = lifecycle || (await import('./providers.mjs'))
-    const state =
-      cancel || !passed
-        ? await api.cancelPreparedWorker(task.contextDir)
-        : await api.readWorkerLifecycle(task.contextDir)
-    requireState(state.runId === job.runId && (!state.dispatchId || state.dispatchId === dispatch), 'binding')
-    if (state.status !== 'stopped') throw new Error('busy')
-  }
-  const read = readResult ?? (task.contextOnly
-    ? (await import('./providers.mjs')).readWorkerResult
-    : (await import('./providers.mjs')).readNativeResult)
+  const read = readResult ?? (await import('./providers.mjs')).readNativeResult
   const binding = { call, runId: job.runId, taskId: task.taskId, dispatchId: dispatch }
+  // Até a v1.0.4 o Legion supervisionava o worker e aplicava uma proposta de arquivos. Uma etapa aberta naquele
+  // formato não tem resultado que esta versão leia: ela falha com o motivo e pode ser repetida.
+  const retired = Boolean(task.contextOnly)
   // Um worker nativo que falhou também explica o motivo no worker_done.
   const report = cancel
     ? {}
+    : retired
+    ? { taskId: task.taskId, dispatchId: dispatch, outcome: 'failed',
+        summary: 'Esta etapa começou em uma versão antiga do Legion. Confira os arquivos do projeto e tente de novo.' }
     : passed
       ? await read(task.contextDir, binding)
-      : (!task.contextOnly && (await read(task.contextDir, binding).catch(() => null))) || {}
+      : (await read(task.contextDir, binding).catch(() => null)) || {}
+  if (retired) input = { ...input, outcome: 'failed', summary: undefined }
   if (passed && !cancel) {
     requireState(
       report &&
         report.taskId === task.taskId &&
-        report.dispatchId === dispatch &&
-        (!task.contextOnly || (report.runId === job.runId && report.reportStatus === 'accepted')),
+        report.dispatchId === dispatch,
       'binding'
     )
     if (input.outcome === 'auto') {
@@ -710,104 +700,10 @@ export async function observeWorker(
     }
     requireState(['passed', 'rejected', 'failed'].includes(input.outcome), 'setup')
   }
-  if (passed && !cancel && report.proposedEdits?.length && report.outcome === 'succeeded') {
-    requireState(
-      step.access === 'write' && job.approval && job.state !== 'paused' && job.version === input.version,
-      'permission'
-    )
-    const scope = editScope(job, task, report.proposedEdits)
-    const decision = job.decisions.find(d => d.scope === scope && d.type === 'edits')
-    if (!decision) {
-      return update((j, n, t) => {
-        requireState(j.version === input.version && n.state === 'running', 'changed')
-        j.decisions.push({
-          id: randomUUID(),
-          type: 'edits',
-          attemptId: t.id,
-          parentScope: j.approval,
-          stepId: n.id,
-          scope,
-          question: 'Aplicar a proposta em ' + t.repo + '?',
-          state: 'open',
-          at: Date.now(),
-          plan: report.proposedEdits.map(e => ({ id: e.path, summary: e.beforeHash ? 'Atualizar arquivo' : 'Novo arquivo' })),
-        })
-        event(j, 'decision', n, mark('Revisar alterações no checkout autorizado.'))
-        advance(j)
-      })
-    }
-    requireState(decision.state !== 'open', 'busy')
-    if (decision.state === 'changes') input = { ...input, outcome: 'rejected', summary: decision.note }
-    else {
-      requireState(decision.state === 'approved' && editDecisionBound(job, decision, task.id) &&
-        input.outcome === 'passed', 'permission')
-      if (!task.applied) {
-        const domain = store.domain(domainId, job.domainRevision)
-        const policy = domain.profiles.find(p => p.id === step.profileId).permissions
-        if (task.workspaceProof || job.repositoryBindings) {
-          const workspace = await resolveWorkspace(domain, task.repo, task.workspace, true, {
-            bindings: job.repositoryBindings,
-            load: loadTargets,
-          })
-          requireState(workspace === task.workspace, 'changed')
-          await checkWorkspaceProof(workspace, task.workspaceProof)
-        }
-        update((j, n, t) => {
-          requireState(j.version === input.version && n.state === 'running' && !t.applying, 'conflict')
-          checkPolicy(store, j, n)
-          t.applying = true
-          t.application = applicationIntent(t.workspace, report.proposedEdits, policy, scope, t.workspaceProof)
-          delete t.applyFinished
-        })
-        const { applyEdits } = await import('./providers.mjs')
-        let receipt
-        try {
-          receipt = await applyEdits(task.workspace, report.proposedEdits, policy, {
-            workspaceProof: task.workspaceProof,
-            onPrepared: async recoveryDir => {
-              await checkWorkspaceProof(task.workspace, task.workspaceProof)
-              await verifyBranchCheckout(job,task.repo,task.workspace)
-              update((j, n, t) => {
-                requireState(
-                  t.applying &&
-                    t.application.scope === scope &&
-                    n.state === 'running' &&
-                    !['paused', 'cancelling', 'cancelled'].includes(j.state),
-                  'conflict'
-                )
-                checkPolicy(store, j, n)
-                t.recoveryDir = recoveryDir
-              })
-            },
-          })
-        } catch (error) {
-          update((j, n, t) => {
-            t.state = n.state = 'unknown'
-            t.applyFinished = Date.now()
-            if (error.recoveryDir) t.recoveryDir = error.recoveryDir
-            if (Array.isArray(error.pending)) t.recoveryPending = error.pending
-            event(j, 'unknown', n, mark('Confira os arquivos e a recuperação antes de prosseguir.'))
-            advance(j)
-          })
-          throw new Error('unknown')
-        }
-        const next = update((j, n, t) => {
-          t.applied = receipt.files
-          t.recoveryDir = receipt.recoveryDir
-          t.applyFinished = Date.now()
-          t.applying = false
-          event(j, 'applied', n, receipt.files.length + ' arquivos verificados')
-        })
-        // The freeze step has to measure the resulting worktree after publication.
-        if (step.type === 'freeze-revision') return next
-        input = { ...input, version: next.version }
-      }
-    }
-  }
   let repositoryRevisions
   // O checkout é a prova: uma mudança fora do combinado para aqui, antes de chegar à publicação.
   let strayed = null, stray = {}
-  const baseline = !cancel && passed && !report.proposedEdits?.length ? store.flag('scope:' + task.id) : null
+  const baseline = !cancel && passed ? store.flag('scope:' + task.id) : null
   if (baseline) {
     const { captureChanges, violations, violationText } = await import('./changes.mjs')
     const after = await captureChanges(task.workspace).catch(() => null)
@@ -845,6 +741,10 @@ export async function observeWorker(
     latest(node).terminal ||= terminal
     latest(node).dispatchId ||= dispatch
     if (repositoryRevisions) live.repositoryRevisions = repositoryRevisions
+    if (retired) {
+      for (const d of live.decisions) if (d.type === 'edits' && d.stepId === node.id && d.state === 'open') d.state = 'obsolete'
+      delete latest(node).applying
+    }
     // A delivery plan without its spec cannot be accepted. Record a failed attempt so the step can be retried.
     const missingSpec = !cancel && passed && report.outcome !== 'failed' && live.versionedPlanning &&
       live.request.stage === 'entrega' && planningStep(live, node) && !report.documents?.spec
@@ -967,19 +867,6 @@ export async function sendGuidance(store, domainId, id, input, call = native) {
     })
   transition('sending')
   try {
-    if (latest(target).contextOnly) {
-      const { queueGuidance } = await import('./providers.mjs')
-      const { contextDir, taskId, dispatchId } = latest(target)
-      const { state } = await queueGuidance(contextDir, {
-        id: msg.id,
-        runId: snapshot.runId,
-        taskId,
-        dispatchId,
-        from: msg.from,
-        note: msg.note,
-      })
-      return transition(state === 'queued' ? 'mailbox' : state)
-    }
     await call([
       'orchestration',
       'send',

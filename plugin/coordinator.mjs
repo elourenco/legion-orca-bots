@@ -103,7 +103,7 @@ function pendingImplementation(store, observed, { version, revision }) {
   requireState(job.version === observed.version && job.version === version &&
     domain.revision === job.domainRevision && job.documents?.revision === revision, 'changed')
   requireState(job.start?.id && job.request.stage === 'entrega' && job.state === 'decision' && job.documents, 'permission')
-  const pending = job.decisions.filter(decision => decision.state === 'open' && decision.type !== 'edits' &&
+  const pending = job.decisions.filter(decision => decision.state === 'open' &&
     job.nodes.some(step => step.id === decision.stepId && step.type === 'approval' && step.state === 'decision'))
   requireState(pending.length === 1 && pending[0].documentRevision === revision && pending[0].scope, 'changed')
   const [decision] = pending
@@ -404,10 +404,6 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
   if (operation === 'recover-attempt') {
     const { recoverAttempt } = await import('./recovery.mjs')
     return summary(await recoverAttempt(store, job, input, call, options.lifecycle))
-  }
-  if (operation === 'recover-edits') {
-    const { reconcileEdits } = await import('./revisions.mjs')
-    return reconcileEdits(store, domainId, id, input)
   }
   requireState(!['done', 'canceled'].includes(item.status), 'changed')
   if (operation === 'continue') {

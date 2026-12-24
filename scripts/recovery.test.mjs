@@ -57,12 +57,11 @@ test('queda antes do vínculo permite revogar a preparação sem lançar outro a
   const f = await fixture(t)
   f.mutate((job, node) => {
     job.state = node.state = 'unknown'
-    Object.assign(latest(node), { phase: 'terminal', contextDir: 'fixture', contextOnly: true, taskId: 'task-a' })
+    Object.assign(latest(node), { phase: 'terminal', contextDir: 'fixture', native: true, taskId: 'task-a' })
   })
   f.action('cancel')
   const events = []
   const lifecycle = {
-    cancelPreparedWorker: async () => ({ status: 'cancel_requested', runId: 'run-a' }),
     cleanupWorker: async () => {
       events.push('closed')
     },

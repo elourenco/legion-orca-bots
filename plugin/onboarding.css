@@ -142,7 +142,7 @@
 }
 .sv-details[open] > :not(summary) { margin-block-start: 6px; }
 .sv-details code { font-family: var(--mono); font-size: var(--t-sm); }
-.sv-note, .sv-hint, .sv-status { color: var(--muted); font-size: var(--t-sm); }
+.sv-hint, .sv-status { color: var(--muted); font-size: var(--t-sm); }
 .sv-status:empty { display: none; }
 .sv-hint { text-align: center; }
 .sv-warning {
@@ -208,7 +208,6 @@
 .sv-notice h2 { font-size: var(--t-lg); }
 .sv-notice .lg-accent { min-height: 44px; justify-self: start; font-size: var(--t-md); padding-inline: 16px; }
 
-@keyframes sv-spin { to { transform: rotate(360deg); } }
 @keyframes sv-pulse { 50% { opacity: .35; transform: scale(.8); } }
 @media (prefers-reduced-motion: reduce) {
   .sv-pulse { animation: none; }

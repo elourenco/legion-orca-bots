@@ -7,7 +7,6 @@ import { randomUUID } from 'node:crypto'
 import { Store } from '../plugin/store.mjs'
 import { newDomain } from '../plugin/domains.mjs'
 import { claimStep, createExecution, finishStep, strategy, userAction } from '../plugin/executions.mjs'
-import { reconcileEdits, applicationIntent } from '../plugin/revisions.mjs'
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'legion-coverage-home-')))
@@ -157,52 +156,6 @@ test('rejeição em app corrige app e invalida todos pareceres da revisão globa
   assert.equal(after.nodes.find(n => n.originId === 'implementar' && n.repo === 'app').state, 'ready')
   assert.ok(after.nodes.filter(n => ['qa', 'review'].includes(n.type)).every(n => !n.result))
   assert.equal(f.progress().state, 'done')
-})
-
-test('receipt privado e hashes recuperam crash após publicação antes de applyFinished', async t => {
-  const f = await fixture(t),
-    workspace = join(f.home, 'api'),
-    backup = join(f.home, 'recovery')
-  await mkdir(workspace)
-  await mkdir(backup, { mode: 0o700 })
-  await writeFile(join(workspace, 'code.txt'), 'new')
-  const application = applicationIntent(
-    workspace,
-    [{ path: 'code.txt', beforeHash: null, content: 'new' }],
-    { write: true, paths: ['.'] },
-    'scope'
-  )
-  await writeFile(
-    join(backup, 'intent.json'),
-    JSON.stringify({ version: 1, workspace, files: application.files }),
-    { mode: 0o600 }
-  )
-  let stepId
-  f.store.atomic(() => {
-    const job = f.get(),
-      node = job.nodes.find(n => n.originId === 'implementar')
-    stepId = node.id
-    node.state = 'running'
-    node.attempts.push({ id: 'attempt', repo: node.repo, applying: true, application, recoveryDir: backup })
-    f.store.put(job)
-  })
-  const recover = () => reconcileEdits(f.store, f.domain.id, f.id, { stepId, version: f.get().version })
-  assert.equal((await recover()).recoverable, false)
-  await writeFile(join(backup, 'receipt.json'), JSON.stringify({ ok: true, files: [] }), { mode: 0o600 })
-  assert.equal((await recover()).recoverable, false)
-  await writeFile(join(backup, 'receipt.json'), JSON.stringify({ ok: true, files: application.files }), {
-    mode: 0o600,
-  })
-  const result = await recover()
-  assert.equal(result.state, 'applied')
-  assert.equal(result.recoverable, true)
-  assert.equal(
-    f
-      .get()
-      .nodes.find(n => n.id === stepId)
-      .attempts.at(-1).applying,
-    false
-  )
 })
 
 const step = (job, origin, repo) => job.nodes.find(n => n.originId === origin && n.repo === repo)

@@ -600,7 +600,6 @@ try {
     await loc('#domainSettingsRoot .lg-feedback').getByText(/equipe · revisão/).waitFor()
     await click('#panelPrefs summary')
     await loc('#interval').selectOption('60')
-    await loc('#activity').selectOption('closed')
     await shot('configuracao')
     // A edição manual e as revisões salvas acima exigem nova ativação da equipe de teste.
     await click('#teamTab')
@@ -895,7 +894,6 @@ try {
       window.role.isConnected && window.scrollY === window.topBefore))
     await page.keyboard.press('Space')
     assert.equal(await loc('[data-key=extra] h3').count(), 0)
-    assert.equal(await loc('#legacy:visible').count(), 0)
     assert.equal(await loc('[data-value=history]').count(), 0)
     assert.equal(await loc('.lg-detail-tabs').count(), 0)
     await openView('activity')
@@ -1118,7 +1116,6 @@ try {
     assert.equal(await loc('[data-act=view][aria-pressed=true]').textContent(), 'Atividade')
     await click('#settingsTab')
     assert.equal(await loc('#interval').inputValue(), '60')
-    assert.equal(await loc('#activity').inputValue(), 'closed')
     await click('#memoryPanel summary')
     await fill('#proposal [name=origin]', 'Arquitetura v1')
     await fill('#proposal [name=content]', 'Usar chave estável por convite.')

@@ -4,8 +4,6 @@ import fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isDeepStrictEqual } from 'node:util'
-import { t } from './i18n.mjs'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
 const macCLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
@@ -279,98 +277,6 @@ export async function registry(roles, { base = join(homedir(), '.orca', 'bots'),
     if (duplicated.has(bot.name)) bot.label = bot.name + ' · ' + bot.id
   }
   return { bots, partial: partial || unverifiedBotIds.length > 0, unverifiedBotIds, skipped: wanted === undefined ? skipped : [] }
-}
-
-const text = (value, size) => typeof value !== 'string' ? '' :
-  value.length > size ? value.slice(0, size - 1) + '…' : value
-const validDate = at => Number.isSafeInteger(at) && at > 0 && at < 8640000000000000
-const validEvent = id => /^e\d{1,15}$/.test(id)
-
-export function summary(item, bot) {
-  if (item?.owner?.botId !== bot.id || !Number.isSafeInteger(item.number) || item.number < 1 ||
-      typeof item.uid !== 'string' || !item.uid || !validEvent(item.lastEventId) ||
-      typeof item.status !== 'string' || !validDate(item.updatedAt)) throw new Error('context')
-  const chat = item.chat
-  const session = nativeSession(chat?.id)
-  // Orca uses this session namespace for members of collective rooms, even when kind is "chat".
-  const groupChat = session?.startsWith('bot-group-member-') ?? false
-  const decisions = item.question?.decisions
-  const questions = Array.isArray(decisions) ? decisions.map(d => text(d?.question, 400)).filter(Boolean) : []
-  return {
-    number: item.number, uid: item.uid, title: text(item.title, 400), status: item.status,
-    updatedAt: item.updatedAt, lastEventId: item.lastEventId,
-    assignee: item.assignee?.kind === 'owner' ? t('Você') : text(item.assignee?.name, 120),
-    question: item.status === 'needs_you' ? text(questions.join('\n') || item.question?.gist, 600) : '',
-    groupChat,
-    canOpen: !groupChat && session !== null && chat.kind === 'chat' && !chat.gone,
-  }
-}
-
-function nativeSession(id) {
-  if (typeof id !== 'string' || id.length > 255) return null
-  const session = id.replace(/^chat:/, '')
-  return /^[a-zA-Z0-9][\w:.-]*$/.test(session) ? session : null
-}
-
-export async function listItems(bot, { closed, cursor }, signal, read = orcaRead) {
-  if (typeof closed !== 'boolean' || (cursor != null && (typeof cursor !== 'string' ||
-      cursor.length > 2048 || cursor.startsWith('-') || /[\0\r\n]/.test(cursor)))) throw new Error('context')
-  const result = await read(['item', 'list', '--bot', bot.id, '--limit', '50',
-    ...(closed ? ['--status', 'done,canceled'] : []), ...(cursor ? ['--cursor', cursor] : [])], signal)
-  if (result?.botId !== bot.id) throw new Error('context')
-  const rows = readRows(result, 'items', 'context')
-  return { items: rows.map(item => summary(item, bot)), next: result.nextCursor ?? null }
-}
-
-function activity(result) {
-  const seen = new Map()
-  for (const event of result.events) {
-    if (!validEvent(event.id) || !validDate(event.at)) throw new Error('history')
-    if (seen.has(event.id) && !isDeepStrictEqual(seen.get(event.id), event)) throw new Error('history')
-    seen.set(event.id, event)
-  }
-  const events = [...seen.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))
-  if (events[0]?.kind !== 'made' || events.at(-1).id !== result.item.lastEventId) throw new Error('history')
-  const changes = []
-  let since = null
-  for (const { id, at, kind, data, actor } of events) {
-    if (kind !== 'made' && kind !== 'status') continue
-    const status = kind === 'made' ? data?.status : data?.to
-    if (typeof status !== 'string') throw new Error('history')
-    if (status !== changes.at(-1)?.status) since = at
-    changes.push({ id, at, status, by: actor?.kind === 'owner' ? 'owner' : actor?.kind === 'bot' ? 'bot' : null })
-  }
-  return { changes: changes.slice(-20).reverse(), since: changes.at(-1)?.status === result.item.status ? since : null }
-}
-
-async function milestones(result, signal) {
-  if (!result.events.some(e => e.kind === 'commented' && e.data?.text?.startsWith('Marco · '))) return null
-  try {
-    // Reuse the inline visual's authority, revision and stale-answer checks.
-    const output = await execute(python, ['-I', '-B', 'skills/legion-orchestrator/painel.py',
-      String(result.item.number), '--json'], signal, JSON.stringify({ ok: true, result }))
-    const data = JSON.parse(output.toString())
-    return data.total ? data : null
-  } catch (error) {
-    return { error: error.message === 'python' ? 'python' : 'history' }
-  }
-}
-
-export async function detail(bot, request, signal, read = orcaRead) {
-  const { number, uid, lastEventId } = request
-  if (!Number.isSafeInteger(number) || number < 1) throw new Error('context')
-  signal?.throwIfAborted()
-  const result = await read(['item', 'show', String(number)], signal)
-  signal?.throwIfAborted()
-  const item = summary(result.item, bot)
-  if (item.number !== number || item.uid !== uid || item.lastEventId !== lastEventId) throw new Error('changed')
-  if (request.open === true) {
-    if (!item.canOpen) throw new Error('context')
-    await read(['chats', 'open', result.item.chat.id, '--bot', bot.id, '--focus'], signal)
-    return { opened: true }
-  }
-  readRows(result, 'events', 'history')
-  return { ...activity(result), history: bot.role === 'orchestrator' ? await milestones(result, signal) : null }
 }
 
 // The host lists sidebar entries by checkout. The CLI also exposes durable

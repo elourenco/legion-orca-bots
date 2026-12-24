@@ -41,18 +41,6 @@ export function duration(ms) {
   if (mins < 1440) return t('{h} h {m} min', { h: Math.floor(mins / 60), m: mins % 60 })
   return t('{d} d {h} h', { d: Math.floor(mins / 1440), h: Math.floor(mins % 1440 / 60) })
 }
-const statuses = new Map([
-  ['needs_you', ['Precisa de você', 'attention']],
-  ['in_progress', ['Em andamento', 'running']],
-  ['waiting', ['Aguardando', 'waiting']],
-  ['planned', ['Planejado', 'quiet']],
-  ['done', ['Concluído', 'complete']],
-  ['canceled', ['Cancelado', 'quiet']],
-])
-export const statusOf = key => {
-  const [label, tone] = statuses.get(key) || ['Outro estado', 'quiet']
-  return [t(label), tone]
-}
 const messages = {
   branch: 'Confira a base e a branch de cada projeto.',
   provider: 'Não reconheci o endereço do remoto deste projeto. Confira o “origin” no Git.',

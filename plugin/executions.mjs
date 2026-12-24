@@ -242,17 +242,6 @@ export function pendingReviews(store, job) {
 export const legacyApproval = job => !job.versionedPlanning && !job.documents &&
   !job.decisions?.some(decision => decision.documentRevision)
 
-export function editScope(job, task, edits) {
-  if (legacyApproval(job)) return digest([job.approval, task.id, edits])
-  return digest([job.approval, task.id, task.repo, task.workspace, task.workspaceProof, edits])
-}
-
-// Legacy edit decisions predate attemptId and parentScope.
-export function editDecisionBound(job, decision, attemptId) {
-  return (legacyApproval(job) && decision.attemptId === undefined) ||
-    (decision.attemptId === attemptId && decision.parentScope === job.approval)
-}
-
 function checkApproval(store, job, decision, action) {
   const current = store.domain(job.domainId)
   requireState(current.revision === job.domainRevision && current.botId === job.botId && current.settings.write, 'revoked')
@@ -488,29 +477,19 @@ export function userAction(store, action) {
             decision.state === 'open' &&
             decision.scope === action.scope &&
             step?.id === decision.stepId &&
-            step.state === (decision.type === 'edits' ? 'running' : 'decision') &&
+            step.state === 'decision' &&
             action.confirmed === true,
           'conflict'
         )
         requireState(action.source === 'panel' && job.state !== 'paused', 'permission')
-        if (action.type === 'approve' && !legacyApproval(job)) {
-          if (step.type === 'approval') {
-            requireState(job.request.stage === 'entrega', 'permission')
-            checkApproval(store, job, decision, action)
-          } else if (decision.type === 'edits') {
-            checkWrite(store, job, step)
-            requireState(step.access === 'write' && latest(step)?.id === decision.attemptId &&
-              decision.parentScope === job.approval, 'changed')
-          }
+        if (action.type === 'approve' && step.type === 'approval' && !legacyApproval(job)) {
+          requireState(job.request.stage === 'entrega', 'permission')
+          checkApproval(store, job, decision, action)
         }
         decision.state = action.type === 'approve' ? 'approved' : 'changes'
         decision.atResolution = Date.now()
         decision.note = note
         if (decision.documentRevision) decision.resolutionSource = action.source
-        if (decision.type === 'edits') {
-          requireState(!step.attempts.at(-1).applying && (action.type === 'approve' || note), 'conflict')
-          break
-        }
         if (action.type === 'approve') {
           if (step.type === 'approval') job.approval = decision.scope
           step.state = 'done'

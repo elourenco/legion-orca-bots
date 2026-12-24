@@ -10,9 +10,6 @@ import {
   freezeRepositories,
   verifyRevision,
   verifyRepositories,
-  applicationIntent,
-  inspectApplication,
-  reconcileEdits,
 } from '../plugin/revisions.mjs'
 import { createHash } from 'node:crypto'
 import { materializeReview } from '../plugin/immutable.mjs'
@@ -147,105 +144,4 @@ test('untracked symlinks cannot widen the frozen content scope', async t => {
   await writeFile(join(folder, 'outside.txt'), 'outside')
   await symlink(join(folder, 'outside.txt'), join(workspace, 'linked.txt'))
   await assert.rejects(captureRevision(workspace), /changed/)
-})
-
-test('publication recovery distinguishes unchanged, fully applied and partial hashes', async t => {
-  const { workspace } = await repository(t)
-  await writeFile(join(workspace, 'second.txt'), 'old')
-  const edits = [
-    { path: 'code.txt', beforeHash: hash('one\n'), content: 'updated' },
-    { path: 'second.txt', beforeHash: hash('old'), content: 'new' },
-  ]
-  const intent = applicationIntent(workspace, edits, { write: true, paths: ['.'] }, 'approved-scope')
-  assert.equal((await inspectApplication(intent)).state, 'unchanged')
-  await writeFile(join(workspace, 'code.txt'), 'updated')
-  assert.equal((await inspectApplication(intent)).state, 'partial')
-  await writeFile(join(workspace, 'second.txt'), 'new')
-  assert.equal((await inspectApplication(intent)).state, 'applied')
-  await writeFile(join(workspace, 'second.txt'), 'foreign change')
-  assert.equal((await inspectApplication(intent)).state, 'partial')
-})
-
-test('unknown publisher liveness cannot release the reservation even with matching hashes', async () => {
-  const task = { id: 'attempt', applying: true, application: { workspace: '/unused', files: [] } }
-  let job = {
-    id: 'job',
-    domainId: 'domain',
-    version: 1,
-    state: 'unknown',
-    nodes: [{ id: 'step', state: 'unknown', attempts: [task] }],
-    events: [],
-  }
-  const store = {
-    job() {
-      return structuredClone(job)
-    },
-    atomic(fn) {
-      return fn()
-    },
-    put(value) {
-      job = value
-      job.version++
-    },
-  }
-  const result = await reconcileEdits(
-    store,
-    'domain',
-    'job',
-    { stepId: 'step', version: 1 },
-    { inspect: async () => ({ state: 'applied', files: [] }) }
-  )
-  assert.equal(result.recoverable, false)
-  assert.equal(job.nodes[0].state, 'unknown')
-  assert.equal(job.version, 1)
-})
-
-test('settled publication can resume only after all before or all after hashes match', async () => {
-  for (const state of ['applied', 'unchanged', 'partial']) {
-    const task = {
-      id: 'attempt',
-      state: 'unknown',
-      applying: true,
-      applyFinished: 123,
-      application: {
-        workspace: '/unused',
-        scope: 'scope',
-        files: [{ path: 'a.txt', beforeHash: null, afterHash: 'hash' }],
-      },
-    }
-    let job = {
-      id: 'job',
-      domainId: 'domain',
-      version: 1,
-      state: 'unknown',
-      runId: 'run',
-      revision: '',
-      waves: [['step']],
-      decisions: [],
-      nodes: [{ id: 'step', type: 'task', state: 'unknown', deps: [], attempts: [task] }],
-      events: [],
-    }
-    const store = {
-      job() {
-        return structuredClone(job)
-      },
-      atomic(fn) {
-        return fn()
-      },
-      put(value) {
-        job = value
-        job.version++
-      },
-    }
-    const result = await reconcileEdits(
-      store,
-      'domain',
-      'job',
-      { stepId: 'step', version: 1 },
-      { inspect: async () => ({ state, files: [] }) }
-    )
-    assert.equal(result.recoverable, state !== 'partial')
-    assert.equal(job.nodes[0].state, state === 'partial' ? 'unknown' : 'running')
-    assert.equal(Boolean(job.nodes[0].attempts[0].applied), state === 'applied')
-  }
 })

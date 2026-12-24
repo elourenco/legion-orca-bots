@@ -99,7 +99,7 @@ Acima de 240 KB a resposta vai ao painel em pedaços de 64 KB: um registro de 1,
 
 ### P2. O painel carrega tudo ao abrir
 
-São 51 módulos (762 KB) e 15 folhas de estilo (258 KB), incluindo setup, editor de perfis e editor de rotas. **Proposta:** importar por aba, sob demanda. Continua sem etapa de build.
+São 51 módulos (762 KB) e 15 folhas de estilo (258 KB), incluindo setup, editor de perfis e editor de rotas. **Proposta:** importar por aba, sob demanda. Continua sem etapa de build. **Medido depois:** o painel faz a primeira consulta em cerca de 55 ms com todos os módulos. Não vale a mudança.
 
 ### P3. Consultas que não param
 
@@ -180,3 +180,12 @@ O que está bom: contraste do texto secundário entre 5,2 e 8,2 (o mínimo é 4,
 - Não trocar o acompanhamento por Git por um bot acordado a cada evento: custa tokens e continua preso a um provedor.
 - Não reduzir verificadores sem o risco recalculado pelo código.
 - Não adicionar etapa de build só para diminuir arquivos: o carregamento sob demanda resolve sem isso.
+
+## Situação em 24/12/2026
+
+Os dez itens da ordem sugerida foram aplicados, um commit por item.
+
+- **Consumo (9):** o Orca não informa tokens. O Resumo mostra sessões, tempo de trabalho e tamanho das instruções. O cartão de tokens volta quando um agente informar o dado.
+- **Legado (10):** uma etapa aberta até a v1.0.4 falha com o motivo e pode ser repetida. A divisão de `deliveries.mjs` ficou de fora.
+- **Em aberto:** um verificador no nível simples (C4), instruções que sobram (C5), modelo por papel (C6) e a divisão do teste de interface (P4).
+- **Falta provar:** uma entrega real de ponta a ponta com esta branch.

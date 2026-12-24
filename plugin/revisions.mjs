@@ -5,8 +5,7 @@ import { lstat, realpath, open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { join, relative, isAbsolute } from 'node:path'
 import { digest, requireState } from './store.mjs'
-import { event, latest, advance } from './executions.mjs'
-import { editInScope, readProjectText, checkWorkspaceProof, captureWorkspaceProof } from './launch-workspace.mjs'
+import { checkWorkspaceProof, captureWorkspaceProof } from './launch-workspace.mjs'
 import { gitReadEnvironment, reviewIndex } from './immutable.mjs'
 import { localProjects } from './orca.mjs'
 import { repositoryIdentity, repositoryTargets, verifiedRepositoryTarget, verifyTargetInventory } from './targets.mjs'
@@ -211,116 +210,4 @@ export async function verifyRepositories(job, ops = revisions, { inventory = tru
     }
   }
   for (const repo of job.request.repos) await ops.verify(job.repositoryRevisions[repo])
-}
-
-export function applicationIntent(workspace, edits, permissions, scope, workspaceProof) {
-  requireState(Array.isArray(edits) && edits.length > 0 && edits.length <= 16, 'permission')
-  const files = edits.map(edit => {
-    const verified = editInScope(permissions, edit)
-    return { path: verified.path, beforeHash: verified.beforeHash, afterHash: sha(verified.content) }
-  })
-  requireState(new Set(files.map(f => f.path)).size === files.length, 'permission')
-  return { workspace, scope, files, ...(workspaceProof ? { workspaceProof } : {}) }
-}
-
-export async function inspectApplication(intent) {
-  requireState(intent?.workspace && intent.files?.length, 'unknown')
-  await checkWorkspaceProof(intent.workspace, intent.workspaceProof)
-  const states = []
-  for (const file of intent.files) {
-    const value = await readProjectText(intent.workspace, [file.path], file.path, true)
-    const actual = value?.beforeHash ?? null
-    states.push({ path: file.path, before: actual === file.beforeHash, after: actual === file.afterHash })
-  }
-  await checkWorkspaceProof(intent.workspace, intent.workspaceProof)
-  return {
-    state: states.every(f => f.after) ? 'applied' : states.every(f => f.before) ? 'unchanged' : 'partial',
-    files: states,
-  }
-}
-
-async function publicationReceipt(task) {
-  if (!task.recoveryDir) return false
-  try {
-    const directory = await lstat(task.recoveryDir)
-    requireState(
-      directory.isDirectory() &&
-        directory.uid === process.getuid() &&
-        !(directory.mode & 0o077) &&
-        (await realpath(task.recoveryDir)) === task.recoveryDir,
-      'integrity'
-    )
-    const read = async name => {
-      const file = await open(
-        join(task.recoveryDir, name),
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-      )
-      try {
-        const stat = await file.stat()
-        requireState(
-          stat.isFile() &&
-            stat.nlink === 1 &&
-            stat.uid === process.getuid() &&
-            !(stat.mode & 0o077) &&
-            stat.size <= 65536,
-          'integrity'
-        )
-        return JSON.parse(await file.readFile('utf8'))
-      } finally {
-        await file.close()
-      }
-    }
-    const intent = await read('intent.json'),
-      receipt = await read('receipt.json')
-    return (
-      intent.version === 1 &&
-      intent.workspace === task.application.workspace &&
-      receipt.ok === true &&
-      digest(intent.files) === digest(task.application.files) &&
-      digest(receipt.files) === digest(task.application.files)
-    )
-  } catch {
-    return false
-  }
-}
-
-// This does not undo data. A partial publication remains blocked for manual
-// recovery. A crash with no proof the publisher ended remains blocked as well.
-export async function reconcileEdits(store, domainId, id, input, { inspect = inspectApplication } = {}) {
-  const job = store.job(domainId, id),
-    step = job.nodes.find(n => n.id === input.stepId),
-    task = step && latest(step)
-  requireState(
-    job.version === input.version &&
-      ['unknown', 'running'].includes(step?.state) &&
-      task?.applying &&
-      task.application,
-    'conflict'
-  )
-  const result = await inspect(task.application)
-  const published = result.state === 'applied' && (await publicationReceipt(task))
-  if ((!task.applyFinished && !published) || result.state === 'partial')
-    return { ...result, recoverable: false, recoveryDir: task.recoveryDir || null }
-  return store.atomic(() => {
-    const live = store.job(domainId, id),
-      node = live.nodes.find(n => n.id === step.id),
-      attempt = latest(node)
-    requireState(live.version === job.version && attempt.id === task.id && node.state === step.state, 'conflict')
-    requireState(!['cancelling', 'cancelled'].includes(live.state), 'busy')
-    attempt.applying = false
-    attempt.applyFinished ||= Date.now()
-    attempt.state = node.state = 'running'
-    if (result.state === 'applied') attempt.applied = task.application.files
-    event(
-      live,
-      'reconciled',
-      node,
-      result.state === 'applied'
-        ? 'Aplicação conferida pelos hashes.'
-        : 'Arquivos conferidos sem alterações publicadas.'
-    )
-    advance(live)
-    store.put(live)
-    return { state: result.state, recoverable: true, version: live.version }
-  })
 }

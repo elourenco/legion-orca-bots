@@ -10,7 +10,7 @@ import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettin
 import { validHostLimit } from './capacity.mjs'
 import { EFFORTS, containsCredential, contextualProfile, defaultProfiles, profileMcpNotice, validateProfiles } from './profiles.mjs'
 import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
-import { answerSpec, editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
+import { answerSpec, pendingReviews, createExecution, safeText, strategy, userAction, latest } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { botTools, mcpAccess, mcpInventory } from './bot-tools.mjs'
@@ -291,33 +291,9 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(bot.name === domain.botName, 'binding')
     return bot
   }
-  async function signalStops(domainId) {
-    const db = store()
-    const current = db.domain(domainId)
-    const holders = db.db.prepare('SELECT distinct job FROM claims WHERE domain=?').all(domainId)
-    for (const holder of holders) {
-      const job = db.job(domainId, holder.job)
-      const pinned = db.domain(domainId, job.domainRevision)
-      for (const node of job.nodes.filter(activeStep)) {
-        const task = latest(node)
-        if (!task?.contextOnly || !task.contextDir) continue
-        const profile = current.profiles.find(p => p.id === node.profileId)
-        const original = pinned.profiles.find(p => p.id === node.profileId)
-        const revoked = !profile?.enabled || policyHash(profile, current) !== policyHash(original, pinned)
-        if (!revoked && node.state !== 'stopping') continue
-        // A signal is not proof of exit. The coordinator still reconciles the
-        // native assignment before releasing resources in observeWorker.
-        const { cancelPreparedWorker } = await import('./providers.mjs')
-        await cancelPreparedWorker(task.contextDir)
-      }
-    }
-  }
   const save = async (domain, requestId, submitted) => {
     const result = store().saveDomain(domain, requestId, submitted)
     changed()
-    await signalStops(result.id).catch(() => {
-      throw new Error('unknown')
-    })
     return result
   }
   const discover = discovery(read, policyCatalog)
@@ -826,20 +802,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       const job = store().job(d.id,input.jobId)
       requireState(job.item?.uid && job.runId && job.chatId, 'binding')
       await ownerContext(store(), d, job, signal)
-      if (job.decisions.some(row => row.id === input.decisionId && row.type === 'edits')) {
-        await proposedEditsFor(input)
-      }
     } else if (!['pause', 'cancel', 'stop'].includes(input.type)) await assigned(d, signal)
     let result = userAction(store(), action)
     // Uma nova tentativa pode liberar a medição da revisão, que não espera o orquestrador.
     const settled = await settleRevision(store(), d.id, result.id).catch(() => null)
     if (settled && settled.version !== result.version) result = { ...result, version: settled.version, state: settled.state }
     changed()
-    if (['stop', 'cancel'].includes(input.type)) {
-      await signalStops(d.id).catch(() => {
-        throw new Error('unknown')
-      })
-    }
     // A cancelled delivery that already lives in a chat still has an open item to settle there.
     const cancelled = result.state === 'cancelled' && Boolean(store().job(d.id, result.id).item)
     // Com as branches preparadas em seguida, um aviso só basta: ele sai quando o trabalho estiver liberado.
@@ -1001,21 +969,6 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('followRefresh', ({ domainId, jobId }) => follower.refresh(domainId, jobId))
   handle('diffs', ({ domainId, jobId, hashes }) => readDiffs(store(), store().job(domainId, jobId).id, hashes))
   handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
-  async function proposedEditsFor({ domainId, jobId, version, decisionId }) {
-    const job = store().job(domainId, jobId)
-    const decision = job.decisions.find(d => d.id === decisionId && d.type === 'edits' && d.state === 'open')
-    requireState(job.version === version && decision, 'changed')
-    const task = latest(job.nodes.find(n => n.id === decision.stepId))
-    const { readWorkerResult } = await import('./providers.mjs')
-    requireState(task && editDecisionBound(job, decision, task.id), 'changed')
-    const report = await readWorkerResult(task.contextDir)
-    requireState(report?.outcome === 'succeeded' && report.proposedEdits?.length, 'changed')
-    const { proposedEdits } = report
-    requireState(editScope(job, task, proposedEdits) === decision.scope, 'changed')
-    for (const e of proposedEdits) safeText(e.content, 65536)
-    return proposedEdits
-  }
-  handle('proposedEdits', proposedEditsFor)
   handle('openSession', async ({ domainId, jobId, stepId, version }, signal) => {
     const job = store().job(domainId, jobId)
     requireState(job.version === version, 'changed')

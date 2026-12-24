@@ -38,11 +38,7 @@ function current(job) {
   return `<section class="lg-now" data-key="now" data-tone="${tone(job.state)}" role="status">
     <div class="lg-heading"><b>${esc(title)}</b><small>${esc(job.request.repos.join(' · '))}</small></div>
     ${steps.map(n => {
-      const attempt = n.attempts.at(-1)
-      const edit = attempt && job.decisions.find(d => d.type === 'edits' && d.attemptId === attempt.id)
-      const note = edit?.state === 'approved' && !attempt.applied
-        ? attempt.applying ? t('Aplicando alterações') : t('Arquivos aprovados · aplicação pendente')
-        : edit?.state === 'changes' ? t('Ajustes solicitados') : n.state !== 'running' ? labels[n.state] && t(labels[n.state]) : ''
+      const note = n.state !== 'running' && labels[n.state] ? t(labels[n.state]) : ''
       return `<div data-key="current-${esc(n.id)}"><strong>${describe(n)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div>`
     }).join('')}
   </section>`

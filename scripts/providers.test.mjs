@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyEdits, cleanupWorker, currentSoul, diagnoseProfile, prepareWorker, readNativeResult } from '../plugin/providers.mjs'
-import { captureWorkspaceProof, permittedPath, workspaceTools } from '../plugin/launch-workspace.mjs'
+import { cleanupWorker, currentSoul, diagnoseProfile, prepareWorker, readNativeResult } from '../plugin/providers.mjs'
+import { captureWorkspaceProof, checkWorkspaceProof, permittedPath, readProjectText } from '../plugin/launch-workspace.mjs'
 
 const basicProfile = {
   id: 'reviewer-local', agente: 'codex', modelo: 'gpt-6.2-sol', esforco: 'medium', mcp: [],
@@ -66,91 +66,27 @@ test('o briefing autoriza só os MCPs marcados, em leitura, e proíbe os demais'
 
 test('filtro de leitura retém links, escopo externo e material com formato de credencial', async t => {
   const workspace = await fixture(t)
-  const broker = workspaceTools(workspace, { paths: ['docs'], write: false })
-  const listed = await broker.call('list_project_text', { prefix: '.' })
-  assert.deepEqual(JSON.parse(listed.content[0].text).files, ['docs/guide.md'])
-  const read = await broker.call('read_project_text', { path: 'docs/guide.md' })
-  assert.deepEqual(JSON.parse(read.content[0].text), {
+  const read = (path, paths = ['docs']) => (async () => readProjectText(workspace, paths, path))()
+  assert.deepEqual(await read('docs/guide.md'), {
     path: 'docs/guide.md', beforeHash: hash('authorized text'), content: 'authorized text',
   })
-  await assert.rejects(broker.call('read_project_text', { path: 'outside.txt' }), /autorização/)
-  await assert.rejects(broker.call('read_project_text', { path: 'docs/link.txt' }))
-  await assert.rejects(broker.call('read_project_text', { path: 'docs/../outside.txt' }), /autorização/)
-  await assert.rejects(broker.call('propose_edit', { path: 'docs/guide.md' }), /fora do perfil/)
+  await assert.rejects(read('outside.txt'), /autorização/)
+  await assert.rejects(read('docs/link.txt'))
+  await assert.rejects(read('docs/../outside.txt'), /autorização/)
   assert.equal(permittedPath('docs/.env.local'), false)
   assert.equal(permittedPath('docs/secrets.json'), false)
   await writeFile(join(workspace, 'docs', 'accidental.txt'), 'password="' + 'a'.repeat(16) + '"')
-  await assert.rejects(broker.call('read_project_text', { path: 'docs/accidental.txt' }), /credenciais/)
+  await assert.rejects(read('docs/accidental.txt'), /credenciais/)
 })
 
-test('uma proposta preserva a pré-imagem e permanece sem efeito no checkout', async t => {
-  const workspace = await fixture(t)
-  const broker = workspaceTools(workspace, { paths: ['docs'], write: true })
-  const edit = { path: 'docs/guide.md', beforeHash: hash('authorized text'), content: 'revised text' }
-  const response = await broker.call('propose_edit', edit)
-  assert.equal(JSON.parse(response.content[0].text).status, 'pending_approval')
-  assert.deepEqual(broker.proposedEdits(), [edit])
-  assert.equal(await readFile(join(workspace, edit.path), 'utf8'), 'authorized text')
-  await assert.rejects(broker.call('propose_edit', { ...edit, beforeHash: hash('stale') }), /mudou/)
-  await assert.rejects(broker.call('propose_edit', { path: 'docs/link.txt', beforeHash: null, content: 'replacement' }))
-})
-
-test('aplicação verificada publica arquivo novo e preserva a pré-imagem do substituído', async t => {
-  const workspace = await fixture(t)
-  const permissions = { paths: ['docs'], write: true }
-  const edits = [
-    { path: 'docs/guide.md', beforeHash: hash('authorized text'), content: 'revised' },
-    { path: 'docs/new.ts', beforeHash: null, content: 'export const enabled = true\n' },
-  ]
-  let prepared
-  const result = await applyEdits(workspace, edits, permissions, { async onPrepared(recoveryDir) {
-    prepared = recoveryDir
-    assert.equal(await readFile(join(workspace, 'docs/guide.md'), 'utf8'), 'authorized text')
-  } })
-  assert.equal(prepared, result.recoveryDir)
-  t.after(() => rm(result.recoveryDir, { recursive: true, force: true }))
-  assert.equal(await readFile(join(workspace, 'docs/guide.md'), 'utf8'), 'revised')
-  assert.equal(await readFile(join(workspace, 'docs/new.ts'), 'utf8'), edits[1].content)
-  assert.equal(await readFile(join(result.recoveryDir, 'deslocados/aplicacao/docs/guide.md'), 'utf8'), 'authorized text')
-  await assert.rejects(applyEdits(workspace, edits, permissions), /mudou/)
-  await assert.rejects(applyEdits(workspace, [{ ...edits[0], path: 'outside.txt' }], permissions), /autorização/)
-})
-
-test('duas aplicações da mesma pré-imagem não sobrescrevem a primeira vencedora', async t => {
-  const workspace = await fixture(t)
-  const permissions = { paths: ['docs'], write: true }
-  const proposal = { path: 'docs/guide.md', beforeHash: hash('authorized text') }
-  const outcomes = await Promise.allSettled(['first', 'second'].map(content => applyEdits(workspace, [{ ...proposal, content }], permissions)))
-  for (const outcome of outcomes) {
-    const recover = (outcome.value || outcome.reason)?.recoveryDir
-    if (recover) t.after(() => rm(recover, { recursive: true, force: true }))
-  }
-  const success = outcomes.filter(outcome => outcome.status === 'fulfilled')
-  assert.equal(success.length, 1)
-  const current = await readFile(join(workspace, proposal.path), 'utf8')
-  assert.equal(success[0].value.files[0].afterHash, hash(current))
-})
-
-test('ferramentas e publicador recusam um diretório recriado com os mesmos caminhos e pré-imagem', async t => {
-  const workspace = await fixture(t)
-  const original = workspace + '-original'
+test('um diretório recriado no mesmo caminho não vale como o checkout conferido', async t => {
+  const workspace = await fixture(t), original = workspace + '-original'
   t.after(() => rm(original, { recursive: true, force: true }))
-  const permissions = { paths: ['docs'], write: true }
-  const workspaceProof = await captureWorkspaceProof(workspace)
-  const broker = workspaceTools(workspace, permissions, workspaceProof)
-  const edit = { path: 'docs/guide.md', beforeHash: hash('authorized text'), content: 'proposed text' }
-  await assert.rejects(
-    applyEdits(workspace, [edit], permissions, { workspaceProof, async onPrepared(recoveryDir) {
-      t.after(() => rm(recoveryDir, { recursive: true, force: true }))
-      await rename(workspace, original)
-      await mkdir(join(workspace, 'docs'), { recursive: true })
-      await writeFile(join(workspace, edit.path), 'authorized text')
-    } }),
-    /não foi confirmada/
-  )
-  await assert.rejects(broker.call('read_project_text', { path: edit.path }), /changed/)
-  assert.equal(await readFile(join(workspace, edit.path), 'utf8'), 'authorized text')
-  assert.equal(await readFile(join(original, edit.path), 'utf8'), 'authorized text')
+  const proof = await captureWorkspaceProof(workspace)
+  await checkWorkspaceProof(workspace, proof)
+  await rename(workspace, original)
+  await mkdir(join(workspace, 'docs'), { recursive: true })
+  await assert.rejects(checkWorkspaceProof(workspace, proof), /changed/)
 })
 
 test('o worker nativo usa a conta do Orca e recebe o briefing completo, sem chave de API', async t => {
