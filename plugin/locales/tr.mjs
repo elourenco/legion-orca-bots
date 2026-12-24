@@ -1,6 +1,7 @@
 // Türkçe. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   '1 dúvida antes de começar': 'Başlamadan önce 1 soru',
+  'A branch do PR mudou no GitHub. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.': 'PR dalı GitHub\'da değişti. Değişiklikleri git pull ile teslimat worktree\'sine alın ve yeniden deneyin.',
   'A entrega abre aqui.': 'Teslimat burada açılır.',
   'A entrega mudou a definição dos testes: {files}': 'Teslimat test tanımını değiştirdi: {files}',
   'Abrindo…': 'Açılıyor…',
@@ -61,6 +62,7 @@ export default {
   'O Legion roda estes comandos na worktree da entrega, antes de QA e Reviewer. Se um falhar, a mudança volta para correção. Eles rodam no seu computador, com o seu usuário.': 'Legion bu komutları QA ve Reviewer\'dan önce teslimat worktree\'sinde çalıştırır. Biri başarısız olursa değişiklik düzeltmeye döner. Bilgisayarınızda, sizin kullanıcınızla çalışırlar.',
   'O PR #{n} recebe esta versão.': 'PR #{n} bu sürümü alır.',
   'O PR foi fechado sem merge': 'PR birleştirilmeden kapatıldı',
+  'O PR foi integrado ou fechado durante a correção. Publique de novo para abrir outro PR com o que falta.': 'PR düzeltme sırasında birleştirildi veya kapatıldı. Kalanlar için yeni bir PR açmak üzere yeniden yayınlayın.',
   'O PR tem conflito com a base': 'PR temel dalla çakışıyor',
   'O código mudou, vai provar de novo': 'Kod değişti, yeniden doğrulanacak',
   'O projeto não tem verificações': 'Projede denetim yok',

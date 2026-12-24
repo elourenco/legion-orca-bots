@@ -58,10 +58,10 @@ export function checksView(job) {
 
 // Tudo o que vai para o Desenvolvedor aparece inteiro antes do envio. A pessoa tira o que não quer.
 export function fixForm(job, follow) {
-  const item = (name, value, head, text) => `<label class="sp-pick"><input type="checkbox" name="${name}" value="${esc(value)}" checked><span><small>${esc(head)}</small>${text ? `<span class="lg-pre">${esc(text)}</span>` : ''}</span></label>`
-  const rows = follow.pulls.flatMap(({ repo, pull, number }) => !pull ? [] : [
-    ...openThreads(job.follow, pull).map(row => item('thread', row.id, [row.author, row.path && row.path + (row.line ? ':' + row.line : ''), 'PR #' + number].filter(Boolean).join(' · '), row.text)),
-    ...pull.checks.failed.map(row => item('check', JSON.stringify([repo, row.name]), t('Verificação que falhou') + ' · ' + row.name, row.detail))])
+  const item = (name, value, head, text, locked = false) => `<label class="sp-pick"><input type="checkbox" name="${name}" value="${esc(value)}" ${locked ? 'disabled' : 'checked'}><span><small>${esc(head)}</small>${text ? `<span class="lg-pre">${esc(text)}</span>` : ''}</span></label>`
+  const rows = follow.pulls.flatMap(({ repo, pull, number }) => pull?.state !== 'open' ? [] : [
+    ...openThreads(job.follow, pull).map(row => item('thread', row.id, [row.author, row.path && row.path + (row.line ? ':' + row.line : ''), 'PR #' + number].filter(Boolean).join(' · '), row.text, row.withheld)),
+    ...pull.checks.failed.filter((row, i, all) => all.findIndex(other => other.name === row.name) === i).map(row => item('check', JSON.stringify([repo, row.name]), t('Verificação que falhou') + ' · ' + row.name, row.detail))])
   return `<form class="lg-form sp-fix" id="lg-fix"><h2>${esc(t('Enviar para correção'))}</h2>
     <p class="hint">${esc(t('Este texto foi escrito no GitHub por outras pessoas. Leia antes de enviar e desmarque o que não faz sentido.'))}</p>
     <div class="sp-picks">${rows.join('')}</div>
@@ -74,11 +74,11 @@ export function followView(job, follow, open = '') {
   const several = follow.pulls.length > 1
   const line = (key, title, text, side, tone = '') => `<div class="ds-line" data-key="${esc(key)}"${tone === 'you' ? ' data-state="attention"' : tone === 'live' ? ' data-live' : ''}><b>${esc(title)}</b><small>${esc(text)}</small><span class="sp-side">${side}</span></div>`
   const block = ({ repo, url, number, pull, stage }) => {
-    const threads = openThreads(job.follow, pull), failed = pull?.checks.failed ?? [], checks = pull?.checks
+    const live = pull?.state === 'open', threads = live ? openThreads(job.follow, pull) : [], failed = live ? pull.checks.failed : [], checks = pull?.checks
     const fixing = threads.length ? 'comments' : stage === 'failed' ? 'failed' : ''
     const expanded = open === repo
     const rows = !pull ? line(repo + '-read', t('PR #{n}', { n: number }), follow.error ? t('Não foi possível ler o PR. Confira o GitHub CLI.') : t('Lendo o PR'), follow.error ? press(t('Tentar de novo'), 'follow-read', '', 'lg-secondary') : '', follow.error ? 'you' : 'live')
-      : [line(repo + '-comments', t('Comentários'), threads.length ? tn(threads.length, '{n} pedido de mudança', '{n} pedidos de mudança') : pull.threads.length ? t('Correção já enviada') : t('Nenhum pedido aberto'),
+      : [line(repo + '-comments', t('Comentários'), threads.length ? tn(threads.length, '{n} pedido de mudança', '{n} pedidos de mudança') : pull.sent ? t('Correção já enviada') : t('Nenhum pedido aberto'),
           threads.length ? press(t('Corrigir'), 'follow-fix') : good(t('Tudo certo')), threads.length ? 'you' : ''),
         threads.length ? `<div class="sp-threads" data-key="${esc(repo)}-threads">${(expanded ? threads : threads.slice(0, 1)).map(item => `<blockquote data-key="${esc(item.id)}"><small>${esc([item.author, item.path && item.path + (item.line ? ':' + item.line : '')].filter(Boolean).join(' · '))}</small><p>${esc(item.text)}</p></blockquote>`).join('')}
           ${threads.length > 1 ? press(expanded ? t('Mostrar menos') : tn(threads.length - 1, 'Ver mais {n}', 'Ver mais {n}'), 'follow-open', repo, 'link') : ''}</div>` : '',

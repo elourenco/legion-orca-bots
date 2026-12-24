@@ -85,7 +85,9 @@ p.sp-tests small { flex-basis: 100%; color: var(--muted); font-weight: 450; }
 #documentArticle .sp-req > :is(h2, h3, h4, h5, h6) { display: flex; align-items: center; gap: 10px; margin: 0; padding: 13px 16px 9px; font-size: 14.5px; }
 #documentArticle .sp-req > :is(p, pre, blockquote, .readerTable) { margin: 0; padding: 4px 16px 10px; }
 .sp-id { flex: none; padding: 1px 7px; border-radius: 7px; color: var(--sea); background: var(--tint); font: 600 11.5px/1.6 var(--mono); }
-.sp-off { display: none; }
+.sp-off, .sp-asking .sp-q { display: none; }
+.sp-plain .sp-crit > .sp-shield { display: none; }
+#documentArticle .sp-plain .sp-crit { padding-inline-start: 16px; }
 #documentArticle .sp-req > ul { margin: 0; padding: 0; list-style: none; }
 #documentArticle .sp-crit { position: relative; margin: 0; padding: 11px 62px 11px 52px; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); line-height: 1.5; transition: background .3s; }
 .sp-crit > svg.sp-shield.sp-shield { position: absolute; inset-inline-start: 16px; top: 11px; width: 23px; height: 23px; }

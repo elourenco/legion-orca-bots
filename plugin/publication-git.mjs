@@ -267,6 +267,8 @@ export async function pushRepo(ctx) {
   return { head: ctx.head }
 }
 
+export const pullState = async url => (await (await import('./follow-github.mjs')).readPull(url)).state
+
 export async function createPR(ctx, pr) {
   const binding = await verifyPublishedCandidate(ctx)
   requireState(binding.fetch === binding.push, 'binding')

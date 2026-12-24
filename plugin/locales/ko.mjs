@@ -1,6 +1,7 @@
 // 한국어. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   '1 dúvida antes de começar': '시작 전 질문 1개',
+  'A branch do PR mudou no GitHub. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.': 'PR 브랜치가 GitHub에서 변경되었습니다. git pull로 전달 worktree에 가져온 뒤 다시 시도하세요.',
   'A entrega abre aqui.': '작업이 여기에 열립니다.',
   'A entrega mudou a definição dos testes: {files}': '이 전달에서 테스트 정의가 변경되었습니다: {files}',
   'Abrindo…': '여는 중…',
@@ -61,6 +62,7 @@ export default {
   'O Legion roda estes comandos na worktree da entrega, antes de QA e Reviewer. Se um falhar, a mudança volta para correção. Eles rodam no seu computador, com o seu usuário.': 'Legion은 QA와 Reviewer 전에 전달 worktree에서 이 명령을 실행합니다. 실패하면 변경 사항은 수정 단계로 돌아갑니다. 사용자의 컴퓨터에서 사용자 계정으로 실행됩니다.',
   'O PR #{n} recebe esta versão.': 'PR #{n}에 이 버전이 반영됩니다.',
   'O PR foi fechado sem merge': 'PR이 머지 없이 닫혔습니다',
+  'O PR foi integrado ou fechado durante a correção. Publique de novo para abrir outro PR com o que falta.': '수정하는 동안 PR이 머지되었거나 닫혔습니다. 다시 게시하면 남은 변경으로 새 PR을 엽니다.',
   'O PR tem conflito com a base': 'PR이 베이스와 충돌합니다',
   'O código mudou, vai provar de novo': '코드가 바뀌어 다시 확인합니다',
   'O projeto não tem verificações': '프로젝트에 검사가 없습니다',

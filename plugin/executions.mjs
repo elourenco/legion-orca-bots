@@ -845,7 +845,7 @@ export function finishStep(store, job, step, report) {
   const accepted = !cancelled && outcome === 'passed'
   if (accepted) assertCoverage(job, step, attempt)
   const vetoed = outcome !== claimed
-  const summary = safeText(vetoed && (report.verdict?.reason || report.ownSummary) || report.summary, 16000)
+  const summary = safeText(vetoed && (report.verdict?.reason || report.ownSummary?.slice(0, 16000)) || report.summary, 16000)
   requireState(summary, 'setup')
   if (accepted && step.type === 'freeze-revision') {
     requireState(

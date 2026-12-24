@@ -42,21 +42,22 @@ function fixPull(job, heads, { threads, checks, note }) {
   const { follow, publication } = job
   requireState(Array.isArray(threads) && Array.isArray(checks), 'setup')
   const comments = [], failures = [], repos = new Set()
-  for (const { repo, receipt } of publication.repos.filter(row => row.receipt)) {
+  for (const { repo } of publication.repos.filter(row => row.receipt)) {
     const pull = follow.pulls[repo]
     if (pull?.state !== 'open') continue
-    for (const thread of openThreads(follow, pull).filter(row => threads.includes(row.id))) {
+    for (const thread of openThreads(follow, pull).filter(row => threads.includes(row.id) && !row.withheld)) {
       comments.push({ id: randomUUID(), repo, path: thread.path, line: thread.line, text: thread.text, author: thread.author })
       follow.handled[thread.id] = thread.at
       repos.add(repo)
     }
     for (const { name, detail } of pull.checks.failed.filter(row => checks.includes(fileKey(repo, row.name)))) {
       failures.push({ repo, name, detail })
-      follow.checks[receipt.url] = pull.head
       repos.add(repo)
     }
   }
-  requireState(repos.size && comments.length === new Set(threads).size && failures.length === new Set(checks).size, 'changed')
+  requireState(repos.size && comments.length === new Set(threads).size && new Set(failures.map(row => fileKey(row.repo, row.name))).size === new Set(checks).size, 'changed')
+  // Um commit feito direto no GitHub precisa chegar à worktree antes, ou o push da correção seria recusado no fim.
+  requireState([...repos].every(repo => !follow.pulls[repo].head || follow.pulls[repo].head === heads[repo]), 'pull-ahead')
   const writers = job.nodes.filter(n => n.profileId === 'developer' && n.type === 'task' && n.access === 'write' && !n.localFreeze)
   const steps = writers.filter(n => !n.repo || repos.has(n.repo))
   endFollow(job)
@@ -128,10 +129,12 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
   ).get(jobId, workspace))
   const job = db.atomic(() => {
     const j = read()
-    requireState(j.version === version && j.managedDelivery && j.gate &&
+    // A leitura do PR muda a versão a cada verificação. Aqui a seleção é conferida item a item.
+    requireState((j.version === version || (j.gate === 'merge' && ['fix','finish'].includes(action))) && j.managedDelivery && j.gate &&
       (j.state === 'decision' || (j.gate === 'merge' && j.state === 'running')), 'conflict')
     requireState(!publicationBusy(j.publicationLock),'busy')
-    policy(db,j,{access:'write'})
+    // Concluir só encerra o registro: não depende da autorização de escrita.
+    if (action !== 'finish') policy(db,j,{access:'write'})
     j.publicationLock = {id,pid:process.pid,action}
     db.put(j)
     return j
@@ -161,6 +164,18 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
     })
     for (const {r,proposal} of planned) {
       signal?.throwIfAborted()
+      const known = action === 'push' && job.pullRequests?.[r.repo]
+      if (known) {
+        const last = job.follow?.pulls?.[r.repo]
+        // Um projeto que já entrou e não mudou nesta rodada fica como está.
+        if (last?.state === 'merged' && last.head === r.head) { r.pushed = {head:r.head}; continue }
+        const live = await ops.pullState?.(known.url).catch(() => null)
+        if (live && live !== 'open') {
+          delete job.pullRequests[r.repo]
+          save()
+          throw new Error('pull-closed')
+        }
+      }
       policy(db,job,{access:'write'})
       const ctx = {...context(job,r.repo),head:r.head,tree:r.tree,snapshot:r}
       const fingerprint = digest([action,r.repo,proposal])

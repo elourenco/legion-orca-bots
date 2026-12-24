@@ -891,7 +891,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const {domainId,jobId,version,action,payload} = input
     const db = store()
     const job = db.job(domainId,jobId)
-    requireState(job.version === version && job.managedDelivery,'conflict')
+    requireState((job.version === version || (job.gate === 'merge' && ['fix','finish'].includes(action))) && job.managedDelivery,'conflict')
     if (action === 'diff') {
       const target = job.publication?.repos.find(r => r.repo === payload.repo)
       requireState(target?.files.some(f => f.path === payload.path) && !payload.path.startsWith('-'),'binding')
@@ -946,6 +946,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (job.publication) {
       result.publication = job.publication
       result.reviewRounds = job.reviewRounds
+      // A pessoa lê exatamente o texto que será enviado. Ele já foi limpo na leitura.
+      if (job.follow) result.follow = job.follow
     }
     return { ...result, hasChat: Boolean(chatKey(job.chatId)), command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
   })
@@ -964,7 +966,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const saved = job.specPath && job.publication?.repos?.some(row => row.repo === job.specPath.repo && row.files.some(file => file.path === job.specPath.path))
     return { version: job.version, live, proof: { ...coverage, revision: job.documents?.revision ?? 0, approved: Boolean(job.approval),
       answerable: job.state === 'decision' && !job.approval && job.decisions.some(d => d.state === 'open' && d.documentRevision),
-      done: job.state === 'done', saved: saved ? job.specPath.path : '' } }
+      working: job.nodes.some(node => ['starting', 'running'].includes(node.state)), done: job.state === 'done', saved: saved ? job.specPath.path : '' } }
   })
   handle('answerSpec', input => {
     requireState(input.confirmed === true, 'permission')

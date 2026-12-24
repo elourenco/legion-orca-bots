@@ -60,6 +60,8 @@ const messages = {
   'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',
   'publication-pr-failed': 'O GitHub CLI não criou o PR. Confira `gh auth status` e a conexão, depois autorize novamente.',
   'publication-remote': 'O projeto não tem o remoto “origin”, que a revisão final usa para preparar o PR. Adicione o remoto no Git e tente de novo. O trabalho da entrega está salvo na branch.',
+  'pull-ahead': 'A branch do PR mudou no GitHub. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.',
+  'pull-closed': 'O PR foi integrado ou fechado durante a correção. Publique de novo para abrir outro PR com o que falta.',
   'publication-conflict': 'Há um PR diferente para essa branch. Confira o destino e o conteúdo.',
   reviews: 'Reabra a aprovação para conferir os comentários atuais. Para aprovar com pendências, marque a opção de continuar sem resolvê-las.',
   questions: 'Responda às dúvidas da especificação antes de aprovar.',

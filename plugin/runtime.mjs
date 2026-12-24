@@ -262,7 +262,21 @@ function lastRound(job) {
       revision, comments: comments.map(({ repo, path, line, author, text }) => ({ repo, path, line, author, text })), failedChecks: failures ?? [] } }
 }
 
-export function brief(job, step, snapshot, memories, repo = step.repo, documents) {
+// Documentos e pedidos longos vão em arquivos: o briefing tem limite, e o especialista abre só o que precisa.
+const inlineLimit = 12 * 1024
+export function attachmentsFor(job, documents) {
+  const files = []
+  if (documents && Buffer.byteLength(documents.spec + documents.plan) > inlineLimit) files.push(
+    { key: 'spec', name: 'aprovado-especificacao.md', title: 'Especificação aprovada', text: documents.spec },
+    { key: 'plan', name: 'aprovado-plano.md', title: 'Plano aprovado', text: documents.plan })
+  const requests = lastRound(job).pullRequestRequests
+  if (requests && Buffer.byteLength(JSON.stringify(requests)) > inlineLimit) files.push(
+    { key: 'pull', name: 'pedidos-do-pr.json', title: 'Pedidos escritos por terceiros no PR', text: JSON.stringify(requests, null, 1) })
+  return files
+}
+
+export function brief(job, step, snapshot, memories, repo = step.repo, documents, attachments = []) {
+  const beside = key => attachments.find(file => file.key === key)?.name
   const memo = memories.filter(
     m =>
       m.approved &&
@@ -280,7 +294,8 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
     '--- DADOS ---',
     JSON.stringify({
       demand: job.request,
-      ...lastRound(job),
+      ...Object.fromEntries(Object.entries(lastRound(job)).map(([key, value]) => key === 'pullRequestRequests' && beside('pull')
+        ? [key, { origin: value.origin, file: beside('pull') }] : [key, value])),
       inputs: step.inputs,
       outputs: step.outputs,
       // QA, Reviewer e Design avaliam a revisão sem o relato de quem a escreveu. O Reviewer recebe
@@ -305,7 +320,7 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
         : {}),
       targets: job.targets,
       approval: job.approval || null,
-      approvedDocuments: documents,
+      approvedDocuments: beside('spec') ? { revision: documents.revision, files: [beside('spec'), beside('plan')] } : documents,
       ...(step.attempts?.findLast(row => row.state === 'failed')?.result ? { previousAttempt: step.attempts.findLast(row => row.state === 'failed').result.summary } : {}),
       ...(blind && job.checks && job.revision ? { projectChecks: { note: 'O Legion já rodou estes comandos nesta revisão. Não repita sem um motivo.',
         results: Object.entries(job.checks.repos).filter(([name]) => !repo || name === repo).flatMap(([name, row]) => row.results.map(({ command, passed }) => ({ repo: name, command, passed }))) } } : {}),
@@ -421,7 +436,8 @@ export async function startWorker(
       if (workspaceProof) t.workspaceProof = workspaceProof
     })
     const documents = approvedDocuments(store, job)
-    const instructions = brief(job, step, snapshot, store.memories(domainId), repo, documents)
+    const attachments = attachmentsFor(job, documents)
+    const instructions = brief(job, step, snapshot, store.memories(domainId), repo, documents, attachments)
     const role = buildsCriteria(job, step) ? 'build' : provesCriteria(job, step) ? 'prove' : ''
     const path = role === 'build' && documents?.spec && repo === specRepo(before) ? await specPath(job, workspace, profile.permissions.paths) : ''
     const specCopy = path ? { path, text: documents.spec } : null
@@ -444,6 +460,7 @@ export async function startWorker(
       skillOverrides: snapshot.skillOverrides,
       timeoutMs: snapshot.settings.timeout * 60000,
       planningDocument: planningStep(job, step),
+      ...(attachments.length ? { attachments } : {}),
       ...(verifierTypes.has(step.type) ? { verdict: true } : {}),
       ...(write && step.profileId === 'developer' && !job.request.docs && job.nodes.some(n => n.auto) ? { docsClaim: true } : {}),
       ...(role ? { criteria: { role, ids: criteriaOf(job.contract).map(row => row.id) } } : {}),

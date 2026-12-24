@@ -1,6 +1,7 @@
 // 日本語. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   '1 dúvida antes de começar': '開始前の質問 1 件',
+  'A branch do PR mudou no GitHub. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.': 'PR のブランチが GitHub 上で変更されました。git pull でデリバリーの worktree に取り込み、もう一度お試しください。',
   'A entrega abre aqui.': 'デリバリーはここに開きます。',
   'A entrega mudou a definição dos testes: {files}': 'このデリバリーでテストの定義が変更されました：{files}',
   'Abrindo…': '開いています…',
@@ -61,6 +62,7 @@ export default {
   'O Legion roda estes comandos na worktree da entrega, antes de QA e Reviewer. Se um falhar, a mudança volta para correção. Eles rodam no seu computador, com o seu usuário.': 'Legion は QA と Reviewer の前に、デリバリーの worktree でこれらのコマンドを実行します。失敗すると変更は修正に戻ります。お使いのコンピューター上で、あなたのユーザーとして実行されます。',
   'O PR #{n} recebe esta versão.': 'PR #{n} にこのバージョンが反映されます。',
   'O PR foi fechado sem merge': 'PR はマージされずに閉じられました',
+  'O PR foi integrado ou fechado durante a correção. Publique de novo para abrir outro PR com o que falta.': '修正中に PR がマージまたはクローズされました。もう一度公開すると、残りの変更で新しい PR を開きます。',
   'O PR tem conflito com a base': 'PR がベースと競合しています',
   'O código mudou, vai provar de novo': 'コードが変わったため再確認します',
   'O projeto não tem verificações': 'プロジェクトにチェックはありません',

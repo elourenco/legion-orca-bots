@@ -1,6 +1,7 @@
 // 繁體中文（台灣）. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   '1 dúvida antes de começar': '開始前有 1 個疑問',
+  'A branch do PR mudou no GitHub. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.': 'PR 分支已在 GitHub 上變更。請用 git pull 將變更拉入交付的 worktree，然後重試。',
   'A entrega abre aqui.': '交付會在此處開啟。',
   'A entrega mudou a definição dos testes: {files}': '此交付變更了測試定義：{files}',
   'Abrindo…': '正在開啟…',
@@ -61,6 +62,7 @@ export default {
   'O Legion roda estes comandos na worktree da entrega, antes de QA e Reviewer. Se um falhar, a mudança volta para correção. Eles rodam no seu computador, com o seu usuário.': 'Legion 會在 QA 和 Reviewer 之前，在交付的 worktree 中執行這些命令。若有失敗，變更會退回修正。它們以您的使用者身分在您的電腦上執行。',
   'O PR #{n} recebe esta versão.': 'PR #{n} 將接收此版本。',
   'O PR foi fechado sem merge': 'PR 未合併即關閉',
+  'O PR foi integrado ou fechado durante a correção. Publique de novo para abrir outro PR com o que falta.': '修正期間 PR 已合併或關閉。請重新發布，以剩餘變更開啟新的 PR。',
   'O PR tem conflito com a base': 'PR 與基礎分支衝突',
   'O código mudou, vai provar de novo': '程式碼已變更，將重新驗證',
   'O projeto não tem verificações': '專案沒有檢查',

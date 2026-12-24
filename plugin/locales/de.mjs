@@ -1,6 +1,7 @@
 // Deutsch. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   '1 dúvida antes de começar': '1 Frage vor dem Start',
+  'A branch do PR mudou no GitHub. Traga essas mudanças para a worktree da entrega com git pull e tente de novo.': 'Der PR-Branch wurde auf GitHub geändert. Holen Sie die Änderungen mit git pull in den Worktree der Lieferung und versuchen Sie es erneut.',
   'A entrega abre aqui.': 'Die Lieferung öffnet sich hier.',
   'A entrega mudou a definição dos testes: {files}': 'Die Lieferung hat die Testdefinition geändert: {files}',
   'Abrindo…': 'Wird geöffnet…',
@@ -61,6 +62,7 @@ export default {
   'O Legion roda estes comandos na worktree da entrega, antes de QA e Reviewer. Se um falhar, a mudança volta para correção. Eles rodam no seu computador, com o seu usuário.': 'Legion führt diese Befehle im Worktree der Lieferung aus, vor QA und Reviewer. Schlägt einer fehl, geht die Änderung zur Korrektur zurück. Sie laufen auf Ihrem Computer mit Ihrem Benutzer.',
   'O PR #{n} recebe esta versão.': 'PR #{n} erhält diese Version.',
   'O PR foi fechado sem merge': 'Der PR wurde ohne Merge geschlossen',
+  'O PR foi integrado ou fechado durante a correção. Publique de novo para abrir outro PR com o que falta.': 'Der PR wurde während der Korrektur gemergt oder geschlossen. Veröffentlichen Sie erneut, um einen weiteren PR mit dem Rest zu öffnen.',
   'O PR tem conflito com a base': 'Der PR hat einen Konflikt mit der Basis',
   'O código mudou, vai provar de novo': 'Code geändert, wird neu nachgewiesen',
   'O projeto não tem verificações': 'Das Projekt hat keine Prüfungen',

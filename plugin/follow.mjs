@@ -14,7 +14,7 @@ export function pullStage(follow, pull) {
   if (!pull) return 'reading'
   if (pull.state === 'merged' || pull.state === 'closed') return pull.state
   if (openThreads(follow, pull).length) return 'comments'
-  if (pull.checks.failed.length) return follow.checks?.[pull.url] === pull.head ? 'checking' : 'failed'
+  if (pull.checks.failed.length) return 'failed'
   if (pull.conflict) return 'conflict'
   if (pull.checks.pending || pull.unknown) return 'checking'
   if (pull.draft) return 'draft'

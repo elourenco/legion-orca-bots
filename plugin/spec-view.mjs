@@ -70,23 +70,26 @@ export function decorateSpec(content, contract) {
     }
     item.prepend(svg(shield('wait')))
   }
-  // As dúvidas abertas aparecem no topo, com botões. A lista original só some da vista.
+  // Quando a dúvida aparece no topo, com botões, a lista original some da vista. Nas outras versões ela fica no texto.
   const open = new Set(contract.questions.filter(row => row.answer === undefined).map(row => row.id))
   for (const item of content.querySelectorAll('ul > li')) {
     const match = /^\[[ xX]\]\s*(Q\d{1,3})/.exec(item.textContent)
     if (!match) continue
-    if (!open.has(match[1])) { wrapStart(item, /^\[[ xX]\]\s*/, 'sp-off'); continue }
-    item.classList.add('sp-off')
+    wrapStart(item, /^\[[ xX]\]\s*/, 'sp-off')
+    if (!open.has(match[1])) continue
+    item.classList.add('sp-q')
     const list = item.parentElement
-    if (![...list.children].every(row => row.classList.contains('sp-off'))) continue
-    list.classList.add('sp-off')
+    if (![...list.children].every(row => row.classList.contains('sp-q'))) continue
+    list.classList.add('sp-q')
     const head = list.previousElementSibling
-    if (/^H[1-6]$/.test(head?.tagName ?? '')) head.classList.add('sp-off')
+    if (/^H[1-6]$/.test(head?.tagName ?? '')) head.classList.add('sp-q')
   }
 }
 
 // Atualiza os escudos no lugar, para as transições acontecerem.
 export function paintSpec(content, proof) {
+  // Uma entrega anterior a este recurso não tem andamento para mostrar.
+  content.classList.toggle('sp-plain', !proof)
   const rows = new Map(proof?.items?.map(row => [row.id, row]) ?? [])
   for (const item of content.querySelectorAll('[data-criterion]')) {
     const row = rows.get(item.dataset.criterion)

@@ -65,7 +65,7 @@ export function validatePR(pr) {
 
 export async function gh(workspace, args) {
   const env = { ...gitReadEnvironment(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' }
-  return (await run('gh', args, { cwd: workspace, env, timeout: 40000, maxBuffer: 1024 * 1024 })).stdout.trim()
+  return (await run('gh', args, { cwd: workspace, env, timeout: 40000, maxBuffer: 8 * 1024 * 1024 })).stdout.trim()
 }
 
 export async function openGitHubPR(ctx, pr, binding, check) {

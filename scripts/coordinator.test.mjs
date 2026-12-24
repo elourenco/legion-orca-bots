@@ -19,7 +19,7 @@ import { counts } from '../plugin/status.mjs'
 import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 import { documentBody, documentHistory } from '../plugin/documents.mjs'
 import { coverageOf } from '../plugin/requirements.mjs'
-import { createFollower, parsePull } from '../plugin/follow-github.mjs'
+import { createFollower, parsePull, recordPulls } from '../plugin/follow-github.mjs'
 import { performanceOf } from '../plugin/observability.mjs'
 
 const sha = '0a'.repeat(20)
@@ -1215,7 +1215,12 @@ test('da dúvida ao merge: a resposta vira critério, a prova é por critério e
 
   await assert.rejects(send('fix'), /setup/)
   await assert.rejects(send('fix', { threads: ['t1', 'outro'], checks: [] }), /changed/)
-  await send('fix', { threads: ['t1'], checks: [], note: 'Só a data' })
+  // Um commit feito no GitHub aparece antes de gastar uma rodada inteira.
+  inJob(f.store, f.domain.id, id, row => { row.follow.pulls.api.head = sha })
+  await assert.rejects(send('fix', { threads: ['t1'], checks: [] }), /pull-ahead/)
+  inJob(f.store, f.domain.id, id, row => { row.follow.pulls.api.head = altSha })
+  // A leitura do PR muda a versão a cada minuto. A seleção da pessoa continua valendo.
+  await publicationCommand(f.store, { domainId: f.domain.id, jobId: id, version: 1, action: 'fix', payload: { threads: ['t1'], checks: [], note: 'Só a data' } }, { ops })
   job = f.fresh(id)
   assert.equal(job.state, 'running')
   assert.equal(job.gate, undefined)
@@ -1461,4 +1466,26 @@ test('arquivo fora dos caminhos do perfil para na etapa, e repetir sem desfazer 
   assert.equal(task(f.fresh(id), 'implementar').state, 'failed')
   assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
   assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%'").get().n, 0)
+})
+
+test('mais de trinta pedidos no PR aparecem aos poucos, e textos longos vão em arquivo', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  const long = 'Parágrafo do plano. '.repeat(1200)
+  await f.report(id, 'plano', { documents: { spec: '# Escopo', plan: long } })
+  f.approve(id)
+  await f.prepare(id)
+  await f.start(id, 'implementar')
+  const { attachments, task: text } = f.host.preparations.at(-1)
+  assert.deepEqual(attachments.map(file => file.name), ['aprovado-especificacao.md', 'aprovado-plano.md'])
+  assert.ok(text.length < 8000 && !text.includes('Parágrafo do plano.'))
+  const threads = Array.from({ length: 40 }, (_, i) => ({ id: 't' + i, path: 'a.js', line: i, author: 'p', text: 'pedido ' + i, at: 5 }))
+  const pull = { url: 'https://github.com/example/test/pull/7', state: 'open', head: altSha, draft: false, conflict: false, unknown: false, waiting: false, checks: { total: 0, passed: 0, pending: 0, failed: [] }, threads }
+  inJob(f.store, f.domain.id, id, row => {
+    row.publication = { phase: 'follow', repos: [{ repo: 'api', files: [], receipt: { url: pull.url, number: 7 } }] }
+    row.gate = 'merge'
+    row.follow = { at: 1, changedAt: 1, pulls: {}, handled: Object.fromEntries(threads.slice(0, 30).map(row => [row.id, 5])) }
+  })
+  recordPulls(f.store, f.domain.id, id, { api: pull })
+  assert.deepEqual(f.fresh(id).follow.pulls.api.threads.map(row => row.id), threads.slice(30).map(row => row.id))
 })

@@ -39,16 +39,19 @@ function scan(markdown) {
       }
     } else if ((match = questionLine.exec(line)) && !seen.has(match[2])) {
       seen.add(match[2])
-      asking = { id: match[2], text: clean(match[3]), done: match[1] !== ' ', options: [], at, end: at }
+      last = null
+      asking = { id: match[2], text: clean(match[3]), raw: match[3], done: match[1] !== ' ', options: [], at, end: at }
       questions.push(asking)
-    } else if (asking && (match = optionLine.exec(line))) {
+    } else if (asking && at === asking.end + 1 && (match = optionLine.exec(line))) {
+      // As opções ficam logo abaixo da pergunta. Uma lista mais adiante é outro assunto.
       const linked = effect.exec(match[1])
-      asking.options.push(linked ? { label: clean(linked[1]), criterion: { id: linked[2], text: clean(linked[3]) } } : { label: clean(match[1]) })
+      asking.options.push(linked ? { label: clean(linked[1]), raw: linked[1], criterion: { id: linked[2], text: clean(linked[3]), raw: linked[3] } } : { label: clean(match[1]), raw: match[1] })
       asking.end = at
     } else if ((match = criterionLine.exec(line)) && !seen.has(match[1])) {
       const owner = requirements.find(row => row.id === requirementOf(match[1]))
       if (!owner) continue
       seen.add(match[1])
+      asking = null
       last = { id: match[1], text: clean(match[2]), at, end: at }
       owner.criteria.push(last)
     } else if (/^[ \t]+\S/.test(line)) {
@@ -70,7 +73,7 @@ export function contractOf(markdown) {
   }).filter(row => row.criteria.length || questions.some(q => !q.done && q.options.some(o => o.criterion && requirementOf(o.criterion.id) === row.id)))
   if (!rows.length) return null
   return { requirements: rows, questions: questions.slice(0, limits.questions).map(({ id, text, done, options }) =>
-    done ? { id, text, answer: options[0]?.label ?? '' } : { id, text, options: options.slice(0, limits.options) }) }
+    done ? { id, text, answer: options[0]?.label ?? '' } : { id, text, options: options.slice(0, limits.options).map(({ label, criterion }) => ({ label, ...(criterion ? { criterion: { id: criterion.id, text: criterion.text } } : {}) })) }) }
 }
 
 export const criteriaOf = contract => contract?.requirements.flatMap(row => row.criteria) ?? []
@@ -82,9 +85,9 @@ export function answerQuestion(markdown, id, choice) {
   const question = questions.find(row => row.id === id && !row.done)
   const option = question?.options[choice]
   if (!option) throw new Error('changed')
-  const edits = [[question.at, question.end, [`- [x] ${question.id} ${question.text}`, `  - ${option.label}`]]]
+  const edits = [[question.at, question.end, [`- [x] ${question.id} ${question.raw}`, `  - ${option.raw}`]]]
   if (option.criterion) {
-    const { id: key, text } = option.criterion
+    const { id: key, raw: text } = option.criterion
     const owner = requirements.find(row => row.id === requirementOf(key))
     if (!owner) throw new Error('setup')
     const same = owner.criteria.find(row => row.id === key)

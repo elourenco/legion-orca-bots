@@ -236,6 +236,7 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
     const known = newest()
     paintSpec(loaded.content, known ? proof : null)
     const question = known && proof.answerable ? loaded.contract.questions.find(row => row.answer === undefined) : null
+    loaded.content.classList.toggle('sp-asking', Boolean(question))
     const wanted = question ? 'ask-' + question.id : known && proof.total && proof.proven === proof.total ? 'seal' : ''
     const shown = body.querySelector(':scope > :is(.sp-ask, .sp-seal)')
     if ((shown?.dataset.key ?? '') === wanted) return
@@ -306,7 +307,9 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
       answering = false
     }
   }
-  const proofTimer = setInterval(() => { if (loaded?.contract && loaded.ready && !source) void readProof() }, 4000)
+  // Só consulta enquanto há o que mudar: entrega aberta e versão vigente. Na aba, o aviso de mudança basta para o resto.
+  const watching = () => loaded?.contract && loaded.ready && !source && !root.hidden && !document.hidden && (!proof || (!proof.done && newest() && (proof.working || !tab)))
+  const proofTimer = setInterval(() => { if (watching()) void readProof() }, 4000)
   proofTimer.unref?.()
 
   function clearReading(message) {
@@ -430,7 +433,7 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
   }
   $('documentExit').onclick = exit
   root.addEventListener('keydown', event => {
-    if (event.key === 'Escape') exit()
+    if (event.key === 'Escape' && !tab) exit()
   })
   for (const [kind, id] of Object.entries(tabs)) $(id).onclick = () => switchKind(kind)
   tablist.addEventListener('keydown', event => {

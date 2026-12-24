@@ -59,6 +59,15 @@ test('a resposta fecha a dúvida, cria o critério no requisito certo e preserva
   assert.equal(replaced.match(/R1\.1/g).length, 1)
 })
 
+test('uma pergunta no meio dos requisitos não leva junto o que vem depois', () => {
+  const mixed = '### R1 · A\n- **R1.1** Um.\n- [ ] Q1 Usa `cache`?\n  - Sim → R1.2 Usa **cache**.\n  - Não\n- **R1.3** Outro.\n  - detalhe do outro\n\n  - lista solta\n'
+  assert.equal(contractOf(mixed).questions[0].options.length, 2)
+  assert.deepEqual(contractOf(mixed).requirements[0].criteria.map(row => row.id), ['R1.1', 'R1.3'])
+  const answered = answerQuestion(mixed, 'Q1', 0)
+  assert.match(answered, /- \[x\] Q1 Usa `cache`\?\n  - Sim\n- \*\*R1\.3\*\* Outro\.\n  - detalhe do outro/)
+  assert.match(answered, /- \*\*R1\.2\*\* Usa \*\*cache\*\*\./)
+})
+
 const contract = contractOf(answerQuestion(answerQuestion(spec, 'Q1', 0), 'Q2', 0))
 const step = (id, type, state, patch = {}) => ({ id, type, state, profileId: type === 'qa' ? 'qa-engineer' : 'developer', access: type === 'qa' ? 'read' : 'write', attempts: [], ...patch })
 const job = (dev, qa, patch = {}) => ({ contract, request: { repos: ['api'] }, nodes: [dev, qa], ...patch })
@@ -112,7 +121,13 @@ test('o PR diz de quem é a vez: comentários, verificações, conflito, rascunh
   assert.equal(stage(thread, { ...follow, handled: { t1: Date.parse('2026-01-01') } }), 'comments')
   const failing = checks({ __typename: 'CheckRun', name: 'Lint', status: 'COMPLETED', conclusion: 'FAILURE', title: 'x' })
   assert.equal(stage(failing), 'failed')
-  assert.equal(stage(failing, { ...follow, checks: { [url]: 'h1' } }), 'checking')
+  // Um pedido que parece trazer credencial continua contando, sem mostrar o texto.
+  const secret = structuredClone(thread)
+  secret.reviewThreads.nodes[0].first.nodes[0].body = secret.reviewThreads.nodes[0].comments.nodes[0].body = 'use password = "changeme-123456789"'
+  const [kept] = parsePull(url, pull(secret)).threads
+  assert.equal(kept.withheld, true)
+  assert.doesNotMatch(kept.text, /changeme/)
+  assert.equal(stage(secret), 'comments')
   assert.equal(stage(checks({ __typename: 'StatusContext', context: 'ci', state: 'PENDING' })), 'checking')
   assert.equal(stage({ mergeable: 'CONFLICTING' }), 'conflict')
   assert.equal(stage({ mergeable: 'UNKNOWN' }), 'checking')

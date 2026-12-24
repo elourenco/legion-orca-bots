@@ -1,23 +1,26 @@
 // Leitura do PR no GitHub pela CLI que a pessoa já usa. Nada é escrito aqui.
+import { tmpdir } from 'node:os'
 import { digest, requireState } from './store.mjs'
 import { containsCredential } from './profiles.mjs'
 import { gh } from './publication-pr.mjs'
-import { advance, event } from './executions.mjs'
-import { followHeadline, followState } from './follow.mjs'
+import { advance, event, publicationBusy } from './executions.mjs'
+import { followHeadline, followState, openThreads } from './follow.mjs'
 
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
   state isDraft mergeable mergeStateStatus reviewDecision headRefOid
   commits(last:1){nodes{commit{statusCheckRollup{contexts(first:60){nodes{__typename
-    ... on CheckRun{name status conclusion title summary}
+    ... on CheckRun{name status conclusion title}
     ... on StatusContext{context state description}}}}}}}
   latestReviews(first:20){nodes{id state body submittedAt author{login}}}
-  reviewThreads(first:50){nodes{id isResolved path line originalLine comments(last:1){nodes{body createdAt author{login}}}
+  reviewThreads(first:100){nodes{id isResolved path line originalLine comments(last:1){nodes{body createdAt author{login}}}
     first:comments(first:1){nodes{body author{login}}}}}}}}`
 
 // Controles, marcas de direção e caracteres invisíveis poderiam esconder texto de quem lê no painel.
 const hidden = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]|[\u{e0000}-\u{e007f}]/gu
-const plain = (value, size) => typeof value === 'string' && !containsCredential(value)
-  ? value.replace(/<!--[\s\S]*?-->/g, '').replace(hidden, '').trim().slice(0, size) : ''
+// Um texto que parece trazer uma credencial não sai do GitHub, mas o pedido continua contando.
+const withheld = 'Texto retido: parece conter uma credencial. Leia no GitHub.'
+const plain = (value, size) => typeof value !== 'string' ? '' : containsCredential(value) ? withheld
+  : value.replace(/<!--[\s\S]*?-->/g, '').replace(hidden, '').trim().slice(0, size)
 const good = ['SUCCESS', 'NEUTRAL', 'SKIPPED']
 
 export function parsePull(url, row) {
@@ -28,27 +31,28 @@ export function parsePull(url, row) {
     const done = item.__typename === 'CheckRun' ? item.status === 'COMPLETED' && item.conclusion : !['PENDING', 'EXPECTED'].includes(item.state) && item.state
     if (!done) checks.pending++
     else if (good.includes(done)) checks.passed++
-    else checks.failed.push({ name: plain(item.name ?? item.context, 120), detail: plain([item.title, item.summary].filter(Boolean).join('\n') || item.description, 600) })
+    else checks.failed.push({ name: plain(item.name ?? item.context, 120), detail: plain(item.title || item.description, 600) })
   }
   const threads = (row.reviewThreads?.nodes ?? []).filter(thread => !thread.isResolved).map(thread => {
     const start = thread.first?.nodes?.[0], last = thread.comments?.nodes?.[0]
     const text = [plain(start?.body, 1500), last && last.body !== start?.body ? plain(last.body, 1500) : ''].filter(Boolean).join('\n\n')
     return { id: thread.id, path: plain(thread.path, 300), line: thread.line ?? thread.originalLine ?? 0,
-      author: plain(start?.author?.login, 60), text, at: Date.parse(last?.createdAt) || 0 }
+      author: plain(start?.author?.login, 60), text, ...(text.includes(withheld) ? { withheld: true } : {}), at: Date.parse(last?.createdAt) || 0 }
   })
   const reviews = (row.latestReviews?.nodes ?? []).filter(review => review.state === 'CHANGES_REQUESTED' && plain(review.body, 1500))
-    .map(review => ({ id: review.id, path: '', line: 0, author: plain(review.author?.login, 60), text: plain(review.body, 1500), at: Date.parse(review.submittedAt) || 0 }))
+    .map(review => ({ id: review.id, path: '', line: 0, author: plain(review.author?.login, 60), text: plain(review.body, 1500), ...(plain(review.body, 1500) === withheld ? { withheld: true } : {}), at: Date.parse(review.submittedAt) || 0 }))
   return { url, state: row.state.toLowerCase(), head: row.headRefOid, draft: row.isDraft === true, checks,
     conflict: row.mergeable === 'CONFLICTING', unknown: row.state === 'OPEN' && row.mergeable === 'UNKNOWN',
     // BLOCKED sem check pendente é a política do repositório: quase sempre falta uma aprovação.
     waiting: ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(row.reviewDecision) || row.mergeStateStatus === 'BLOCKED',
-    threads: [...reviews, ...threads].filter(item => item.text).slice(0, 30) }
+    threads: [...reviews, ...threads].filter(item => item.text) }
 }
 
-export async function readPull(url, cwd) {
+// Sem pasta de projeto: a worktree da entrega pode já ter sido removida.
+export async function readPull(url) {
   const match = /^https:\/\/github\.com\/([\w-]+)\/([\w.-]+)\/pull\/(\d+)$/.exec(url)
   requireState(match, 'provider')
-  const { data } = JSON.parse(await gh(cwd, ['api', 'graphql', '--hostname', 'github.com', '-f', 'query=' + query,
+  const { data } = JSON.parse(await gh(tmpdir(), ['api', 'graphql', '--hostname', 'github.com', '-f', 'query=' + query,
     '-f', 'owner=' + match[1], '-f', 'name=' + match[2], '-F', 'number=' + match[3]]))
   return parsePull(url, data?.repository?.pullRequest)
 }
@@ -57,7 +61,7 @@ export function startFollow(job) {
   const now = Date.now()
   job.publication.phase = 'follow'
   job.gate = 'merge'
-  job.follow = { at: now, changedAt: now, handled: job.follow?.handled ?? {}, checks: job.follow?.checks ?? {}, pulls: {} }
+  job.follow = { at: now, changedAt: now, handled: job.follow?.handled ?? {}, pulls: {} }
   ;(job.followSpans ??= []).push([now, null])
 }
 
@@ -71,9 +75,10 @@ export function endFollow(job) {
 export function recordPulls(store, domainId, jobId, pulls, error = '') {
   return store.atomic(() => {
     const job = store.job(domainId, jobId)
-    if (job.gate !== 'merge' || job.publicationLock || ['done', 'cancelled', 'cancelling'].includes(job.state)) return null
+    if (job.gate !== 'merge' || publicationBusy(job.publicationLock) || ['done', 'cancelled', 'cancelling'].includes(job.state)) return null
     const before = followState(job)
-    const next = { ...job.follow.pulls, ...pulls }
+    // O limite vale para o que ainda pede resposta: o que já foi enviado não ocupa o lugar dos outros.
+    const next = { ...job.follow.pulls, ...Object.fromEntries(Object.entries(pulls).map(([repo, pull]) => [repo, { ...pull, threads: openThreads(job.follow, pull).slice(0, 30), sent: pull.threads.length - openThreads(job.follow, pull).length }])) }
     if (digest([next, error]) === digest([job.follow.pulls, job.follow.error ?? ''])) return null
     Object.assign(job.follow, { pulls: next, changedAt: Date.now() })
     if (error) job.follow.error = error
@@ -107,7 +112,7 @@ export function createFollower(getStore, { read = readPull, onChange = () => {},
     const pulls = {}
     let error = ''
     for (const { repo, receipt } of job.publication.repos.filter(row => row.receipt)) {
-      try { pulls[repo] = await read(receipt.url, job.branchBindings[repo].workspace) }
+      try { pulls[repo] = await read(receipt.url) }
       catch { error = 'github' }
     }
     if (disposed) return
@@ -118,12 +123,11 @@ export function createFollower(getStore, { read = readPull, onChange = () => {},
   }
   async function sweep() {
     const store = getStore()
-    const rows = store.db.prepare("SELECT domain,id FROM jobs WHERE state IN ('running','decision') AND json_extract(body,'$.gate')='merge'").all()
+    const rows = store.db.prepare("SELECT domain,id,json_extract(body,'$.follow.changedAt') AS changed,json_extract(body,'$.follow.error') AS error FROM jobs WHERE state IN ('running','decision') AND json_extract(body,'$.gate')='merge'").all()
     const now = Date.now()
     for (const row of rows) {
-      const job = store.job(row.domain, row.id)
-      const wait = job.follow.error || now - job.follow.changedAt > quiet ? interval * 10 : interval
-      if (now - (last.get(job.id) ?? 0) >= wait - 1000) await check(job).catch(() => {})
+      const wait = row.error || now - row.changed > quiet ? interval * 10 : interval
+      if (now - (last.get(row.id) ?? 0) >= wait - 1000) await check(store.job(row.domain, row.id)).catch(() => {})
       if (disposed) return
     }
   }
