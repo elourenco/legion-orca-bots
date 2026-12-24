@@ -1,13 +1,7 @@
 // 繁體中文（台灣）. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'Composição atualizada': '組成已更新',
-  'Conferir a equipe e vincular o bot': '檢查團隊並連結機器人',
-  'Conferir projetos e provedores': '檢查專案和供應商',
-  'Criar a equipe e vincular o bot': '建立團隊並連結機器人',
   'Equipe já salva': '團隊已儲存',
-  'Guardar um backup dos arquivos do bot antes de alterar': '變更前備份機器人的檔案',
-  'Instalar a identidade e a skill no bot': '在機器人中安裝身分和技能',
-  'O que o Legion vai fazer': 'Legion 將執行的操作',
   '‹ Especificação': '‹ 規格',
   '‹ Fluxo': '‹ 流程',
   '“Planeje [sua funcionalidade] em {where}. Inclua testes e aguarde minha aprovação.”': '「在 {where} 中規劃［你的功能］。包含測試，並等待我核准。」',

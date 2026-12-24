@@ -1,13 +1,7 @@
 // Русский. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'Composição atualizada': 'Состав обновлён',
-  'Conferir a equipe e vincular o bot': 'Проверить команду и привязать бота',
-  'Conferir projetos e provedores': 'Проверить проекты и провайдеров',
-  'Criar a equipe e vincular o bot': 'Создать команду и привязать бота',
   'Equipe já salva': 'Команда уже сохранена',
-  'Guardar um backup dos arquivos do bot antes de alterar': 'Сохранить резервную копию файлов бота перед изменением',
-  'Instalar a identidade e a skill no bot': 'Установить идентичность и навык в бота',
-  'O que o Legion vai fazer': 'Что сделает Legion',
   'Sem vínculo': 'Не привязано',
   'Sem sugestões específicas para este perfil.': 'Для этого профиля нет специальных рекомендаций.',
   'O papel e as skills orientam as sugestões. Confira o projeto e marque as ferramentas manualmente.': 'Рекомендации учитывают роль и навыки. Проверьте проект и выберите инструменты вручную.',

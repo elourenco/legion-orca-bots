@@ -1,13 +1,7 @@
 // Français. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'Composição atualizada': 'Composition mise à jour',
-  'Conferir a equipe e vincular o bot': 'Vérifier l’équipe et lier le bot',
-  'Conferir projetos e provedores': 'Vérifier les projets et les fournisseurs',
-  'Criar a equipe e vincular o bot': 'Créer l’équipe et lier le bot',
   'Equipe já salva': 'Équipe déjà enregistrée',
-  'Guardar um backup dos arquivos do bot antes de alterar': 'Sauvegarder les fichiers du bot avant de les modifier',
-  'Instalar a identidade e a skill no bot': 'Installer l’identité et la skill dans le bot',
-  'O que o Legion vai fazer': 'Ce que Legion va faire',
   '‹ Especificação': '‹ Spécification',
   '‹ Fluxo': '‹ Flux',
   '“Planeje [sua funcionalidade] em {where}. Inclua testes e aguarde minha aprovação.”': '“Planifiez [votre fonctionnalité] dans {where}. Incluez des tests et attendez mon approbation.”',

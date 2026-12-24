@@ -1,13 +1,7 @@
 // 한국어. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'Composição atualizada': '구성 업데이트됨',
-  'Conferir a equipe e vincular o bot': '팀을 확인하고 봇 연결',
-  'Conferir projetos e provedores': '프로젝트와 제공자 확인',
-  'Criar a equipe e vincular o bot': '팀을 만들고 봇 연결',
   'Equipe já salva': '이미 저장된 팀',
-  'Guardar um backup dos arquivos do bot antes de alterar': '변경하기 전에 봇 파일 백업',
-  'Instalar a identidade e a skill no bot': '봇에 아이덴티티와 스킬 설치',
-  'O que o Legion vai fazer': 'Legion이 할 일',
   '‹ Especificação': '‹ 명세',
   '‹ Fluxo': '‹ 흐름',
   '“Planeje [sua funcionalidade] em {where}. Inclua testes e aguarde minha aprovação.”': '“{where}에서 [원하는 기능]을 계획해 주세요. 테스트를 포함하고 제 승인을 기다려 주세요.”',

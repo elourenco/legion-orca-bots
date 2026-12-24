@@ -1,13 +1,7 @@
 // Türkçe. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'Composição atualizada': 'Bileşim güncellendi',
-  'Conferir a equipe e vincular o bot': 'Ekibi kontrol et ve botu bağla',
-  'Conferir projetos e provedores': 'Projeleri ve sağlayıcıları kontrol et',
-  'Criar a equipe e vincular o bot': 'Ekibi oluştur ve botu bağla',
   'Equipe já salva': 'Ekip zaten kayıtlı',
-  'Guardar um backup dos arquivos do bot antes de alterar': 'Değiştirmeden önce botun dosyalarını yedekle',
-  'Instalar a identidade e a skill no bot': 'Kimliği ve beceriyi bota yükle',
-  'O que o Legion vai fazer': 'Legion ne yapacak',
   'Sem vínculo': 'Bağlı değil',
   'Sem sugestões específicas para este perfil.': 'Bu profile özgü öneri yok.',
   'O papel e as skills orientam as sugestões. Confira o projeto e marque as ferramentas manualmente.': 'Öneriler role ve becerilere dayanır. Projeyi kontrol edip araçları elle seçin.',

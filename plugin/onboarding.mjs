@@ -758,10 +758,6 @@ export function mountSetup(host, {
         ${row({ key: 'team', face: people, label: t('Equipe'), title: nameOfTeam(), details: [teamText],
           action: change('customize', t('Personalizar')) + `<div class="sv-team" data-sv-cast>${readinessNotes()}</div>` })}
       </ul>
-      <details class="sv-plan"><summary>${t('O que o Legion vai fazer')}</summary>
-        <ol>${[existing ? t('Conferir a equipe e vincular o bot') : t('Criar a equipe e vincular o bot'),
-          t('Guardar um backup dos arquivos do bot antes de alterar'), t('Instalar a identidade e a skill no bot'),
-          t('Conferir projetos e provedores')].map(text => `<li>${esc(text)}</li>`).join('')}</ol></details>
       <div class="sv-actions"><button type="button" class="sv-primary" data-sv="run"${bot ? '' : ' disabled'}>${t('Configurar tudo')}</button>
         <p class="sv-hint">${t('Deixe o bot sem conversas em andamento durante a configuração.')}</p></div>
       ${statusLine()}`

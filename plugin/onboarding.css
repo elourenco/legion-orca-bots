@@ -357,13 +357,6 @@ body.lg-first-run:has(#flow:not([hidden])) .bar :is(nav, .barActions) { visibili
 .sv-cast-wait i:nth-child(2) { animation-delay: .15s; }
 .sv-cast-wait i:nth-child(3) { animation-delay: .3s; }
 
-/* O que o Legion vai fazer: recolhido, a um toque */
-.sv-plan { margin-block: -6px; }
-.sv-plan summary { min-height: 44px; color: var(--muted); font-size: 13px; font-weight: 600; }
-.sv-plan summary:hover { color: var(--fg); }
-.sv-plan ol { display: grid; gap: 6px; margin: 0 0 8px; padding-inline-start: 22px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-.sv-plan li::marker { color: var(--sea); font-weight: 650; }
-
 .sv-enter > li { animation: sv-rise .36s cubic-bezier(.2, .8, .2, 1) backwards; }
 .sv-enter > li:nth-child(2) { animation-delay: .07s; }
 .sv-enter > li:nth-child(3) { animation-delay: .14s; }

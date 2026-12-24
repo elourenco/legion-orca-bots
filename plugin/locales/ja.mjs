@@ -1,13 +1,7 @@
 // 日本語. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'Composição atualizada': '構成を更新',
-  'Conferir a equipe e vincular o bot': 'チームを確認し、ボットを紐付ける',
-  'Conferir projetos e provedores': 'プロジェクトとプロバイダーを確認する',
-  'Criar a equipe e vincular o bot': 'チームを作成し、ボットを紐付ける',
   'Equipe já salva': '保存済みのチーム',
-  'Guardar um backup dos arquivos do bot antes de alterar': '変更前にボットのファイルをバックアップする',
-  'Instalar a identidade e a skill no bot': 'ボットにアイデンティティとスキルをインストールする',
-  'O que o Legion vai fazer': 'Legion が行うこと',
   '‹ Especificação': '‹ 仕様',
   '‹ Fluxo': '‹ フロー',
   '“Planeje [sua funcionalidade] em {where}. Inclua testes e aguarde minha aprovação.”': '「{where} で[機能名]の計画を立ててください。テストを含め、私の承認を待ってください。」',
