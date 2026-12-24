@@ -235,8 +235,10 @@ export function shell({ view, preferences, legacy }) {
     }, 15000)
   }
   // Atualizar o plugin ou o perfil troca só textos que o Legion já tinha instalado: o bot segue ativo com os anteriores.
+  // Uma versão nova também pode trazer um arquivo a mais. Sem os metadados da equipe, a ativação nunca aconteceu.
   const outdatedOnly = preview => !preview?.pending && !preview?.requiresRebind && !preview?.coordinatorChanged &&
-    preview?.changes?.length > 0 && preview.changes.every(row => ['same', 'update'].includes(row.status))
+    ['same', 'update'].includes(preview?.changes?.find(row => row.path === 'legion-domain.json')?.status) &&
+    preview.changes.every(row => ['same', 'update', 'create'].includes(row.status))
   function verifyActivation(d, check) {
     void request('bootstrapPreview', { domainId: d.id, revision: d.revision }).then(preview => {
       if (activation.get(d.id) !== check) return

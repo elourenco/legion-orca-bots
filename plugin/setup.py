@@ -203,6 +203,8 @@ def build_domain(request):
         "legion-domain.json": json.dumps(metadata, sort_keys=True).encode(),
         "skills/legion-domain/SKILL.md": skill,
         "skills/legion-domain/subagentes.md": (ROOT / "skills/legion-orchestrator/subagentes.md").read_bytes(),
+        # O perfil do orquestrador manda carregar esta skill antes de responder.
+        "skills/legion-communication/SKILL.md": (ROOT / "skills/legion-communication/SKILL.md").read_bytes(),
     }
     manifest = {
         "formato": "dominio",

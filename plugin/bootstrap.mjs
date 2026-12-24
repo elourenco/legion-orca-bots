@@ -13,7 +13,7 @@ const sha256 = /^[0-9a-f]{64}$/
 const offline = mark('Para usar o instalador offline, feche o Orca antes de aplicar.')
 // Arquivos que a ativação de um domínio grava na pasta do bot.
 export const activationFiles = Object.freeze(['SOUL.md', 'legion-domain.json',
-  'skills/legion-domain/SKILL.md', 'skills/legion-domain/subagentes.md'])
+  'skills/legion-domain/SKILL.md', 'skills/legion-domain/subagentes.md', 'skills/legion-communication/SKILL.md'])
 
 export async function bootstrap(domain, bot, signal) {
   // A SOUL.md cita o launcher estável. Garante que ele aponte para esta instalação.
@@ -91,6 +91,8 @@ export async function assertIdle(read, bot, signal) {
   if (agents.truncated !== false || sessions.chats.some(chat => {
     if (chat.closed) return false
     const active = agents.agents.filter(agent => key(agent.orcaSessionId) === key(chat.id))
+    // O Orca só lista o agente depois da primeira mensagem: uma conversa nova e vazia não está ocupada.
+    if (chat.id && !active.length && chat.lastAsked === null && chat.lastSaid === null) return false
     return !chat.id || active.length !== 1 || active[0].state !== 'done'
   })) throw new Error('busy')
 }

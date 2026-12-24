@@ -23,4 +23,8 @@ test('ativação aceita somente sessões locais ociosas e identificadas', async 
     await assert.rejects(assertIdle(inventory(data), bot), /binding|busy/)
   }
   await assert.rejects(assertIdle(async () => { throw new Error('cli') }, bot), /cli/)
+  // Uma conversa nova ainda vazia não tem agente no Orca e não prende a ativação; com mensagem, prende.
+  const fresh = { id: 'chat:fresh', lastAsked: null, lastSaid: null }
+  await assertIdle(inventory({ chats: [chat, fresh] }), bot)
+  await assert.rejects(assertIdle(inventory({ chats: [chat, { ...fresh, lastAsked: 'oi' }] }), bot), /busy/)
 })

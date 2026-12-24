@@ -515,8 +515,8 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     const conflict = preview?.requiresRebind || preview?.requiresReplacements?.length
     const title = done ? t('Orquestrador configurado') : conflict ? t('O bot já está em uso') :
       activationPhase === -1 || preview?.pending ? t('Ativação pendente') : t('Ative o orquestrador')
-    const steps = [t('Conferir cadastro e vínculo'), t('Aplicar perfil e skill com backup'), t('Verificar os quatro arquivos')]
-    const phase = activationPhase > 0 ? steps[activationPhase - 1] : done ? t('4 arquivos conferidos') :
+    const steps = [t('Conferir cadastro e vínculo'), t('Aplicar perfil e skill com backup'), t('Verificar os arquivos')]
+    const phase = activationPhase > 0 ? steps[activationPhase - 1] : done ? t('5 arquivos conferidos') :
       conflict ? t('Alterações preservadas') : preview?.pending || activationPhase === -1 ? t('Confira antes de retomar') :
       live ? t('Bot local selecionado') : t('Cadastro indisponível')
     panel.innerHTML = '<section class="de-activation"><h2>' + esc(title) + '</h2>' + activationDiagram(done) +
@@ -533,7 +533,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
           preview?.pending ? t('Retome com a mesma revisão. Em caso de divergência, confira o backup local.') :
           t('O Legion cria um backup e aplica a identidade e a skill. Conversas abertas mantêm o contexto atual.'))) +
         '<details class="de-details"><summary>' + esc(t('O que será alterado?')) + '</summary>' +
-        help(t('SOUL.md, legion-domain.json, SKILL.md e subagentes.md da skill legion-domain. Servidores MCP e outras skills são preservados.')) +
+        help(t('SOUL.md, legion-domain.json, a skill legion-domain (SKILL.md e subagentes.md) e a skill legion-communication. Servidores MCP e outras skills são preservados.')) +
         '</details>') + '</div>' +
       (conflict ? '<label class="de-check"><input type="checkbox" name="de-takeover-confirm">' +
         esc(t('Entendi: os arquivos atuais vão para o backup e o bot passa a coordenar esta equipe.')) + '</label>' +

@@ -302,6 +302,26 @@ class InstallerTest(unittest.TestCase):
         backup = next(self.orca.glob("legion-backup-*"))
         self.assertIn(b"# Bot em uso", b"".join(path.read_bytes() for path in backup.rglob("*") if path.is_file()))
 
+    def test_domain_update_adds_the_communication_skill_to_an_active_bot(self):
+        self.build_domain()
+        self.assert_installed(self.run_install("--aplicar", self.domain_preview()["hash"]))
+        name = "skills/legion-communication/SKILL.md"
+        skill = self.bot / name
+        self.assertEqual(skill.read_bytes(), (ROOT / name).read_bytes())
+        # Um bot ativado por uma versão anterior não tem o arquivo nem o registro dele.
+        skill.unlink()
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        del state["perfis"][ROLE][REGISTRY["id"]][name]
+        self.state.write_text(json.dumps(state), encoding="utf-8")
+        preview = self.domain_preview()
+        self.assertFalse(preview["verified"])
+        self.assertEqual({row["path"]: row["status"] for row in preview["changes"] if row["status"] != "same"}, {name: "create"})
+        self.assert_installed(self.run_install("--aplicar", preview["hash"]))
+        self.assertTrue(self.domain_preview()["verified"])
+        # Uma skill própria com o mesmo nome só é trocada com confirmação.
+        skill.write_text("skill da pessoa")
+        self.assertEqual(self.domain_preview()["requiresReplacements"], [name])
+
     def test_resume_interrupted_domain_and_reject_manual_drift(self):
         self.build_domain()
         module = self.load_installer()

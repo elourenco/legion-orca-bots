@@ -512,7 +512,7 @@ try {
       await shot('pendente')
       occupied = false
       await click('[data-de-action=activate]')
-      await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor({ timeout: 20000 })
+      await loc('.de-phase').filter({ hasText: '5 arquivos conferidos' }).waitFor({ timeout: 20000 })
       await shot('ativado', 320)
       await writeFile(join(base, 'atlas', 'SOUL.md'), 'Edição manual')
       await click('.de-details:has([data-de-action=activation-preview]) > summary')
@@ -600,7 +600,7 @@ try {
     await click('[data-de-tab=activation]')
     await loc('[name=de-takeover-confirm]').check()
     await click('[data-de-action=takeover]')
-    await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor({ timeout: 20000 })
+    await loc('.de-phase').filter({ hasText: '5 arquivos conferidos' }).waitFor({ timeout: 20000 })
     await click('#flowTab')
     // Sem entregas, o convite do chat ocupa o lugar dos contadores: uma linha e um botão.
     await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()

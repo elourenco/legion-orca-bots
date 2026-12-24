@@ -772,6 +772,16 @@ try {
     await edit.locator('.lg-heading h1').getByText('Entregas').waitFor()
     await edit.waitForTimeout(500)
     assert.equal(await edit.locator('[data-setup-notice]').isHidden(), true)
+    // Uma versão do Legion que traz um arquivo a mais oferece a atualização, sem dizer que falta ativar.
+    await rm(join(f.base, personal.id, 'skills', 'legion-communication'), { recursive: true })
+    await edit.reload()
+    await edit.locator('[data-setup-notice]').getByText('Há instruções novas para o orquestrador').waitFor({ timeout: 20000 })
+    await edit.getByRole('button', { name: 'Atualizar o orquestrador' }).click()
+    await edit.getByRole('button', { name: 'Configurar tudo' }).click()
+    await edit.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor({ timeout: 30000 })
+    assert.equal(await verified(edited), true)
+    await edit.getByRole('button', { name: 'Começar' }).click()
+    await edit.locator('.lg-heading h1').getByText('Entregas').waitFor()
     const changed = await call(f, 'saveDomain', { domainId: team.id, revision: edited.revision, requestId: randomUUID(),
       patch: { profiles: edited.profiles.map(profile => profile.id === 'orchestrator' ? { ...profile, soul: profile.soul + '\n\nNova regra.' } : profile) } })
     assert.equal(await verified(changed), false)
