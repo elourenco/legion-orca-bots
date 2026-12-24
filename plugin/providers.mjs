@@ -26,6 +26,8 @@ const maxFiles = 32
 // qualquer agente que o Orca saiba iniciar.
 export const providers = Object.freeze({ has: isAgentId, label: agentLabel })
 const documentFiles = { plan: 'plano.md', spec: 'especificacao.md' }
+const proofFile = 'criterios.json'
+const approvedSpec = 'especificacao-aprovada.md'
 // Problemas do perfil: [texto em português, parâmetros]. O histórico da entrega
 // guarda o português; o diagnóstico do painel recebe a tradução no idioma ativo.
 const sourceText = ([text, params]) => params
@@ -424,7 +426,7 @@ export async function diagnoseProfile(profile, options = {}) {
   return { ...diagnosis, issues: shown, warnings: profile?.mcp?.length ? [profileMcpNotice(profile)] : [] }
 }
 
-export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language } = {}) {
+export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy } = {}) {
   if (typeof task !== 'string' || !task.trim() || Buffer.byteLength(task) > maxFile || task.includes('\0') || containsCredential(task) ||
       typeof runId !== 'string' || !validId.test(runId) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000) {
     throw new Error('Briefing, Run ou tempo máximo inválido.')
@@ -456,8 +458,9 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
       workspace: context.workspace, provider: profile.agente, modelo: profile.modelo, esforco: profile.esforco,
       timeoutMs, permissions: profile.permissions, frozen: Boolean(frozen),
       ...(planningDocument ? { planningDocument: true } : {}) })
+    if (specCopy) await writeFile(join(contextDir, approvedSpec), specCopy.text, { flag: 'wx', mode: 0o600 })
     const specFile = join(contextDir, 'briefing.md')
-    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), timeoutMs, language }),
+    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), timeoutMs, language, criteria, specCopy }),
       { flag: 'wx', mode: 0o600 })
     return { transport: 'orca', contextDir, specFile, resultToken, diagnosis,
       agent: profile.agente, model: profile.modelo, effort: profile.esforco,
@@ -471,9 +474,23 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
 // Equipes criadas antes gravaram o idioma do chat na SOUL. Só essa frase do pacote é trocada.
 export const currentSoul = soul => soul.replace(/^Em pt-BR, responda a (.+?) no chat\. /m, 'Responda a $1 no chat, no idioma em que a pessoa escreve. ')
 
+// O painel acompanha cada critério pelo identificador. Este formato é lido por requirements.mjs.
+const specFormat = [
+  '- Na especificação, numere os requisitos em títulos "### R1 · Nome curto" e os critérios em itens "- **R1.1** Quando…, então…". Cada critério descreve um resultado que dá para comprovar. Numa mudança pequena, um requisito com um ou dois critérios basta.',
+  '- No plano, cite em cada tarefa os critérios que ela atende.',
+  '- Se restar uma dúvida que muda o resultado, crie o título "## Perguntas" e, para cada uma, o item "- [ ] Q1 Pergunta?" com 2 a 4 opções recuadas em dois espaços: "  - Opção → R1.3 Critério que passa a valer". Ponha primeiro a opção que você recomenda. O plano precisa servir para qualquer resposta. Não pergunte o que o projeto já responde.',
+]
+const proofRules = ({ role, ids }, file) => [
+  `- Mantenha em ${file} o andamento por critério, em JSON: {"criteria":[{"id":"R1.1",` + (role === 'build'
+    ? '"state":"done","files":["src/arquivo.ts"]}]}. Inclua um critério quando o código dele estiver pronto e liste todos os arquivos que você mudou por causa dele, com caminho relativo ao projeto.'
+    : '"state":"passed","evidence":"teste ou verificação, em poucas palavras"}]}. Inclua um critério quando terminar de conferi-lo; use "failed" quando ele não for atendido.'),
+  `- Regrave o arquivo inteiro a cada critério concluído: a pessoa acompanha por ele. Critérios desta entrega: ${ids.join(', ')}.`,
+  '- Não declare o que você não fez nem conferiu. Um critério fora do arquivo aparece como não comprovado.',
+]
+
 // O briefing vira a especificação da Task no Orca. O worker recebe as regras do
 // Legion, a SOUL, as skills e os arquivos autorizados, e responde com worker_done.
-function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, timeoutMs, language }) {
+function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, timeoutMs, language, criteria, specCopy }) {
   const { permissions } = profile
   const mcp = context.mcp
   const paths = permissions.paths.map(path => path === '.' ? 'todo o projeto' : path)
@@ -513,18 +530,32 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
         `- Antes do worker_done, grave o plano integral em Markdown em ${join(contextDir, documentFiles.plan)}.`,
         `- Grave também a especificação integral em ${join(contextDir, documentFiles.spec)} (obrigatória na entrega, opcional no planejamento de leitura).`,
         '- O resumo do worker_done não substitui esses arquivos.',
+        ...specFormat,
       ] : []),
+      ...(criteria ? proofRules(criteria, join(contextDir, proofFile)) : []),
+      ...(specCopy ? [`- Copie, sem editar, ${join(contextDir, approvedSpec)} para ${specCopy.path} no projeto. É a especificação aprovada desta entrega.`] : []),
     ].join('\n'),
   ]
   return sections.join('\n\n') + '\n'
 }
 
 async function readDocument(contextDir, kind) {
+  return readOwnFile(join(contextDir, documentFiles[kind]))
+}
+
+// O andamento por critério é opcional: ausente ou ilegível, a etapa segue sem ele.
+export async function readProofFile(contextDir) {
+  const text = await readOwnFile(join(contextDir, proofFile), 64 * 1024).catch(() => undefined)
+  if (!text || containsCredential(text)) return undefined
+  try { return JSON.parse(text) } catch { return undefined }
+}
+
+async function readOwnFile(path, limit = maxPlanReportBytes) {
   try {
-    const file = await open(join(contextDir, documentFiles[kind]), constants.O_RDONLY | constants.O_NOFOLLOW)
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
     try {
       const info = await file.stat()
-      if (!info.isFile() || info.uid !== process.getuid() || info.size > maxPlanReportBytes) throw new Error('Documento do worker inválido.')
+      if (!info.isFile() || info.uid !== process.getuid() || info.size > limit) throw new Error('Documento do worker inválido.')
       return await file.readFile('utf8')
     } finally {
       await file.close()
@@ -557,6 +588,8 @@ export async function readNativeResult(path, { call, runId, taskId, dispatchId }
   if (containsCredential(summary)) return rejected('O resumo do worker foi retido porque parece conter uma credencial. Veja a sessão no Orca.')
   const result = { ...base, outcome: done.payload.outcome === 'succeeded' ? 'succeeded' : 'failed',
     summary: summary.slice(0, maxPlanReportBytes) }
+  const criteria = await readProofFile(contextDir)
+  if (criteria) result.criteria = criteria
   if (contract.planningDocument && result.outcome === 'succeeded') {
     try {
       const [plan, spec] = await Promise.all([readDocument(contextDir, 'plan'), readDocument(contextDir, 'spec')])

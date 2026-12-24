@@ -73,9 +73,16 @@ O limite de **1 a 10 sessões por equipe** vale para o conjunto das entregas. O 
 
 [Ampliar diagrama](docs/assets/fluxo.svg) · [Versão HTML offline](docs/fluxo.html) · [Rotas e dependências](docs/rotas.md)
 
+## Requisitos e provas
+
+- A especificação numera requisitos (**R1**) e critérios (**R1.1**). Cada critério ganha um **escudo**: ele enche até a metade com o código pronto e se completa quando o QA o comprova.
+- Se restar uma dúvida que muda o resultado, ela aparece no topo da especificação, com botões. A resposta vira um critério em uma nova versão, e só então a aprovação é liberada.
+- Na revisão, **Requisitos** agrupa os arquivos pelo critério que atendem e separa os que ficaram **Sem requisito**, segundo o que o Developer informou.
+- Uma especificação sem números continua funcionando como antes, sem escudos.
+
 ## Documentos e decisões
 
-- No cartão do chat, clique em **Visualizar** para abrir a especificação ou o plano na lateral. Também é possível consultar as versões em **Fluxo → entrega → Documentos**.
+- No cartão do chat, clique em **Visualizar** para abrir a especificação ou o plano na lateral. **Fluxo → entrega → Documentos** abre os dois em uma aba central.
 - Selecione um trecho e escolha **Comentar no chat**. Reúna comentários nos dois documentos antes de solicitar a revisão. Compare as palavras alteradas e resolva ou reabra cada comentário individualmente.
 - A resposta à pergunta no chat registra a intenção. Para autorizar a implementação, confira a versão em **Fluxo → Revisar e aprovar**. Comentários abertos exigem resolução ou dispensa explícita. Mudanças de escopo exigem nova decisão.
 - O painel avisa o orquestrador após registrar uma ação em uma entrega aberta. Se o aviso ficar incerto, confira a conversa e use **Avisar o Legion** na mesma versão para consultar o recibo.
@@ -87,7 +94,9 @@ O limite de **1 a 10 sessões por equipe** vale para o conjunto das entregas. O 
 3. QA e revisão de código avaliam a mesma revisão congelada, sem ver o parecer um do outro nem o relato do Developer. Se um deles vetar, você corrige, contesta ou dispensa o achado com justificativa. Em **Revisar diff final**, examine os arquivos, marque os vistos e comente por linha. Se pedir ajustes, uma nova rodada preserva o histórico.
 4. Autorize separadamente **commit**, **push** e **criação dos PRs**. Revise o título e o Markdown de cada repositório alternando entre **Editar** e **Visualizar**.
 
-A publicação usa Git e a CLI `gh` autenticada para o mesmo repositório em GitHub.com. A entrega termina quando todos os projetos com mudanças têm PR confirmado, inclusive em rascunho, exceto os que você excluiu no painel. Em falha parcial, confira os recibos e retome apenas as pendências. O merge e o deploy ficam a cargo da equipe. [Limites e recuperação](docs/plugin.md#limites-e-recuperação)
+A publicação usa Git e a CLI `gh` autenticada para o mesmo repositório em GitHub.com. Em falha parcial, confira os recibos e retome apenas as pendências.
+
+Com os PRs criados, a entrega continua no Fluxo até o merge. O Legion lê no GitHub os comentários abertos, as verificações e os conflitos, e avisa quando é a sua vez. **Corrigir** leva os pedidos e as falhas de volta ao Developer, e a nova versão passa de novo por QA, revisão e sua aprovação antes de atualizar o mesmo PR. O Legion não responde comentários, não faz merge nem deploy. Para encerrar antes, use **Concluir sem esperar o merge**. [Limites e recuperação](docs/plugin.md#limites-e-recuperação)
 
 ## Guias
 

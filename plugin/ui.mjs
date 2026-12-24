@@ -62,6 +62,7 @@ const messages = {
   'publication-remote': 'O projeto não tem o remoto “origin”, que a revisão final usa para preparar o PR. Adicione o remoto no Git e tente de novo. O trabalho da entrega está salvo na branch.',
   'publication-conflict': 'Há um PR diferente para essa branch. Confira o destino e o conteúdo.',
   reviews: 'Reabra a aprovação para conferir os comentários atuais. Para aprovar com pendências, marque a opção de continuar sem resolvê-las.',
+  questions: 'Responda às dúvidas da especificação antes de aprovar.',
   permission: 'O perfil não concede o acesso exigido. Confira a política e a revisão.',
   integrity: 'Falha na verificação de integridade. Preserve os dados e confira os backups.',
   unknown: 'O Orca ainda não confirmou a operação. Confira a conversa antes de repetir.',

@@ -4,13 +4,13 @@ import { registerDocuments } from './document-navigation.mjs'
 import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { openReview, readLocal, root, selectionInventory } from './orca.mjs'
+import { openDocuments, openReview, readLocal, root, selectionInventory } from './orca.mjs'
 import { home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
 import { EFFORTS, containsCredential, contextualProfile, defaultProfiles, profileMcpNotice, validateProfiles } from './profiles.mjs'
 import { applyBootstrap, bootstrap, previewBootstrap } from './bootstrap.mjs'
-import { editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
+import { answerSpec, editDecisionBound, editScope, pendingReviews, activeStep, createExecution, safeText, strategy, userAction, latest, policyHash } from './executions.mjs'
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { botTools, mcpAccess, mcpInventory } from './bot-tools.mjs'
@@ -23,6 +23,8 @@ import { repositoryTargets } from './targets.mjs'
 import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
 import { chatKey, native, resolveWorkspace, sideChat } from './runtime.mjs'
 import { createRadar, orcaSupport } from './radar.mjs'
+import { createFollower } from './follow-github.mjs'
+import { coverageOf, readProof } from './requirements.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 const owner = (domain, revision) => {
@@ -242,7 +244,7 @@ function wakeSummary(row) {
   return { status: row.status, requestId: row.requestId ?? null, history: row.history ?? null }
 }
 
-export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder, draftSelection }) {
+export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder, draftSelection, pulls }) {
   const agent = read === readLocal ? native : read
   let database
   const store = () => (database ??= new Store(folder))
@@ -909,7 +911,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       await openReview(job,{base,read:agent,signal})
       return
     }
-    if (['prepare','approve','commit','push','pr'].includes(action)) {
+    if (['prepare','approve','commit','push','pr','fix','finish'].includes(action)) {
       requireState(input.confirmed === true,'permission')
       await ownerContext(db,get(domainId),job,signal)
     }
@@ -920,7 +922,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (action === 'pr' && live.state === 'done') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
     }
-    if (['prepare','adjust','edited'].includes(action) && live.state === 'running') {
+    if (action === 'finish' && live.state === 'done') {
+      return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
+    }
+    // O PR acabou de nascer ou mudou: a primeira leitura não espera o próximo ciclo.
+    if (live.gate === 'merge') void follower.refresh(domainId,jobId).catch(() => {})
+    if (['prepare','adjust','edited','fix'].includes(action) && live.state === 'running') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true,false,true).catch(()=>({status:'unknown'}))
     }
   })
@@ -934,6 +941,39 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }
     return { ...result, hasChat: Boolean(chatKey(job.chatId)), command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
   })
+  // O andamento por critério de quem ainda trabalha. Sai direto do contexto do worker, sem mudar a versão da entrega.
+  handle('coverage', async ({ domainId, jobId }) => {
+    const job = store().job(domainId, jobId)
+    const live = {}
+    if (!job.contract) return { version: job.version, live, proof: null }
+    const { readProofFile } = await import('./providers.mjs')
+    for (const step of job.nodes.filter(node => ['starting', 'running'].includes(node.state))) {
+      const folder = latest(step)?.contextDir
+      const rows = folder ? readProof(await readProofFile(folder), job.contract) : []
+      if (rows.length) live[step.id] = rows
+    }
+    const coverage = coverageOf(job, live)
+    const saved = job.specPath && job.publication?.repos?.some(row => row.repo === job.specPath.repo && row.files.some(file => file.path === job.specPath.path))
+    return { version: job.version, live, proof: { ...coverage, revision: job.documents?.revision ?? 0, approved: Boolean(job.approval),
+      answerable: job.state === 'decision' && !job.approval && job.decisions.some(d => d.state === 'open' && d.documentRevision),
+      done: job.state === 'done', saved: saved ? job.specPath.path : '' } }
+  })
+  handle('answerSpec', input => {
+    requireState(input.confirmed === true, 'permission')
+    const result = answerSpec(store(), input)
+    changed()
+    return result
+  })
+  // Lê o documento em uma aba central, ao lado do chat e do painel.
+  handle('openDocuments', async ({ domainId, jobId, focus }, signal) => {
+    const job = store().job(domainId, jobId)
+    requireState(job.documents?.revision, 'binding')
+    const bot = await assigned(get(domainId), signal)
+    requireState(bot.id === job.botId, 'binding')
+    await openDocuments(job, { base, read: agent, signal, focus })
+    return true
+  })
+  handle('followRefresh', ({ domainId, jobId }) => follower.refresh(domainId, jobId))
   handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
   async function proposedEditsFor({ domainId, jobId, version, decisionId }) {
     const job = store().job(domainId, jobId)
@@ -1045,8 +1085,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (automatic) return queued(wakeSummary(row))
     return queued(wakeSummary(await observeWake(agent, signal, address, message, row, save, !fresh)))
   }
+  // Quando todos os PRs entram, a entrega termina e o orquestrador fecha o item no chat.
+  const follower = createFollower(store, { ...(pulls ? { read: pulls } : {}), onChange: () => changed(),
+    onDone: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true).catch(() => {}) })
   return {
     dispose() {
+      follower.dispose()
       disposeDocuments()
       invalidations?.dispose()
       radar.dispose()

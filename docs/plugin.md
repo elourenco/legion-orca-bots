@@ -112,7 +112,22 @@ Na aba, essas opções valem também depois da aprovação, até começar a cria
 
 Autorize separadamente os commits, o push e os PRs. Por padrão, o Legion agrupa implementação e testes por repositório e sugere o título da entrega como mensagem. Também pode consolidar em um commit. Revise as mensagens e o destino antes de confirmar. O PR usa o template do projeto na referência local da branch padrão remota ou, na ausência dessa referência, na base fixada. Sem modelo aplicável, oferece os templates da skill legion-pull-request. Cada PR aparece em um card compacto. **Editar** abre no próprio card o título, o modelo, o texto completo em Markdown com prévia e a opção de Draft. O resumo do card é o primeiro parágrafo do texto e acompanha a troca de modelo. Salvar não publica o PR. **Excluir** tira o PR da entrega sem apagar branch nem commits, e **Restaurar** desfaz enquanto a entrega estiver aberta. Se nenhum PR restar, use **Concluir sem PR**.
 
-A entrega termina no Legion quando todos os projetos com mudança têm recibo, inclusive Draft, exceto os que você excluiu. O vínculo do PR no Orca e o aviso ao coordenador são posteriores à gravação do recibo. A atualização do item do chat depende do coordenador e das regras do Orca. Não há acompanhamento do merge. A CI remota indisponível antes do push não é contabilizada como executada. Uma falha conhecida impede a verificação.
+Com o recibo de todos os projetos com mudança, inclusive Draft e exceto os que você excluiu, a entrega passa a acompanhar os PRs até o merge. O vínculo do PR no Orca e o aviso ao coordenador são posteriores à gravação do recibo. A atualização do item do chat depende do coordenador e das regras do Orca. A CI remota indisponível antes do push não é contabilizada como executada. Uma falha conhecida impede a verificação.
+
+#### Depois do PR
+
+O Legion lê cada PR com a CLI `gh` da pessoa: comentários de revisão abertos, verificações, conflito, rascunho e merge. A leitura acontece a cada minuto e, sem novidade há duas horas, a cada dez. O tempo de espera não entra no tempo da entrega.
+
+- **Corrigir** envia ao Developer os comentários abertos e as verificações que falharam. A nova versão passa por QA, revisão e sua aprovação, e o push atualiza o mesmo PR. Um comentário já enviado só volta a pedir atenção se alguém escrever de novo nele.
+- Rascunho, conflito com a base e aprovação pendente são resolvidos no GitHub. O Legion não responde comentários, não marca conversas como resolvidas e não faz merge.
+- Quando todos os PRs entram, a entrega termina sozinha. **Concluir sem esperar o merge** encerra antes.
+- O texto dos comentários vem de fora do Legion. Leia-o antes de escolher **Corrigir**.
+
+#### Critérios e provas
+
+A especificação numerada (`### R1 · Nome`, `- **R1.1** Quando…, então…`) vira a lista de critérios da entrega. O Developer registra os arquivos de cada critério, e o QA registra a prova, em um arquivo da própria etapa. O painel lê esse arquivo a cada quatro segundos enquanto eles trabalham. A prova vale para a revisão em que foi feita: se o código mudar, o critério volta a ser provado. Um critério que o QA não citou aparece como **Sem prova própria**, e um critério reprovado reprova o parecer.
+
+Se o projeto já tiver `docs/superpowers/specs`, `docs/specs`, `specs` ou `.ai/specs`, e o Developer puder escrever nela, a especificação aprovada entra no mesmo PR. Sem uma dessas pastas, nada é criado.
 
 ### Limites e recuperação
 

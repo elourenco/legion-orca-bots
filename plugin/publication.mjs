@@ -6,6 +6,8 @@ import { prepareDeliveryBranches } from './branches.mjs'
 import { validatePR } from './publication-pr.mjs'
 import * as git from './publication-git.mjs'
 import { fileKey, reviewFiles, reviewOpen } from './review-model.mjs'
+import { endFollow, finishFollow, startFollow } from './follow-github.mjs'
+import { openThreads } from './follow.mjs'
 
 const phases = { commit: 'push', push: 'pr', pr: 'done' }
 const keys = { commit: 'committed', push: 'pushed', pr: 'receipt' }
@@ -32,6 +34,32 @@ function fromDraft(draft, repos) {
     seen: (draft?.seen ?? []).filter(s => diffs.get(fileKey(s.repo,s.path)) === s.hash).map(({repo,path}) => ({repo,path})),
     comments: (draft?.comments ?? []).filter(c => diffs.has(fileKey(c.repo,c.path))),
   }
+}
+
+// O pedido feito no PR volta para quem implementou, com os comentários abertos e as verificações que falharam.
+function fixPull(job, heads, note) {
+  const { follow, publication } = job
+  const comments = [], failures = [], repos = new Set()
+  for (const { repo, receipt } of publication.repos.filter(row => row.receipt)) {
+    const pull = follow.pulls[repo]
+    if (pull?.state !== 'open') continue
+    for (const thread of openThreads(follow, pull)) {
+      comments.push({ id: randomUUID(), repo, path: thread.path, line: thread.line, text: thread.text, author: thread.author })
+      follow.handled[thread.id] = thread.at
+      repos.add(repo)
+    }
+    if (pull.checks.failed.length) {
+      follow.checks[receipt.url] = pull.head
+      failures.push(...pull.checks.failed.map(({ name, detail }) => `${repo} · ${name}${detail ? ': ' + detail : ''}`))
+      repos.add(repo)
+    }
+  }
+  requireState(repos.size, 'changed')
+  const writers = job.nodes.filter(n => n.profileId === 'developer' && n.type === 'task' && n.access === 'write' && !n.localFreeze)
+  const steps = writers.filter(n => !n.repo || repos.has(n.repo))
+  endFollow(job)
+  reopen(job, steps.length ? steps : writers, heads, { note: [note, failures.length ? 'Verificações que falharam no PR:\n- ' + failures.join('\n- ') : ''].filter(Boolean).join('\n\n').slice(0, 4000),
+    comments, source: 'pull-request' }, [])
 }
 
 function reopen(job, steps, heads, round, comments) {
@@ -95,7 +123,8 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
   ).get(jobId, workspace))
   const job = db.atomic(() => {
     const j = read()
-    requireState(j.version === version && j.managedDelivery && j.state === 'decision' && j.gate, 'conflict')
+    requireState(j.version === version && j.managedDelivery && j.gate &&
+      (j.state === 'decision' || (j.gate === 'merge' && j.state === 'running')), 'conflict')
     requireState(!publicationBusy(j.publicationLock),'busy')
     policy(db,j,{access:'write'})
     j.publicationLock = {id,pid:process.pid,action}
@@ -132,6 +161,13 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       job.branchReady = true
       delete job.gate
       advance(job)
+    } else if (job.gate === 'merge') {
+      requireState(['fix','finish'].includes(action), 'permission')
+      if (action === 'fix') {
+        const heads = {}
+        for (const repo of job.request.repos) heads[repo] = await ops.branchHead(context(job,repo))
+        fixPull(job, heads, safeText(payload.note ?? '',2000))
+      } else finishFollow(job)
     } else if (!job.publication) {
       requireState(action === 'inspect' && job.gate === 'publication' && job.branchReady && job.revision,'permission')
       await verify(job)
@@ -212,6 +248,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
         if (action === 'pr') {
           requireState(result.number && result.url,'unknown')
           r.pr = proposal
+          ;(job.pullRequests ??= {})[r.repo] = {number:result.number,url:result.url}
           job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
         }
         r[key] = result
@@ -225,8 +262,14 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
           catch { event(job,'publication',null,r.repo+' · Não foi possível vincular a referência no Orca.') }
         }
       }
+      // Numa nova rodada o PR já existe: o push o atualiza, sem criar outro.
+      if (action === 'push') for (const r of p.repos) if (job.pullRequests?.[r.repo]) r.receipt = {...job.pullRequests[r.repo],head:r.head}
       p.phase = phases[action]
-      if (p.phase === 'done') {
+      if (p.phase === 'pr' && p.repos.every(r => r.receipt)) p.phase = 'done'
+      if (p.phase === 'done' && p.repos.some(r => r.receipt)) {
+        startFollow(job)
+        advance(job)
+      } else if (p.phase === 'done') {
         delete job.gate
         advance(job)
       }

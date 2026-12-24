@@ -2,6 +2,8 @@ import { codeHtml, markChanges } from './review-code.mjs'
 import { fileKey, parseDiff, publicationReady, reviewFiles, reviewOpen } from './review-model.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
 import { labels } from './observability.mjs'
+import { coverageOf, fileCriteria } from './requirements.mjs'
+import { shield } from './proof-view.mjs'
 import { errorMessage, esc, patchView, request } from './ui.mjs'
 import { t, tn } from './i18n.mjs'
 
@@ -10,12 +12,14 @@ const pageRows = 500
 
 // O arquivo só diz qual entrega mostrar. Aprovar continua exigindo a confirmação da pessoa e a versão atual.
 // O painel lateral usa a mesma página: nele o Orca também oferece `document`, mas get() nunca responde.
-export async function reviewTarget(source) {
+export const reviewTarget = source => readTarget(source, 'review')
+export const documentsTarget = source => readTarget(source, 'documents')
+async function readTarget(source, kind) {
   if (!source?.get) return null
   try {
     const { content } = await Promise.race([source.get(), new Promise(resolve => setTimeout(resolve, 150))])
-    const { domainId, jobId } = JSON.parse(content.text).review
-    return id.test(domainId) && id.test(jobId) ? { domainId, jobId } : null
+    const { domainId, jobId, focus, at } = JSON.parse(content.text)[kind]
+    return id.test(domainId) && id.test(jobId) ? { domainId, jobId, ...(kind === 'documents' ? { focus, at } : {}) } : null
   } catch {
     return null
   }
@@ -27,6 +31,7 @@ const icons = {
   edit: icon('M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4'), comment: icon('M5 5h14v10H11l-4 4v-4H5V5Z'), plus: icon('M12 5v14M5 12h14'),
   branch: icon('M6 4v10m0 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm12-4a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 0c0 4-6 3-9.5 5.5'),
   close: icon('M6 6l12 12M18 6 6 18'), suggest: icon('M9 5v14M5 9l4-4 4 4M15 19V9M12 15l3 4 4-4'), folder: icon('M3 7h6l2 2h10v10H3V7Z'),
+  alert: icon('M12 7v6m0 3v.3M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0Z'), doc: icon('M5 2h9l5 5v15H5zm9 0v6h5M9 13h6m-6 4h5'),
 }
 const slash = path => path.lastIndexOf('/') + 1
 const dir = path => path.slice(0, Math.max(slash(path) - 1, 0))
@@ -76,6 +81,19 @@ export async function mountReviewTab(target) {
     }
     return parsed.get(file.key)
   }
+  // Agrupar por requisito só faz sentido quando quem implementou disse o que cada arquivo atende.
+  let grouped = true, links = null
+  const criteriaFor = file => links?.get(JSON.stringify([file.repo, file.path])) ?? []
+  const isSpec = file => job.specPath?.repo === file.repo && job.specPath.path === file.path
+  const groupOf = file => isSpec(file) ? 'spec' : criteriaFor(file)[0]?.split('.')[0] ?? ''
+  const loose = file => Boolean(links) && !groupOf(file)
+  function arrange() {
+    files = publication() ? ordered(publication()) : []
+    links = publication() ? fileCriteria(job) : null
+    if (!links || !grouped) return
+    const order = [...job.contract.requirements.map(row => row.id), 'spec', '']
+    files = files.map((file, i) => [order.indexOf(groupOf(file)), i, file]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(row => row[2])
+  }
   const fileOf = () => files.find(file => file.key === current) ?? files[0]
 
   function threads(file, line) {
@@ -109,20 +127,37 @@ export async function mountReviewTab(target) {
     }).join('') + (rest > 0 ? `<div class="rv-more"><button type="button" class="lg-secondary" data-rv="more">${esc(tn(rest, 'Mostrar mais {n} linha', 'Mostrar mais {n} linhas'))}</button></div>` : '')
   }
 
+  const undoText = () => t('Desfaça esta mudança: ela não atende nenhum critério combinado.')
+  const undone = file => threads(file).some(item => item.text === undoText())
+  const undoLine = file => parse(file).rows.find(row => row.line)?.line
+  const chips = file => !links ? '' : `<span class="sp-ids">${criteriaFor(file).map(key => `<span class="sp-id" title="${esc(criterionText(key))}">${esc(key)}</span>`).join('') ||
+    `<span class="sp-id"${isSpec(file) ? '' : ' data-loose'}>${esc(isSpec(file) ? t('Especificação') : t('Sem requisito'))}</span>`}</span>`
+  const criterionText = key => job.contract.requirements.flatMap(row => row.criteria).find(row => row.id === key)?.text ?? ''
+
+  // Título do grupo: o requisito com o escudo dele, a especificação ou o que ficou sem requisito.
+  function groupHeading(id, order) {
+    const row = job.contract.requirements.find(item => item.id === id)
+    const states = row ? coverageOf(job).items.filter(item => row.criteria.some(key => key.id === item.id)).map(item => item.state) : []
+    const state = states.find(item => ['bad', 'old'].includes(item)) ?? states.find(item => item !== 'ok') ?? 'ok'
+    return `<h3 class="sp-group" data-key="g-${esc(id || 'loose')}"${id ? '' : ' data-loose'} style="--i:${order}">${row ? shield(state) : id ? icons.doc : icons.alert}<span>${esc(row ? row.id + ' · ' + row.title : id ? t('Especificação') : t('Sem requisito'))}</span></h3>`
+  }
+
   function fileView(file, seen, open) {
     const index = files.indexOf(file), viewed = seen.has(file.key), reviewing = publication().phase === 'review'
     const data = parse(file), last = !files.some(item => item !== file && !seen.has(item.key))
     const lines = new Set(data.rows.slice(0, limit).map(row => row.line))
-    const loose = threads(file).filter(item => !lines.has(item.line))
+    const drifting = threads(file).filter(item => !lines.has(item.line))
     return `<section class="rv-file" data-key="${esc(file.key)}" data-direction="${direction}" aria-label="${esc(file.path)}">
       <header class="rv-filehead"><span class="rv-kind" data-kind="${data.kind}" title="${esc({ A: t('Arquivo novo'), M: t('Arquivo alterado'), D: t('Arquivo removido') }[data.kind])}">${data.kind}</span>
-        <h2>${slash(file.path) ? `<span>${esc(file.path.slice(0, slash(file.path)))}</span>` : ''}${esc(file.path.slice(slash(file.path)))}</h2>${balance(data)}
+        <h2>${slash(file.path) ? `<span>${esc(file.path.slice(0, slash(file.path)))}</span>` : ''}${esc(file.path.slice(slash(file.path)))}</h2>${chips(file)}${balance(data)}
         ${open && data.kind !== 'D' ? `<button type="button" class="lg-secondary" data-rv="edit">${icons.edit}<span>${esc(t('Editar no Orca'))}</span></button>` : ''}
         ${reviewing ? `<button type="button" class="rv-viewed" data-rv="seen" aria-pressed="${viewed}" title="V"><i>${icons.check}</i>${esc(t('Visto'))}</button>` : ''}
         <span class="rv-steps"><button type="button" class="icon" data-rv="go" data-step="-1" ${index ? '' : 'disabled'} aria-label="${esc(t('Arquivo anterior'))}" title="K">${icons.back}</button>
           <small>${esc(t('{n} de {total}', { n: index + 1, total: files.length }))}</small>
           <button type="button" class="icon" data-rv="go" data-step="1" ${index < files.length - 1 ? '' : 'disabled'} aria-label="${esc(t('Próximo arquivo'))}" title="J">${icons.next}</button></span></header>
-      ${loose.length ? `<div class="rv-thread" data-key="loose">${loose.map(item => thread(item, open)).join('')}</div>` : ''}
+      ${loose(file) ? `<div class="rv-banner" data-key="apart" data-tone="wait"><i>${icons.alert}</i><p>${esc(t('Quem implementou não ligou este arquivo a nenhum critério.'))}</p>
+        ${open && !undone(file) && undoLine(file) ? `<button type="button" class="lg-secondary" data-rv="undo">${esc(t('Pedir para desfazer'))}</button>` : ''}</div>` : ''}
+      ${drifting.length ? `<div class="rv-thread" data-key="loose">${drifting.map(item => thread(item, open)).join('')}</div>` : ''}
       <div class="rv-code" role="group" aria-label="${esc(t('Diff da revisão'))}">${rowsView(file, open)}</div>
       ${reviewing && !viewed ? `<footer class="rv-end"><button type="button" class="lg-accent" data-rv="witness">${icons.check}${esc(last ? t('Marcar como visto') : t('Visto e próximo'))}</button></footer>` : ''}
     </section>`
@@ -131,14 +166,18 @@ export async function mountReviewTab(target) {
   function treeView(seen) {
     const reviewing = publication().phase === 'review', active = fileOf(), many = publication().repos.length > 1
     const shown = files.filter(file => (!unseen || !seen.has(file.key) || file === active) && file.path.toLowerCase().includes(query.trim().toLowerCase()))
-    let group = ''
-    return `<aside class="rv-tree" data-key="tree"><div class="rv-tools"><input type="search" data-filter placeholder="${esc(t('Filtrar arquivos'))}" aria-label="${esc(t('Filtrar arquivos'))}" title="/">
+    let group = null, order = 0
+    const byRequirement = Boolean(links) && grouped
+    return `<aside class="rv-tree" data-key="tree">${links ? `<div class="sp-switch" role="group" aria-label="${esc(t('Agrupar por'))}">
+        <button type="button" data-rv="group" data-by="requirement" aria-pressed="${grouped}">${esc(t('Requisitos'))}</button><button type="button" data-rv="group" data-by="file" aria-pressed="${!grouped}">${esc(t('Arquivos'))}</button></div>` : ''}
+      <div class="rv-tools"><input type="search" data-filter placeholder="${esc(t('Filtrar arquivos'))}" aria-label="${esc(t('Filtrar arquivos'))}" title="/">
       ${reviewing ? `<button type="button" class="lg-secondary" data-rv="unseen" aria-pressed="${unseen}">${esc(t('Só não vistos'))}</button>` : ''}</div>
       <nav aria-label="${esc(t('Arquivos alterados'))}">${shown.map(file => {
         const folder = (many ? file.repo + ' · ' : '') + (dir(file.path) || '/'), data = parse(file), viewed = reviewing && seen.has(file.key), notes = threads(file).length
-        const heading = folder !== group ? `<h3 data-key="d-${esc(folder)}">${icons.folder}<span>${esc(folder)}</span></h3>` : ''
-        group = folder
-        return `${heading}<button type="button" class="rv-item" data-key="${esc(file.key)}" data-rv="open" data-file="${files.indexOf(file)}" data-viewed="${viewed}" ${file === active ? 'aria-current="true"' : ''} title="${esc(file.path)}">
+        const section = byRequirement ? groupOf(file) : folder
+        const heading = section === group ? '' : byRequirement ? groupHeading(section, order++) : `<h3 data-key="d-${esc(folder)}">${icons.folder}<span>${esc(folder)}</span></h3>`
+        group = section
+        return `${heading}<button type="button" class="rv-item" data-key="${byRequirement ? 'r' : 'f'}-${esc(file.key)}" data-rv="open" data-file="${files.indexOf(file)}" data-viewed="${viewed}" ${file === active ? 'aria-current="true"' : ''} title="${esc(file.path)}">
           <span class="rv-kind" data-kind="${data.kind}" aria-hidden="true">${viewed ? icons.check : data.kind}</span><span>${esc(file.path.slice(slash(file.path)))}</span>
           ${notes ? `<em aria-label="${esc(tn(notes, '{n} comentário', '{n} comentários'))}">${icons.comment}${notes}</em>` : `<small><b data-tone="add">+${data.added}</b> <b data-tone="del">−${data.removed}</b></small>`}</button>`
       }).join('') || `<p class="rv-empty">${esc(t('Nenhum arquivo encontrado.'))}</p>`}</nav></aside>`
@@ -224,7 +263,7 @@ export async function mountReviewTab(target) {
     job = next
     if (!renewed) return
     parsed = new Map()
-    files = publication() ? ordered(publication()) : []
+    arrange()
     composer = null
     submitting = edited = false
     editing = 0
@@ -320,6 +359,7 @@ export async function mountReviewTab(target) {
     else if (action === 'go') show(files[files.indexOf(file) + Number(control.dataset.step)], control.dataset.step === '1' ? 'next' : 'back')
     else if (action === 'more') { limit += pageRows; draw() }
     else if (action === 'unseen') { unseen = !unseen; draw() }
+    else if (action === 'group') { grouped = control.dataset.by === 'requirement'; arrange(); draw() }
     else if (action === 'line') compose(Number(control.dataset.line))
     else if (action === 'dismiss') { composer = null; draw() }
     else if (action === 'suggest') {
@@ -335,6 +375,7 @@ export async function mountReviewTab(target) {
       body.querySelector('.rv-submit :is(input:checked, textarea)')?.focus()
     } else if (action === 'retry') { error = ''; void load().then(check) }
     else if (busy) return
+    else if (action === 'undo') void send('comment', { repo: file.repo, path: file.path, line: undoLine(file), text: undoText() })
     else if (action === 'witness') void witness(file)
     else if (action === 'seen') {
       if (seenKeys().has(file.key)) void send('seen', { repo: file.repo, path: file.path, seen: false })

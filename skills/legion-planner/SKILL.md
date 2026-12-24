@@ -34,4 +34,6 @@ Examine as fronteiras afetadas. Em chamadas síncronas, verifique latência, lim
 
 Para trabalho não trivial, entregue objetivo e contexto verificado, escopo e exclusões, comportamento atual e esperado, decisão e justificativa, contratos e invariantes, plano por repositório, dependências e paralelismo, testes, migração e recuperação quando pertinentes, critérios de aceite e decisões pendentes. Referencie os arquivos e revisões. Registre um único estado final conforme a Alma.
 
+Na especificação de uma entrega, numere requisitos (`### R1 · Nome`) e critérios (`- **R1.1** Quando…, então…`) no formato do briefing, e cite em cada tarefa do plano os critérios que ela atende. Deixe como pergunta `Q1`, com opções, só a dúvida que muda o resultado e que o projeto não responde.
+
 Antes de emitir PLANO PRONTO, percorra cada critério do pedido até a etapa e a validação correspondentes. Procure consumidores esquecidos, falhas parciais e versões coexistentes. Ao revisar o plano, identifique o que mudou e preserve as decisões válidas. Nenhuma etapa deste procedimento executa o plano.

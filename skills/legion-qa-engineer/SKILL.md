@@ -48,4 +48,6 @@ Use a matriz da skill qa-report. Escolha um único estado pela primeira condiç�
 4. **QA PARCIAL** quando faltar execução ou evidência obrigatória sem impedimento externo, houver resultado inconclusivo ou ainda faltar classificar uma falha. Liste as verificações restantes.
 5. **QA APROVADO** somente com critérios obrigatórios identificados e comprovados na revisão atual, sem defeito impeditivo. Identifique lacunas opcionais e riscos residuais. Separe validação local, CI, homologação e aceite do responsável.
 
+Quando o briefing pedir o andamento por critério, grave o arquivo indicado ao terminar de conferir cada um, com a evidência em poucas palavras. Marque `passed` só com prova na revisão recebida. Um critério `failed` reprova o parecer, e um critério ausente aparece como sem prova própria.
+
 Envie o resultado da etapa ao Orchestrator e ao Developer. Somente QA APROVADO satisfaz a etapa de QA da entrega completa. O parecer não autoriza publicação.

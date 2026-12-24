@@ -32,7 +32,7 @@ function ring(tasks, fill) {
     d="${arc(i / tasks.length + gap, Math.min(.9999, (i + 1) / tasks.length - gap), 82)}"/>`).join('')
 }
 
-// 'dona-bff' e 'dona-app' viram 'bff' e 'app' dentro do círculo; o nome inteiro fica embaixo.
+// 'loja-api' e 'loja-app' viram 'api' e 'app' dentro do círculo; o nome inteiro fica embaixo.
 export function shortNames(repos) {
   const cut = repos[0]?.search(/[-_/](?=[^-_/]*$)/) ?? -1
   const prefix = cut > 0 ? repos[0].slice(0, cut + 1) : ''

@@ -1,0 +1,64 @@
+// Escudos dos critérios combinados e o bloco do PR até o merge.
+// Um escudo por critério: enche até a metade com o código pronto e se completa quando ele é comprovado.
+import { esc } from './ui.mjs'
+import { mark, t, tn } from './i18n.mjs'
+import { openThreads } from './follow.mjs'
+
+const outline = 'M12 1.8 20.4 5v7.2q0 6.4-8.4 10.4-8.4-4-8.4-10.4V5Z'
+// Só o desenho, sem texto: ele também entra no documento, onde os comentários contam caracteres.
+export const shield = (state, i = 0) => `<svg class="sp-shield" data-state="${esc(state)}" style="--i:${i}" viewBox="0 0 24 24" aria-hidden="true"><path class="sp-back" d="${outline}"/><g clip-path="url(#sp-cut)"><rect class="sp-fill" width="24" height="24"/></g><path class="sp-check" pathLength="1" d="m7.6 12 3.2 3.2 5.6-6.2"/><path class="sp-mark" data-mark="ask" d="M9.6 9.3q0-2.3 2.4-2.3t2.4 2.1q0 1.6-2.4 2.7v1.3m0 2.6v.2"/><path class="sp-mark" data-mark="alert" d="M12 7.2v5.4m0 2.9v.2"/></svg>`
+
+const notes = { wait: mark('Ainda não começou'), work: mark('Provando agora'), half: mark('Código pronto, falta provar'), ok: mark('Comprovado'),
+  bad: mark('Não passou'), waived: mark('Dispensado por você'), old: mark('O código mudou, vai provar de novo'), loose: mark('Sem prova própria') }
+export const proofNote = (row, building = false) => [t(row.state === 'work' && building ? mark('Escrevendo o código') : notes[row.state]), row.evidence].filter(Boolean).join(' · ')
+
+const maxShields = 8
+export const shieldRow = states => {
+  const shown = states.length > maxShields ? states.slice(0, maxShields - 1) : states
+  return shown.map(shield).join('') + (shown.length < states.length ? `<b>+${states.length - shown.length}</b>` : '')
+}
+
+const chevron = '<svg data-chevron viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+export function pactView(coverage, { open = false, asking = false } = {}) {
+  if (!coverage) return ''
+  const { items, proven, total, building } = coverage
+  const questions = asking ? coverage.questions : []
+  const label = questions.length ? t('{criteria} e {questions}', { criteria: tn(total, '{n} critério', '{n} critérios'), questions: tn(questions.length, '{n} dúvida', '{n} dúvidas') })
+    : proven === total ? tn(total, '{n} critério comprovado', '{n} critérios comprovados')
+    : items.every(row => row.state === 'wait') ? tn(total, '{n} critério combinado', '{n} critérios combinados')
+    : t('{done} de {total} comprovados', { done: proven, total })
+  return `<section class="sp-pact" data-key="pact" data-open="${open}"><button type="button" class="sp-top" data-act="pact" aria-expanded="${open}" aria-controls="sp-rows">
+      <span class="sp-shields">${shieldRow([...items.map(row => row.state), ...questions.map(() => 'ask')])}</span><b>${esc(label)}</b>${chevron}</button>
+    <div class="sp-rows" id="sp-rows"><div${open ? '' : ' inert'}>${questions.map(row => `<button type="button" class="sp-row" data-act="documents" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}" data-state="ask"><code>${esc(row.id)}</code><span>${esc(row.text)}</span><small>${esc(t('Esperando sua resposta'))}</small></button>`).join('')}
+      ${items.map(row => `<button type="button" class="sp-row" data-act="documents" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}" data-state="${esc(row.state)}">
+        <code>${esc(row.id)}</code><span>${esc(row.text)}</span><small>${esc(proofNote(row, building))}</small></button>`).join('')}</div></div></section>`
+}
+
+const good = text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`
+const press = (label, act, value = '', kind = 'lg-accent') => `<button type="button" class="${kind}" data-act="${act}"${value ? ` data-value="${esc(value)}"` : ''}>${esc(label)}</button>`
+
+// Três linhas por PR: o que pediram, as verificações e o merge. A que espera a pessoa vem em âmbar.
+export function followView(job, follow, open = '') {
+  if (!follow) return ''
+  const several = follow.pulls.length > 1
+  const line = (key, title, text, side, tone = '') => `<div class="ds-line" data-key="${esc(key)}"${tone === 'you' ? ' data-state="attention"' : tone === 'live' ? ' data-live' : ''}><b>${esc(title)}</b><small>${esc(text)}</small><span class="sp-side">${side}</span></div>`
+  const block = ({ repo, url, number, pull, stage }) => {
+    const threads = openThreads(job.follow, pull), failed = pull?.checks.failed ?? [], checks = pull?.checks
+    const fixing = threads.length ? 'comments' : stage === 'failed' ? 'failed' : ''
+    const expanded = open === repo
+    const rows = !pull ? line(repo + '-read', t('PR #{n}', { n: number }), follow.error ? t('Não foi possível ler o PR. Confira o GitHub CLI.') : t('Lendo o PR'), follow.error ? press(t('Tentar de novo'), 'follow-read', '', 'lg-secondary') : '', follow.error ? 'you' : 'live')
+      : [line(repo + '-comments', t('Comentários'), threads.length ? tn(threads.length, '{n} pedido de mudança', '{n} pedidos de mudança') : pull.threads.length ? t('Correção já enviada') : t('Nenhum pedido aberto'),
+          threads.length ? press(t('Corrigir'), 'follow-fix') : good(t('Tudo certo')), threads.length ? 'you' : ''),
+        threads.length ? `<div class="sp-threads" data-key="${esc(repo)}-threads">${(expanded ? threads : threads.slice(0, 1)).map(item => `<blockquote data-key="${esc(item.id)}"><small>${esc([item.author, item.path && item.path + (item.line ? ':' + item.line : '')].filter(Boolean).join(' · '))}</small><p>${esc(item.text)}</p></blockquote>`).join('')}
+          ${threads.length > 1 ? press(expanded ? t('Mostrar menos') : tn(threads.length - 1, 'Ver mais {n}', 'Ver mais {n}'), 'follow-open', repo, 'link') : ''}</div>` : '',
+        line(repo + '-checks', t('Verificações'), failed.length ? failed.map(row => row.name).slice(0, 3).join(', ') : checks.pending ? t('{done} de {total} terminaram', { done: checks.passed, total: checks.total })
+          : checks.total ? tn(checks.total, '{n} passou', '{n} passaram') : t('O projeto não tem verificações'),
+          failed.length ? fixing === 'failed' ? press(t('Corrigir'), 'follow-fix') : `<span class="tl-tag ds-tag-you">${esc(t('Falhou'))}</span>` : checks.pending || !checks.total ? '' : good(t('Tudo certo')),
+          failed.length ? stage === 'checking' ? 'live' : 'you' : checks.pending ? 'live' : ''),
+        line(repo + '-merge', several ? t('Merge') + ' · ' + repo : t('Merge'), { merged: t('PR integrado'), closed: t('Fechado sem merge'), conflict: t('Resolva o conflito no GitHub'), draft: t('Marque como pronto no GitHub'),
+          ready: t('Liberado para você'), review: t('Falta uma aprovação no GitHub') }[stage] ?? t('Espera os itens acima'),
+          stage === 'merged' ? good(t('Tudo certo')) : press(t('Abrir PR'), 'follow-link', url, ['ready', 'draft', 'conflict', 'closed'].includes(stage) ? 'lg-accent' : 'link'), ['draft', 'conflict', 'closed'].includes(stage) ? 'you' : '')].join('')
+    return `<div class="sp-after" data-key="pull-${esc(repo)}" data-stage="${stage}">${rows}</div>`
+  }
+  return follow.pulls.map(block).join('') + `<p class="sp-quit" data-key="quit">${press(t('Concluir sem esperar o merge'), 'follow-finish', '', 'link')}</p>`
+}

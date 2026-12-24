@@ -28,10 +28,10 @@ const icons = {
 }
 
 function timeline(phase) {
-  const current = stages.findIndex(([id]) => id === phase)
+  const current = stages.findIndex(([id]) => id === (phase === 'follow' ? 'done' : phase))
   return `<ol class="lg-pub-timeline" aria-label="${esc(t('Progresso da entrega'))}">${stages.map(([id, label], index) => {
     const complete = index < current || phase === 'done'
-    return `<li ${id === phase ? 'aria-current="step"' : ''} data-complete="${complete}"><span>${complete ? icons.check : index + 1}</span>${esc(t(label))}</li>`
+    return `<li ${index === current ? 'aria-current="step"' : ''} data-complete="${complete}"><span>${complete ? icons.check : index + 1}</span>${esc(t(label))}</li>`
   }).join('')}</ol>`
 }
 
@@ -199,7 +199,7 @@ function receipt(target) {
 
 function done(publication) {
   const created = publication.repos.filter(target => target.receipt).length
-  return `${intro(t('Entrega concluída'), created ? tn(created, '{n} pull request criado.', '{n} pull requests criados.') : t('Nenhum pull request foi criado.'))}${publication.repos.map(receipt).join('')}`
+  return `${intro(publication.phase === 'follow' ? t('PR criado') : t('Entrega concluída'), created ? tn(created, '{n} pull request criado.', '{n} pull requests criados.') : t('Nenhum pull request foi criado.'))}${publication.repos.map(receipt).join('')}`
 }
 
 export function mountPublication(element, { getJob, command, nativeDiff = false }) {
@@ -245,6 +245,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
       commit: () => commit(publication, commitDrafts, mode),
       push: () => push(publication),
       pr: () => pr(publication, cards),
+      follow: () => done(publication),
       done: () => done(publication),
     }[publication.phase]
     if (!panel) return
@@ -254,7 +255,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
     const settle = smoothCards(body)
     patchView(body, `${timeline(publication.phase)}
       <p class="lg-pub-feedback" role="status" ${message ? '' : 'hidden'}>${esc(message)}</p>
-      <div class="lg-pub-page" data-key="${publication.phase}" aria-label="${esc(t(titles[publication.phase]))}" ${busy ? `inert data-doing="${esc(doing)}"` : ''}>${page}</div>`)
+      <div class="lg-pub-page" data-key="${publication.phase}" aria-label="${esc(t(titles[publication.phase === 'follow' ? 'done' : publication.phase]))}" ${busy ? `inert data-doing="${esc(doing)}"` : ''}>${page}</div>`)
     settle()
   }
 

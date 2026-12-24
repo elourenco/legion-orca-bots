@@ -22,7 +22,7 @@ try {
     if (url.origin !== 'http://localhost') return route.abort()
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body:
       '<!doctype html><html lang="pt-BR" class="dark"><meta charset="utf-8"><link rel="stylesheet" href="/legion.css"><link rel="stylesheet" href="/desk.css"><dialog class="lg-dialog"></dialog></html>' })
-    if (!/^\/[a-z-]+\.(css|mjs)$/.test(url.pathname)) return route.abort()
+    if (!/^\/(?:locales\/)?[A-Za-z0-9-]+\.(css|mjs)$/.test(url.pathname)) return route.abort()
     await route.fulfill({ path: join(process.cwd(), 'plugin', url.pathname), contentType: url.pathname.endsWith('.css') ? 'text/css' : 'application/javascript' })
   })
   await page.goto('http://localhost/')

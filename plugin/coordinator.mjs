@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { Store, digest, requireState } from './store.mjs'
 import { advance, approvalScope, activeStep, createExecution, event, latest, safeText, strategy } from './executions.mjs'
 import { documentPublication, maxPlanReportBytes } from './documents.mjs'
+import { coverageOf } from './requirements.mjs'
+import { followState } from './follow.mjs'
 import {
   chatKey,
   verifyRun,
@@ -182,6 +184,9 @@ export function summary(job) {
     branches: job.branchBindings && Object.entries(job.branchBindings).map(([repo, b]) => ({repo, branch:b.branch, base:b.base, workspace:b.workspace})),
     request: job.request,
     ...(job.documents ? { documents: job.documents } : {}),
+    // Critérios que ainda não têm prova, para o orquestrador não dizer que está tudo certo antes da hora.
+    ...(job.contract ? { criteria: coverageOf(job).items.map(({ id, state }) => ({ id, state })) } : {}),
+    ...(job.gate === 'merge' ? { pullRequestStage: followState(job).stage } : {}),
     route: job.route,
     limit: job.limit,
     ...(job.requiredEvidence ? { requiredEvidence: job.requiredEvidence } : {}),

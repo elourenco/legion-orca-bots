@@ -1,7 +1,7 @@
 import { verifyBoundChat } from './bound-chat.mjs'
 import { randomUUID } from 'node:crypto'
 import { documentBody, documentPublication, publishDocuments } from './documents.mjs'
-import { advance, event } from './executions.mjs'
+import { advance, event, setContract } from './executions.mjs'
 import { containsCredential } from './profiles.mjs'
 import { projectMarkdown } from './reader-markdown.mjs'
 import { chatKey } from './runtime.mjs'
@@ -163,6 +163,7 @@ function publish(store,job,input) {
     {id:batch.id},input.documents)
   requireState(next.revision === row.base+1 && digest(next.documents) !== digest(batch.base.documents),'conflict')
   job.documents = next
+  if (input.documents.spec !== undefined) setContract(job, input.documents.spec)
   for (const d of job.decisions) {
     if (d.state !== 'open' || d.documentRevision !== row.base) continue
     d.state = 'obsolete'

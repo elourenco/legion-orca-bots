@@ -10,13 +10,16 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
-import { createExecution, userAction } from '../plugin/executions.mjs'
+import { answerSpec, createExecution, userAction } from '../plugin/executions.mjs'
 import { resolveWorkspace } from '../plugin/runtime.mjs'
 import { Store } from '../plugin/store.mjs'
 import { jobSummary } from '../plugin/observability.mjs'
 import { counts } from '../plugin/status.mjs'
 import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 import { documentBody, documentHistory } from '../plugin/documents.mjs'
+import { coverageOf } from '../plugin/requirements.mjs'
+import { createFollower, parsePull } from '../plugin/follow-github.mjs'
+import { performanceOf } from '../plugin/observability.mjs'
 
 const sha = '0a'.repeat(20)
 const altSha = '1b'.repeat(20)
@@ -298,6 +301,7 @@ test('despacha raízes homônimas em worktrees separadas e exige QA e revisão n
       groups:[{paths:['a.js'],message:'Atualizar '+repo}],pr:{title:repo,summary:'Resumo',body:'Resumo',draft:true}}),
     commitRepo: async () => ({tree:sha,head:altSha}),
     pushRepo: async ({head}) => ({head}),
+    branchHead: async () => sha,
     createPR: async ({repo,head},pr) => {
       assert.equal(pr.title,repo)
       attempts.push(repo)
@@ -329,6 +333,11 @@ test('despacha raízes homônimas em worktrees separadas e exige QA e revisão n
   assert.equal(partial.publication.repos[1].receipt,undefined)
   await send('pr',{repos:repos.slice(1)})
   assert.deepEqual(attempts,[other,primary,primary])
+  // Com os PRs criados, a entrega acompanha até o merge. A pessoa também pode concluir antes.
+  assert.equal(f.fresh(id).state,'running')
+  assert.equal(f.fresh(id).gate,'merge')
+  await assert.rejects(send('fix'),/changed/)
+  await send('finish')
   assert.equal(f.fresh(id).state,'done')
   assert.equal(f.fresh(id).publication.phase,'done')
   await assert.rejects(send('pr',{repos}),/conflict/)
@@ -1134,4 +1143,115 @@ test('resposta perdida na criação do item ou da Run não repete o efeito exter
     assert.equal(f.adds(), 1)
     assert.equal(f.host.runs.size, lost ? 0 : 1)
   }
+})
+
+test('da dúvida ao merge: a resposta vira critério, a prova é por critério e o PR volta para correção', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  const spec = '# Cupom\n\n### R1 · Cupom\n- **R1.1** O total diminui.\n\n## Perguntas\n- [ ] Q1 Vale para o frete?\n  - Só produtos → R1.2 Vale só para os produtos.\n  - Tudo → R1.2 Vale para tudo.\n'
+  await f.report(id, 'plano', { documents: { spec, plan: '# Plano' } })
+  assert.equal(jobSummary(f.fresh(id)).questions, 1)
+  assert.throws(() => f.approve(id), /questions/)
+  const answer = (patch = {}) => answerSpec(f.store, { domainId: f.domain.id, jobId: id, version: f.fresh(id).version, revision: 1, questionId: 'Q1', choice: 0, requestId: randomUUID(), ...patch })
+  assert.throws(() => answer({ version: 1 }), /changed/)
+  assert.throws(() => answer({ questionId: 'Q2' }), /changed/)
+  const first = f.fresh(id).decisions.at(-1)
+  assert.equal(answer().revision, 2)
+  assert.throws(() => answer({ revision: 2 }), /changed/)
+  let job = f.fresh(id)
+  assert.match(documentBody(f.store, { domainId: f.domain.id, jobId: id, revision: 2, kind: 'spec' }), /- \*\*R1\.2\*\* Vale só para os produtos\./)
+  assert.equal(job.decisions.find(row => row.id === first.id).state, 'obsolete')
+  assert.equal(job.decisions.at(-1).documentRevision, 2)
+  f.approve(id)
+  await f.prepare(id)
+  const proof = state => ['R1.1', 'R1.2'].map(key => ({ id: key, state, ...(state === 'done' ? { files: ['src/' + key + '.ts'] } : { evidence: 'teste ' + key }) }))
+  const ops = {
+    inspectRepo: async () => ({ head: sha, tree: sha, pending: ['src/a.ts'], files: [{ path: 'src/a.ts', diff: '+x' }], groups: [{ paths: ['src/a.ts'], message: 'A' }], pr: { title: 'A', summary: 'S', body: 'S', draft: false } }),
+    branchHead: async () => altSha, commitRepo: async () => ({ tree: sha, head: altSha }), pushRepo: async ({ head }) => ({ head }),
+    createPR: async ({ head }) => { created++; return { url: 'https://github.com/example/test/pull/7', number: 7, head } },
+  }
+  let created = 0
+  const send = (action, payload) => f.publication(id, action, payload, { ops, verify: async () => {} })
+  async function round(target) {
+    f.host.revision = target
+    await f.start(id, 'implementar')
+    assert.deepEqual(f.host.preparations.at(-1).criteria, { role: 'build', ids: ['R1.1', 'R1.2'] })
+    await f.observe(id, 'implementar', { report: { criteria: { criteria: proof('done') } } })
+    await f.complete(id, 'impacto-docs')
+    await f.complete(id, 'fixar-revisao', { input: { targets: { api: target } } })
+    const { revision } = f.fresh(id)
+    await f.start(id, 'aceite')
+    assert.equal(f.host.preparations.at(-1).criteria.role, 'prove')
+    await f.observe(id, 'aceite', { input: { revision }, report: { criteria: { criteria: proof('passed') } } })
+    await f.complete(id, 'revisao', { input: { revision } })
+    await f.report(id, 'verificar', { revision, ci: true, documentation: true })
+    assert.equal(coverageOf(f.fresh(id)).proven, 2)
+    await send('inspect')
+    if (!f.fresh(id).publication.seen.length) await send('seen', { repo: 'api', path: 'src/a.ts', seen: true })
+    await send('approve')
+    const repos = f.fresh(id).publication.repos.map(({ repo, groups, pr }) => ({ repo, groups, pr }))
+    await send('commit', { repos })
+    await send('push')
+    return repos
+  }
+  await send('pr', { repos: await round(sha) })
+  assert.equal(f.fresh(id).gate, 'merge')
+  assert.equal(f.fresh(id).state, 'running')
+
+  const thread = { id: 't1', isResolved: false, path: 'src/a.ts', line: 1, first: { nodes: [{ body: 'Diga o dia.', author: { login: 'pessoa' } }] }, comments: { nodes: [{ body: 'Diga o dia.', createdAt: '2026-01-02T00:00:00Z' }] } }
+  let row = { state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', headRefOid: altSha, reviewThreads: { nodes: [thread] } }
+  let reads = 0, fail = false
+  const done = []
+  const watch = () => createFollower(() => f.store, { interval: 3600000, onDone: value => { done.push(value.id) },
+    read: async url => { reads++; if (fail) throw new Error('rede'); return parsePull(url, row) } })
+  const look = async () => { const follower = watch(); await follower.tick(); follower.dispose() }
+  await look()
+  job = f.fresh(id)
+  assert.equal(job.state, 'decision')
+  assert.equal(jobSummary(job).follow, 'comments')
+  // Sem novidade, a versão não anda; sem rede, a última leitura fica e o erro aparece.
+  await look()
+  assert.equal(f.fresh(id).version, job.version)
+  fail = true
+  await look()
+  assert.equal(f.fresh(id).follow.error, 'github')
+  assert.equal(f.fresh(id).follow.pulls.api.threads.length, 1)
+  fail = false
+  await look()
+  assert.equal(reads, 4)
+
+  await send('fix')
+  job = f.fresh(id)
+  assert.equal(job.state, 'running')
+  assert.equal(job.gate, undefined)
+  assert.equal(job.reviewRounds.at(-1).comments[0].text, 'Diga o dia.')
+  assert.deepEqual(coverageOf(job).items.map(item => item.state), ['old', 'old'])
+  // O PR já existe: o push da nova rodada o atualiza e volta a acompanhar, sem criar outro.
+  await round(altSha)
+  assert.equal(created, 1)
+  job = f.fresh(id)
+  assert.equal(job.gate, 'merge')
+  assert.equal(job.followSpans.length, 2)
+  await look()
+  assert.equal(jobSummary(f.fresh(id)).follow, 'ready')
+  row = { ...row, state: 'MERGED' }
+  await look()
+  job = f.fresh(id)
+  assert.equal(job.state, 'done')
+  assert.deepEqual(done, [id])
+  assert.ok(performanceOf(job).elapsed >= 0)
+  assert.equal(coverageOf(job).proven, 2)
+})
+
+test('um critério reprovado impede o parecer aprovado', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano', { documents: { spec: '### R1 · A\n- R1.1 Funciona.', plan: '# Plano' } })
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  await f.start(id, 'aceite')
+  await f.observe(id, 'aceite', { input: { revision: f.fresh(id).revision }, report: { criteria: [{ id: 'R1.1', state: 'failed' }] } })
+  assert.equal(task(f.fresh(id), 'aceite').result.outcome, 'rejected')
+  assert.equal(coverageOf(f.fresh(id)).items[0].state, 'bad')
 })

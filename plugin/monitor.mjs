@@ -4,6 +4,9 @@ import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
 import { avatarMarkup } from './team-list.mjs'
 import { sceneView } from './delivery-scene.mjs'
+import { coverageOf } from './requirements.mjs'
+import { followHeadline, followState } from './follow.mjs'
+import { followView, pactView } from './proof-view.mjs'
 
 const adjustableNames = { docs: mark('Documentação'), designReview: mark('Revisão de design'), tests: mark('Automação de testes pelo QA') }
 
@@ -117,21 +120,23 @@ export function verdicts(job) {
   return [passed('qa') && t('Testes aprovados'), passed('review') && t('Revisão aprovada')].filter(Boolean)
 }
 
-function headline(job, running, pending) {
+function headline(job, running, pending, coverage, follow) {
   if (job.state === 'done') return job.request.stage === 'consulta' ? t('Consulta respondida') : job.request.stage === 'plano' ? t('Plano pronto') : t('Entrega concluída')
-  if (pending) return job.gate === 'clarify' ? t('Esperando sua resposta no chat') : t('Sua vez de decidir')
+  if (follow) return t(followHeadline[follow.stage])
+  if (pending && !job.gate && coverage?.questions.length) return tn(coverage.questions.length, 'Falta uma resposta sua', 'Faltam {n} respostas suas')
+  if (pending) return job.gate === 'clarify' ? t('Esperando sua resposta no chat') : job.publication?.phase === 'review' ? t('Sua vez de revisar') : t('Sua vez de decidir')
   if (job.state !== 'running' && !running.length) return text(job)
   if (!running.length) return text(job)
   if (running.length > 1) return list([...new Set(running.map(stepRole))]) + ' ' + t('em paralelo')
   return roleOf(running[0]) === 'orchestrator' && job.request.stage === 'consulta' ? t('Lendo o projeto para responder') : doing(running[0])
 }
 
-function conclusion(job, perf, projects) {
+function conclusion(job, perf, projects, coverage) {
   const files = job.publication?.repos?.reduce((sum, repo) => sum + (repo.files?.length ?? 0), 0)
   const repos = projects.length || job.request.repos?.length || 0
   const steps = job.nodes.filter(node => !['start', 'finish'].includes(node.type)).length
-  const numbers = [[clock(perf.elapsed), t('Tempo total')], [repos, tn(repos, 'projeto', 'projetos')],
-    files ? [files, tn(files, 'arquivo', 'arquivos')] : steps > 1 && [steps, tn(steps, 'etapa', 'etapas')]].filter(Boolean)
+  const numbers = [coverage && [`${coverage.proven}/${coverage.total}`, tn(coverage.total, 'critério', 'critérios')], [clock(perf.elapsed), t('Tempo total')], [repos, tn(repos, 'projeto', 'projetos')],
+    coverage ? null : files ? [files, tn(files, 'arquivo', 'arquivos')] : steps > 1 && [steps, tn(steps, 'etapa', 'etapas')]].filter(Boolean)
   const results = job.nodes.filter(node => node.result?.summary)
   const result = results.findLast(node => roleOf(node) === 'orchestrator') ?? results.at(-1)
   const chat = job.hasChat ? [job.request.stage === 'consulta' ? t('Ver resposta no chat') : t('Ver conversa'), 'job-chat'] : null
@@ -190,18 +195,20 @@ export function readingsView(job, card) {
       ${metric('decisions',esc(t('Decisões abertas')),pending)}</div>${extraPanel(extra, card)}</div>`
 }
 // Pergunta de escopo, branches e publicação também esperam a pessoa, como na lista de entregas.
-const pendingOf = job => job.state === 'decision' && job.gate ? 1 : job.decisions.filter(d => d.state === 'open').length
+const pendingOf = job => job.state === 'decision' && (job.gate || followState(job)) ? 1 : job.decisions.filter(d => d.state === 'open').length
 const extraPanel = (extra, key) => `<div class="lg-extra" data-key="extra" ${extra ? '' : 'inert data-owned'}>
       ${extra ? `<div><section class="lg-box" data-key="detail-${esc(key)}">${extra}</section></div>` : ''}
     </div>`
 
-export function monitor(job, selected, card, stepDetail, decisions, open, gate = '') {
+export function monitor(job, selected, card, stepDetail, decisions, open, gate = '', { live, pactOpen = false, pullOpen = '' } = {}) {
   const { steps, progress, performance: perf } = executionProjection(job)
   const tasks = steps.filter(s => s.applicable).map(step => visible(job, step))
   const pending = finished(job) ? 0 : pendingOf(job)
   const running = tasks.filter(active)
   const done = job.state === 'done'
   const tone = done ? 'done' : pending ? 'you' : ['running', 'queued'].includes(job.state) && !tasks.some(warning) ? 'live' : 'halt'
+  const coverage = coverageOf(job, live), follow = finished(job) ? null : followState(job)
+  const asking = pending > 0 && !job.gate
   const projects = projectsOf(tasks)
   const multiple = projects.length > 1
   const nodes = new Map(job.nodes.map(n => [n.id, n]))
@@ -214,20 +221,23 @@ export function monitor(job, selected, card, stepDetail, decisions, open, gate =
   if (project) extra = `<h3>${esc(project.name)}</h3>${project.steps.map((step, i) => stageRow(step, i, '', true)).join('')}`
   if (picked && !card) extra = roleHeading(roleOf(picked)) + detail(picked)
   const share = done ? 1 : progress.applicable ? Math.min(1, (progress.completed + running.length * .4) / progress.applicable) : 0
+  const title = headline(job, running, pending, coverage, follow)
   return `<section class="lg-monitor ds-monitor" data-key="monitor-${esc(job.id)}" data-tone="${tone}">
     ${sceneView({ tone, fill: share, tasks, people: peopleOf(tasks), projects, pressed,
       orchestrator: tasks.some(step => roleOf(step) === 'orchestrator'), label: roleName('orchestrator') })}
     <div class="ds-now" data-key="now" role="status">
-      <b data-key="headline-${esc(headline(job, running, pending))}">${esc(headline(job, running, pending))}</b>
+      <b data-key="headline-${esc(title)}">${esc(title)}</b>
       <span data-key="count">${[done ? '' : `<time data-ds-clock>${clock(perf.elapsed)}</time>`,
-        progress.applicable > 1 && !done ? esc(t('{done} de {total} etapas', { done: progress.completed, total: progress.applicable })) : ''].filter(Boolean).join(' · ')}</span>
+        follow ? esc(t('PR aberto')) : progress.applicable > 1 && !done ? esc(t('{done} de {total} etapas', { done: progress.completed, total: progress.applicable })) : ''].filter(Boolean).join(' · ')}</span>
     </div>
     <div class="ds-gate" data-key="gate">${gate}</div>
     <div data-key="pending">${decisions(job)}</div>
-    ${done ? conclusion(job, perf, projects) : ''}
+    ${followView(job, follow, pullOpen)}
+    ${done ? conclusion(job, perf, projects, coverage) : ''}
+    ${pactView(coverage, { open: pactOpen, asking })}
     ${multiple ? projectRows(projects, pressed) : ''}
     ${extraPanel(extra, card || selected)}
-    ${stageList(tasks, picked && !card ? picked.id : '', running.length, open, done || multiple)}
+    ${stageList(tasks, picked && !card ? picked.id : '', running.length, open, done || multiple || Boolean(follow))}
     <div class="ds-footer"><button type="button" class="link" data-act="view" data-value="summary">${esc(t('Ver detalhes'))}</button></div>
   </section>`
 }

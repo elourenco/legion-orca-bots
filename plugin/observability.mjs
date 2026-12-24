@@ -1,4 +1,6 @@
 import { mark, t } from './i18n.mjs'
+import { coverageOf, openQuestions } from './requirements.mjs'
+import { followHeadline, followState } from './follow.mjs'
 
 export const labels = {
   queued: mark('A iniciar'),
@@ -211,6 +213,8 @@ export function performanceOf(job, now = Date.now()) {
   const decisionWaiting = durationOfUnion(decisionIntervals, start, end)
   // The clock stops while a halted step leaves nothing running and no decision to answer.
   const halts = haltIntervals(job, events, end)
+  // Esperar o merge não é trabalho da entrega.
+  halts.push(...(job.followSpans ?? []).map(([from, to]) => [from, to ?? end]))
   const engaged = [...workIntervals, ...decisionIntervals]
   const idle = durationOfUnion([...engaged, ...halts], start, end) - durationOfUnion(engaged, start, end)
   const elapsed = end - start - idle
@@ -333,6 +337,11 @@ export function jobSummary(job) {
     // Quem trabalha agora, para a etiqueta do modelo, e quantos PRs já existem.
     worker: job.nodes.filter(n => isActive(n.state)).map(n => n.attempts?.at(-1)).filter(a => a?.model).map(({ provider, model }) => ({ provider, model }))[0] ?? null,
     prs: job.publication?.repos?.filter(repo => repo.receipt?.url).length ?? 0,
+    // Um escudo por critério combinado, e o que o PR espera.
+    proof: coverageOf(job)?.items.map(row => row.state) ?? [],
+    questions: job.decisions.some(d => d.state === 'open') ? openQuestions(job.contract).length : 0,
+    follow: followState(job)?.stage ?? '',
+    merged: Object.values(job.follow?.pulls ?? {}).filter(pull => pull.state === 'merged').length,
     route: job.route,
     revision: job.revision,
     steps: steps.filter(n => n.applicable).map(({ attempts, latestAttemptId, ...step }) => step),
@@ -340,6 +349,7 @@ export function jobSummary(job) {
     // Ondas da rota só com as etapas visíveis: a lista desenha uma coluna por onda.
     waves: (job.waves ?? []).map(group => group.filter(id => shown.has(id))).filter(group => group.length),
     decisions: job.state === 'decision' && job.gate ? [job.gate === 'clarify' ? job.clarification : job.gate === 'branches' ? t('Confirmar branches') :
+      job.gate === 'merge' ? t(followHeadline[followState(job).stage]) :
       t(({commit:mark('Autorizar commits'),push:mark('Autorizar push'),pr:mark('Autorizar PRs')})[job.publication?.phase] || mark('Revisar código'))] :
       job.decisions.filter(d => d.state === 'open').map(d => d.question),
     blocked: job.nodes.filter(n => ['failed', 'blocked', 'unknown'].includes(n.state)).length,

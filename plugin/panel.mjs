@@ -3,7 +3,7 @@ import { intro, renderBoard, milestones } from './flow.mjs'
 import { shell } from './shell.mjs'
 import { preferences, refreshDelay, initialActivity } from './preferences.mjs'
 import { mountReader } from './reader.mjs'
-import { mountReviewTab, reviewTarget } from './review-tab.mjs'
+import { documentsTarget, mountReviewTab, reviewTarget } from './review-tab.mjs'
 import { locale, setLocale, t, translateDocument } from './i18n.mjs'
 
 // O idioma do Orca vale antes da primeira renderização: catálogo e textos fixos do HTML.
@@ -13,9 +13,25 @@ translateDocument()
 void request('locale', { tag: locale() }).catch(() => {})
 
 // A aba central pode trazer uma entrega: ela mostra só a revisão, e o painel abaixo não começa.
-const review = await reviewTarget(globalThis.orca?.document)
+const [review, documentsTab] = await Promise.all([reviewTarget(globalThis.orca?.document), documentsTarget(globalThis.orca?.document)])
 if (review) {
   await mountReviewTab(review)
+  await new Promise(() => {})
+}
+
+if (documentsTab) {
+  document.body.classList.add('sp-tab')
+  const tab = mountReader({ tab: true })
+  tab.manual(documentsTab)
+  // Outro critério pedido no painel reaproveita a aba aberta.
+  let last = documentsTab.at
+  const again = async () => {
+    if (document.hidden) return
+    const next = await documentsTarget(globalThis.orca?.document)
+    if (next && next.at !== last) { last = next.at; tab.manual(next) }
+  }
+  window.addEventListener('focus', () => void again())
+  document.addEventListener('visibilitychange', () => void again())
   await new Promise(() => {})
 }
 

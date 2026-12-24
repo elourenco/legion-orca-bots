@@ -8,6 +8,7 @@ import { stopAttempt } from './recovery.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { checkWorkspaceProof } from './launch-workspace.mjs'
 import { planningStep } from './documents.mjs'
+import { buildsCriteria, criteriaOf, provesCriteria } from './requirements.mjs'
 import { LOCALES } from './i18n.mjs'
 import {
   activeStep,
@@ -293,6 +294,7 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
       targets: job.targets,
       approval: job.approval || null,
       approvedDocuments: documents,
+      ...(job.contract ? { criteria: criteriaOf(job.contract) } : {}),
       revision: job.revision,
       // Uma nota de correção escrita para um verificador não chega ao outro.
       feedback: job.events
@@ -321,6 +323,21 @@ function checkPolicy(store, job, step) {
   const old = snapshot.profiles.find(p => p.id === step.profileId)
   const live = current.profiles.find(p => p.id === step.profileId)
   requireState(live?.enabled && old && policyHash(old, snapshot) === policyHash(live, current), 'revoked')
+}
+
+// O projeto que já guarda especificações recebe a desta entrega. Sem uma pasta para isso, nada é criado.
+const specFolders = ['docs/superpowers/specs', 'docs/specs', 'specs', '.ai/specs']
+const specRepo = job => job.repositoryBindings?.find(target => target.primary && job.request.repos.includes(target.alias))?.alias || job.request.repos[0]
+async function specPath(job, workspace, allowed = []) {
+  if (job.specPath) return job.specPath.path
+  const { lstat } = await import('node:fs/promises')
+  const name = new Date(job.createdAt).toISOString().slice(0, 10) + '-' + (job.request.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'entrega') + '.spec.md'
+  for (const folder of specFolders) {
+    if (!allowed.some(path => path === '.' || (folder + '/').startsWith(path.replace(/\/$/, '') + '/'))) continue
+    if (await lstat(workspace + '/' + folder).then(info => info.isDirectory(), () => false)) return folder + '/' + name
+  }
+  return ''
 }
 
 export async function startWorker(
@@ -381,7 +398,12 @@ export async function startWorker(
       t.workspace = workspace
       if (workspaceProof) t.workspaceProof = workspaceProof
     })
-    const instructions = brief(job, step, snapshot, store.memories(domainId), repo, approvedDocuments(store, job))
+    const documents = approvedDocuments(store, job)
+    const instructions = brief(job, step, snapshot, store.memories(domainId), repo, documents)
+    const role = buildsCriteria(job, step) ? 'build' : provesCriteria(job, step) ? 'prove' : ''
+    const path = role === 'build' && documents?.spec && repo === specRepo(before) ? await specPath(job, workspace, profile.permissions.paths) : ''
+    const specCopy = path ? { path, text: documents.spec } : null
+    if (path && !job.specPath) update(j => { j.specPath = { repo, path } })
     const scoped = structuredClone(profile)
     if (step.access !== 'write') {
       scoped.permissions.write = false
@@ -400,6 +422,8 @@ export async function startWorker(
       skillOverrides: snapshot.skillOverrides,
       timeoutMs: snapshot.settings.timeout * 60000,
       planningDocument: planningStep(job, step),
+      ...(role ? { criteria: { role, ids: criteriaOf(job.contract).map(row => row.id) } } : {}),
+      ...(specCopy ? { specCopy } : {}),
       // O painel grava o idioma do Orca. Os relatórios aparecem nele.
       language: LOCALES.find(item => item.id === store.flag('locale', null))?.name,
     })
@@ -776,6 +800,7 @@ export async function observeWorker(
       outcome: timedOut ? 'failed' : cancel ? 'cancelled' : missingSpec || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
       usage: report.usage,
       documents: cancel || missingSpec ? undefined : report.documents,
+      criteria: report.criteria,
     })
     return live
   })

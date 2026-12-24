@@ -8,6 +8,8 @@ import { defaultHostLimit, executionCapacity } from './capacity.mjs'
 import { documentBody, documentPublication, planningStep, publishDocuments } from './documents.mjs'
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark, t } from './i18n.mjs'
+import { followState } from './follow.mjs'
+import { answerQuestion, contractOf, openQuestions, provesCriteria, readProof } from './requirements.mjs'
 
 const completed = step => step.state === 'done'
 const terminal = ['done', 'cancelled']
@@ -268,6 +270,8 @@ function checkApproval(store, job, decision, action) {
   requireState(latestRevision.revision === key.revision, 'changed')
   requireState(digest(documentPublication(store,key)) === digest(job.documents), 'changed')
   if (action) {
+    // Uma dúvida aberta muda o que será implementado: ela vem antes da aprovação.
+    requireState(!openQuestions(job.contract).length, 'questions')
     for (const kind of ['spec','plan']) documentBody(store,{...key,kind})
     const reviews = pendingReviews(store,job)
     if (reviews.length || action.reviewSnapshot !== undefined) {
@@ -323,8 +327,12 @@ export function advance(job) {
       continue
     }
     if (job.managedDelivery && step.type === 'finish' && job.publication?.phase !== 'done') {
-      if (!job.gate) event(job,'decision',step,mark('Revise os arquivos da entrega.'))
-      job.gate = 'publication'
+      // Com o PR criado, a entrega acompanha até o merge.
+      if (job.publication?.phase === 'follow') job.gate = 'merge'
+      else {
+        if (!job.gate) event(job,'decision',step,mark('Revise os arquivos da entrega.'))
+        job.gate = 'publication'
+      }
       continue
     }
     step.readyAt = Date.now()
@@ -360,7 +368,7 @@ export function advance(job) {
     job.state = 'done'
     event(job, 'done')
   } else if (job.nodes.some(n => n.state === 'unknown')) job.state = 'unknown'
-  else if (job.gate || job.decisions.some(d => d.state === 'open')) job.state = 'decision'
+  else if ((job.gate && job.gate !== 'merge') || job.decisions.some(d => d.state === 'open') || followState(job)?.attention) job.state = 'decision'
   else if (job.nodes.some(n => ['failed', 'blocked', 'cancelled'].includes(n.state))) job.state = 'blocked'
   else job.state = job.runId ? 'running' : 'queued'
 }
@@ -430,6 +438,7 @@ export function invalidate(job, step) {
   if (affected.has(job.documentStep)) {
     delete job.documents
     delete job.documentStep
+    delete job.contract
   }
 }
 
@@ -761,14 +770,50 @@ export function adjustRoute(store, job, step, proposal) {
   event(job, 'route-adjusted', step, changes.map(c => c.key === 'sequence' ? c.to.join(' → ') || '−sequence' : (c.to ? '+' : '−') + c.key).join(' ') + ' · ' + reason)
 }
 
+// Os critérios numerados da especificação vigente. Sem numeração, a entrega segue como antes.
+export function setContract(job, spec) {
+  const contract = spec === undefined ? null : contractOf(spec)
+  if (contract) job.contract = contract
+  else delete job.contract
+}
+
+// A resposta entra na especificação como uma nova versão, e a decisão recomeça sobre ela.
+export function answerSpec(store, input) {
+  const { domainId, jobId, version, revision, questionId, choice } = input
+  return store.once({ domainId, jobId, version, revision, questionId, choice, requestId: input.requestId, type: 'answer' }, () => {
+    const job = store.job(domainId, jobId)
+    requireState(job.version === version && job.documents?.revision === revision, 'changed')
+    const step = job.nodes.find(n => n.id === job.documentStep)
+    const decision = job.decisions.find(d => d.state === 'open' && d.documentRevision === revision)
+    requireState(job.state === 'decision' && !job.approval && step?.state === 'done' && decision &&
+      Number.isSafeInteger(choice) && openQuestions(job.contract).some(row => row.id === questionId), 'changed')
+    const batches = store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_batches'").get()
+    requireState(!batches || !store.db.prepare('SELECT 1 FROM review_batches WHERE job=? AND target IS NULL').get(job.id), 'busy')
+    const key = { domainId, jobId, revision }
+    const spec = answerQuestion(documentBody(store, { ...key, kind: 'spec' }), questionId, choice)
+    job.documents = publishDocuments(store, job, step, { id: randomUUID() }, { plan: documentBody(store, { ...key, kind: 'plan' }), spec })
+    setContract(job, spec)
+    decision.state = 'obsolete'
+    job.nodes.find(n => n.id === decision.stepId).state = 'pending'
+    event(job, 'documents', step, questionId)
+    advance(job)
+    store.put(job)
+    return { id: job.id, version: job.version, revision: job.documents.revision }
+  })
+}
+
 export function finishStep(store, job, step, report) {
   const attempt = latest(step)
   requireState(
     ['running', 'starting', 'stopping', 'unknown'].includes(step.state) && attempt.id === report.attempt,
     'conflict'
   )
-  const outcome = report.outcome
+  let outcome = report.outcome
   requireState(['failed', 'rejected', 'passed', 'cancelled'].includes(outcome), 'setup')
+  const criteria = outcome === 'cancelled' ? [] : readProof(report.criteria, job.contract)
+  const proves = provesCriteria(job, step)
+  // Um critério reprovado não vira parecer aprovado, mesmo que o resumo diga outra coisa.
+  if (proves && outcome === 'passed' && criteria.some(row => row.state === 'failed')) outcome = 'rejected'
   const cancelled = step.state === 'stopping' || outcome === 'cancelled'
   const accepted = !cancelled && outcome === 'passed'
   if (accepted) assertCoverage(job, step, attempt)
@@ -812,6 +857,7 @@ export function finishStep(store, job, step, report) {
       job.documents = publishDocuments(store, job, step, attempt, report.documents)
       job.documentStep = step.id
       attempt.documentRevision = job.documents.revision
+      setContract(job, report.documents.spec)
     } else {
       // Existing clients can still finish legacy jobs with only a summary.
       // An already versioned planning step cannot silently lose its revision.
@@ -823,6 +869,10 @@ export function finishStep(store, job, step, report) {
     outcome: cancelled ? 'cancelled' : outcome,
     revision: job.revision,
     ...(step.repo ? { repo: step.repo } : {}),
+    ...(criteria.length ? { criteria } : {}),
+  }
+  if (accepted && proves) for (const row of criteria) {
+    if (row.state === 'passed') (job.proven ??= {})[row.id] = { at: Date.now(), ...(row.evidence ? { evidence: row.evidence } : {}) }
   }
   const artifacts = report.artifacts || []
   requireState(Array.isArray(artifacts) && artifacts.length <= 30, 'setup')

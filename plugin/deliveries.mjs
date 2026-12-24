@@ -11,6 +11,9 @@ import { downloadFile } from './settings.mjs'
 import { initials } from './team-cards.mjs'
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
+import { fileCriteria, openQuestions } from './requirements.mjs'
+import { followHeadline, followState } from './follow.mjs'
+import { shieldRow } from './proof-view.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -249,7 +252,9 @@ function phraseOf(row, { profiles, full }) {
   const roles = steps => list([...new Set(steps.map(who))])
   const running = row.steps.filter(isRunning), blocked = row.steps.filter(isBlocked)
   const waiting = full ? row.steps.filter(step => step.state === 'ready') : []
+  if (row.questions) return tn(row.questions, 'Falta uma resposta sua', 'Faltam {n} respostas suas')
   if (row.decisions.length) return row.decisions[0]
+  if (row.follow && row.state === 'running') return t(followHeadline[row.follow])
   if (['blocked', 'unknown'].includes(row.state) || blocked.length) return blocked[0] ? who(blocked[0]) + ': ' + stateLabel(blocked[0].state) : stateLabel(row.state)
   if (row.state === 'paused') return t('Pausada') + ' · ' + t('nenhum despacho novo')
   if (running.length) {
@@ -269,14 +274,17 @@ function phraseOf(row, { profiles, full }) {
 
 const donePhrase = row => row.stage === 'consulta' ? t('Respondida no chat') : row.stage === 'plano' ? t('Plano pronto') : t('Entrega concluída')
 
+const proofLabel = states => t('{done} de {total} critérios comprovados', { done: states.filter(state => state === 'ok').length, total: states.length })
+
 // No máximo três etiquetas: o tipo, o projeto e o que mais importa naquele grupo.
 function tagsOf(row, group) {
   const repos = row.repos ?? []
-  const last = group === 'done' ? row.prs ? `<span class="tl-tag ds-tag-ok">${esc(tn(row.prs, 'PR aberto', '{n} PRs abertos'))}</span>` : ''
+  const last = group === 'done' ? row.prs ? `<span class="tl-tag ds-tag-ok">${esc(row.merged >= row.prs ? tn(row.prs, 'PR integrado', '{n} PRs integrados') : tn(row.prs, 'PR aberto', '{n} PRs abertos'))}</span>` : ''
     : group === 'attention' ? !row.decisions.length ? `<span class="tl-tag ds-tag-you">${esc(t('Bloqueio'))}</span>` : ''
     : row.worker ? `<span class="tl-tag" data-agent="${esc(row.worker.provider || '')}" title="${esc(agentLabel(row.worker.provider || ''))}">${esc(row.worker.model)}</span>` : ''
   return `<span class="tl-tags">${row.stage ? `<span class="tl-tag" data-stage="${esc(row.stage)}">${esc(stageName(row.stage))}</span>` : ''}
-    ${repos.length ? `<span class="tl-tag" title="${esc(repos.join(', '))}">${esc(repos.length > 1 ? tn(repos.length, '{n} projeto', '{n} projetos') : repos[0])}</span>` : ''}${last}</span>`
+    ${repos.length ? `<span class="tl-tag" title="${esc(repos.join(', '))}">${esc(repos.length > 1 ? tn(repos.length, '{n} projeto', '{n} projetos') : repos[0])}</span>` : ''}${last}
+    ${row.proof?.length ? `<span class="sp-mini" title="${esc(proofLabel(row.proof))}"><span class="sv-visually-hidden">${esc(proofLabel(row.proof))}</span>${shieldRow(row.proof)}</span>` : ''}</span>`
 }
 
 // Um cartão, um toque: abre a entrega. O tipo do grupo decide o ícone e o que fica à direita.
@@ -508,13 +516,26 @@ function detailHeader(job, view, d) {
 }
 
 // Com a publicação aberta, o próximo passo é dela.
-const publicationGate = job => job.publication && !['done', 'cancelled'].includes(job.state)
-  ? `<section class="lg-box">${action('view', esc(t(publicationTab(job))), 'lg-accent', 'data-value="publication"')}</section>` : ''
+// Na revisão, o cartão já diz quantos arquivos há e quantos ficaram sem requisito.
+function reviewCount(job) {
+  if (job.publication.phase !== 'review') return ''
+  const files = job.publication.repos.flatMap(target => target.files.map(file => [target.repo, file.path])), links = fileCriteria(job)
+  const apart = links ? files.filter(([repo, path]) => !links.has(JSON.stringify([repo, path])) && !(job.specPath?.repo === repo && job.specPath.path === path)).length : 0
+  return `<strong>${esc(tn(files.length, '{n} arquivo para revisar', '{n} arquivos para revisar'))}</strong>${apart ? `<small>${esc(tn(apart, '{n} ficou sem requisito', '{n} ficaram sem requisito'))}</small>` : ''}`
+}
+const publicationGate = job => job.publication && job.gate !== 'merge' && !['done', 'cancelled'].includes(job.state)
+  ? `<section class="lg-box">${reviewCount(job)}${action('view', esc(t(publicationTab(job))), 'lg-accent', 'data-value="publication"')}</section>` : ''
 
 function decisions(job) {
+  const questions = openQuestions(job.contract)
   return job.decisions
     .filter(d => d.state === 'open')
     .map(d => {
+      // A dúvida vem antes da aprovação: a resposta vira parte da especificação.
+      if (questions.length && d.documentRevision) return `<section class="lg-box lg-decision" data-key="ask-${esc(questions[0].id)}"><strong>${esc(questions[0].text)}</strong>
+        <small>${esc(t('Especificação e plano v{revision}', { revision: d.documentRevision }))}</small>
+        <div class="lg-actions">${action('documents', esc(t('Responder')), 'lg-accent', `data-value="${esc(questions[0].id)}"`)}
+        ${action('adjust', esc(t('Pedir ajustes')), 'link', `data-decision="${esc(d.id)}" data-step="${esc(d.stepId)}"`)}</div></section>`
       const at = `data-decision="${esc(d.id)}" data-step="${esc(d.stepId)}"`
       return `<section class="lg-box lg-decision" data-key="decision-${esc(d.id)}"><strong>${esc(d.question)}</strong>
       <small>${esc(d.documentRevision ? t('Especificação e plano v{revision}', { revision: d.documentRevision }) : t('Decisão'))} · ${stamp(d.at)}</small>
@@ -665,7 +686,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     selected = '',
     creating = false,
     busy = false,
-    stepsOpen = false
+    stepsOpen = false,
+    // Critérios abertos na faixa, PR com todos os comentários à vista e o andamento parcial dos especialistas.
+    pactOpen = false,
+    pullOpen = '',
+    live = {},
+    follower
   let saved = Promise.resolve()
   const $ = selector => host.querySelector(selector)
   const content = document.createElement('div')
@@ -760,7 +786,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const focus = job.nodes.find(n => n.id === selected)
     const body = {
       publication: () => '<div data-publication data-owned></div>',
-      monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen, gateView() + publicationGate(job)),
+      monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen, gateView() + publicationGate(job),
+        { live, pactOpen, pullOpen }),
       summary: () => summaryView(job, selected, card),
       activity: () => activityView(job),
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
@@ -815,6 +842,17 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       })
     }
   }
+  // Os escudos avançam enquanto o especialista trabalha, sem esperar a etapa terminar.
+  async function trackProof() {
+    const target = job
+    if (disposed || busy || !target?.contract || view !== 'monitor' || document.hidden || !automatic() ||
+        !target.nodes.some(node => ['starting', 'running'].includes(node.state))) return
+    const next = await request('coverage', { domainId, jobId: target.id }).catch(() => null)
+    if (disposed || busy || job !== target || !next?.live || next.version !== target.version || JSON.stringify(next.live) === JSON.stringify(live)) return
+    live = next.live
+    draw()
+  }
+  follower = setInterval(() => void trackProof(), 4000)
   const canRead = quiet => !disposed && (!quiet || (
     !busy && !dialog.open && !creating && automatic() && (job || !latestList?.paged)
   ))
@@ -864,7 +902,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         if (job?.id === id && job.version >= data.version) return
         if (job?.id === id && job.state === 'queued' && data.state !== 'queued') feedback('')
         if (job?.id !== id && job) selected = ''
-        if (data.publication && (!job?.publication || job.id !== id)) view = 'publication'
+        const phase = data.publication?.phase
+        // Depois do PR a entrega volta para a cena: o que falta aparece nela.
+        if (['follow', 'done'].includes(phase)) { if (view === 'publication' && job?.publication?.phase !== phase) view = 'monitor' }
+        else if (phase && (!job?.publication || job.id !== id)) view = 'publication'
+        if (job?.id !== id) { live = {}; pactOpen = false; pullOpen = '' }
+        if (data.gate === 'merge' && job?.id !== id) void request('followRefresh', { domainId, jobId: id }).catch(() => {})
         job = data
         awaiting = null
         markUsed()
@@ -1218,8 +1261,16 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const { act, value, step, decision } = button.dataset
     if (act === 'dismiss') return dialog.close()
     if (act === 'documents' && job) {
-      host.dispatchEvent(new CustomEvent('legion:documents', { detail: { domainId, jobId: job.id } }))
+      const detail = { domainId, jobId: job.id, ...(value ? { focus: value } : {}) }
+      // A especificação abre em uma aba central. Se o Orca não abrir, ela aparece aqui mesmo.
+      void request('openDocuments', detail).then(opened => { if (opened !== true) throw new Error('context') })
+        .catch(() => { if (!disposed) host.dispatchEvent(new CustomEvent('legion:documents', { detail })) })
       return
+    }
+    if (act === 'pact' || act === 'follow-open') {
+      if (act === 'pact') pactOpen = !pactOpen
+      else pullOpen = pullOpen === value ? '' : value
+      return draw()
     }
     if (act === 'steps' && job) {
       stepsOpen = !stepsOpen
@@ -1235,6 +1286,17 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         const inventory = await request('branchOptions',refreshScope())
         if (panel.isConnected) panel.innerHTML = branchPreparationView(job,inventory)
       } else if (act === 'inspect') await publish('inspect')
+      else if (act === 'follow-fix') await publish('fix')
+      else if (act === 'follow-finish') {
+        const follow = followState(job)
+        if (['ready', 'merged'].includes(follow?.stage) || button.dataset.sure !== undefined) await publish('finish')
+        else {
+          // O segundo toque confirma: a entrega termina sem o PR integrado.
+          button.dataset.sure = ''
+          button.textContent = t('Confirmar: concluir sem merge')
+        }
+      } else if (act === 'follow-link') await publish('link', { url: value })
+      else if (act === 'follow-read') await request('followRefresh', { domainId, jobId: job.id })
       else if (act === 'back') {
         selected = ''
         view = 'monitor'
@@ -1332,6 +1394,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     },
     destroy() {
       clearInterval(ticker)
+      clearInterval(follower)
       disposed = true
       menuListeners.abort()
       generation++

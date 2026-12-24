@@ -454,7 +454,11 @@ export async function selectionInventory(host, signal, read) {
 
 // Um arquivo .legion abre como aba central. Na pasta do bot, a aba fica junto do chat e nada entra no Git da entrega.
 // Fora de um workspace conhecido, o Orca criaria um projeto novo na barra lateral.
-export async function openReview(job, { base = join(homedir(), '.orca', 'bots'), read, signal }) {
+export const openReview = (job, options) => openTab(job, 'code-review-', { review: { domainId: job.domainId, jobId: job.id } }, options)
+export const openDocuments = (job, { focus, ...options }) => openTab(job, 'especificacao-',
+  { documents: { domainId: job.domainId, jobId: job.id, at: Date.now(), ...(/^[RQ]\d{1,3}(?:\.\d{1,3})?$/.test(focus) ? { focus } : {}) } }, options)
+
+async function openTab(job, prefix, content, { base = join(homedir(), '.orca', 'bots'), read, signal }) {
   let home
   for (const row of await fs.readdir(base, { withFileTypes: true })) {
     if (!row.isDirectory()) continue
@@ -467,7 +471,7 @@ export async function openReview(job, { base = join(homedir(), '.orca', 'bots'),
   if (!home || !plugin || other) throw new Error('binding')
   const folder = join(home, 'legion')
   await fs.mkdir(folder, { recursive: true, mode: 0o700 })
-  const path = join(folder, 'code-review-' + (job.item?.number ?? job.id.slice(0, 8)) + '.legion')
-  await fs.writeFile(path, JSON.stringify({ review: { domainId: job.domainId, jobId: job.id } }) + '\n', { mode: 0o600, signal })
+  const path = join(folder, prefix + (job.item?.number ?? job.id.slice(0, 8)) + '.legion')
+  await fs.writeFile(path, JSON.stringify(content) + '\n', { mode: 0o600, signal })
   await read(['plugin', 'open', plugin.pluginKey, '--editor', path], signal)
 }
