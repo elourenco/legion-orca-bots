@@ -76,6 +76,14 @@ fieldset.lg-stages legend { grid-column: 1 / -1; }
 .lg-guide-cancel svg { width: 14px; height: 14px; }
 .lg-ready-waiting .lg-guide-scene { padding-inline-end: 28px; }
 @media (max-width: 380px) { .lg-ready-waiting .lg-ready-team span:nth-child(n + 6) { display: none; } }
+/* Pedido visto pelo radar: o texto usa a largura toda e o botão vem embaixo */
+.lg-ready-seen { flex-direction: column; align-items: stretch; gap: 10px; }
+.lg-ready-seen h2 { padding-inline-end: 28px; }
+.lg-ready-seen .hint { text-wrap: pretty; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.lg-ready-seen button { align-self: flex-start; }
+.lg-ready .hint q { quotes: "“" "”"; color: color-mix(in srgb, var(--fg) 82%, var(--bg)); }
+.lg-guide-note { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); color: var(--amber); font-size: 12px; line-height: 1.45; }
+.lg-guide-note svg { width: 14px; height: 14px; margin-top: 2px; }
 .lg-guide-scene { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .lg-guide-bubble {
   display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 7px 10px; border-radius: 14px 14px 14px 4px;

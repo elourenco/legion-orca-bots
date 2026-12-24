@@ -652,6 +652,26 @@ try {
     // A espera não prende o cartão: dá para sair dela.
     await click('[data-act=ask-cancel]')
     await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    // Radar: um pedido escrito numa conversa aberta à mão aparece sem passar pelo Abrir chat.
+    const radarFrame = entries => page.evaluate(([domainId, entries]) =>
+      window.dispatchEvent(new CustomEvent('plugin-radar', { detail: { domainId, entries } })), [atlas, entries])
+    await radarFrame([{ chatId: 'conversa-manual', state: 'reading', text: 'preciso atualizar as libs do projeto api', at: Date.now() }])
+    await loc('#lg-ready-title').getByText('Legion Atlas está lendo seu pedido', { exact: true }).waitFor()
+    await loc('.lg-ready q').getByText('preciso atualizar as libs do projeto api').waitFor()
+    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Ver conversa'])
+    await shot('06-radar-lendo', 410)
+    // Respondeu sem registrar: a pessoa cria a entrega com o texto que já escreveu.
+    await radarFrame([{ chatId: 'conversa-manual', state: 'answered', text: 'preciso atualizar as libs do projeto api', at: Date.now() }])
+    await loc('#lg-ready-title').getByText('Legion Atlas respondeu sem abrir uma entrega', { exact: true }).waitFor()
+    await shot('06-radar-respondeu', 410)
+    await click('[data-act=radar-create]')
+    assert.equal(await loc('#lg-create [name=title]').inputValue(), 'preciso atualizar as libs do projeto api')
+    await click('[data-act=back]')
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    // Equipe de outro painel ou conversa dispensada não deixam nada na tela.
+    await radarFrame([{ chatId: 'outra', state: 'answered', text: 'um pedido qualquer para dispensar', at: Date.now() }])
+    await click('[data-act=radar-dismiss]')
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
     // O formulário continua disponível para quem prefere preencher campos.
     await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Resuma o README e a estrutura do projeto')

@@ -524,6 +524,8 @@ export function shell({ view, preferences, legacy }) {
     orca.plugin.on('navigate', target => void navigate(target).catch(error))
     orca.plugin.on('changed', invalidate)
     orca.plugin.on('focus', follow)
+    // Radar: um pedido escrito em qualquer conversa do orquestrador.
+    orca.plugin.on('radar', frame => { if (frame?.domainId === domain?.id) flow?.radar(frame.entries) })
   }
   const ready = init().catch(e => {
     error(e)

@@ -321,6 +321,7 @@ async function wakeFixture(t, stage = 'consulta') {
   const f = await fixture(t, async (args, bot) => {
     switch (args.slice(0, 2).join(' ')) {
       case 'bot chats':
+        if (args[2] === 'close') return { closed: args.slice(3, -2) }
         if (args[2] === 'open' && live.closed.length) live.chats = live.closed.map(chat => ({ ...chat, closed: false }))
         return { bot: bot.name, chats: args.includes('--all') ? [...live.chats, ...live.closed] : live.chats }
       case 'bot item': return { item: live.item }
@@ -340,6 +341,7 @@ async function wakeFixture(t, stage = 'consulta') {
         return live.history
       case 'plugin open': case 'file open': return {}
       case 'agent launch': return live.launch(args)
+      case 'status': return { runtime: { appVersion: live.version ?? '1.4.321' } }
       default: assert.fail('Unexpected local command ' + args.join(' '))
     }
   })
@@ -689,6 +691,21 @@ test('Abrir chat cria uma conversa nova, reaproveita a vazia e volta à que já 
   const next = randomUUID()
   live.launch = async () => ({ outcome: { kind: 'structured', sessionId: next } })
   assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: next })
+  // Conversas que ficaram vazias são fechadas ao abrir outra. Num Orca antigo, o painel recebe o alerta de versão.
+  const closes = () => cli.filter(args => args[2] === 'close')
+  assert.equal(closes().length, 0)
+  const [idle, spare] = [randomUUID(), randomUUID()]
+  const empty = id => ({ id, home: false, closed: false, lastAsked: null, lastSaid: null })
+  live.chats = [empty(idle), empty(spare), ...live.chats]
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: idle })
+  assert.deepEqual(closes(), [['bot', 'chats', 'close', spare, '--bot', bot.id]])
+  live.version = '1.4.320'
+  const old = await wakeFixture(t)
+  old.live.version = '1.4.320'
+  old.live.chats = [empty(idle), empty(spare), ...old.live.chats]
+  assert.deepEqual(await old.ask('openLeadChat', { domainId: old.input.domainId }), { chatId: idle, update: { needed: '1.4.321', current: '1.4.320' } })
+  assert.equal(old.cli.filter(args => args[2] === 'close').length, 0)
+  live.chats = live.chats.filter(chat => ![idle, spare].includes(chat.id))
   // Recusa do Orca leva ao Home; resposta perdida não tenta de novo.
   live.launch = async () => { throw new Error('unavailable') }
   assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: home })

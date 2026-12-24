@@ -180,7 +180,7 @@ export function previewView(plan, d) {
 }
 
 // O pedido nasce no chat do orquestrador. Depois de abrir o chat, o cartão espera a entrega que a conversa registrar.
-export function readyView(d, { waiting = false, opening = false } = {}) {
+export function readyView(d, { waiting = false, opening = false, update = null, seen = null } = {}) {
   const team = specialists(d)
   const shown = team.slice(0, 6)
   const name = d.botName || t('orquestrador')
@@ -192,11 +192,24 @@ export function readyView(d, { waiting = false, opening = false } = {}) {
         `<span data-hue="${i % 3}" style="--i:${i}">${esc(roleMark(p.id, p.nome))}</span>`).join('')}
         ${team.length > shown.length ? `<span data-more style="--i:${shown.length}">+${team.length - shown.length}</span>` : ''}</div>` : ''}
     </div>
-    <div class="lg-ready-ask"><div><h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido') : t('O que vamos fazer?'))}</h2>
+    ${seen ? seenAsk(seen, name) : `<div class="lg-ready-ask"><div><h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido') : t('O que vamos fazer?'))}</h2>
         <p class="hint"${waiting ? ' role="status"' : ''}>${esc(waiting ? t('A entrega abre aqui.') : t('Converse com {name} do seu jeito.', { name }))}</p></div>
       ${opening ? `<button type="button" class="lg-guide-back" disabled><i class="lg-guide-live" aria-hidden="true"></i>${esc(t('Abrindo…'))}</button>` : action('ask', (waiting ? '<i class="lg-guide-live" aria-hidden="true"></i>' : icon('message')) + esc(waiting ? t('Voltar ao chat') : t('Abrir chat')), waiting ? 'lg-guide-back' : 'lg-accent')}</div>
     ${waiting ? action('ask-cancel', icon('cross'), 'lg-guide-cancel', `aria-label="${esc(t('Parar de esperar'))}" title="${esc(t('Parar de esperar'))}"`) : ''}
+    ${update ? `<p class="lg-guide-note">${icon('alert')}<span>${esc(t('Há conversas vazias abertas. Para o Legion fechá-las, atualize o Orca para a versão {needed} ou mais nova. Você usa a {current}.', update))}</span></p>` : ''}`}
   </section>`
+}
+
+// O radar viu um pedido numa conversa: enquanto o orquestrador lê, o cartão acompanha; se ele
+// responder sem registrar, a pessoa cria a entrega com o texto que já escreveu.
+function seenAsk(entry, name) {
+  const reading = entry.state === 'reading'
+  const quote = entry.text.length > 160 ? entry.text.slice(0, 159).trimEnd() + '…' : entry.text
+  return `<div class="lg-ready-ask lg-ready-seen"><div><h2 id="lg-ready-title">${esc(reading ? t('{name} está lendo seu pedido', { name }) : t('{name} respondeu sem abrir uma entrega', { name }))}</h2>
+      <p class="hint" role="status">${quote ? `<q>${esc(quote)}</q>` : esc(reading ? t('A entrega abre aqui.') : t('Se era um pedido, crie a entrega com um clique.'))}</p></div>
+    ${reading ? action('radar-chat', '<i class="lg-guide-live" aria-hidden="true"></i>' + esc(t('Ver conversa')), 'lg-guide-back', `data-value="${esc(entry.chatId)}"`)
+      : action('radar-create', esc(t('Virar entrega')), 'lg-accent', `data-value="${esc(entry.chatId)}"`)}</div>
+    ${reading ? '' : action('radar-dismiss', icon('cross'), 'lg-guide-cancel', `data-value="${esc(entry.chatId)}" aria-label="${esc(t('Dispensar'))}" title="${esc(t('Dispensar'))}"`)}`
 }
 
 // Agora agrupa o que está aberto pelo que pede de você; o Histórico filtra o que já terminou.
@@ -621,6 +634,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   let fresh = false,
     // Entregas já listadas quando a pessoa abriu o chat: a primeira nova abre sozinha.
     awaiting = null,
+    // O que o radar vê nas conversas do orquestrador desta equipe.
+    seen = [],
     draft = {},
     previewTimer,
     previewSeq = 0
@@ -721,7 +736,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         content.innerHTML = createView(d, draft)
         if (draft.title) runPreview()
       } else if (latestList) {
-        const guide = d.botId && (awaiting || (fresh && !latestList.items.length)) ? readyView(d, { waiting: Boolean(awaiting) && !awaiting.opening, opening: awaiting?.opening }) : ''
+        const asked = seen.find(entry => entry.state === 'reading') ?? seen.find(entry => entry.state === 'answered')
+        const guide = !d.botId ? '' : asked ? readyView(d, { waiting: asked.state === 'reading', seen: asked })
+          : awaiting || (fresh && !latestList.items.length) ? readyView(d, { waiting: Boolean(awaiting) && !awaiting.opening, opening: awaiting?.opening, update: awaiting?.update }) : ''
         const html = queueView(latestList, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
         animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
@@ -885,9 +902,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const wait = awaiting = { ids: before?.ids ?? new Set(latestList?.items.map(row => row.id) ?? []), chatId: before?.chatId, opening: true }
     draw()
     try {
-      const { chatId } = await request('openLeadChat', { domainId, ...(wait.chatId && { chatId: wait.chatId }) })
+      const { chatId, update } = await request('openLeadChat', { domainId, ...(wait.chatId && { chatId: wait.chatId }) })
       if (awaiting !== wait) return
-      Object.assign(wait, { chatId, opening: false })
+      Object.assign(wait, { chatId, update, opening: false })
       draw()
     } catch {
       awaiting = null
@@ -1204,6 +1221,13 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       else if (act === 'ask-cancel') {
         awaiting = null
         draw()
+      } else if (act === 'radar-chat') await request('openLeadChat', { domainId, chatId: value })
+      else if (act.startsWith('radar-')) {
+        const entry = seen.find(row => row.chatId === value)
+        seen = seen.filter(row => row !== entry)
+        void request('radarDismiss', { domainId, chatId: value }).catch(() => {})
+        if (act === 'radar-create' && entry) showCreate({ title: entry.text })
+        else draw()
       }
       else if (act === 'copy-branch') await copyText(button, value)
       else if (act === 'example') showCreate(example(value))
@@ -1258,9 +1282,24 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       if (['open', 'back', 'create', 'example', 'start', 'enqueue', 'ask'].includes(act)) window.scrollTo(0, 0)
     })
   }
+  // O radar avisa a cada mudança. Um pedido registrado abre a entrega quando a pessoa está na lista.
+  function radar(entries) {
+    if (disposed || !Array.isArray(entries)) return
+    const born = entries.find(entry => entry.state === 'registered' && entry.jobId)
+    seen = entries.filter(entry => entry.state !== 'registered')
+    if (born && !job && !creating && !busy && !dialog.open) {
+      awaiting = null
+      view = 'monitor'
+      selected = ''
+      return void Promise.resolve(load(born.jobId)).catch(() => {})
+    }
+    if (!job && !creating) draw()
+  }
   const ready = init().catch(reportError)
+  void ready.then(() => request('radar', { domainId })).then(radar, () => {})
   return {
     navigate,
+    radar,
     async refresh(quiet = false, signal) {
       await ready
       while (reading && !signal?.aborted) await reading.task.catch(() => {})

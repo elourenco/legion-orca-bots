@@ -22,6 +22,7 @@ import { identifySelections, discovery, changedBindings, eligible, sameBinding }
 import { repositoryTargets } from './targets.mjs'
 import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
 import { chatKey, native, resolveWorkspace, sideChat } from './runtime.mjs'
+import { createRadar, orcaSupport } from './radar.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 const owner = (domain, revision) => {
@@ -252,10 +253,22 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     void invalidations?.changed()
     status?.changed()
   }
+  // Radar: pedidos escritos em qualquer conversa do orquestrador chegam ao painel e à barra de status.
+  const radar = createRadar({ store, read, post: (name, frame) => {
+    if (typeof orca.panels.post === 'function') void Promise.resolve(orca.panels.post(name, frame)).catch(() => {})
+    status?.changed()
+  } })
+  const supports = orcaSupport(read)
   const status =
     orca.commands && orca.events
-      ? registerStatus(orca, store, read, JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).id)
+      ? registerStatus(orca, store, read, JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).id, radar.reading)
       : null
+  if (status) radar.start()
+  handle('radar', ({ domainId }) => radar.snapshot(get(domainId).id))
+  handle('radarDismiss', ({ domainId, chatId }) => {
+    radar.dismiss(get(domainId).id, chatKey(chatId))
+    return { ok: true }
+  })
   const get = id => store().domain(id)
   // Idioma do Orca: o painel informa ao abrir. Fica guardado para o worker já
   // começar no idioma certo e para os cartões do chat (outro processo).
@@ -685,12 +698,20 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(domain.botId, 'binding')
     const bot = await assigned(domain, signal)
     const home = await contextChat(read, { botId: bot.id }, bot, signal)
-    const show = async id => {
-      await read(['bot', 'chats', 'open', id, '--bot', bot.id, '--focus'], signal)
-      return { chatId: id }
-    }
     const { chats } = await read(['bot', 'chats', '--bot', bot.id], signal)
     const open = chats.filter(chat => chatKey(chat?.id) && !chat.closed && (!chat.hostId || chat.hostId === 'local'))
+    // Conversas novas que ficaram vazias saem do caminho. Num Orca sem o comando, o painel avisa da versão.
+    const tidy = async id => {
+      const empty = open.filter(chat => chatKey(chat.id) !== id && sideChat(chat) && chat.lastAsked === null && chat.lastSaid === null)
+      if (!empty.length) return { chatId: id }
+      const { supported, version, needed } = await supports('closeChats', signal)
+      if (supported) await read(['bot', 'chats', 'close', ...empty.map(chat => chatKey(chat.id)), '--bot', bot.id], signal).catch(() => {})
+      return { chatId: id, ...(!supported && version && { update: { needed, current: version } }) }
+    }
+    const show = async id => {
+      await read(['bot', 'chats', 'open', id, '--bot', bot.id, '--focus'], signal)
+      return tidy(id)
+    }
     const known = open.find(chat => chatId && chatKey(chat.id) === chatId) ??
       open.find(chat => sideChat(chat) && chat.lastAsked === null && chat.lastSaid === null)
     if (known) return show(chatKey(known.id))
@@ -707,7 +728,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         return null
       })
     const created = launched?.outcome?.kind === 'structured' && chatKey(launched.outcome.sessionId)
-    return created ? { chatId: created } : show(homeId)
+    return created ? tidy(created) : show(homeId)
   })
   handle('prepareBootstrap', async ({ domainId, revision }, signal) => {
     const domain = owner(get(domainId), revision)
@@ -1019,6 +1040,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     dispose() {
       disposeDocuments()
       invalidations?.dispose()
+      radar.dispose()
       status?.dispose()
       database?.close()
     },
