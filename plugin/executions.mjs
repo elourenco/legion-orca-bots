@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { absentProfile, simulate, classifyRoute, stages } from './routes.mjs'
+import { absentProfile, simulate, classifyRoute, repositoryOf, stages } from './routes.mjs'
 import { containsCredential, verifierIndependence } from './profiles.mjs'
 import { digest, requireState } from './store.mjs'
-import { expandCoverage, assertCoverage } from './coverage.mjs'
+import { expandCoverage, assertCoverage, validSequence } from './coverage.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { defaultHostLimit, executionCapacity } from './capacity.mjs'
 import { documentBody, documentPublication, planningStep, publishDocuments } from './documents.mjs'
@@ -162,7 +162,10 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const primary = domain.targets?.length
     ? repositoryTargets(domain).find(target => target.primary && repos.includes(target.alias))?.alias || repos[0]
     : undefined
-  const covered = expandCoverage(plan, repos, route.corrections || [], primary)
+  const sequence = input.sequence ?? []
+  requireState(validSequence(sequence, repos), 'setup')
+  if (sequence.length) request.sequence = [...sequence]
+  const covered = expandCoverage(plan, repos, route.corrections || [], primary, sequence)
   return {
     request,
     level: plan.level,
@@ -651,7 +654,10 @@ export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
         locks.push(mode + ':asset:' + scope + name)
       }
     }
-    locks.push('w:profile:' + job.id + ':' + profile.id)
+    // Um perfil faz uma etapa por vez em cada projeto. Sem projeto definido, ele fica reservado inteiro.
+    const own = 'profile:' + job.id + ':' + profile.id
+    const repo = repositoryOf(step)
+    locks.push(...(repo ? ['r:' + own, 'w:' + own + ':' + repo] : ['w:' + own]))
     locks.push((step.exclusive ? 'w' : 'r') + ':execution:' + job.id)
     const workspaceMode = step.access === 'write' ? 'w:' : 'r:'
     locks.push(...workspaces.map(w => workspaceMode + 'checkout:' + w))
@@ -714,6 +720,12 @@ export function adjustRoute(store, job, step, proposal) {
   const changes = []
   for (const [key, value] of Object.entries(proposal)) {
     if (key === 'reason') continue
+    if (key === 'sequence') {
+      requireState(validSequence(value, job.request.repos), 'setup')
+      const from = job.request.sequence ?? []
+      if (digest(from) !== digest(value)) changes.push({ key, from, to: value })
+      continue
+    }
     requireState(adjustableConditions.includes(key) && typeof value === 'boolean', 'setup')
     if (!!job.request[key] !== value) changes.push({ key, from: !!job.request[key], to: value })
   }
@@ -721,7 +733,7 @@ export function adjustRoute(store, job, step, proposal) {
   const domain = store.domain(job.domainId, job.domainRevision)
   const plan = strategy(domain, { ...job.request, ...Object.fromEntries(changes.map(c => [c.key, c.to])) }, store.hostLimit())
   // No ajuste do plano o orquestrador escolhe a condição. Uma que a equipe não atende é recusada, não trocada.
-  requireState(changes.every(c => plan.request[c.key] === c.to), 'route')
+  requireState(changes.every(c => c.key === 'sequence' || plan.request[c.key] === c.to), 'route')
   const previous = new Map(job.nodes.map(n => [n.id, n]))
   for (const node of job.nodes) {
     // Só o trabalho ainda não iniciado pode sair da rota.
@@ -746,7 +758,7 @@ export function adjustRoute(store, job, step, proposal) {
     corrections: plan.corrections.map(c => (counts.get(c.id) ? { ...c, count: counts.get(c.id) } : c)),
     routeAdjustment: { stepId: step.id, changes, reason, at: Date.now() },
   })
-  event(job, 'route-adjusted', step, changes.map(c => (c.to ? '+' : '−') + c.key).join(' ') + ' · ' + reason)
+  event(job, 'route-adjusted', step, changes.map(c => c.key === 'sequence' ? c.to.join(' → ') || '−sequence' : (c.to ? '+' : '−') + c.key).join(' ') + ' · ' + reason)
 }
 
 export function finishStep(store, job, step, report) {

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Store } from '../plugin/store.mjs'
 import { newDomain } from '../plugin/domains.mjs'
-import { createExecution, finishStep, userAction } from '../plugin/executions.mjs'
+import { claimStep, createExecution, finishStep, strategy, userAction } from '../plugin/executions.mjs'
 import { reconcileEdits, applicationIntent } from '../plugin/revisions.mjs'
 
 async function fixture(t) {
@@ -201,4 +201,49 @@ test('receipt privado e hashes recuperam crash após publicação antes de apply
       .attempts.at(-1).applying,
     false
   )
+})
+
+const step = (job, origin, repo) => job.nodes.find(n => n.originId === origin && n.repo === repo)
+const claim = (f, origin, repo, workspace = '/w/' + repo) => {
+  const job = f.get()
+  return claimStep(f.store, f.domain.id, f.id, step(job, origin, repo).id, [workspace], job.version)
+}
+
+test('projetos diferentes são implementados ao mesmo tempo, com uma escrita por projeto', async t => {
+  const f = await fixture(t)
+  const ready = f.progress(job => step(job, 'implementar', 'api').state === 'ready')
+  assert.equal(step(ready, 'implementar', 'app').state, 'ready')
+  assert.ok(ready.waves.some(wave => ['api', 'app'].every(repo => wave.includes(step(ready, 'implementar', repo).id))))
+  claim(f, 'implementar', 'api')
+  // O mesmo checkout, ou um dentro do outro, continua com um escritor só.
+  assert.throws(() => claim(f, 'implementar', 'app', '/w/api'), /busySessions/)
+  assert.throws(() => claim(f, 'implementar', 'app', '/w/api/app'), /busySessions/)
+  claim(f, 'implementar', 'app')
+  const active = f.get()
+  assert.deepEqual(['api', 'app'].map(repo => step(active, 'implementar', repo).state), ['starting', 'starting'])
+  // A integração só começa depois dos dois.
+  assert.equal(active.nodes.find(n => n.globalFreeze).state, 'pending')
+})
+
+test('a integração global e um escritor de projeto nunca dividem o tempo', async t => {
+  const f = await fixture(t)
+  const job = f.get()
+  const global = job.nodes.find(n => n.globalFreeze)
+  assert.deepEqual(global.writes, ['workspace'])
+  assert.deepEqual(step(job, 'implementar', 'api').writes, ['workspace:api'])
+  assert.deepEqual(job.waves.find(wave => wave.includes(global.id)), [global.id])
+})
+
+test('sequence faz um projeto esperar o outro e não prende os demais', async t => {
+  const f = await fixture(t)
+  const domain = { ...f.store.domain(f.domain.id), repos: ['api', 'app', 'site'] }
+  const demand = { title: 'Contrato novo', stage: 'entrega', repos: ['app', 'api', 'site'] }
+  const plan = strategy(domain, { ...demand, sequence: ['api', 'app'] })
+  assert.ok(step(plan, 'implementar', 'app').deps.includes(step(plan, 'implementar', 'api').id))
+  assert.deepEqual(step(plan, 'implementar', 'site').deps, step(plan, 'implementar', 'api').deps)
+  const wave = plan.waves.find(ids => ids.includes(step(plan, 'implementar', 'api').id))
+  assert.ok(wave.includes(step(plan, 'implementar', 'site').id) && !wave.includes(step(plan, 'implementar', 'app').id))
+  assert.equal(strategy(domain, demand).request.sequence, undefined)
+  for (const sequence of [['api'], ['api', 'api'], ['api', 'fora'], 'api'])
+    assert.throws(() => strategy(domain, { ...demand, sequence }), /setup/)
 })

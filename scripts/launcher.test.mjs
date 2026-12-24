@@ -72,6 +72,18 @@ test('o launcher executa o coordenador real e a SOUL.md cita o mesmo caminho', a
   assert.ok(!soul.includes(join(root, 'plugin')))
 })
 
+test('ativar uma equipe antiga troca o idioma fixo e remove o roteamento do pacote', () => {
+  const render = body => execFileSync('python3', ['-I', '-B', '-c',
+    'import sys; sys.path.insert(0, sys.argv[1]); import setup; print(setup.installation_soul(sys.stdin.read(), "d").decode())',
+    join(root, 'plugin')], { encoding: 'utf8', input: body })
+  const routing = '# Lead\n\n## Roteamento\nUse skills/legion-orchestrator/diagnostico.md\n\n'
+  for (const line of ['Chat em pt-BR. ', 'No chat, use o idioma em que a pessoa escreve. ']) {
+    const soul = render(routing + line + 'Comentários seguem o projeto.')
+    assert.match(soul, /\nNo chat, use o idioma em que a pessoa escreve\. Comentários seguem o projeto\./)
+    assert.doesNotMatch(soul, /pt-BR|## Roteamento/)
+  }
+})
+
 test('o MCP do bot usa o launcher estável e exige o vínculo explícito', async t => {
   await sandbox(t)
   await refreshLauncher()

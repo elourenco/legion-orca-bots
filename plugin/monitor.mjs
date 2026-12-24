@@ -2,7 +2,7 @@ import { esc, stamp } from './ui.mjs'
 import { executionProjection, labels, metrics } from './observability.mjs'
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
-import { avatarMarkup } from './team-diagram.mjs'
+import { avatarMarkup } from './team-list.mjs'
 import { sceneView } from './delivery-scene.mjs'
 
 const adjustableNames = { docs: mark('Documentação'), designReview: mark('Revisão de design'), tests: mark('Automação de testes pelo QA') }
@@ -12,6 +12,7 @@ export function routeChangeDetails(change) {
   if (!change?.changes?.length) return ''
   return `<div class="lg-route-change"><b>${esc(t('Ajuste de rota proposto'))}</b><ul>${change.changes
     .map(c => {
+      if (c.key === 'sequence') return `<li>${esc(c.to.length ? t('Um projeto depois do outro: {order}', { order: c.to.join(' → ') }) : t('Projetos em paralelo'))}</li>`
       const name = adjustableNames[c.key] ? t(adjustableNames[c.key]) : c.key
       return `<li>${esc(c.to ? t('Incluir {name}', { name }) : t('Remover {name}', { name }))}</li>`
     })

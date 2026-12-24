@@ -352,8 +352,6 @@
 }
 .st-team > h1 { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -.03em; }
 .st-team > .sv-lead { margin-block-start: -8px; }
-.st-role small { color: var(--muted); overflow-wrap: anywhere; }
-
 /* Contexto: equipe e projetos */
 .st-context {
   display: grid; gap: 8px; padding: 12px 14px; text-align: start;
@@ -361,94 +359,17 @@
 }
 .st-context b { font-size: 14px; }
 
-/* Diagrama: o orquestrador no centro e os especialistas em volta */
-.st-scene { display: grid; gap: 4px; }
-.st-diagram {
-  position: relative; width: 100%; aspect-ratio: 1.12; max-height: 420px; margin: 4px auto 0;
-  background: radial-gradient(ellipse 58% 52% at 50% 50%, color-mix(in srgb, var(--sea) 13%, transparent), transparent 72%);
-  transition: width .25s ease;
-}
-.st-compact .st-diagram { width: 82%; }
-.st-team .st-diagram > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.st-wire, .st-spark {
-  fill: none; vector-effect: non-scaling-stroke; stroke-dasharray: 1;
-  stroke: var(--st-line); stroke-width: 1.5; stroke-linecap: round;
-  animation: st-draw .6s cubic-bezier(.4, 0, .2, 1) backwards;
-  animation-delay: calc(.2s + var(--i) * 70ms);
-  transition: stroke .25s;
-}
-.st-spark {
-  stroke: var(--sea); stroke-width: 2.4; stroke-dasharray: .07 .93; opacity: 0;
-  animation: st-flow 3.2s ease-in-out infinite;
-  animation-delay: calc(1.1s + var(--i) * .42s);
-}
-[data-st-wire]:is(.st-lit, .st-peek) .st-wire { stroke: var(--sea); }
-[data-st-wire]:is(.st-lit, .st-peek) .st-spark { animation-duration: 1.6s; }
-
-.st-role {
-  position: relative; display: grid; justify-items: center; gap: 6px; min-width: 0;
-  padding: 0; background: none; border: 0; font-size: 12px; text-align: center;
-}
-.st-diagram .st-role {
-  position: absolute; left: var(--x); top: var(--y); width: max-content; max-width: 34%;
-  translate: -50% calc(-1 * var(--st-size) / 2);
-  --st-size: clamp(38px, 11vw, 48px);
-  animation: st-pop .45s cubic-bezier(.2, .9, .3, 1.3) backwards;
-  animation-delay: calc(.45s + var(--i) * 70ms);
-}
-.st-diagram .st-role.st-up { translate: -50% calc(-100% + var(--st-size) / 2); }
-.st-diagram .st-role.st-up .st-label { order: -1; }
-.st-role:not(:disabled):hover { background: none; }
-.st-label { display: grid; justify-items: center; gap: 1px; }
-.st-label b { font-weight: 620; white-space: nowrap; }
-.st-role small { font-size: 10.5px; line-height: 1.2; }
-.st-role small:empty { display: none; }
 .st-avatar {
   display: grid; place-items: center; width: var(--st-size, 40px); height: var(--st-size, 40px);
   border-radius: 30%; border: 1px solid var(--st-line);
   background: color-mix(in srgb, var(--sea) 8%, var(--panel)); color: color-mix(in srgb, var(--sea) 70%, var(--muted));
   transition: transform .22s, background .2s, color .2s, border-color .2s, box-shadow .25s;
 }
-.st-role:is(:hover, :focus-visible) .st-avatar { transform: scale(1.1); color: var(--sea); border-color: var(--sea); }
-.st-role[aria-pressed="true"] .st-avatar {
-  color: var(--sea); border-color: var(--sea); background: color-mix(in srgb, var(--sea) 22%, var(--panel));
-  box-shadow: 0 0 18px color-mix(in srgb, var(--sea) 26%, transparent);
-}
-.st-role[aria-pressed="true"] b { color: var(--sea); }
-.st-diagram .st-role[data-st-role="orchestrator"] {
-  --st-size: clamp(58px, 17vw, 76px); max-width: 40%; z-index: 1;
-  animation-delay: 0s;
-}
-.st-role[data-st-role="orchestrator"] .st-avatar {
-  border-radius: 27%; border-color: color-mix(in srgb, var(--sea) 55%, var(--border));
-  background: color-mix(in srgb, var(--sea) 20%, var(--panel));
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--sea) 11%, transparent),
-    0 0 0 13px color-mix(in srgb, var(--sea) 5%, transparent),
-    0 0 36px color-mix(in srgb, var(--sea) 28%, transparent);
-  animation: st-breathe 4s ease-in-out 1.4s infinite;
-}
-.st-team .st-role[data-st-role="orchestrator"] img { width: 76%; height: 76%; border-radius: 22%; }
-.st-compact .st-diagram .st-role { --st-size: 34px; }
-.st-compact .st-diagram .st-role[data-st-role="orchestrator"] { --st-size: 52px; }
 .st-team .st-avatar svg { width: 46%; height: 46%; fill: none; stroke: currentColor; stroke-width: 1.65; }
 .st-saved .st-avatar { color: var(--st-saved); border-color: currentColor; }
 .st-saved [data-st-mark] { color: var(--st-saved); }
 .st-dirty .st-avatar { color: var(--st-dirty); border-color: currentColor; }
 .st-dirty [data-st-mark], .st-pending { color: var(--st-dirty); }
-@keyframes st-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes st-flow {
-  0% { stroke-dashoffset: .07; opacity: 0; }
-  15% { opacity: .9; }
-  55%, 100% { stroke-dashoffset: -.93; opacity: 0; }
-}
-@keyframes st-pop { from { opacity: 0; scale: .6; } to { opacity: 1; scale: 1; } }
-@keyframes st-breathe {
-  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--sea) 13%, transparent),
-    0 0 0 17px color-mix(in srgb, var(--sea) 5%, transparent),
-    0 0 46px color-mix(in srgb, var(--sea) 34%, transparent); }
-}
-.st-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-block: 8px; }
-.st-extra h2, .st-extra p { flex-basis: 100%; font-size: 13px; }
 .st-editor {
   --st-field: color-mix(in srgb, var(--fg) 4%, var(--bg));
   display: grid; gap: 14px; padding: 18px; margin-block: 14px 4px;
@@ -565,7 +486,3 @@
 @media (prefers-reduced-motion: reduce) {
   .st-team * { animation: none; transition: none; }
 }
-
-.st-legend { margin: 0; text-align: center; color: var(--muted); font-size: 12px; }
-.st-legend.st-saved { color: var(--st-saved); }
-.st-legend.st-dirty { color: var(--st-dirty); }

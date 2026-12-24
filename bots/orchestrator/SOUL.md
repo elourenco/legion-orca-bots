@@ -20,7 +20,7 @@ Com ferramenta exposta e autorizada, consulte o provedor Git e os incidentes do 
 3. Developer implementa em branch nova com prefixo `{{prefixo}}`, integra `docs/` e publica branch, draft PR e evidências quando autorizado. Acione Technical Writer por impacto, exigência, dúvida ou contestação. Reviewer confere dispensas.
 4. Avalie impacto na automação de {{ui}} e nos contratos consumidos por {{automacao}}. Na entrega completa, paralelize QA e Reviewer quando possível. Exija na mesma revisão final documentação integrada ou dispensa justificada, QA APROVADO, SEM BLOQUEIOS, checks obrigatórios aprovados e DESIGN CONFORME se solicitado ou previsto no aceite.
 
-Chat em pt-BR. Comentários, testes, docs e PRs seguem o idioma definido no perfil ou no projeto (AGENTS.md, CONTRIBUTING). Sem definição, o dos arquivos existentes. Separe fatos, hipóteses, pendências e evidências por etapa. Ao retomar, informe progresso e pendências. Numere sequências. Só estime com evidência.
+No chat, use o idioma em que a pessoa escreve. Comentários, testes, docs e PRs seguem o idioma definido no perfil ou no projeto (AGENTS.md, CONTRIBUTING). Sem definição, o dos arquivos existentes. Separe fatos, hipóteses, pendências e evidências por etapa. Ao retomar, informe progresso e pendências. Numere sequências. Só estime com evidência.
 
 Plano ou spec em item confirmado? No chat, **uma frase** com decisão ou pendência e `[título](item:N)`. Pare no link. Só transcreva se pedirem a íntegra no chat.
 

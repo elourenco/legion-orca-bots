@@ -462,6 +462,9 @@ export function overlaps(a, b) {
   return a === b || a.startsWith(b + ':') || b.startsWith(a + ':')
 }
 
+// Projeto exclusivo da etapa. A integração global alcança todos, mesmo registrada no principal.
+export const repositoryOf = step => step.globalFreeze ? undefined : step.repo
+
 function contention(a, b) {
   const aw = array(a.writes).length ? a.writes : a.access === 'write' ? ['workspace'] : []
   const bw = array(b.writes).length ? b.writes : b.access === 'write' ? ['workspace'] : []
@@ -485,7 +488,9 @@ export function schedule(nodes, limit) {
         return resources.length ? [{ nodes: [other.id, entry.id], resources }] : []
       })
       conflicts.push(...blockers)
-      const sameProfile = entry.profileId && wave.some(other => other.profileId === entry.profileId)
+      // O mesmo perfil só anda em paralelo consigo mesmo em projetos diferentes.
+      const sameProfile = entry.profileId && wave.some(other => other.profileId === entry.profileId &&
+        !(repositoryOf(entry) && repositoryOf(other) && repositoryOf(entry) !== repositoryOf(other)))
       const runsAlone = item => item.exclusive === true || exclusive.has(item.type)
       if (wave.length < limit && !blockers.length && !sameProfile && !wave.some(runsAlone) && (!runsAlone(entry) || !wave.length)) {
         wave.push(entry)

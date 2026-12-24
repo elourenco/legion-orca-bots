@@ -1004,6 +1004,41 @@ test('o plano pode ajustar etapas condicionais e a aprovação humana cobre o gr
   assert.equal(task(f.fresh(id), 'implementar').state, 'ready')
 })
 
+test('o plano define a ordem entre projetos e a aprovação mostra a mudança', async t => {
+  const f = await fixture(t, base => { base.repos = ['api', 'site'] })
+  const id = await f.begin({ repos: ['site', 'api'] }, { legacy: true })
+  const first = (job, repo) => job.nodes.find(n => n.originId === 'implementar' && n.repo === repo)
+  assert.ok(!first(f.fresh(id), 'site').deps.includes(first(f.fresh(id), 'api').id))
+  // Com mais de um projeto, quem planeja é o Planner.
+  await f.start(id, 'plano')
+  await assert.rejects(f.observe(id, 'plano', { input: { routeAdjustments: { sequence: ['api'], reason: 'Só um' } } }), /setup/)
+  await assert.rejects(f.observe(id, 'plano', { input: { routeAdjustments: { sequence: ['api', 'outro'], reason: 'Fora da demanda' } } }), /setup/)
+  await f.observe(id, 'plano', { input: { routeAdjustments: { sequence: ['api', 'site'], reason: 'O site usa o contrato novo.' } } })
+  const adjusted = f.fresh(id)
+  assert.deepEqual(adjusted.request.sequence, ['api', 'site'])
+  assert.deepEqual(adjusted.decisions.at(-1).routeChange.changes, [{ key: 'sequence', from: [], to: ['api', 'site'] }])
+  f.approve(id)
+  assert.equal(first(f.fresh(id), 'api').state, 'ready')
+  assert.equal(first(f.fresh(id), 'site').state, 'pending')
+})
+
+test('dois workers do mesmo perfil trabalham ao mesmo tempo, um em cada projeto', async t => {
+  const f = await fixture(t, base => { base.repos = ['api', 'site'] })
+  const id = await f.begin({ repos: ['api', 'site'] }, { legacy: true })
+  await f.complete(id, 'plano')
+  f.approve(id)
+  const node = repo => f.fresh(id).nodes.find(n => n.originId === 'implementar' && n.repo === repo)
+  const start = (repo, workspace) => f.perform(id, 'start', { stepId: node(repo).id, version: f.fresh(id).version, repo, workspace })
+  await start('api', '/tmp/worker-api')
+  // Uma recusa por recurso ocupado não derruba quem já está trabalhando.
+  await assert.rejects(start('site', '/tmp/worker-api'), /busySessions|binding|changed/)
+  assert.equal(node('api').state, 'running')
+  await start('site', '/tmp/worker-site')
+  assert.deepEqual(['api', 'site'].map(repo => node(repo).state), ['running', 'running'])
+  await f.observe(id, node('site').id)
+  assert.deepEqual(['api', 'site'].map(repo => node(repo).state), ['running', 'done'])
+})
+
 test('rota de manutenção exige o scanner rodado de novo na revisão final', async t => {
   const f = await fixture(t)
   const id = await f.begin({ local: true, routeId: 'dependencias', experiment: 'braco-legion' }, { legacy: true })

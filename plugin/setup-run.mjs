@@ -2,7 +2,7 @@
 // os especialistas em volta. A cena é montada uma vez; cada etapa só troca os estados,
 // para as animações não recomeçarem.
 import { esc, icon } from './ui.mjs'
-import { avatarMarkup } from './team-diagram.mjs'
+import { avatarMarkup } from './team-list.mjs'
 
 const size = 320
 const middle = size / 2

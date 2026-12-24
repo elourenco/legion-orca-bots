@@ -2,7 +2,7 @@
 // etapa e, em volta, ficam os especialistas que participam ou, com mais de um projeto, os projetos.
 // Tudo sai do registro da entrega; a marcação é estável para as animações não recomeçarem.
 import { esc } from './ui.mjs'
-import { avatarMarkup } from './team-diagram.mjs'
+import { avatarMarkup } from './team-list.mjs'
 
 const width = 320
 const height = 300

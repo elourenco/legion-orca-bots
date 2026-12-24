@@ -253,7 +253,11 @@ function phraseOf(row, { profiles, full }) {
   if (['blocked', 'unknown'].includes(row.state) || blocked.length) return blocked[0] ? who(blocked[0]) + ': ' + stateLabel(blocked[0].state) : stateLabel(row.state)
   if (row.state === 'paused') return t('Pausada') + ' · ' + t('nenhum despacho novo')
   if (running.length) {
-    const doing = running.length > 1 ? t('em paralelo') : t(verbs[running[0].profileId] ?? working)
+    const verb = t(verbs[running[0].profileId] ?? working)
+    // O mesmo especialista em vários projetos: "Desenvolvedor implementando em 2 projetos".
+    const same = running.every(step => step.profileId === running[0].profileId)
+    const doing = running.length === 1 ? verb
+      : same ? t('{doing} em {count}', { doing: verb, count: tn(running.length, '{n} projeto', '{n} projetos') }) : t('em paralelo')
     return roles(running) + ' ' + doing + (waiting.length ? ' · ' + roles(waiting) + ' ' + t('aguarda sessão') : '')
   }
   if (waiting.length || (row.state === 'queued' && full)) return t('Aguarda sessão livre')

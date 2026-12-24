@@ -1,8 +1,8 @@
 import { agentLabel } from './agents.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
 import { esc } from './ui.mjs'
-import { avatarMarkup, diagramMarkup, extraProfiles, roleButton } from './team-diagram.mjs'
-import { modelPicker } from './model-picker.mjs'
+import { avatarMarkup, chevron, placeRail, profileTags } from './team-list.mjs'
+import { modelPicker, providerModels } from './model-picker.mjs'
 import { botIntegrations, integrationDetail } from './mcp-list.mjs'
 import { LIMITS, containsCredential, defaultProfiles, isCatalogName, isProfileId,
   newProfile, profileForExport, profileMcpNotice, skillsForTarget, httpTransport, validateDraftProfiles, validateProfiles, validateSkillMarkdown } from './profiles.mjs'
@@ -166,6 +166,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
   let selected = null
   let editorTab = 'model'
   let settled = false
+  let railWatch
   let selectedSkill = ''
   let creating = false
   let beforeSave = false
@@ -420,36 +421,50 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     go('skills')
   }
 
-  // A equipe aparece como na montagem: o orquestrador no centro, os
-  // especialistas em volta e os perfis adicionais logo abaixo.
+  // Nomes dos modelos como o Orca mostra. Até chegarem, vale o identificador.
+  const modelNames = new Map()
+  const asked = new Set()
+  function learnModels(items) {
+    for (const agent of new Set(items.map(item => item.agente))) {
+      if (!agent || asked.has(agent)) continue
+      asked.add(agent)
+      providerModels(agent).then(rows => {
+        for (const row of rows) modelNames.set(agent + ' ' + row.id, row.label)
+        for (const tag of stage.querySelectorAll('[data-tl-model]')) tag.textContent = modelNames.get(tag.dataset.tlModel) ?? tag.textContent
+      }, () => asked.delete(agent))
+    }
+  }
+
+  // No painel estreito o perfil ocupa a tela, e este botão volta para a lista.
+  const backButton = () => button('← ' + t('Equipe'), closeProfile, { kind: 'lp-link lp-back' })
+
+  function teamRow(item, index) {
+    const { id } = item
+    const changed = edits.has(id)
+    const draft = !changed && Boolean(pending(id) || !profiles().some(profile => profile.id === id))
+    const mark = changed ? t('Pendente') : draft ? t('Rascunho') : ''
+    const open = id === selected && !creating
+    return `<li class="tl-item" data-tl-item="${esc(id)}" style="--i:${index}">
+      <button type="button" class="tl-main${changed ? ' st-dirty' : draft ? ' st-saved' : ''}" data-st-role="${esc(id)}" aria-pressed="${open}">
+        <span class="st-avatar" aria-hidden="true">${avatarMarkup(item)}</span>
+        <span class="tl-text"><span class="tl-name"><b>${esc(item.nome || id)}</b>${chevron}</span>
+          ${item.funcao ? `<small>${esc(item.funcao)}</small>` : ''}
+          ${profileTags(item, modelNames.get(item.agente + ' ' + item.modelo),
+            `<span class="tl-tag lp-mark" data-st-mark${mark ? '' : ' hidden'}>${esc(mark)}</span>`)}</span></button></li>`
+  }
+
+  // A equipe aparece como na montagem: a lista ligada ao orquestrador por um trilho.
   function renderTeam() {
     const items = listed()
-    const extra = extraProfiles(items)
-    const scene = el('div', 'st-scene' + (selected || creating ? ' st-compact' : ''))
-    scene.innerHTML = diagramMarkup(items) +
-      '<section class="st-extra lp-extra">' + (extra.length ? '<h2>' + esc(t('Perfis adicionais')) + '</h2>' : '') +
-      extra.map((item, index) => roleButton(item, null, index)).join('') +
-      '<button type="button" class="lp-add" data-lp-new aria-pressed="' + creating + '">' +
-      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>' + esc(t('Novo perfil')) + '</button></section>' +
-      '<p class="st-legend" aria-live="polite"></p>'
-    for (const row of scene.querySelectorAll('[data-st-role]')) {
-      const id = row.dataset.stRole
-      const item = items.find(entry => entry.id === id)
-      const draft = !profiles().some(profile => profile.id === id)
-      const changed = edits.has(id)
-      const open = id === selected && !creating
-      row.setAttribute('aria-pressed', String(open))
-      row.classList.toggle('st-dirty', changed)
-      row.classList.toggle('st-saved', !changed && (draft || drafts().some(entry => entry.id === id)))
-      row.querySelector('[data-st-mark]').textContent = changed ? t('Pendente') : pending(id) ? t('Rascunho') :
-        id === 'orchestrator' ? '' : agentLabel(item?.agente)
-      scene.querySelector(`[data-st-wire="${CSS.escape(id)}"]`)?.classList.toggle('st-lit', open)
-    }
-    const changed = [...edits.keys()].length
-    const legend = scene.querySelector('.st-legend')
-    legend.textContent = changed ? tn(changed, '{n} com alterações pendentes', '{n} com alterações pendentes') :
-      selected || creating ? '' : t('Toque em um perfil para ajustar modelo, skills e MCP.')
-    legend.classList.toggle('st-dirty', Boolean(changed))
+    const inside = items.filter(item => item.enabled), outside = items.filter(item => !item.enabled)
+    const scene = el('div', 'lp-list')
+    scene.innerHTML = `<div class="tl-stage" style="--n:${inside.length}"><span class="tl-rail" aria-hidden="true"><i></i></span>
+        <ul class="tl-list" aria-label="${esc(t('Na equipe'))}">${inside.map(teamRow).join('')}</ul></div>
+      ${outside.length ? `<section class="tl-out"><h2>${esc(t('Fora da equipe'))}</h2>
+        <ul class="tl-list" aria-label="${esc(t('Fora da equipe'))}">${outside.map((item, i) => teamRow(item, inside.length + i)).join('')}</ul></section>` : ''}
+      <button type="button" class="lp-add" data-lp-new aria-pressed="${creating}">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>${esc(t('Novo perfil'))}</button>
+      ${edits.size ? `<p class="lp-pending" aria-live="polite">${esc(tn(edits.size, '{n} com alterações pendentes', '{n} com alterações pendentes'))}</p>` : ''}`
     scene.addEventListener('click', event => {
       if (beforeSave) return
       const role = event.target.closest('[data-st-role]')
@@ -466,14 +481,13 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
         stage.querySelector('.lp-new input')?.focus()
       }
     })
-    // Passar o mouse num perfil acende a linha que o liga ao orquestrador.
-    const peek = (event, on) => {
-      const id = event.target.closest?.('[data-st-role]')?.dataset.stRole
-      if (id) scene.querySelector(`[data-st-wire="${CSS.escape(id)}"]`)?.classList.toggle('st-peek', on)
-    }
-    scene.addEventListener('pointerover', event => peek(event, true))
-    scene.addEventListener('pointerout', event => peek(event, false))
-    const team = el('div', 'st-team lp-team' + (settled ? ' st-settled' : ''), scene,
+    // O trilho acompanha a altura das linhas, que muda com a largura do painel.
+    railWatch?.disconnect()
+    const { ResizeObserver } = host.ownerDocument.defaultView
+    railWatch = new ResizeObserver(() => placeRail(scene.querySelector('.tl-stage')))
+    railWatch.observe(scene)
+    learnModels(items)
+    const team = el('div', 'st-team lp-team' + (settled ? ' tl-settled' : ''), scene,
       creating ? renderNew() : selected ? renderEditor() : null)
     settled = true
     return team
@@ -503,7 +517,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     heading.tabIndex = -1
     const avatar = el('span', 'st-avatar')
     avatar.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'
-    return el('section', 'st-editor lp-editor lp-new', el('header', 'st-ed-head', avatar, heading),
+    return el('section', 'st-editor lp-editor lp-new', backButton(), el('header', 'st-ed-head', avatar, heading),
       hint(t('O perfil começa desativado. Revise as instruções e conceda apenas os acessos necessários.')),
       field(t('Origem'), choice('', sources, value => { source = value })),
       field(t('Identificador'), idInput, t('Usado pelas rotas e pela comunicação entre perfis.')),
@@ -554,7 +568,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
         const node = stage.querySelector(`[data-st-role="${CSS.escape(profile.id)}"]`)
         node?.classList.add('st-dirty')
         const mark = node?.querySelector('[data-st-mark]')
-        if (mark) mark.textContent = t('Pendente')
+        if (mark) Object.assign(mark, { textContent: t('Pendente'), hidden: false })
       }
     }
     const update = (key, value) => {
@@ -978,7 +992,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       }, { kind: 'st-cancel' }),
       button(t('Salvar rascunho'), () => save(profile, true), { kind: 'lp-ghost', disabled: !onSave }),
       button(t('Salvar perfil'), () => save(profile, false), { kind: 'st-save', disabled: !onSave }))
-    editor = el('section', 'st-editor lp-editor', header,
+    editor = el('section', 'st-editor lp-editor', backButton(), header,
       profile.funcao && el('p', 'st-ed-role', profile.funcao), tabs, body, status, actions)
     showPane(editorTab)
     return editor
@@ -1276,5 +1290,5 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
   }
 
   render()
-  return () => { listingGeneration++; httpListings.clear(); if (shell.parentNode === host) shell.remove() }
+  return () => { railWatch?.disconnect(); listingGeneration++; httpListings.clear(); if (shell.parentNode === host) shell.remove() }
 }

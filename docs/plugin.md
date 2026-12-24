@@ -80,7 +80,7 @@ Selecione o domínio padrão e a tela inicial em **Configuração → Geral**. A
 
 ## Configurar ou atualizar os perfis
 
-Use **Equipe → Perfis e acessos** para criar, revisar e publicar perfis no domínio. Use **Salvar rascunho** se quiser deixar a versão em uso ativa. Para trazer instruções ou skills de um cadastro anterior, use **Equipe → Migração**, selecione as origens locais por papel, compare e confirme. [Perfis e migração](equipe.md)
+Use **Equipe → Perfis e acessos** para criar, revisar e publicar perfis no domínio. A equipe aparece em lista, com agente, modelo e esforço de cada perfil. Toque em um para abrir. No painel largo, ele abre ao lado da lista. Use **Salvar rascunho** se quiser deixar a versão em uso ativa. Para trazer instruções ou skills de um cadastro anterior, use **Equipe → Migração**, selecione as origens locais por papel, compare e confirme. [Perfis e migração](equipe.md)
 
 ## Acessos e recuperação
 

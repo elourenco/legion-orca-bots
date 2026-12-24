@@ -2,7 +2,7 @@
 
 Em **Equipe → Rotas**, escolha uma rota publicada ou um rascunho. Use o grafo ou a lista para selecionar uma etapa. Arraste as etapas ou use os botões **Subir** e **Descer** para mudar a prioridade entre tarefas liberadas ao mesmo tempo. As dependências controlam a ordem obrigatória.
 
-No editor, cada etapa tem tipo, perfil, acesso, dependências, condições, entradas, resultados e recursos. O limite de paralelismo da rota combina com a capacidade informada. Recursos de mesmo nome que envolvam escrita são serializados. Recursos hierárquicos usam `:` como separador, como `workspace:api`; `workspace` abrange todos os seus subescopos. A escrita sem recurso explícito usa `workspace`. Declare a leitura dos recursos compartilhados que exigem isolamento. Os recursos descrevem a simulação. A execução aplica também as permissões do domínio e do perfil.
+No editor, cada etapa tem tipo, perfil, acesso, dependências, condições, entradas, resultados e recursos. O limite de paralelismo da rota combina com a capacidade informada. Recursos de mesmo nome que envolvam escrita são serializados. Recursos hierárquicos usam `:` como separador, como `workspace:api`; `workspace` abrange todos os seus subescopos. A escrita sem recurso explícito usa `workspace`. Em uma entrega com vários projetos, cada um recebe o próprio escopo, como `workspace:api`. Por isso eles andam em paralelo, e o mesmo perfil pode atuar em projetos diferentes ao mesmo tempo. Declare a leitura dos recursos compartilhados que exigem isolamento. Os recursos descrevem a simulação. A execução aplica também as permissões do domínio e do perfil.
 
 ## Etapas condicionais
 

@@ -128,10 +128,12 @@ def build(request):
 def installation_soul(before, domain_id):
     # Caminho fixo regravado pelo worker (plugin/launcher.mjs). Sobrevive a atualizações do plugin.
     runtime = quote(str(Path.home() / ".orca" / "legion" / "coordinator.mjs"))
+    # Teams created before 1.0.14 saved a fixed chat language. Follow the person's language instead.
+    before = re.sub(r"^Chat em pt-BR\. ", "No chat, use o idioma em que a pessoa escreve. ", before, flags=re.M)
     # Remove the packaged group routing block while preserving the profile's own context.
     # Custom or imported profiles keep their body under the single-orchestrator instructions.
     if "## Roteamento\n" in before and "skills/legion-orchestrator/diagnostico.md" in before:
-        before = re.sub(r"\n## Roteamento\n.*?\n(?=\nChat em pt-BR\.)", "\n", before, count=1, flags=re.S)
+        before = re.sub(r"\n## Roteamento\n.*?\n(?=\nNo chat, use o idioma)", "\n", before, count=1, flags=re.S)
     return (
         "# Orquestrador Legion\n\n"
         f"Domínio ativo: {domain_id}.\n\n"

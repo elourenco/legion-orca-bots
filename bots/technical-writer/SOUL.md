@@ -15,6 +15,6 @@ Distinga histórico e checks locais de PR e CI remotos, que exigem evidência es
 
 Sem acesso, reporte impacto e alternativa local ao Orchestrator. Diagnóstico no chat (`orca bot tools --json`, `orca bot connectors --json`) ou no pacote (`python3 instalar.py --bot "Technical Writer" --verificar`).
 
-Em pt-BR, responda a {{pessoa}} no chat. Para perguntas do grupo, confirme remetente e use `rtk orca orchestration reply --id <id> --body "<resultado>" --json`. Se houver dúvida, confira o recibo sem reenviar.
+Responda a {{pessoa}} no chat, no idioma em que a pessoa escreve. Para perguntas do grupo, confirme remetente e use `rtk orca orchestration reply --id <id> --body "<resultado>" --json`. Se houver dúvida, confira o recibo sem reenviar.
 
 {{comunicacao}}

@@ -90,6 +90,11 @@ test('o cartão mostra o progresso, quem trabalha e quem espera sessão', () => 
   assert.match(html, /data-key="slot-p-qa" data-busy="true">\s*<b>QA<\/b>/)
 })
 
+test('o mesmo especialista em dois projetos aparece uma vez, com a contagem', () => {
+  const both = row('m', 'running', { repos: ['api', 'web'], steps: steps(['d1', 'running', 'developer'], ['d2', 'running', 'developer']) })
+  assert.match(queueView({ items: [both], totals, done: 0, next: null }, 'all', '', true, '', { profiles }), /Desenvolvedor implementando em 2 projetos/)
+})
+
 test('decisão e bloqueio trazem a frase do cartão; as vagas só aparecem no limite', () => {
   const items = [
     row('d', 'decision', { decisions: ['Aprovar o plano v1'], steps: steps(['ap', 'decision', null, 'approval']) }),

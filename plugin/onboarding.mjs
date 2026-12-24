@@ -6,7 +6,7 @@ import { esc, icon, initials, request as send } from './ui.mjs'
 import { list, t, tn } from './i18n.mjs'
 import { takeoverNotice } from './domain-editor.mjs'
 import { createdForLegion } from './bot-identity.mjs'
-import { avatarMarkup } from './team-diagram.mjs'
+import { avatarMarkup } from './team-list.mjs'
 import { endMarkup, mountRun } from './setup-run.mjs'
 
 // O progresso do setup sobrevive ao painel ser recriado (por exemplo, ao sair

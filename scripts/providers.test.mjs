@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyEdits, cleanupWorker, diagnoseProfile, prepareWorker, readNativeResult } from '../plugin/providers.mjs'
+import { applyEdits, cleanupWorker, currentSoul, diagnoseProfile, prepareWorker, readNativeResult } from '../plugin/providers.mjs'
 import { captureWorkspaceProof, permittedPath, workspaceTools } from '../plugin/launch-workspace.mjs'
 
 const basicProfile = {
@@ -317,4 +317,22 @@ test('binding Orca stdio preserva o contrato nativo por nome somente após verif
     assert.deepEqual(launch.diagnosis.evidence.integrations.authorized, available ? ['Fixture'] : [])
     assert.doesNotMatch(spec, /somente ferramentas:/)
   }
+})
+
+test('os relatórios seguem o idioma do Orca e a SOUL antiga deixa de fixar o português', async t => {
+  const workspace = await fixture(t)
+  const profile = { ...basicProfile, soul: '# Developer\n\nEm pt-BR, responda a Ana Lima no chat. Para perguntas do grupo, confirme.' }
+  const read = async language => {
+    const plan = await prepareWorker({ profile, workspace, task: 'synthetic', runId: 'run_test', language })
+    t.after(plan.cleanup)
+    return readFile(plan.specFile, 'utf8')
+  }
+  const spec = await read('Deutsch')
+  assert.match(spec, /Escreva o resumo[^\n]* em Deutsch\. Código, comentários[^\n]* seguem o idioma do projeto\./)
+  assert.match(spec, /Responda a Ana Lima no chat, no idioma em que a pessoa escreve\. Para perguntas do grupo/)
+  assert.doesNotMatch(spec, /pt-BR/)
+  assert.match(await read(), /documentos do plano no mesmo idioma da demanda\./)
+  // Só a frase do pacote muda. O que a pessoa escreveu fica como está.
+  const own = 'Em pt-BR, escreva os commits. Use pt-BR nas docs.'
+  assert.equal(currentSoul(own), own)
 })

@@ -8,6 +8,7 @@ import { stopAttempt } from './recovery.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { checkWorkspaceProof } from './launch-workspace.mjs'
 import { planningStep } from './documents.mjs'
+import { LOCALES } from './i18n.mjs'
 import {
   activeStep,
   approvedDocuments,
@@ -399,6 +400,8 @@ export async function startWorker(
       skillOverrides: snapshot.skillOverrides,
       timeoutMs: snapshot.settings.timeout * 60000,
       planningDocument: planningStep(job, step),
+      // O painel grava o idioma do Orca. Os relatórios aparecem nele.
+      language: LOCALES.find(item => item.id === store.flag('locale', null))?.name,
     })
     await checkWorkspaceProof(workspace, workspaceProof)
     check()

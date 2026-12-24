@@ -1,11 +1,9 @@
 import { blockedServer } from './mcp-catalog.mjs'
 import { contextualValues, profileMcpNotice } from './profiles.mjs'
-import { agentLabel } from './agents.mjs'
 import { esc, icon, errorMessage } from './ui.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
-import { avatarMarkup } from './team-diagram.mjs'
-import { EFFORTS } from './profiles.mjs'
-import { effortNames, modelPicker, providerModels } from './model-picker.mjs'
+import { avatarMarkup, chevron, placeRail as alignRail, profileTags } from './team-list.mjs'
+import { modelPicker, providerModels } from './model-picker.mjs'
 import { botIntegrations, integrationDetail, mergeIntegrations } from './mcp-list.mjs'
 
 const tabs = [['model', mark('Modelo')], ['skills', mark('Skills')], ['mcp', 'MCP']]
@@ -16,7 +14,6 @@ const absences = {
   'technical-writer': mark('Quem implementa cuida da documentação.'),
 }
 const lock = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 11h12v9H6zm2.5 0V8a3.5 3.5 0 0 1 7 0v3"/></svg>'
-const chevron = '<svg class="tl-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>'
 const firstOptions = 8 // o restante aparece em Mostrar todos ou na busca
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -71,22 +68,11 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, header =
     const label = `<span class="st-avatar" aria-hidden="true">${avatarMarkup(profile)}</span>
       <span class="tl-text"><span class="tl-name"><b>${esc(name)}</b>${enabled ? chevron : ''}
           ${fixed ? `<span class="tl-lock" title="${esc(t('Participa de toda entrega que altera código'))}">${lock}<i class="sv-visually-hidden">${esc(t('Fixo na equipe'))}</i></span>` : ''}</span>
-        <small>${esc(text)}</small>${enabled ? tags(profile, saved) : ''}</span>`
+        <small>${esc(text)}</small>${enabled ? profileTags(profile, modelOf(profile), saved ? `<span class="tl-tag tl-custom">${esc(t('✓ Personalizado'))}</span>` : '') : ''}</span>`
     return `<li class="tl-item" data-tl-item="${esc(id)}" style="--i:${index}">
       ${enabled ? `<button type="button" class="tl-main${saved ? ' st-saved' : ''}" data-st-role="${esc(id)}">${label}</button>` : `<div class="tl-main">${label}</div>`}
       ${removable(id) ? `<button type="button" class="tl-switch" role="switch" data-st="toggle" data-st-toggle="${esc(id)}"
           aria-checked="${enabled}" aria-label="${esc(t('{name} na equipe', { name }))}"><span aria-hidden="true"></span></button>` : ''}</li>`
-  }
-
-  // Agente, modelo e esforço em etiquetas: a cor marca o agente, e as barras o esforço.
-  function tags(profile, saved) {
-    const model = modelOf(profile)
-    const level = EFFORTS.indexOf(profile.esforco)
-    const effort = effortNames[profile.esforco]
-    return `<span class="tl-tags"><span class="tl-tag" data-agent="${esc(profile.agente)}">${esc(agentLabel(profile.agente))}</span>
-      ${model ? `<span class="tl-tag" title="${esc(profile.modelo)}">${esc(model)}</span>` : ''}
-      ${effort ? `<span class="tl-tag" title="${esc(t('Esforço'))}"><i class="tl-effort" style="--level:${Math.min(4, Math.max(1, level))}" aria-hidden="true"></i><span class="sv-visually-hidden">${esc(t('Esforço'))} </span>${esc(t(effort))}</span>` : ''}
-      ${saved ? `<span class="tl-tag tl-custom">${esc(t('✓ Personalizado'))}</span>` : ''}</span>`
   }
 
   function render() {
@@ -112,17 +98,7 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, header =
     placeRail()
   }
 
-  // Um trilho só, do centro do primeiro ícone ao centro do último.
-  function placeRail() {
-    const list = query('[data-tl-in]')
-    const icons = list?.querySelectorAll('.st-avatar') ?? []
-    if (!list?.offsetHeight || icons.length < 2) return
-    const center = el => el.closest('.tl-item').offsetTop + el.offsetTop + el.offsetHeight / 2
-    const first = center(icons[0])
-    const rail = query('[data-tl-rail]')
-    rail.style.top = first + 'px'
-    rail.style.height = center(icons[icons.length - 1]) - first + 'px'
-  }
+  const placeRail = () => alignRail(query('.tl-stage'))
   const resized = new view.ResizeObserver(placeRail)
 
   // A entrada em cascata só vale na abertura: voltar à lista ou mudar a equipe não a repete.

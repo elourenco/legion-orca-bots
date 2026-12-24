@@ -486,6 +486,14 @@ try {
     await shot('equipe')
     // A edição mostra a mesma equipe da montagem, e a exclusão fica no cabeçalho.
     assert.equal(await loc('.lp-team [data-st-role]').count(), 8)
+    assert.equal(await loc('.lp-team .st-diagram').count(), 0)
+    assert.ok((await loc('.lp-team .tl-rail').boundingBox()).height > 300, 'o trilho liga a equipe')
+    // No painel estreito o perfil ocupa a tela, e voltar devolve o foco à linha dele.
+    await click('.lp-team [data-st-role=planner]')
+    assert.equal(await loc('.lp-team .lp-list').isVisible(), false)
+    await click('.lp-back')
+    await loc('.lp-team [data-st-role=planner]').waitFor()
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.stRole), 'planner')
     // Marcar o MCP não o conecta: o teste do orquestrador mostra o que o Orca entrega ao bot.
     await click('.lp-team [data-st-role=orchestrator]')
     await click('[data-lp-tab=mcp]')
