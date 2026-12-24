@@ -12,6 +12,10 @@ import { join, resolve } from 'node:path'
 import { registerHandlers } from '../plugin/worker.mjs'
 import { Store } from '../plugin/store.mjs'
 import { inJob, leadReport } from '../plugin/runtime.mjs'
+import { contractOf } from '../plugin/requirements.mjs'
+import { advance } from '../plugin/executions.mjs'
+import { startFollow } from '../plugin/follower.mjs'
+import { parsePull } from '../plugin/follow-github.mjs'
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const output = resolve(process.argv[2] || 'plugin')
@@ -62,23 +66,47 @@ const spec = `# Convites offline
 
 Quem organiza o evento pode enviar convites mesmo quando a conexão cai. O app guarda cada pedido até receber a confirmação da API.
 
-## Comportamento esperado
+## Requisitos
 
-- Mostrar os convites pendentes na lista.
-- Retomar o envio quando a conexão voltar.
-- Preservar a mesma chave em cada tentativa.
+### R1 · Guardar o convite sem conexão
 
-## Critérios de aceite
+- **R1.1** Sem conexão, o convite entra na fila e aparece como pendente.
+- **R1.2** A fila continua disponível quando o app é fechado e aberto de novo.
 
-| Cenário | Resultado |
-| --- | --- |
-| Sem conexão | Convite na fila |
-| Reconexão | Envio automático |
-| Resposta perdida | Sem duplicação |
+### R2 · Enviar quando a conexão voltar
 
-## Recuperação
+- **R2.1** O envio recomeça sozinho, na ordem dos pedidos.
+- **R2.2** Uma resposta perdida não gera convite duplicado.
 
-Se o aplicativo for fechado, a fila deve estar disponível na próxima abertura.
+## Fora do escopo
+
+- Editar um convite que já está na fila.
+`
+const searchSpec = `# Busca de convidados por nome
+
+## Requisitos
+
+### R1 · Encontrar pelo nome
+
+- **R1.1** A lista mostra só quem tem o texto no nome.
+- **R1.2** Acentos e maiúsculas não mudam o resultado.
+
+### R2 · Dizer quando não há ninguém
+
+- **R2.1** Sem resultado, a tela sugere limpar a busca.
+`
+const reminderSpec = `# Lembrete na véspera
+
+## Requisitos
+
+### R1 · Avisar na véspera
+
+- **R1.1** O convidado confirmado recebe um lembrete na véspera.
+- **R1.2** O horário do evento aparece no fuso do evento.
+
+### R2 · Respeitar quem cancelou
+
+- **R2.1** Quem cancelou não recebe lembrete.
 `
 const plan = '# Plano\n\nPersistir a fila localmente, usar uma chave por convite e validar a reconexão.\n'
 
@@ -190,6 +218,7 @@ try {
     run(steps[working], 9, 18400)
     const qa = steps.find((step, i) => i > working && step.profileId === 'qa-engineer')
     run(qa, 6, 7300)
+    row.contract = contractOf(searchSpec)
     row.state = 'running'
     row.chatId = chatId
     row.runId = 'demo-busca'
@@ -205,11 +234,38 @@ try {
     claim(row.id)
   })
   await begin({ stage: 'plano', title: 'Paginação na lista de pedidos' })
+  // 4. Uma entrega publicada, com um comentário no PR à espera de resposta.
+  const reminder = await begin({ stage: 'entrega', title: 'Lembrete na véspera do evento', local: true })
+  inJob(store, domainId, reminder, row => {
+    row.contract = contractOf(reminderSpec)
+    const criteria = state => ['R1.1', 'R1.2', 'R2.1'].map(id => ({ id, state, ...(state === 'passed' ? { evidence: 'lembrete.test.ts' } : {}) }))
+    stepsOf(row).forEach((step, i) => {
+      if (step.profileId === 'orchestrator' || step.type === 'approval' || step.auto) step.state = 'done'
+      else finish(step, 70 - i, 4100)
+      if (step.type === 'qa') step.result = { outcome: 'passed', summary: 'Critérios conferidos.', criteria: criteria('passed') }
+      else if (step.profileId === 'developer') step.result = { outcome: 'passed', summary: 'Lembrete criado.', criteria: criteria('done') }
+    })
+    const revision = 'a'.repeat(40), url = 'https://github.com/example/atlas-app/pull/128'
+    Object.assign(row, { state: 'decision', gate: 'publication', approval: 'demo', revision, chatId, runId: 'demo-lembrete', createdAt: Date.now() - 95 * minute,
+      item: { number: 49, uid: 'demo-lembrete' }, branchReady: true, branchBindings: { 'atlas-app': { branch: 'lembrete-vespera', base: 'main', workspace: '/tmp/atlas-app' } },
+      checks: { at: Date.now(), repos: { 'atlas-app': { altered: [], touched: [], results: [
+        { command: 'npm ci', passed: true, code: 0, ms: 8200, tail: '' }, { command: 'npm test', passed: true, code: 0, ms: 14100, tail: '' }] } } },
+      publication: { phase: 'review', revision, seen: [], comments: [], repos: [{ repo: 'atlas-app', branch: 'lembrete-vespera', base: 'main', tree: 't', files: [], receipt: { url, number: 128 } }] } })
+    startFollow(row)
+    row.followSpans = [[Date.now() - 3 * minute, null]]
+    row.follow.pulls['atlas-app'] = parsePull(url, { state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', headRefOid: revision,
+      commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: ['Tipos', 'Testes', 'Build'].map(name => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'SUCCESS' })) } } } }] },
+      reviewThreads: { nodes: [{ id: 'comentario', isResolved: false, path: 'src/lembrete/enviar.ts', line: 18,
+        first: { nodes: [{ body: 'O horário precisa usar o fuso do evento.', author: { login: 'marina-r' } }] },
+        comments: { nodes: [{ body: 'O horário precisa usar o fuso do evento.', createdAt: '2026-12-24T10:00:00Z' }] } }] } })
+    advance(row)
+  })
 
   await page.reload()
   await click(`.nb-team[data-domain="${domainId}"]`)
   const card = id => `.lg-card[data-key="row-${id}"] [data-act=open], [data-act=open][data-value="${id}"]`
   await loc(card(invites)).first().waitFor()
+  await loc('.lg-ready-ask').waitFor()
   await shot('tela-entregas')
   const stripDeliveries = await strip()
 
@@ -219,11 +275,19 @@ try {
   const stripFlow = await strip()
 
   await click('[data-act=back]')
+  await click(card(reminder))
+  await page.getByText('O horário precisa usar').waitFor()
+  await shot('tela-pr')
+
+  await click('[data-act=back]')
   await click(card(invites))
   await click('[data-act=documents]')
-  await page.getByRole('heading', { name: 'Critérios de aceite' }).waitFor()
-  await page.getByRole('listitem').filter({ hasText: 'Preservar a mesma chave' }).evaluate(item => {
-    getSelection().selectAllChildren(item)
+  const criterion = loc('#documentArticle .sp-crit').filter({ hasText: 'Uma resposta perdida' }).first()
+  await criterion.waitFor()
+  await criterion.evaluate(item => {
+    const text = document.createTreeWalker(item, NodeFilter.SHOW_TEXT)
+    while (text.nextNode() && !text.currentNode.data.includes('Uma resposta')) { /* o identificador vem antes ou depois do texto */ }
+    getSelection().setBaseAndExtent(text.currentNode, 0, text.currentNode, text.currentNode.data.trimEnd().length)
   })
   await page.getByRole('button', { name: 'Comentar no chat' }).and(page.locator(':enabled')).waitFor()
   await shot('tela-documentos')
@@ -235,6 +299,7 @@ try {
   await click('.lp-team [data-st-role=developer]')
   await loc('.lp-editor .mp-card').first().waitFor()
   await theme(false)
+  await page.evaluate(() => scrollTo(0, 0))
   await shot('tela-equipe')
 
   await click('[data-de-tab=routes]')
@@ -244,12 +309,6 @@ try {
   await page.evaluate(() => document.activeElement?.blur())
   await shot('tela-rotas')
   await page.getByRole('button', { name: 'Fechar', exact: true }).click()
-
-  await theme(true)
-  await click('#settingsTab')
-  await loc('#parallel').waitFor()
-  await page.evaluate(() => scrollTo(0, 0))
-  await shot('tela-configuracao')
 
   const brand = (await readFile(resolve('plugin/index.html'), 'utf8')).match(/<symbol id="legion-mark"[\s\S]*?<\/symbol>/)[0]
   const waves = Array.from({ length: 9 }, (_, i) =>
@@ -270,7 +329,7 @@ try {
   </style><svg width="0" height="0" style="position:absolute">${brand}</svg>
   <svg class="waves" viewBox="0 0 1600 1000">${waves}</svg>
   <header><svg><use href="#legion-mark"/></svg><h1>Legion</h1>
-    <div class="copy"><small>PLUGIN PARA ORCA</small><b>Do pedido no chat ao pull request.<br>Você aprova o plano e a publicação.</b></div></header>
+    <div class="copy"><small>PLUGIN PARA ORCA</small><b>Do pedido no chat ao merge.<br>Você aprova o plano e a publicação.</b></div></header>
   <main><img alt="" src="${stripDeliveries}"><img alt="" src="${stripDocuments}"><img alt="" src="${stripFlow}"></main></html>`)
   await page.evaluate(() => Promise.all([...document.images].map(image => image.decode())))
   await page.screenshot({ path: join(output, 'capa-legion.png') })

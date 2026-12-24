@@ -9,38 +9,38 @@
   "icon": "plugin/icone.png",
   "cover": {
     "path": "plugin/capa-legion.png",
-    "alt": "Legion para Orca: entregas em paralelo, especificação com trecho selecionado e Desenvolvedor e QA trabalhando ao mesmo tempo."
+    "alt": "Legion para Orca: lista de entregas, especificação com requisitos numerados e Desenvolvedor e QA trabalhando ao mesmo tempo."
   },
   "screenshots": [
     {
       "path": "plugin/tela-entregas.png",
-      "alt": "Aba Agora com uma decisão pendente e duas entregas em execução, com as etapas de cada uma em colunas.",
+      "alt": "Lista de entregas com duas esperando a pessoa e duas em andamento, cada uma com os critérios comprovados em escudos.",
       "caption": "Veja o que precisa de você e acompanhe várias entregas ao mesmo tempo. Dados fictícios."
     },
     {
       "path": "plugin/tela-documentos.png",
-      "alt": "Especificação de uma entrega com um trecho selecionado e o botão Comentar no chat.",
-      "caption": "Leia a especificação e o plano, selecione um trecho e comente no chat antes de aprovar. Dados fictícios."
+      "alt": "Especificação com requisitos numerados, um critério selecionado e o botão Comentar no chat.",
+      "caption": "Leia os requisitos, selecione um trecho e comente no chat antes de aprovar. Dados fictícios."
     },
     {
       "path": "plugin/tela-fluxo.png",
-      "alt": "Entrega em andamento com Desenvolvedor e Analista de QA em execução, etapas, tempo e tokens.",
-      "caption": "Acompanhe os especialistas em paralelo, com etapas, tempo e tokens. Dados fictícios."
+      "alt": "Entrega em andamento com Desenvolvedor e Analista de QA em execução, critérios de aceite e etapas.",
+      "caption": "Acompanhe os especialistas em paralelo e a prova de cada critério. Dados fictícios."
+    },
+    {
+      "path": "plugin/tela-pr.png",
+      "alt": "Entrega com o pull request aberto: um comentário pede mudança, três verificações passaram e o merge espera.",
+      "caption": "Siga o pull request até o merge e peça a correção dos comentários em um toque. Dados fictícios."
     },
     {
       "path": "plugin/tela-equipe.png",
-      "alt": "Orquestrador e sete especialistas em diagrama, com o editor do Developer aberto no seletor de modelo.",
+      "alt": "Orquestrador e especialistas em lista, com o editor do Developer aberto no seletor de modelo.",
       "caption": "Toque em um especialista para escolher agente, modelo, skills e permissões. Dados fictícios."
     },
     {
       "path": "plugin/tela-rotas.png",
       "alt": "Grafo da rota Complexa com aprovação humana antes de Developer, QA e Technical Writer em paralelo.",
       "caption": "Edite e simule as etapas de cada rota antes de usar. Dados fictícios."
-    },
-    {
-      "path": "plugin/tela-configuracao.png",
-      "alt": "Configuração da equipe com o limite de três sessões simultâneas e as seções de projetos, modelos e permissões.",
-      "caption": "Defina quantas sessões rodam ao mesmo tempo e ajuste os limites da equipe. Dados fictícios."
     }
   ],
   "engines": {
