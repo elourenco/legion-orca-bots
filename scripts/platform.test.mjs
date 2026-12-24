@@ -666,7 +666,7 @@ test('cancelamento de entrega vinculada avisa a conversa para encerrar o item', 
 })
 
 test('Abrir chat cria uma conversa nova, reaproveita a vazia e volta à que já foi aberta', async t => {
-  const { ask, call, input, bot, live, cli, wakes, address } = await wakeFixture(t)
+  const { ask, call, input, bot, live, cli, wakes, address, db } = await wakeFixture(t)
   const home = address.slice('orca_session_id:'.length)
   const { domainId } = input
   const opened = () => cli.filter(args => args[2] === 'open').map(args => args[3])
@@ -706,6 +706,17 @@ test('Abrir chat cria uma conversa nova, reaproveita a vazia e volta à que já 
   assert.deepEqual(await old.ask('openLeadChat', { domainId: old.input.domainId }), { chatId: idle, update: { needed: '1.4.321', current: '1.4.320' } })
   assert.equal(old.cli.filter(args => args[2] === 'close').length, 0)
   live.chats = live.chats.filter(chat => ![idle, spare].includes(chat.id))
+  // Uma entrega leva à conversa que a pediu, sem expor o endereço dela, mesmo que o Orca a tenha fechado.
+  const origin = randomUUID()
+  inJob(db, domainId, input.jobId, row => { row.chatId = 'orca_session_id:' + origin })
+  const delivery = await ask('delivery', { domainId, jobId: input.jobId })
+  assert.equal(delivery.hasChat, true)
+  assert.equal(delivery.chatId, undefined)
+  const kept = live.chats
+  live.closed = [...kept, { id: origin, home: false, closed: true, lastAsked: 'pedido', lastSaid: 'resposta' }]
+  assert.deepEqual(await ask('openLeadChat', { domainId, jobId: input.jobId }), { chatId: origin })
+  live.closed = []
+  live.chats = kept
   // Recusa do Orca leva ao Home; resposta perdida não tenta de novo.
   live.launch = async () => { throw new Error('unavailable') }
   assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: home })

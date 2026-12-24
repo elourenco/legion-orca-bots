@@ -37,7 +37,7 @@ export const verbs = { planner: mark('planejando'), 'product-designer': mark('de
   orchestrator: mark('coordenando') }
 // Aprovações e decisões são da pessoa, não de um perfil.
 const roleOf = step => step.profileId || (['approval', 'decision'].includes(step.type) ? 'person' : 'orchestrator')
-const roleName = id => names.has(id) ? t(names.get(id)) : id
+export const roleName = (id, fallback = id) => names.has(id) ? t(names.get(id)) : fallback
 export const stepRole = step => roleName(roleOf(step))
 const active = s => ['running', 'starting'].includes(s.state)
 const warning = s => ['decision', 'failed', 'unknown', 'blocked'].includes(s.state)
@@ -68,7 +68,8 @@ function workerTags(step) {
   return `${provider ? `<span class="tl-tag" data-agent="${esc(provider)}">${esc(agentLabel(provider))}</span>` : ''}${model ? `<span class="tl-tag">${esc(model)}</span>` : ''}`
 }
 const text = step => labels[step.state] ? t(labels[step.state]) : step.state
-const doing = step => stepRole(step) + ' ' + t(verbs[roleOf(step)] ?? 'em execução')
+export const working = mark('em execução') // perfis próprios não têm verbo
+const doing = step => stepRole(step) + ' ' + t(verbs[roleOf(step)] ?? working)
 const finished = job => ['done', 'cancelled'].includes(job.state)
 
 // Uma consulta é respondida no próprio chat: a etapa do orquestrador fica pronta, sem despacho.
@@ -132,7 +133,7 @@ function conclusion(job, perf, projects) {
     files ? [files, tn(files, 'arquivo', 'arquivos')] : steps > 1 && [steps, tn(steps, 'etapa', 'etapas')]].filter(Boolean)
   const results = job.nodes.filter(node => node.result?.summary)
   const result = results.findLast(node => roleOf(node) === 'orchestrator') ?? results.at(-1)
-  const chat = job.chatId ? [job.request.stage === 'consulta' ? t('Ver resposta no chat') : t('Ver conversa'), 'job-chat'] : null
+  const chat = job.hasChat ? [job.request.stage === 'consulta' ? t('Ver resposta no chat') : t('Ver conversa'), 'job-chat'] : null
   const main = job.publication ? [t('Ver publicação'), 'view', 'publication'] : job.documents?.revision ? [t('Ver documentos'), 'documents'] : null
   const button = ([label, act, value], kind) => `<button type="button" class="${kind}" data-act="${act}"${value ? ` data-value="${value}"` : ''}>${esc(label)}</button>`
   const actions = [main, chat].filter(Boolean)

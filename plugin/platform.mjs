@@ -693,8 +693,10 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   // back; an untouched one is reused, so repeated clicks leave no empty tabs behind. Otherwise Orca
   // starts a chat in the bot's own folder workspace, where the intake accepts requests typed by the person.
   // Without that workspace, the owner Home of the bound bot is the way in.
-  handle('openLeadChat', async ({ domainId, chatId }, signal) => {
+  handle('openLeadChat', async ({ domainId, chatId: asked, jobId }, signal) => {
     const domain = get(domainId)
+    // O painel não recebe o endereço da conversa de uma entrega: ele pede pela entrega.
+    const chatId = jobId ? chatKey(store().job(domainId, jobId).chatId) : asked
     requireState(domain.botId, 'binding')
     const bot = await assigned(domain, signal)
     const home = await contextChat(read, { botId: bot.id }, bot, signal)
@@ -856,6 +858,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const usage = db.sessionUsage()
     return {
       items,
+      // As concluídas de hoje fecham a lista de Agora.
+      ...(closed ? {} : { recent: db.jobs(domainId, { closed: true, before: null, state: 'done', since: new Date().setHours(0, 0, 0, 0) }).slice(0, 5).map(jobSummary) }),
       done,
       latestIntake: db.flag('latest-intake:' + domainId),
       totals: counts(db, domainId),
@@ -928,7 +932,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       result.publication = job.publication
       result.reviewRounds = job.reviewRounds
     }
-    return { ...result, command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
+    return { ...result, hasChat: Boolean(chatKey(job.chatId)), command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
   })
   handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
   async function proposedEditsFor({ domainId, jobId, version, decisionId }) {

@@ -46,12 +46,15 @@ test('Agora agrupa as abertas pelo que pedem de você', () => {
     totals, done: 0, next: null,
   }, 'all', '', true)
   const order = [...html.matchAll(/data-group="(\w+)"/g)].map(match => match[1])
-  assert.deepEqual(order, ['attention', 'running', 'queued'])
+  assert.deepEqual([...new Set(order)], ['attention', 'running', 'queued'])
   const attention = html.slice(html.indexOf('data-group="attention"'), html.indexOf('data-group="running"'))
   assert.match(attention, /Entrega x/)
   assert.match(attention, /Entrega b/)
   assert.doesNotMatch(html, /id="lg-query"/)
-  assert.match(html, /data-act="jump" data-value="attention"/)
+  // Uma etapa que falhou também pede a pessoa, mesmo com outros projetos andando. Grupo vazio não aparece.
+  const failed = queueView({ items: [row('f', 'running', { blocked: 1 })], totals, done: 0, next: null }, 'all', '', true)
+  assert.deepEqual([...failed.matchAll(/data-group="(\w+)"/g)].map(match => match[1]), ['attention', 'attention'])
+  assert.doesNotMatch(html, /lg-totals|Aguardando uma nova demanda/)
 })
 
 test('o histórico agrupa por dia e acha pelo número do item', () => {
@@ -71,37 +74,50 @@ test('o histórico agrupa por dia e acha pelo número do item', () => {
 const profiles = [{ id: 'developer', nome: 'Developer' }, { id: 'qa-engineer', nome: 'QA Engineer' }, { id: 'reviewer', nome: 'Reviewer' }]
 const steps = (...list) => list.map(([id, state, profileId = null, type = 'task']) => ({ id, label: id, state, profileId, type }))
 
-test('o cartão desenha uma coluna por onda e marca quem espera sessão', () => {
+test('o cartão mostra o progresso, quem trabalha e quem espera sessão', () => {
   const card = row('p', 'running', {
-    waves: [['plano'], ['dev'], ['qa', 'rv']],
+    stage: 'entrega', repos: ['api', 'web'], since: Date.now() - 65_000, worker: { provider: 'codex', model: 'gpt-6.2-sol' }, progress: { completed: 2, applicable: 5 },
     steps: steps(['plano', 'done', null, 'approval'], ['dev', 'done', 'developer'], ['qa', 'running', 'qa-engineer'], ['rv', 'ready', 'reviewer'], ['extra', 'pending', 'developer']),
   })
   const sessions = { limit: 1, used: 1, team: 1, teamLimit: 3 }
   const html = queueView({ items: [card], totals, done: 0, next: null, sessions }, 'all', '', true, '', { profiles })
-  assert.equal([...html.matchAll(/class="lg-wave"/g)].length, 4, 'três ondas e a etapa fora das ondas')
-  assert.match(html, /data-key="chip-qa" data-state="running"/)
-  assert.match(html, /data-key="chip-rv" data-state="waiting"/)
-  assert.match(html, /data-key="chip-dev" data-state="done"/)
-  assert.match(html, /<b>QA Engineer<\/b> testando · Reviewer aguarda sessão/)
-  assert.match(html, /data-flow="live"/)
+  assert.match(html, /Analista de QA testando · Revisor aguarda sessão/)
+  // Duas prontas e uma em curso, de cinco: 2,4 ÷ 5 = 48%.
+  assert.match(html, /data-share="48" data-live="true"/)
+  assert.match(html, /data-dl-since="\d+">01:05</)
+  assert.match(html, /data-stage="entrega">Entrega<.*title="api, web">2 projetos<.*data-agent="codex"[^>]*>gpt-6\.2-sol</s)
   assert.match(html, /1 de 1 em uso · no limite/)
   assert.match(html, /data-key="slot-p-qa" data-busy="true">\s*<b>QA<\/b>/)
 })
 
-test('decisão e bloqueio trazem a frase e a ação do cartão; outras equipes ocupam vagas', () => {
+test('decisão e bloqueio trazem a frase do cartão; as vagas só aparecem no limite', () => {
   const items = [
-    row('d', 'decision', { decisions: ['Aprovar o plano v1'], waves: [['ap']], steps: steps(['ap', 'decision', null, 'approval']) }),
-    row('b', 'blocked', { waves: [['rv']], steps: steps(['rv', 'blocked', 'reviewer']) }),
+    row('d', 'decision', { decisions: ['Aprovar o plano v1'], steps: steps(['ap', 'decision', null, 'approval']) }),
+    row('b', 'blocked', { steps: steps(['rv', 'blocked', 'reviewer']) }),
   ]
-  const sessions = { limit: 3, used: 2, team: 0, teamLimit: 3 }
-  const html = queueView({ items, totals, done: 0, next: null, sessions }, 'all', '', true, '', { profiles })
-  assert.match(html, /<b>Aprovar o plano v1<\/b> · sua decisão/)
-  assert.match(html, /data-act="open" data-value="d">Revisar</)
-  assert.match(html, /<b>Bloqueio<\/b> · Reviewer: rv/)
-  assert.match(html, /Ver bloqueio →/)
-  assert.equal([...html.matchAll(/data-busy="other"/g)].length, 2)
-  assert.match(html, /data-key="slot-free-0"/)
-  assert.match(html, /2 de 3 em uso<\/small>/)
+  const view = sessions => queueView({ items, totals, done: 0, next: null, sessions }, 'all', '', true, '', { profiles })
+  const html = view({ limit: 3, used: 2, team: 0, teamLimit: 3 })
+  assert.match(html, /<span class="dl-now">Aprovar o plano v1</)
+  assert.match(html, /<span class="dl-now">Revisor: Bloqueada</)
+  assert.match(html, /ds-tag-you">Bloqueio</)
+  assert.doesNotMatch(html, /lg-sessions/)
+  const crowded = view({ limit: 2, used: 2, team: 0, teamLimit: 3 })
+  assert.equal([...crowded.matchAll(/data-busy="other"/g)].length, 2)
+  assert.match(crowded, /2 de 2 em uso · no limite/)
+})
+
+test('as concluídas de hoje fecham a lista, com o Histórico a um toque', () => {
+  const recent = [row('c', 'done', { stage: 'consulta', repos: ['api'], elapsed: 22_000 }), row('e', 'done', { stage: 'entrega', repos: ['api'], prs: 2 })]
+  const html = queueView({ items: [], recent, totals, done: 2, next: null }, 'all', '', true, '<convite>')
+  assert.ok(html.indexOf('<convite>') < html.indexOf('Concluídas hoje'))
+  assert.match(html, /Respondida no chat.*00:22/s)
+  assert.match(html, /Entrega concluída.*2 PRs abertos/s)
+  assert.match(html, /data-act="filter" data-value="closed"|data-value="closed">Histórico/)
+  // Sem nada aberto nem concluído hoje, ficam só o convite e o caminho para o Histórico.
+  const quiet = queueView({ items: [], recent: [], totals, done: 0, next: null, past: true }, 'all', '', true, '<convite>')
+  assert.doesNotMatch(quiet, /lg-empty|lg-group/)
+  assert.match(quiet, /<convite>.*Histórico/s)
+  assert.doesNotMatch(queueView({ items: [], recent: [], totals, done: 0, next: null, past: false }, 'all', '', true, '<convite>'), /Histórico/)
 })
 
 test('histórico identifica origem, projeto e duração sem inventar tags para registros antigos', () => {
@@ -119,22 +135,4 @@ test('histórico identifica origem, projeto e duração sem inventar tags para r
   assert.equal(html.match(/class="lg-delivery-origin"/g).length, 2)
   assert.equal(html.match(/class="lg-history-duration"/g).length, 3)
   assert.equal(html.match(/class="lg-delivery-route"/g).length, 3)
-})
-
-test('Agora compartilha as tags do Histórico e mantém o progresso e a ação da entrega', () => {
-  const items = [row('active', 'running', { source: 'chat', item: 72, repos: ['api<main>', 'web'] }),
-    row('gate', 'decision', { source: 'panel', decisions: ['Conferir plano'] }),
-    row('old', 'queued')]
-  const html = queueView({ items, totals, done: 0 }, 'all')
-  assert.match(html, /lg-delivery-id">#72</)
-  assert.match(html, /api&lt;main&gt;, web/)
-  assert.match(html, /\+1<\/span>/)
-  assert.equal(html.match(/class="lg-delivery-route"/g).length, 3)
-  assert.equal(html.match(/class="lg-delivery-origin"/g).length, 2)
-  assert.match(html, /Conversa/)
-  assert.match(html, /Painel/)
-  assert.match(html, /aria-valuenow="1"/)
-  assert.match(html, />1\/3<\/span>/)
-  assert.match(html, /data-value="gate">Revisar/)
-  assert.doesNotMatch(html, /lg-history-duration/)
 })

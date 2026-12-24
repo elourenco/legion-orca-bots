@@ -4,7 +4,7 @@ import { sceneView, shortNames } from '../plugin/delivery-scene.mjs'
 import { monitor, verdicts } from '../plugin/monitor.mjs'
 
 const node = (id, profileId, state, extra = {}) => ({ id, type: 'task', label: id, profileId, state, deps: [], attempts: [], ...extra })
-const job = (nodes, extra = {}) => ({ id: 'e', state: 'running', createdAt: 1000, updatedAt: 23000, chatId: 'conversa', version: 1,
+const job = (nodes, extra = {}) => ({ id: 'e', state: 'running', createdAt: 1000, updatedAt: 23000, hasChat: true, version: 1,
   request: { stage: 'entrega', title: 'x', repos: ['dona-bff'] }, waves: [], events: [], decisions: [],
   nodes: [node('inicio', null, 'done', { type: 'start' }), ...nodes, node('fim', null, 'pending', { type: 'finish' })], ...extra })
 const view = (value, { card = '', open = false } = {}) => monitor(value, '', card, step => `[${step.id}]`, () => '', open)

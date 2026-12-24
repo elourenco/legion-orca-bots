@@ -778,7 +778,7 @@ try {
     })
     await notifyFlow()
     await loc('[data-act=open]').filter({ hasText: 'Confirmar versão local' }).waitFor()
-    await loc('[data-act=filter][data-value=closed][aria-pressed=true]').waitFor()
+    await loc('.dl-title').getByText('Histórico', { exact: true }).waitFor()
     // Histórico: período e resultado se combinam; o dia agrupa as linhas.
     await loc('[data-act=period][data-value=week][aria-pressed=true]').waitFor()
     await loc('.lg-group h2').getByText('Hoje').waitFor()
@@ -797,9 +797,11 @@ try {
     await loc('.lg-empty').getByText('Nenhum resultado').waitFor()
     await shot('06-historico-filtros', 320)
     await click('[data-act=filter][data-value=all]')
-    await loc('.lg-empty').getByText('Aguardando uma nova demanda').waitFor()
+    // De volta a Agora: o convite continua no topo, e as concluídas de hoje fecham a lista.
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    await loc('#lg-group-done .lg-card').filter({ hasText: chatTitle }).getByText('Respondida no chat').waitFor()
+    assert.equal(await loc('.lg-empty').count(), 0)
     assert.equal(await loc('#lg-query').count(), 0)
-    assert.equal(await loc('.lg-totals [data-act=jump]:disabled').count(), 3)
     await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Sincronização offline dos convites')
     await loc('#lg-create .lg-stage').filter({ hasText: 'Entrega' }).click()
@@ -1217,27 +1219,22 @@ try {
     await cardOf('wait').waitFor()
     assert.equal(await loc('.lg-group[data-group=attention]').locator(`[data-key="row-${parallel.plan}"]`).count(), 1)
     assert.equal(await loc('.lg-group[data-group=running] .lg-card').count(), 2)
-    assert.match(await cardOf('plan').locator('.lg-card-now').innerText(), /Aprovar o plano v1 · sua decisão/)
-    assert.equal(await cardOf('plan').locator('.lg-wchip[data-state=decision]').count(), 1)
-    assert.equal(await cardOf('ship').locator('.lg-wchip[data-state=running]').count(), 1)
-    assert.ok(await cardOf('ship').locator('.lg-wchip[data-state=done]').count() >= 1)
-    assert.match(await cardOf('ship').locator('.lg-card-now').innerText(), /Developer implementando/)
+    assert.match(await cardOf('plan').locator('.dl-now').innerText(), /Aprovar o plano v1/)
+    assert.equal(await cardOf('ship').locator('.dl-ring[data-live=true]').count(), 1)
+    assert.match(await cardOf('ship').locator('.dl-now').innerText(), /Desenvolvedor implementando/)
     await page.waitForFunction(() => !document.getElementById('refreshFeedback').textContent)
-    assert.equal(await cardOf('wait').locator('.lg-wchip[data-state=waiting]').count(), 1)
-    assert.match(await cardOf('wait').locator('.lg-card-now').innerText(), /Aguarda sessão livre/)
+    assert.match(await cardOf('wait').locator('.dl-now').innerText(), /Aguarda sessão livre/)
     assert.match(await loc('.lg-sessions header').innerText(), /2 de 2 em uso · no limite/)
-    // As sessões do computador ficam no rodapé, depois da lista e antes da contagem do dia.
+    // No limite, as sessões do computador explicam a fila, no rodapé.
     assert.ok(await page.evaluate(() => {
       const sessions = document.querySelector('.lg-sessions')
-      return sessions.nextElementSibling?.tagName === 'FOOTER' &&
+      return !sessions.nextElementSibling &&
         Boolean(document.querySelector('.lg-queue').compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING)
     }))
     assert.equal(await loc('.lg-slot[data-busy=true]').count(), 2)
-    assert.equal(await loc('.lg-wchip[data-state=running]').first().evaluate(el => getComputedStyle(el).animationName), 'none')
-    assert.deepEqual(await loc('.lg-totals [data-total]').evaluateAll(nodes => nodes.map(n => n.dataset.total)),
-      ['decisions', 'running', 'blocked'])
-    assert.equal(await cardOf('ship').locator('.lg-delivery-repo').innerText(), team.repos[0])
-    assert.equal(await cardOf('ship').locator('.lg-delivery-origin').innerText(), 'Painel')
+    const dot = loc('.dl-ring[data-live=true] .dl-dot').first()
+    assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), 'none')
+    assert.deepEqual((await cardOf('ship').locator('.tl-tag').allTextContents()).slice(0, 2), ['Entrega', team.repos[0]])
     await readme('legion-entregas')
     await shot('fluxo-paralelo', 360)
     await shot('fluxo-paralelo-estreito', 320)
@@ -1248,12 +1245,12 @@ try {
 
     // Com movimento: a etapa que roda gira, a decisão aprovada leva o cartão ao grupo Em andamento deslizando.
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    assert.equal(await loc('.lg-wchip[data-state=running]').first().evaluate(el => getComputedStyle(el).animationName), 'lg-spin')
+    assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), 'dl-turn')
     await page.evaluate(() => {
       window.motions = []
       const original = Element.prototype.animate
       Element.prototype.animate = function (...args) {
-        if (this.matches('.lg-card, .lg-wchip, .lg-card-ghost')) window.motions.push(this.className + ' ' + (this.dataset.key || ''))
+        if (this.matches('.lg-card, .dl-ring, .lg-card-ghost')) window.motions.push(this.getAttribute('class') + ' ' + (this.dataset.key || ''))
         return original.apply(this, args)
       }
     })
@@ -1277,12 +1274,12 @@ try {
     await click('#refresh')
     await loc('.lg-group[data-group=running]').locator(`[data-key="row-${resolved.id}"]`).waitFor()
     await loc('.lg-group[data-group=attention]').locator(`[data-key="row-${parallel.ship}"]`).waitFor()
-    await cardOf('ask').waitFor({ state: 'detached' })
-    assert.match(await cardOf('ship').locator('.lg-card-now').innerText(), /Bloqueio/)
+    // A consulta concluída desce para Concluídas hoje.
+    await loc('.lg-group[data-group=done]').locator(`[data-key="row-${parallel.ask}"]`).waitFor()
+    assert.match(await cardOf('ship').locator('.dl-now').innerText(), /Desenvolvedor: Bloqueada/)
     const motions = await page.evaluate(() => window.motions)
     assert.ok(motions.some(m => m.includes('lg-card ') && m.includes(resolved.id)), 'FLIP na troca de grupo · ' + motions.join(' | '))
-    assert.ok(motions.some(m => m.includes('lg-wchip')), 'etapa que mudou de estado pulsa')
-    assert.ok(motions.some(m => m.includes('lg-card-ghost')), 'a entrega encerrada sai animada')
+    assert.ok(motions.some(m => m.includes('lg-card ') && m.includes(parallel.ask)), 'a entrega concluída desliza para as de hoje')
     await page.waitForTimeout(500)
     assert.equal(await loc('.lg-card-ghost').count(), 0)
 

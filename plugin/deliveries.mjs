@@ -3,13 +3,14 @@ import { branchPreparationView, readBranchPreparation, updateBranchMode } from '
 import { evidenceView } from './evidence.mjs'
 import { activityView, captureFeed } from './activity.mjs'
 import { showEditReview } from './edit-review.mjs'
-import { decisionDetails, stepRole, stepTitle, monitor, clock, readingsView, tokenDetail, verbs, verdicts } from './monitor.mjs'
+import { decisionDetails, roleName, stepRole, stepTitle, monitor, clock, readingsView, tokenDetail, verbs, verdicts, working } from './monitor.mjs'
 import { patchView, esc, icon, request, errorMessage, stamp, duration, time } from './ui.mjs'
 import { labels, metrics, performanceOf, reportFor } from './observability.mjs'
 import { renderGraph } from './route-editor.mjs'
 import { downloadFile } from './settings.mjs'
 import { initials } from './team-cards.mjs'
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
+import { agentLabel } from './agents.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -223,7 +224,7 @@ export function periodStart(period, now = Date.now()) {
   return start.getTime() - days * 86400000
 }
 const groups = [
-  ['attention', mark('Precisa de você'), row => row.decisions.length || ['decision', 'blocked', 'unknown'].includes(row.state)],
+  ['attention', mark('Precisa de você'), row => row.decisions.length || row.blocked || ['decision', 'blocked', 'unknown'].includes(row.state)],
   ['running', mark('Em andamento'), row => ['running', 'paused', 'cancelling', 'starting'].includes(row.state)],
   ['queued', mark('Na fila'), () => true],
 ]
@@ -232,93 +233,73 @@ const matches = (row, query) => {
   return !text || row.title.toLocaleLowerCase().includes(text) || (row.item != null && String(row.item) === text)
 }
 
-// Estado visual de cada etapa no cartão. `ready` vira "aguarda sessão" quando as vagas acabaram.
-function chipState(state, full) {
-  if (state === 'done') return 'done'
-  if (state === 'running' || state === 'starting' || state === 'stopping') return 'running'
-  if (state === 'decision') return 'decision'
-  if (['blocked', 'failed', 'unknown'].includes(state)) return 'blocked'
-  if (state === 'ready') return full ? 'waiting' : 'ready'
-  if (state === 'cancelled') return 'cancelled'
-  return 'pending'
-}
-const chipNames = { done: mark('concluída'), running: mark('rodando'), decision: mark('sua decisão'), blocked: mark('bloqueada'),
-  waiting: mark('aguarda sessão'), ready: mark('pronta'), cancelled: mark('cancelada'), pending: mark('aguardando') }
 // "a, depois b, depois c": ondas da rota em sequência.
 const sequence = parts => parts.reduce((text, part, index) => index ? t('{before}, depois {after}', { before: text, after: part }) : part, '')
+const isRunning = step => ['running', 'starting', 'stopping'].includes(step.state)
+const isBlocked = step => ['blocked', 'failed', 'unknown'].includes(step.state)
 
-// Colunas na ordem das ondas da rota; etapas fora das ondas entram no fim, uma por coluna.
-function waveColumns(row) {
-  const byId = new Map(row.steps.map(step => [step.id, step]))
-  const placed = new Set()
-  const columns = (row.waves ?? []).map(group => group.map(id => byId.get(id)).filter(Boolean))
-    .filter(group => group.length)
-  columns.flat().forEach(step => placed.add(step.id))
-  for (const step of row.steps) if (!placed.has(step.id)) columns.push([step])
-  return columns
+// Anel com a fração concluída. O ponto gira só enquanto a entrega anda.
+const ringView = (share, live) => `<svg class="dl-ring" data-share="${Math.round(share * 100)}" data-live="${live}" viewBox="0 0 36 36" aria-hidden="true">
+  <circle class="dl-track" cx="18" cy="18" r="15"/><circle class="dl-share" cx="18" cy="18" r="15" pathLength="1" style="stroke-dasharray:${Math.round(share * 1000) / 1000} 1${share ? '' : ';stroke:none'}"/>
+  <circle class="dl-dot" cx="18" cy="3" r="2.7"/></svg>`
+
+// A frase do cartão: o que a entrega faz agora ou o que ela espera.
+function phraseOf(row, { profiles, full }) {
+  const who = step => step.profileId ? roleName(step.profileId, profiles.find(p => p.id === step.profileId)?.nome || step.profileId) : stepTitle(step.label)
+  const roles = steps => list([...new Set(steps.map(who))])
+  const running = row.steps.filter(isRunning), blocked = row.steps.filter(isBlocked)
+  const waiting = full ? row.steps.filter(step => step.state === 'ready') : []
+  if (row.decisions.length) return row.decisions[0]
+  if (['blocked', 'unknown'].includes(row.state) || blocked.length) return blocked[0] ? who(blocked[0]) + ': ' + stateLabel(blocked[0].state) : stateLabel(row.state)
+  if (row.state === 'paused') return t('Pausada') + ' · ' + t('nenhum despacho novo')
+  if (running.length) {
+    const doing = running.length > 1 ? t('em paralelo') : t(verbs[running[0].profileId] ?? working)
+    return roles(running) + ' ' + doing + (waiting.length ? ' · ' + roles(waiting) + ' ' + t('aguarda sessão') : '')
+  }
+  if (waiting.length || (row.state === 'queued' && full)) return t('Aguarda sessão livre')
+  if (row.state === 'queued') return t('Aguarda o início pelo Legion')
+  // A consulta é respondida no próprio chat, sem despacho de especialista.
+  if (row.state === 'running' && row.stage === 'consulta') return t('Lendo o projeto para responder')
+  return stateLabel(row.state)
 }
 
-function deliveryCard(row, { profiles = [], full = false } = {}) {
-  const name = id => profiles.find(p => p.id === id)?.nome || id
-  const who = step => step.profileId ? name(step.profileId) : stepTitle(step.label)
-  const columns = waveColumns(row)
-  const states = new Map(row.steps.map(step => [step.id, chipState(step.state, full)]))
-  const chips = columns.map((group, index) => {
-    const link = index ? `<i class="lg-wlink" data-flow="${group.some(s => states.get(s.id) === 'running') ? 'live'
-      : columns[index - 1].every(s => states.get(s.id) === 'done') ? 'done' : 'idle'}"></i>` : ''
-    return link + `<span class="lg-wave">${group.map(step => {
-      const state = states.get(step.id)
-      return `<span class="lg-wchip" data-key="chip-${esc(step.id)}" data-state="${state}"
-        title="${esc(who(step) + ' · ' + stepTitle(step.label) + ' · ' + t(chipNames[state]))}">${step.profileId
-        ? esc(roleMark(step.profileId, name(step.profileId))) : icon('user')}</span>`
-    }).join('')}</span>`
-  }).join('')
-  const pick = state => row.steps.filter(step => states.get(step.id) === state)
-  const running = pick('running'), waiting = pick('waiting'), blocked = pick('blocked')
-  const roles = steps => [...new Set(steps.map(who))].join(' + ')
-  let now = '', cta = ''
-  if (row.decisions.length) {
-    now = `<b>${esc(row.decisions[0])}</b> · ${esc(t('sua decisão'))}`
-    cta = action('open', esc(t('Revisar')), 'lg-accent', `data-value="${esc(row.id)}"`)
-  } else if (['blocked', 'unknown'].includes(row.state) || blocked.length) {
-    now = `<b>${esc(t('Bloqueio'))}</b> · ${esc(blocked[0] ? who(blocked[0]) + ': ' + stepTitle(blocked[0].label) : stateLabel(row.state))}`
-    cta = action('open', esc(t('Ver bloqueio →')), 'link lg-card-link', `data-value="${esc(row.id)}"`)
-  } else if (row.state === 'paused') now = `<b>${esc(t('Pausada'))}</b> · ${esc(t('nenhum despacho novo'))}`
-  else if (running.length) {
-    const single = running.length === 1 && running[0].profileId
-    const doing = running.length > 1 ? t('em paralelo') : single && verbs[running[0].profileId] ? t(verbs[running[0].profileId]) : t('em execução')
-    now = `<b>${esc(roles(running))}</b> ${esc(doing)}`
-    if (waiting.length) now += ` · ${esc(roles(waiting))} ${esc(t('aguarda sessão'))}`
-  } else if (waiting.length || (row.state === 'queued' && full)) now = esc(t('Aguarda sessão livre'))
-  else if (row.state === 'queued') now = esc(t('Aguarda o início pelo Legion'))
-  else now = esc(stateLabel(row.state))
+const donePhrase = row => row.stage === 'consulta' ? t('Respondida no chat') : row.stage === 'plano' ? t('Plano pronto') : t('Entrega concluída')
+
+// No máximo três etiquetas: o tipo, o projeto e o que mais importa naquele grupo.
+function tagsOf(row, group) {
+  const repos = row.repos ?? []
+  const last = group === 'done' ? row.prs ? `<span class="tl-tag ds-tag-ok">${esc(tn(row.prs, 'PR aberto', '{n} PRs abertos'))}</span>` : ''
+    : group === 'attention' ? !row.decisions.length ? `<span class="tl-tag ds-tag-you">${esc(t('Bloqueio'))}</span>` : ''
+    : row.worker ? `<span class="tl-tag" data-agent="${esc(row.worker.provider || '')}" title="${esc(agentLabel(row.worker.provider || ''))}">${esc(row.worker.model)}</span>` : ''
+  return `<span class="tl-tags">${row.stage ? `<span class="tl-tag" data-stage="${esc(row.stage)}">${esc(stageName(row.stage))}</span>` : ''}
+    ${repos.length ? `<span class="tl-tag" title="${esc(repos.join(', '))}">${esc(repos.length > 1 ? tn(repos.length, '{n} projeto', '{n} projetos') : repos[0])}</span>` : ''}${last}</span>`
+}
+
+// Um cartão, um toque: abre a entrega. O tipo do grupo decide o ícone e o que fica à direita.
+function deliveryCard(row, group, { profiles = [], full = false } = {}) {
   const done = row.progress?.completed ?? row.steps.filter(s => s.state === 'done').length
   const count = row.progress?.applicable ?? row.steps.length
-  return `<article class="lg-card" data-key="row-${esc(row.id)}" data-state="${esc(row.state)}">
-    <button type="button" class="lg-card-head" data-act="open" data-value="${esc(row.id)}">
-      ${deliveryHeader(row)}
-    </button>
-    ${columns.length ? `<div class="lg-waves" role="img" aria-label="${esc(sequence(columns.map(group =>
-      list(group.map(step => who(step) + ' ' + t(chipNames[states.get(step.id)]))))))}">${chips}</div>` : ''}
-    <p class="lg-card-now">${now}</p>
-    ${cta ? `<div class="lg-card-cta">${cta}</div>` : ''}
-    <div class="lg-card-progress">
-      <div class="lg-card-bar" role="progressbar" aria-label="${esc(t('{done} de {total} etapas', { done, total: count }))}" aria-valuemin="0" aria-valuemax="${count || 1}" aria-valuenow="${done}">
-        <i style="width:${count ? Math.round(done / count * 100) : 0}%"></i></div>
-      <span aria-hidden="true">${done}/${count}</span>
-    </div>
-  </article>`
+  const running = row.steps.filter(isRunning).length
+  const live = group === 'running' && row.state === 'running'
+  const share = count ? Math.min(1, (done + running * .4) / count) : 0
+  const mark = group === 'attention' ? `<span class="dl-icon">${icon(row.decisions.length ? 'user' : 'alert')}</span>`
+    : group === 'done' ? `<span class="dl-icon">${icon('check')}</span>` : ringView(share, live)
+  const side = group === 'attention' ? icon('next')
+    : row.since ? `<time data-dl-since="${row.since}">${clock(Date.now() - row.since)}</time>` : row.elapsed != null && group !== 'queued' ? `<time>${clock(row.elapsed)}</time>` : ''
+  return `<button type="button" class="lg-card dl-card" data-key="row-${esc(row.id)}" data-act="open" data-value="${esc(row.id)}" data-group="${group}" data-live="${live}">
+    ${mark}<span class="dl-text"><b>${esc(row.title)}</b><span class="dl-now">${esc(group === 'done' ? donePhrase(row) : phraseOf(row, { profiles, full }))}</span></span>
+    <span class="dl-side">${side}</span>${tagsOf(row, group)}
+    ${count && group !== 'done' ? `<span class="sv-visually-hidden">${esc(t('{done} de {total} etapas', { done, total: count }))}</span>` : ''}</button>`
 }
 
 // Anima a troca da lista: cartões deslizam do lugar antigo (FLIP), novos entram, os que saem
-// somem no lugar onde estavam e etapas que mudaram de estado pulsam. Sem movimento, só troca.
+// somem no lugar onde estavam e o anel que avançou pulsa. Sem movimento, só troca.
 export function animateList(root, apply) {
   const still = typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches
   const cards = () => [...root.querySelectorAll('.lg-card[data-key]')]
   if (still || !root.querySelector('.lg-card')) return apply()
   const before = new Map(cards().map(el => [el.dataset.key, { el, rect: el.getBoundingClientRect() }]))
-  const chips = new Map([...root.querySelectorAll('.lg-card .lg-wchip')].map(chip =>
-    [chip.closest('.lg-card').dataset.key + chip.dataset.key, chip.dataset.state]))
+  const shares = new Map([...root.querySelectorAll('.lg-card .dl-ring')].map(ring => [ring.closest('.lg-card').dataset.key, ring.dataset.share]))
   apply()
   const ease = 'cubic-bezier(.2,.8,.2,1)'
   const after = new Set()
@@ -336,10 +317,10 @@ export function animateList(root, apply) {
     if (Math.abs(dy) > 1 || Math.abs(dx) > 1)
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 480, easing: ease })
   }
-  for (const chip of root.querySelectorAll('.lg-card .lg-wchip')) {
-    const previous = chips.get(chip.closest('.lg-card').dataset.key + chip.dataset.key)
-    if (previous && previous !== chip.dataset.state)
-      chip.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' })
+  for (const ring of root.querySelectorAll('.lg-card .dl-ring')) {
+    const previous = shares.get(ring.closest('.lg-card').dataset.key)
+    if (previous && previous !== ring.dataset.share)
+      ring.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' })
   }
   for (const [key, { el, rect }] of before) {
     if (after.has(key) || el.isConnected) continue
@@ -421,16 +402,17 @@ const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="g
 export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
   const history = filter === 'closed'
   const visible = data.items.filter(row => matches(row, query))
-  const heading = `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')}</div>`
-  if (ready && linked && !history && !query && !data.items.length) return heading + ready +
+  const create = action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')
+  const heading = history ? `<div class="lg-heading">${action('filter', '← ' + esc(t('Entregas')), 'link', 'data-value="all"')}</div><h1 class="dl-title">${esc(t('Histórico'))}</h1>`
+    : `<div class="lg-heading"><h1>${esc(t('Entregas'))}</h1>${create}</div>`
+  const recent = history || query ? [] : data.recent ?? []
+  if (ready && linked && !history && !query && !data.items.length && !recent.length && !data.past) return heading + ready +
     `<p class="hint lg-ready-wait" role="status">${esc(t('Conferindo o orquestrador…'))}</p>` +
     `<p class="hint lg-ready-later">${esc(t('Depois de ativar o orquestrador, o primeiro pedido começa por aqui.'))}</p>`
-  const modes = `<div class="switcher lg-filters lg-modes">${[['all', t('Agora')], ['closed', t('Histórico')]]
-    .map(([key, text]) => action('filter', esc(text), '', `data-value="${key}" aria-pressed="${filter === key}"`)).join('')}</div>`
   const search = history || query || data.items.length > 6
     ? `<input id="lg-query" type="search" placeholder="${esc(history ? t('Buscar por título ou #item') : t('Buscar nas abertas'))}"
       aria-label="${esc(t('Buscar entrega'))}" value="${esc(query)}">` : ''
-  const { totals, sessions } = data
+  const { sessions } = data
   const full = Boolean(sessions && (sessions.used >= sessions.limit || sessions.team >= sessions.teamLimit))
   let body
   if (history) {
@@ -448,39 +430,34 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
       const rows = visible.filter(row => !placed.has(row.id) && test(row))
       rows.forEach(row => placed.add(row.id))
       return rows.length ? `<section class="lg-group" id="lg-group-${key}" data-group="${key}" data-key="group-${key}">
-        <h2>${esc(t(label))} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, { profiles, full })).join('')}</div></section>` : ''
+        <h2>${esc(t(label))} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, key, { profiles, full })).join('')}</div></section>` : ''
     }).join('')
+    // O Histórico fica a um toque, no fim da lista.
+    const past = action('filter', esc(t('Histórico')), 'link', 'data-value="closed"')
+    if (!query) body += recent.length ? `<section class="lg-group" id="lg-group-done" data-group="done" data-key="group-done">
+        <h2>${esc(t('Concluídas hoje'))} <output>${recent.length}</output>${past}</h2><div class="lg-cards">${recent.map(row => deliveryCard(row, 'done', { profiles })).join('')}</div></section>`
+      : body || ready ? `<p class="dl-past" data-key="past">${past}</p>` : ''
   }
-  const waiting = linked && !history && !query && !visible.length
   const emptyTitle = query ? t('Nenhum resultado')
-    : waiting ? t('Aguardando uma nova demanda')
     : history ? t('Nenhuma entrega encerrada neste período') : t('Nenhuma entrega aberta')
   const emptyHint = query ? t('Confira a busca ou os outros filtros.')
     : history ? t('Escolha outro período ou resultado.') : t('Consulte o Histórico para ver as execuções encerradas.')
   return `${heading}
     ${history || query ? '' : ready}
-    ${modes}
     ${history ? `<div class="lg-history-filters">
       <div class="lg-delivery-search">${icon('search')}${search}</div>
       ${chips('period', Object.entries(periods).map(([key, [text]]) => [key, text]), period, t('Período'))}
       ${chips('result', Object.entries(results), result, t('Resultado'))}
-    </div>` : `<div class="lg-totals">${[
-      ['decisions', t('Decisões'), 'attention'],
-      ['running', t('Em execução'), 'running'],
-      ['blocked', t('Bloqueios'), 'attention'],
-    ].map(([key, label, group]) => action('jump', `<strong>${totals[key]}</strong><span>${esc(label)}</span>`, '',
-      `data-value="${group}" data-total="${key}" data-key="total-${key}" data-hot="${totals[key] > 0}"${totals[key] ? '' : ' disabled'}`)).join('')}</div>
-`}
+    </div>` : ''}
     ${!history && search ? `<div class="lg-delivery-search">${icon('search')}${search}</div>` : ''}
     <div class="lg-queue">${
       body ||
       `<div class="lg-empty">
-      <span>${icon(waiting ? 'clock' : 'check')}</span><h3>${esc(emptyTitle)}</h3>
-      <p class="hint">${esc(emptyHint)}</p></div>`
+      <span>${icon('check')}</span><h3>${esc(emptyTitle)}</h3>
+      <p class="hint">${esc(emptyHint)}</p>${history || query ? '' : action('filter', esc(t('Histórico')), 'link', 'data-value="closed"')}</div>`
     }</div>
     ${data.next ? action('more', esc(t('Mostrar mais')), 'link') : ''}
-    ${!history && data.items.length ? sessionsView(data, profiles, full) : ''}
-    <footer>${esc(tn(data.done, '{n} concluída nas últimas 24 h', '{n} concluídas nas últimas 24 h'))} <small>${time(Date.now())}</small></footer>`
+    ${!history && full && data.items.length ? sessionsView(data, profiles, full) : ''}`
 }
 
 // Só a entrega do painel ainda sem item nem Run aceita um novo pedido de início.
@@ -764,11 +741,15 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       } else if (latestList) {
         const asked = seen.find(entry => entry.state === 'reading') ?? seen.find(entry => entry.state === 'answered')
         const guide = !d.botId ? '' : asked ? readyView(d, { waiting: asked.state === 'reading', seen: asked })
-          : awaiting || (fresh && !latestList.items.length) ? readyView(d, { waiting: Boolean(awaiting) && !awaiting.opening, opening: awaiting?.opening, update: awaiting?.update }) : ''
-        const html = queueView(latestList, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
+          : readyView(d, { waiting: Boolean(awaiting) && !awaiting.opening, opening: awaiting?.opening, update: awaiting?.update })
+        const html = queueView({ ...latestList, past: !fresh }, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
         animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
         if (search && search.value !== query) search.value = query
+        const clocks = [...content.querySelectorAll('[data-dl-since]')]
+        if (clocks.length) ticker = setInterval(() => {
+          if (automatic()) for (const el of clocks) el.textContent = clock(Date.now() - Number(el.dataset.dlSince))
+        }, 1000)
       }
       return
     }
@@ -1033,7 +1014,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const section = $('#lg-group-' + group)
     if (!section) return
     section.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-    section.querySelector('.lg-delivery')?.focus({ preventScroll: true })
+    section.querySelector('.lg-card')?.focus({ preventScroll: true })
   }
   async function init() {
     content.innerHTML = `<p class="hint" role="status">${esc(t('Lendo entregas…'))}</p>`
@@ -1292,8 +1273,6 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         if (act === 'period') period = value
         else result = value
         await load()
-      } else if (act === 'jump') {
-        jump(value)
       } else if (act === 'open') {
         view = 'monitor'
         selected = ''
@@ -1312,7 +1291,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         }
         draw()
         remember()
-      } else if (act === 'job-chat') await request('openLeadChat', { domainId, chatId: job.chatId })
+      } else if (act === 'job-chat') await request('openLeadChat', { domainId, jobId: job.id })
       else if (act === 'session')
         await request('openSession', { ...refreshScope(), stepId: step })
       else if (act === 'json' || act === 'markdown') {

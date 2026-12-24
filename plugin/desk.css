@@ -104,19 +104,6 @@ body.expanded main { max-width: none; }
 .lg-welcome svg.lg-logo { stroke: none; width: 40px; height: 40px; --guard:var(--sea); --helm:var(--fg); --core:var(--sea); }
 .lg-empty { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 24px 10px; }
 .lg-empty > span { background: var(--tint); color: var(--sea); display: grid; place-items: center; border-radius: 50%; width: 36px; height: 36px; }
-.lg-totals {
-  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px;
-  margin: 16px 0; font-variant-numeric: tabular-nums;
-}
-.lg-totals button {
-  display: grid; gap: 1px; align-content: start; justify-items: start; justify-content: stretch;
-  padding: 9px clamp(6px,2vw,12px); background: var(--soft); border: 1px solid transparent; text-align: left;
-}
-.lg-totals strong { font-size: 20px; font-weight: 610; }
-.lg-totals span { font-size: 11.5px; color: var(--muted); }
-.lg-totals button[aria-pressed=true] {
-  border-color: color-mix(in srgb,var(--sea) 45%,var(--border)); background: var(--tint);
-}
 .lg-filters { margin: 12px 0; flex-wrap: wrap; }
 .lg-filters button { min-width: max-content; padding-inline: 6px; }
 .lg-delivery {
@@ -208,9 +195,6 @@ details.lg-box:not([open]) { gap:0; }
 .lg-feedback:not(:empty) { bottom:8px; top:auto; }
 .lg-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:10px; }
 @media(max-width:290px) {
-  .lg-totals { gap:3px; }
-  .lg-totals span { font-size:11px; }
-  .lg-totals button { padding-inline:4px; }
 }
 @media(min-width:760px) {
   .lg-queue { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:14px; margin-top:15px; }
@@ -218,7 +202,6 @@ details.lg-box:not([open]) { gap:0; }
   .lg-delivery:hover { border-color:var(--sea); }
   .lg-form:not(#domainSettings,.lg-dialog .lg-form) { max-width:740px; }
   .lg-teams { grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); }
-  .lg-totals strong { font-size:26px; }
 }
 
 /* Execution monitor. Only active links move. */

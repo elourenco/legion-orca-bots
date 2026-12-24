@@ -303,6 +303,12 @@ export function executionProjection(job, now = Date.now()) {
   }
 }
 
+// O relógio da lista anda sozinho no painel enquanto a entrega conta tempo; parado, vai o valor pronto.
+function clockOf(job, now = Date.now()) {
+  const { elapsed } = performanceOf(job, now)
+  return !['done', 'cancelled'].includes(job.state) && performanceOf(job, now + 1000).elapsed > elapsed ? { since: now - elapsed } : { elapsed }
+}
+
 export function jobSummary(job) {
   const attempts = new Map()
   for (const { id, step, attempt } of attemptSnapshots(job)) {
@@ -321,8 +327,12 @@ export function jobSummary(job) {
     item: job.item?.number ?? null,
     updatedAt: job.updatedAt,
     createdAt: job.createdAt,
-    ...(['done', 'cancelled'].includes(job.state) ? { elapsed: performanceOf(job).elapsed } : {}),
+    ...clockOf(job),
     state: job.state,
+    stage: job.request.stage,
+    // Quem trabalha agora, para a etiqueta do modelo, e quantos PRs já existem.
+    worker: job.nodes.filter(n => isActive(n.state)).map(n => n.attempts?.at(-1)).filter(a => a?.model).map(({ provider, model }) => ({ provider, model }))[0] ?? null,
+    prs: job.publication?.repos?.filter(repo => repo.receipt?.url).length ?? 0,
     route: job.route,
     revision: job.revision,
     steps: steps.filter(n => n.applicable).map(({ attempts, latestAttemptId, ...step }) => step),
