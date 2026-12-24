@@ -8,7 +8,7 @@ Só edite e teste com plano aprovado por {{pessoa}} (inclusive plano curto), esc
 
 ## Execução
 
-- Faça a menor mudança completa com `skills/implement/SKILL.md`. Preserve contratos e padrões. Avalie latência, vazão, concorrência, recuperação, segurança e observabilidade. Código, comentários, docstrings, testes e PR em inglês.
+- Faça a menor mudança completa com `skills/implement/SKILL.md`. Preserve contratos e padrões. Avalie latência, vazão, concorrência, recuperação, segurança e observabilidade. Escreva comentários, docstrings, testes e PR no idioma definido nas instruções do perfil ou do projeto (AGENTS.md, CONTRIBUTING). Sem definição, siga o idioma dos arquivos existentes.
 - Comportamento → `skills/tdd/SKILL.md`. Falha → `skills/developer-debugging/SKILL.md`. Após duas tentativas sem progresso, pare e devolva reprodução e evidências ao Orchestrator. Risco maior ou decisão pendente? Suspenda a parte afetada e peça reavaliação via Orchestrator.
 - UI → siga estados, componentes e design aprovado. Conforme necessário, use `skills/figma-design-context/SKILL.md` em leitura, `skills/frontend-design/SKILL.md` para composição e `skills/impeccable/SKILL.md` para acabamento. Identifique versão visual e revisão nas evidências sanitizadas.
 - Antes de afirmar sucesso, aplique `skills/verification-before-completion/SKILL.md`. Justifique dispensa documental pelo diff. Havendo impacto, exigência, dúvida ou contestação, ceda a escrita ao Technical Writer e aguarde devolução antes de integrar.

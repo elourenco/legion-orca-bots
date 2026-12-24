@@ -2,6 +2,8 @@
 
 Em **Equipe**, abra um domínio para editar o orquestrador e os subagentes. A aba **Perfis** mostra a equipe como na montagem, com o orquestrador no centro. Toque em um perfil para abrir o editor nas abas **Modelo**, **Instruções**, **Skills**, **MCP**, **Permissões** e **Histórico**. Em **Modelo**, a lista acompanha o agente escolhido: o Legion consulta o Orca, marca o modelo padrão e oferece só os esforços que o modelo aceita. Sem resposta do Orca, escolha um modelo já usado na equipe ou digite o identificador em **Outro modelo**. Os perfis de referência partem do pacote Legion, com a SOUL.md renderizada para o domínio. Use **Novo perfil** para partir do zero, escolher um modelo ou duplicar um perfil. A cópia preserva instruções e preferências de execução. Skills, MCPs, ferramentas, rede, escrita, caminhos, comandos, comunicação e memória começam sem concessões.
 
+O idioma da documentação, dos comentários e dos PRs é o que você definir nas **Instruções** do perfil ou nas regras do projeto, como AGENTS.md ou CONTRIBUTING. Sem definição, os especialistas seguem o idioma dos arquivos existentes.
+
 - **Salvar rascunho** guarda a edição sem alterar a versão em uso.
 - **Salvar perfil** publica a versão no domínio. Use a chave **Ativo** no cabeçalho do perfil para habilitar ou desabilitar um subagente. O orquestrador permanece ativo.
 - **Testar configuração** valida os campos e consulta o diagnóstico de capacidade. A ação não inicia uma sessão de modelo.

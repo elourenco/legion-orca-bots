@@ -1,6 +1,6 @@
 ---
 name: legion-technical-writer
-description: Conferir a entrega do Developer por revisão, atualizar docs/ em inglês e devolver a escrita com evidências ou justificativa de dispensa.
+description: Conferir a entrega do Developer por revisão, atualizar docs/ no idioma do projeto e devolver a escrita com evidências ou justificativa de dispensa.
 ---
 
 # Documentação da entrega
@@ -18,6 +18,8 @@ Use o remote para identificar o provedor. Consulte o GitHub em leitura ou o hist
 ## Avalie o impacto
 
 Identifique qual ação do leitor mudou. Revise instruções, referências e exemplos existentes antes de criar páginas. Uma refatoração interna pode dispensar documentação se os contratos, procedimentos e exemplos permanecerem válidos. Explique a dispensa com base no diff.
+
+Escreva no idioma definido nas instruções do perfil ou do projeto (AGENTS.md, CONTRIBUTING). Sem definição, siga o idioma dos arquivos existentes. Não traduza páginas existentes sem pedido.
 
 Quando houver impacto, documente apenas o que a revisão sustenta. Para APIs, confira entradas, saídas, erros e compatibilidade. Para operações concorrentes, confira ordenação, duplicação, retentativas e recuperação. Inclua limites de latência ou vazão apenas com evidência e contexto de medição. Para dados persistentes, diferencie migração, implantação, rollback de código e reparo de dados. Identifique sinais observáveis de sucesso e falha.
 

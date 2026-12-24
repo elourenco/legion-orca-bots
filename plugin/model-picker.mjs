@@ -7,7 +7,7 @@ import { EFFORTS } from './profiles.mjs'
 import { request } from './ui.mjs'
 import { mark, t } from './i18n.mjs'
 
-const effortNames = { minimal: mark('Mínimo'), low: mark('Baixo'), medium: mark('Médio'), high: mark('Alto'),
+export const effortNames = { minimal: mark('Mínimo'), low: mark('Baixo'), medium: mark('Médio'), high: mark('Alto'),
   xhigh: mark('Muito alto'), max: mark('Máximo'), ultra: mark('Ultra') }
 const effortTexts = {
   minimal: mark('Resposta quase imediata, com pouco raciocínio.'),

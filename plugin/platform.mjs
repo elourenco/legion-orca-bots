@@ -14,7 +14,7 @@ import { editDecisionBound, editScope, pendingReviews, activeStep, createExecuti
 import { jobSummary, reportFor, sanitize } from './observability.mjs'
 import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { botTools, mcpAccess, mcpInventory } from './bot-tools.mjs'
-import { computer, fitProfiles } from './environment.mjs'
+import { computer, fitProfiles, modelLabel } from './environment.mjs'
 import { launcherPath } from './launcher.mjs'
 import { agentLabel, isAgentId } from './agents.mjs'
 import { setLocale, t } from './i18n.mjs'
@@ -486,6 +486,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       defaults: fitProfiles(suggested, found).profiles.map(({ soul, ...profile }) => profile),
       skills,
       models,
+      // Nomes dos modelos no Orca, para a equipe mostrar "Opus 5.6" em vez do identificador.
+      labels: Object.fromEntries([...suggested, ...domain.profiles].filter(({ modelo }) => modelo)
+        .map(profile => [profile.agente + ' ' + profile.modelo, modelLabel(profile, found)])
+        .concat(Object.entries(found.models).flatMap(([agent, rows]) => rows.slice(0, 64)
+          .filter(row => typeof row.label === 'string' && row.label && !containsCredential(row.label))
+          .map(row => [agent + ' ' + row.id, row.label.slice(0, 80)])))),
       versions,
       command,
       ...mcp,

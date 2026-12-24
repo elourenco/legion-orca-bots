@@ -4,7 +4,8 @@ import { agentLabel } from './agents.mjs'
 import { esc, icon, errorMessage } from './ui.mjs'
 import { localeTag, mark, t, tn } from './i18n.mjs'
 import { avatarMarkup } from './team-diagram.mjs'
-import { modelPicker } from './model-picker.mjs'
+import { EFFORTS } from './profiles.mjs'
+import { effortNames, modelPicker, providerModels } from './model-picker.mjs'
 import { botIntegrations, integrationDetail, mergeIntegrations } from './mcp-list.mjs'
 
 const tabs = [['model', mark('Modelo')], ['skills', mark('Skills')], ['mcp', 'MCP']]
@@ -53,7 +54,11 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, header =
   const ease = 'cubic-bezier(.2, .8, .2, 1)'
   const item = id => query(`[data-tl-item="${CSS.escape(id)}"]`)
   const nameOf = profile => profile.nome || profile.id
-  const modelOf = profile => [agentLabel(profile.agente), profile.modelo].filter(Boolean).join(' · ')
+  const modelOf = ({ agente, modelo }) => catalog.labels?.[agente + ' ' + modelo] || modelo
+  // Um agente escolhido agora pode não estar no catálogo: o nome do modelo vem do seletor.
+  const learn = agent => providerModels(agent).then(rows => {
+    for (const row of rows) (catalog.labels ??= {})[agent + ' ' + row.id] ??= row.label
+  }, () => {})
 
   // --- lista -----------------------------------------------------------------
 
@@ -62,14 +67,26 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, header =
     const name = nameOf(profile)
     const text = !enabled && absences[id] ? t(absences[id]) : profile.funcao
     const saved = enabled && customized(id)
+    const fixed = !team.id && !removable(id)
     const label = `<span class="st-avatar" aria-hidden="true">${avatarMarkup(profile)}</span>
-      <span class="tl-text"><b>${esc(name)}</b><small>${esc(text)}</small>
-        ${enabled ? `<span class="tl-meta"><span>${esc(modelOf(profile))}</span>${saved ? `<em>${esc(t('✓ Personalizado'))}</em>` : ''}</span>` : ''}</span>`
+      <span class="tl-text"><span class="tl-name"><b>${esc(name)}</b>${enabled ? chevron : ''}
+          ${fixed ? `<span class="tl-lock" title="${esc(t('Participa de toda entrega que altera código'))}">${lock}<i class="sv-visually-hidden">${esc(t('Fixo na equipe'))}</i></span>` : ''}</span>
+        <small>${esc(text)}</small>${enabled ? tags(profile, saved) : ''}</span>`
     return `<li class="tl-item" data-tl-item="${esc(id)}" style="--i:${index}">
-      ${enabled ? `<button type="button" class="tl-main${saved ? ' st-saved' : ''}" data-st-role="${esc(id)}">${label}${chevron}</button>` : `<div class="tl-main">${label}</div>`}
+      ${enabled ? `<button type="button" class="tl-main${saved ? ' st-saved' : ''}" data-st-role="${esc(id)}">${label}</button>` : `<div class="tl-main">${label}</div>`}
       ${removable(id) ? `<button type="button" class="tl-switch" role="switch" data-st="toggle" data-st-toggle="${esc(id)}"
-          aria-checked="${enabled}" aria-label="${esc(t('{name} na equipe', { name }))}"><span aria-hidden="true"></span></button>`
-        : !team.id ? `<span class="tl-lock" title="${esc(t('Participa de toda entrega que altera código'))}">${lock}<i class="sv-visually-hidden">${esc(t('Fixo na equipe'))}</i></span>` : ''}</li>`
+          aria-checked="${enabled}" aria-label="${esc(t('{name} na equipe', { name }))}"><span aria-hidden="true"></span></button>` : ''}</li>`
+  }
+
+  // Agente, modelo e esforço em etiquetas: a cor marca o agente, e as barras o esforço.
+  function tags(profile, saved) {
+    const model = modelOf(profile)
+    const level = EFFORTS.indexOf(profile.esforco)
+    const effort = effortNames[profile.esforco]
+    return `<span class="tl-tags"><span class="tl-tag" data-agent="${esc(profile.agente)}">${esc(agentLabel(profile.agente))}</span>
+      ${model ? `<span class="tl-tag" title="${esc(profile.modelo)}">${esc(model)}</span>` : ''}
+      ${effort ? `<span class="tl-tag" title="${esc(t('Esforço'))}"><i class="tl-effort" style="--level:${Math.min(4, Math.max(1, level))}" aria-hidden="true"></i><span class="sv-visually-hidden">${esc(t('Esforço'))} </span>${esc(t(effort))}</span>` : ''}
+      ${saved ? `<span class="tl-tag tl-custom">${esc(t('✓ Personalizado'))}</span>` : ''}</span>`
   }
 
   function render() {
@@ -381,6 +398,8 @@ export function mountSuggestedTeam(root, { load, loadBot, save, finish, header =
         team.profiles = team.profiles.map(profile => profile.id === id ? result.profile : profile)
         revision = result.draftRevision
       }
+      await learn(values.agente)
+      signal.throwIfAborted()
       root.inert = false
       render()
       show(null)

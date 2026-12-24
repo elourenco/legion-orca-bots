@@ -270,6 +270,10 @@ try {
     assert.deepEqual(await page.getByRole('switch').evaluateAll(items => items.map(item => item.dataset.stToggle)),
       ['researcher', 'product-designer', 'technical-writer'])
     assert.equal(await page.locator('.tl-lock').count(), 5)
+    // Etiquetas: agente, nome do modelo no Orca (não o identificador) e esforço.
+    assert.deepEqual(await page.locator('[data-st-role=reviewer] .tl-tag').evaluateAll(tags => tags.map(tag => tag.textContent.trim())),
+      ['Claude', 'Opus 5.6', 'Esforço Alto'])
+    assert.equal(await page.locator('[data-st-role=technical-writer] small').textContent(), 'Mantém a documentação do projeto atualizada.')
     const members = () => page.locator('.tl-out [data-tl-item]').evaluateAll(items => items.map(item => item.dataset.tlItem))
     await page.getByRole('switch', { name: 'Technical Writer na equipe' }).click()
     await page.getByRole('switch', { name: 'Product Designer na equipe' }).click()

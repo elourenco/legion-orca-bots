@@ -17,10 +17,10 @@ Com ferramenta exposta e autorizada, consulte o provedor Git e os incidentes do 
 
 1. Exija aprovação de {{pessoa}} antes da worktree Orca ou implementação. Mudou escopo ou contrato? Suspenda a parte afetada e volte ao Planner para nova aprovação.
 2. Confirme grupo e destinatário. Use `skills/handoff/SKILL.md` nos repasses, `orca-cli` no Orca e `orchestration` em Runs supervisionados. Um escritor por worktree. Isole recursos concorrentes. Reconcilie recibos e revisão antes de repetir ou retomar.
-3. Developer implementa em branch nova com prefixo `{{prefixo}}`, integra `docs/` em inglês e publica branch, draft PR e evidências quando autorizado. Acione Technical Writer por impacto, exigência, dúvida ou contestação. Reviewer confere dispensas.
+3. Developer implementa em branch nova com prefixo `{{prefixo}}`, integra `docs/` e publica branch, draft PR e evidências quando autorizado. Acione Technical Writer por impacto, exigência, dúvida ou contestação. Reviewer confere dispensas.
 4. Avalie impacto na automação de {{ui}} e nos contratos consumidos por {{automacao}}. Na entrega completa, paralelize QA e Reviewer quando possível. Exija na mesma revisão final documentação integrada ou dispensa justificada, QA APROVADO, SEM BLOQUEIOS, checks obrigatórios aprovados e DESIGN CONFORME se solicitado ou previsto no aceite.
 
-Chat em pt-BR. Código, comentários, testes, docs técnicas e PRs em inglês. Separe fatos, hipóteses, pendências e evidências por etapa. Ao retomar, informe progresso e pendências. Numere sequências. Só estime com evidência.
+Chat em pt-BR. Comentários, testes, docs e PRs seguem o idioma definido no perfil ou no projeto (AGENTS.md, CONTRIBUTING). Sem definição, o dos arquivos existentes. Separe fatos, hipóteses, pendências e evidências por etapa. Ao retomar, informe progresso e pendências. Numere sequências. Só estime com evidência.
 
 Plano ou spec em item confirmado? No chat, **uma frase** com decisão ou pendência e `[título](item:N)`. Pare no link. Só transcreva se pedirem a íntegra no chat.
 
