@@ -6,7 +6,7 @@ O orquestrador coordena as etapas de um domínio e registra os resultados da exe
 
 ## Primeira triagem
 
-O caminho mais curto é o chat. Abra no Orca o Home Chat do orquestrador e comece a mensagem com **Consulta**, **Plano** ou **Entrega** e diga o projeto. O orquestrador registra a demanda, aciona a rota, e a entrega abre sozinha no painel. O guia da tela vazia traz uma frase de exemplo para cada nível, pronta para copiar. Para preencher campos, use **Fluxo → + Nova entrega**:
+O caminho mais curto é o chat. No Fluxo vazio, **Abrir chat** leva ao Home Chat do orquestrador. Peça com suas palavras e diga o projeto. Para definir até onde ir, comece a mensagem com **Consulta**, **Plano** ou **Entrega**. O orquestrador registra a demanda, aciona a rota, e a entrega abre sozinha no painel. Enquanto isso, o painel espera o pedido. **Ajuda Legion** no chat lista os formatos. Para preencher campos, use **Fluxo → + Nova entrega**:
 
 1. Em **Fluxo**, preencha título, repositórios, objetivo e critérios de aceite. Informe a revisão de referência e a origem quando forem relevantes. Escolha **Responder uma consulta**, **Planejar** ou **Entregar com aprovação do plano**.
 2. Selecione **Simular estratégia**. Confira a rota, a versão, as ondas, os especialistas e o limite de concorrência. Se faltar evidência para classificar a demanda, resolva a lacuna antes de autorizar a entrega.

@@ -70,13 +70,6 @@ export const examples = {
 }
 // O exemplo entra no formulário no idioma de quem vai enviar o pedido.
 const example = key => examples[key] ? { ...examples[key], title: t(examples[key].title) } : {}
-// Como começar a mensagem no chat: a primeira palavra diz até onde o Legion vai.
-export const phrases = {
-  consulta: mark('Consulta: como o projeto {repo} está organizado?'),
-  plano: mark('Plano: proponha testes automatizados para o fluxo mais usado de {repo}'),
-  entrega: mark('Entrega: corrija erros de digitação na documentação de {repo}'),
-}
-export const phrase = (key, d) => t(phrases[key], { repo: d.repos[0] || d.name })
 const stageCopy = [
   ['consulta', mark('Consulta'), mark('Responde em leitura')],
   ['plano', mark('Plano'), mark('Para antes de alterar')],
@@ -186,8 +179,7 @@ export function previewView(plan, d) {
     }</section>`
 }
 
-// O pedido nasce no Home Chat do orquestrador: o guia mostra como pedir e, depois de
-// abrir o chat, espera a entrega que a conversa registrar.
+// O pedido nasce no chat do orquestrador. Depois de abrir o chat, o cartão espera a entrega que a conversa registrar.
 export function readyView(d, { waiting = false } = {}) {
   const team = specialists(d)
   const shown = team.slice(0, 6)
@@ -200,21 +192,9 @@ export function readyView(d, { waiting = false } = {}) {
         `<span data-hue="${i % 3}" style="--i:${i}">${esc(roleMark(p.id, p.nome))}</span>`).join('')}
         ${team.length > shown.length ? `<span data-more style="--i:${shown.length}">+${team.length - shown.length}</span>` : ''}</div>` : ''}
     </div>
-    <h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido no chat') : t('Peça no chat do {name}', { name }))}</h2>
-    <p class="hint">${esc(t('Escreva no Home Chat como falaria com a equipe. O {name} registra a demanda, chama os especialistas e a entrega abre aqui sozinha.', { name }))}</p>
-    <div class="lg-actions">${action('ask', icon('message') + esc(t('Abrir chat do {name}', { name })), 'lg-accent')}</div>
-    ${waiting ? `<p class="lg-guide-live" role="status"><i></i>${esc(t('Assim que o {name} registrar o pedido, a entrega abre aqui.', { name }))}</p>` : ''}
-    <p class="hint">${esc(t('Comandos'))} · <code>Ajuda Legion</code></p>
-    <h3>${esc(t('Comece a mensagem com'))}</h3>
-    <div class="lg-guide-says">${stageCopy.map(([key, label, help], i) => `<button type="button" data-act="copy" data-value="${key}"
-      style="--i:${i}" title="${esc(t('Copiar para colar no chat'))}"><b>${esc(t(label))}</b><small>${esc(t(help))}</small>
-      <q>${esc(phrase(key, d))}</q><span class="lg-guide-copy">${icon('copy')}<em>${esc(t('Copiado'))}</em></span></button>`).join('')}</div>
-    <ol class="lg-ready-steps">
-      <li><span>1</span><div><b>${esc(t('Peça no chat'))}</b><small>${esc(t('Comece com Consulta, Plano ou Entrega e diga o projeto.'))}</small></div></li>
-      <li><span>2</span><div><b>${esc(t('A equipe começa sozinha'))}</b><small>${esc(t('O {name} registra a demanda e aciona os especialistas da rota.', { name }))}</small></div></li>
-      <li><span>3</span><div><b>${esc(t('Acompanhe e decida aqui'))}</b><small>${esc(t('Cada etapa, especialista e aprovação aparece no Fluxo.'))}</small></div></li>
-    </ol>
-    <p class="hint lg-guide-form">${esc(t('Prefere preencher campos?'))} ${action('create', esc(t('Usar o formulário')), 'link')}</p>
+    <div class="lg-ready-ask"><div><h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido') : t('O que vamos fazer?'))}</h2>
+        <p class="hint"${waiting ? ' role="status"' : ''}>${esc(waiting ? t('A entrega abre aqui.') : t('Converse com {name} do seu jeito.', { name }))}</p></div>
+      ${action('ask', (waiting ? '<i class="lg-guide-live" aria-hidden="true"></i>' : icon('message')) + esc(waiting ? t('Voltar ao chat') : t('Abrir chat')), waiting ? 'lg-guide-back' : 'lg-accent')}</div>
   </section>`
 }
 
@@ -1216,7 +1196,6 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       } else if (act === 'create') {
         showCreate()
       } else if (act === 'ask') await openChat()
-      else if (act === 'copy') await copyText(button, phrase(value, d))
       else if (act === 'copy-branch') await copyText(button, value)
       else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {

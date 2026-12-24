@@ -593,15 +593,16 @@ try {
     await click('[data-de-action=takeover]')
     await loc('.de-phase').filter({ hasText: '4 arquivos conferidos' }).waitFor({ timeout: 20000 })
     await click('#flowTab')
-    // Sem entregas, o guia do chat ocupa o lugar dos contadores.
-    await loc('#lg-ready-title').getByText(/^Peça no chat do /).waitFor()
+    // Sem entregas, o convite do chat ocupa o lugar dos contadores: uma linha e um botão.
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
     assert.equal(await loc('.lg-totals').count(), 0)
     assert.equal(await loc('#lg-create').count(), 0)
-    assert.equal(await loc('.lg-guide-says [data-act=copy]').count(), 3)
-    await loc('.lg-ready code').getByText('Ajuda Legion').waitFor()
+    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Abrir chat'])
     await click('#refresh')
     await loc('#flow[data-activation=ok] .lg-ready').waitFor({ timeout: 15000 })
     await shot('06-equipe-pronta', 320)
+    await shot('06-equipe-pronta-410', 410)
+    await shot('06-equipe-pronta-ampliada', 1000)
     // Uma falha ao abrir a aba Ativação não transforma a equipe ativa em pendente.
     await click('#teamTab')
     await click(`#team [data-de-team="${atlas}"]`)
@@ -628,10 +629,14 @@ try {
     await loc('#lg-create [name=title]').waitFor()
     await click('[data-act=back]')
     await click('.lg-ready [data-act=ask]')
-    await loc('#lg-ready-title').getByText('Esperando seu pedido no chat', { exact: true }).waitFor()
-    await loc('.lg-guide-live').waitFor()
+    await loc('#lg-ready-title').getByText('Esperando seu pedido', { exact: true }).waitFor()
+    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Voltar ao chat'])
+    await shot('06-esperando-pedido', 410)
+    // Voltar ao chat abre a conversa de novo e continua esperando.
+    await click('.lg-ready [data-act=ask]')
+    await loc('#lg-ready-title').getByText('Esperando seu pedido', { exact: true }).waitFor()
     // O formulário continua disponível para quem prefere preencher campos.
-    await click('.lg-guide-form [data-act=create]')
+    await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Resuma o README e a estrutura do projeto')
     await click('#lg-create .lg-stage:has([value=consulta])')
     await loc('#lg-preview [data-act=start]:enabled').waitFor()
