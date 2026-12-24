@@ -85,6 +85,7 @@ export default {
   'O que vamos fazer?': '何をしましょうか？',
   'Orientação sua (opcional)': 'あなたからの指示（任意）',
   'Os testes alteraram arquivos da entrega': 'テストがデリバリーのファイルを変更しました',
+  'Os testes do projeto não passaram': 'プロジェクトのテストが失敗しました',
   'PR #{n}': 'PR #{n}',
   'PR aberto': { other: 'PR {n} 件オープン' },
   'PR integrado': { other: 'PR マージ済み' },

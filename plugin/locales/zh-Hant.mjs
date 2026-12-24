@@ -85,6 +85,7 @@ export default {
   'O que vamos fazer?': '我們要做什麼？',
   'Orientação sua (opcional)': '您的說明（選填）',
   'Os testes alteraram arquivos da entrega': '測試變更了交付中的檔案',
+  'Os testes do projeto não passaram': '專案測試未通過',
   'PR #{n}': 'PR #{n}',
   'PR aberto': { other: '已開啟 {n} 個 PR' },
   'PR integrado': { other: 'PR 已合併' },

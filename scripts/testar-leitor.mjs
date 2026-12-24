@@ -208,8 +208,10 @@ try {
   await page.getByRole('button', { name: /^Comentários/ }).click()
   assert.equal(remote, 0)
   if (output) await page.screenshot({ path: join(output, 'leitor-especificacao-claro.png') })
+  const textSize = () => article.evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+  const normal = await textSize()
   await page.getByLabel('Leitura ampliada').click()
-  assert.equal(await article.evaluate(el => getComputedStyle(el).fontSize), '16px')
+  assert.ok(await textSize() >= normal + 2, 'a leitura ampliada aumenta o texto')
   await page.getByLabel('Sumário').selectOption({ label: '  Seção 8' })
   assert.match(await page.evaluate(() => document.activeElement.textContent), /Seção 8/)
   assert.ok(await top() > 0)
@@ -316,5 +318,6 @@ try {
   assert.equal(remote, 0)
   console.log('Leitor: navegação, seleção exata e envio explícito, comentários e histórico, fallback, diff, versão publicada, integridade e cancelamento.')
 } finally {
-  await browser.close()
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
 }
+process.exit()

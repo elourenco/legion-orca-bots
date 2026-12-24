@@ -764,7 +764,8 @@ try {
     })
     await notifyFlow()
     await loc('.lg-title [data-status=done]').waitFor()
-    assert.match(await loc('.lg-title-top').innerText(), new RegExp('v' + done.version + '$'))
+    await loc(`.lg-title[data-version="${done.version}"]`).waitFor()
+    await page.getByText('O arquivo README apresenta o projeto de laboratório.').waitFor()
     assert.equal(await loc('[data-key=intake-gaps]').count(), 0)
     await click('[data-act=back]')
     await click('[data-act=filter][data-value=closed]')
@@ -889,7 +890,7 @@ try {
       for (let sequence = 1; sequence <= 4; sequence++)
         window.dispatchEvent(new CustomEvent('plugin-changed', {detail:{from:sequence-1,sequence,domains:[id]}}))
     }, domain.id)
-    await loc('.lg-title').getByText(new RegExp('v' + changed.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${changed.version}"]`).waitFor()
     assert.ok(await page.evaluate(() => window.role === document.activeElement &&
       window.role.isConnected && window.scrollY === window.topBefore))
     await page.keyboard.press('Space')
@@ -909,7 +910,7 @@ try {
       row.events.push({ seq: row.events.length + 1, kind: 'decision', at: Date.now(), message: 'Conferir a decisão de teste.' })
     })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + withEvent.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${withEvent.version}"]`).waitFor()
     assert.equal(await events.count(), oldCount + 1)
     assert.ok(await events.first().evaluate(el => el.getAnimations().length > 0))
     assert.ok(await events.nth(1).evaluate(el => el === window.oldEvent && !el.getAnimations().length))
@@ -963,7 +964,7 @@ try {
         row.artifacts.push({ label, reference, at: Date.now(), revision: '', stepId: 'plano', attempt: row.nodes.find(n => n.id === 'plano').attempts[0].id })
       })
       await click('#refresh')
-      await loc('.lg-title').getByText(new RegExp('v' + next.version + '$')).waitFor()
+      await loc(`.lg-title[data-version="${next.version}"]`).waitFor()
     }
     await addEvidence('Plano de validação', '<img src=x> Conteúdo de teste')
     const latestProof = loc('.lg-proof').first()
@@ -1016,7 +1017,7 @@ try {
       }
     })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + legacy.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${legacy.version}"]`).waitFor()
     await openView('summary')
     assert.match(await loc('.lg-readings [data-value=tokens]').innerText(), /Entrada\s*0\s+Saída\s*18/)
     await openView('monitor')
@@ -1048,7 +1049,7 @@ try {
     const graphTop = await graphRoot.locator('.eg-viewport').evaluate(el => el.scrollTop)
     const transition = inJob(store, domain.id, job.id, row => { row.nodes.find(n => n.id === 'implementar').state = 'done' })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + transition.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${transition.version}"]`).waitFor()
     assert.equal(await graphRoot.locator('output').textContent(), savedZoom)
     assert.equal(await graphRoot.locator('.eg-viewport').evaluate(el => el.scrollTop), graphTop)
     assert.equal(await graphRoot.locator('[data-graph-node="implementar"]').getAttribute('aria-pressed'), 'true')
@@ -1062,7 +1063,7 @@ try {
       row.decisions = changed.decisions
     })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + restored.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${restored.version}"]`).waitFor()
     for (const [count, open] of [[0, 0], [4, 0], [1, 1], [3, 3], [4, 2]]) {
       reviewPreview = count ? { count, open, snapshot: 'preview-only' } : undefined
       await click('[data-act=approve]')
@@ -1100,7 +1101,7 @@ try {
     const zoom = await loc('[data-execution-graph] output').textContent()
     const updated = inJob(store, domain.id, job.id, row => { row.messages.push({ state: 'sent', note: 'Grafo' }) })
     await click('#refresh')
-    await loc('.lg-title').getByText(new RegExp('v' + updated.version + '$')).waitFor()
+    await loc(`.lg-title[data-version="${updated.version}"]`).waitFor()
     assert.equal(await loc('[data-execution-graph] output').textContent(), zoom)
     await loc('[data-execution-graph] [data-graph-node="implementar"]:visible').click()
     assert.equal(await loc('[data-inspection] h3').count(), 0)
@@ -1309,12 +1310,13 @@ try {
     store.close()
     console.log('OK · espera pelo chat, triagem, transição no Fluxo, histórico, criação avançada, aprovação, grafo, retomada, memória, recuperação e temas')
   } catch (error) {
-    console.error((await loc('body').innerText()).slice(-1000))
+    console.error(error, (await loc('body').innerText()).slice(-1000))
     if (output) await page.screenshot({ path: join(output, 'legion-erro.png'), fullPage: true })
     throw error
   }
 } finally {
   app.dispose()
-  await browser.close()
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
   await rm(tmp, { recursive: true, force: true })
 }
+process.exit()

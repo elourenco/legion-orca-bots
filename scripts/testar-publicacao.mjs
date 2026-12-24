@@ -423,5 +423,6 @@ ${' '}
   assert.deepEqual(errors, [])
   console.log('Revisão e publicação verificadas no Chromium')
 } finally {
-  await browser.close()
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
 }
+process.exit()

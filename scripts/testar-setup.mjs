@@ -797,6 +797,7 @@ try {
   console.log('Setup v2: situações conferidas.')
 } finally {
   process.env.HOME = originalHome
-  await browser.close()
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
   await rm(tmp, { recursive: true, force: true })
 }
+process.exit()

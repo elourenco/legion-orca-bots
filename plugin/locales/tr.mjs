@@ -85,6 +85,7 @@ export default {
   'O que vamos fazer?': 'Ne yapalım?',
   'Orientação sua (opcional)': 'Sizin yönlendirmeniz (isteğe bağlı)',
   'Os testes alteraram arquivos da entrega': 'Testler teslimat dosyalarını değiştirdi',
+  'Os testes do projeto não passaram': 'Proje testleri geçmedi',
   'PR #{n}': 'PR #{n}',
   'PR aberto': { one: 'PR açık', other: '{n} PR açık' },
   'PR integrado': { one: 'PR birleştirildi', other: '{n} PR birleştirildi' },

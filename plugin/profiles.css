@@ -4,20 +4,20 @@
   gap: 18px; padding: 0 2px; background: none; border-radius: 0; border-bottom: 1px solid var(--border);
 }
 .legion-profiles .lp-switcher button {
-  position: relative; flex: none; padding: 8px 1px; border: 0; border-radius: 0; font-size: 12.5px;
+  position: relative; flex: none; padding: 8px 1px; border: 0; border-radius: 0; font-size: var(--t-sm);
 }
 .legion-profiles .lp-switcher button:not(:disabled):hover { background: none; color: var(--fg); }
 .legion-profiles .lp-switcher button[aria-pressed=true] { color: var(--fg); background: none; box-shadow: none; }
 .legion-profiles .lp-switcher button::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px;
-  background: var(--sea); scale: 0 1; transition: scale .25s cubic-bezier(.2, .9, .3, 1.2);
+  background: var(--sea); scale: 0 1; transition: scale var(--d-mid) cubic-bezier(.2, .9, .3, 1.2);
 }
 .legion-profiles .lp-switcher button[aria-pressed=true]::after { scale: 1 1; animation: lp-underline .3s cubic-bezier(.2, .9, .3, 1.2); }
 @keyframes lp-underline { from { scale: 0 1; } }
 .legion-profiles .lp-notice:empty { display: none; }
 .legion-profiles .lp-notice {
   padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r);
-  background: var(--soft); white-space: pre-line; font-size: 12px;
+  background: var(--soft); white-space: pre-line; font-size: var(--t-sm);
 }
 .legion-profiles .lp-notice.lp-good { border-color: var(--sea); background: var(--tint); }
 .legion-profiles .lp-notice.lp-warn { border-color: var(--amber); }
@@ -29,15 +29,15 @@
   border: 1px solid var(--border); border-radius: calc(var(--r) + 4px);
   background: var(--panel); color: var(--orca-card-foreground, var(--fg));
 }
-.legion-profiles .lp-button { border: 1px solid var(--border); font-size: 12px; font-weight: 550; }
+.legion-profiles .lp-button { border: 1px solid var(--border); font-size: var(--t-sm); font-weight: var(--w-semi); }
 .legion-profiles .lp-button.lp-strong { background: var(--sea); color: var(--bg); border-color: var(--sea); }
 .legion-profiles .lp-button.lp-strong:not(:disabled):hover {
   background: color-mix(in srgb, var(--sea) 85%, var(--fg)); color: var(--bg);
 }
 .legion-profiles .lp-button.lp-link { border-color: transparent; padding-inline: 0; color: var(--sea); }
 .legion-profiles .lp-tag {
-  border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px;
-  font-size: 11px; font-weight: 520; color: var(--muted); width: fit-content;
+  border: 1px solid var(--border); border-radius: var(--r-sm); padding: 1px 5px;
+  font-size: var(--t-xs); font-weight: var(--w-medium); color: var(--muted); width: fit-content;
 }
 .legion-profiles .lp-tag.lp-good { border-color: transparent; color: var(--sea); background: var(--tint); }
 .legion-profiles .lp-tag.lp-draft { border-color: transparent; color: var(--amber); background: var(--soft); }
@@ -45,20 +45,20 @@
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); gap: 8px 10px;
   align-items: start;
 }
-.legion-profiles .lp-field { display: grid; gap: 4px; align-content: start; font-size: 12px; font-weight: 570; }
-.legion-profiles .lp-field > .lp-hint { font-weight: 400; }
+.legion-profiles .lp-field { display: grid; gap: 4px; align-content: start; font-size: var(--t-sm); font-weight: var(--w-semi); }
+.legion-profiles .lp-field > .lp-hint { font-weight: var(--w-regular); }
 .legion-profiles .lp-control {
   display: block; width: 100%; margin: 0; padding: 6px 8px; min-height: 32px;
   border: 1px solid var(--orca-input, var(--border)); border-radius: var(--r);
-  color: var(--orca-card-foreground, var(--fg)); background: var(--panel); font: inherit; font-weight: 400;
+  color: var(--orca-card-foreground, var(--fg)); background: var(--panel); font: inherit; font-weight: var(--w-regular);
 }
-.legion-profiles textarea.lp-control { min-height: 64px; resize: vertical; font: 11.5px/1.55 var(--mono); }
-.legion-profiles .lp-hint { color: var(--muted); font-size: 12px; }
+.legion-profiles textarea.lp-control { min-height: 64px; resize: vertical; font: var(--t-sm)/1.55 var(--mono); }
+.legion-profiles .lp-hint { color: var(--muted); font-size: var(--t-sm); }
 .legion-profiles .lp-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
 .legion-profiles .lp-fold { border: 1px solid var(--border); border-radius: var(--r); }
 .legion-profiles .lp-fold > summary { padding: 8px 10px; }
 .legion-profiles .lp-fold-body { border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 8px; }
-.legion-profiles .lp-check { display: flex; align-items: baseline; gap: 7px; font-size: 12px; cursor: pointer; }
+.legion-profiles .lp-check { display: flex; align-items: baseline; gap: 7px; font-size: var(--t-sm); cursor: pointer; }
 .legion-profiles .lp-check input { accent-color: var(--sea); width: 14px; height: 14px; flex: none; margin: 0; align-self: center; }
 .legion-profiles .lp-history-change, .legion-profiles .lp-library, .legion-profiles .lp-integrations,
 .legion-profiles .lp-import-review { display: grid; gap: 10px; }
@@ -66,12 +66,12 @@
 .legion-profiles .lp-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 6px; }
 .legion-profiles .lp-diff-pane {
   border: 1px solid var(--border); border-left: 2px solid var(--sea);
-  border-radius: var(--r); padding: 7px; font-size: 12px; background: var(--bg);
+  border-radius: var(--r); padding: 7px; font-size: var(--t-sm); background: var(--bg);
 }
 .legion-profiles .lp-diff-pane.lp-minus { border-left-color: var(--amber); }
 .legion-profiles .lp-diff pre, .legion-profiles .lp-markdown {
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto;
-  font: 11.5px/1.6 var(--mono); margin: 6px 0 0;
+  font: var(--t-sm)/1.6 var(--mono); margin: 6px 0 0;
 }
 .legion-profiles .lp-markdown { padding: 10px; border-radius: var(--r); background: var(--soft); }
 .legion-profiles .lp-catalog { display: grid; gap: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
@@ -82,20 +82,20 @@
 .legion-profiles .lp-catalog-row + .lp-catalog-row { border-top: 1px solid var(--border); }
 .legion-profiles .lp-catalog-row[aria-pressed=true] { background: var(--tint); box-shadow: inset 2px 0 var(--sea); }
 .legion-profiles .lp-catalog-title { display: grid; }
-.legion-profiles .lp-catalog-title small { font-size: 11px; font-weight: 400; }
+.legion-profiles .lp-catalog-title small { font-size: var(--t-xs); font-weight: var(--w-regular); }
 .legion-profiles .lp-skill-detail { padding: 12px; display: grid; gap: 8px; }
 .legion-profiles .lp-integrations > .lp-field { max-width: 24rem; }
 .legion-profiles .lp-matrix-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r); }
 .legion-profiles .lp-matrix { width: 100%; border-collapse: collapse; table-layout: auto; background: var(--panel); }
-.legion-profiles .lp-matrix caption { text-align: left; padding: 8px 10px; font-weight: 600; }
+.legion-profiles .lp-matrix caption { text-align: left; padding: 8px 10px; font-weight: var(--w-semi); }
 .legion-profiles .lp-matrix th, .legion-profiles .lp-matrix td {
   padding: 8px 10px; border-top: 1px solid var(--border); vertical-align: top; text-align: start;
-  min-width: 92px; font-size: 12px;
+  min-width: 92px; font-size: var(--t-sm);
 }
 .legion-profiles .lp-matrix th[scope=row] { min-width: 120px; max-width: 210px; }
 .legion-profiles .lp-matrix :is(th, td):nth-child(3) { min-width: 110px; }
 .legion-profiles .lp-matrix th[scope=col] { background: var(--soft); }
-.legion-profiles .lp-matrix .lp-matrix-mark { color: var(--muted); font-size: 11px; }
+.legion-profiles .lp-matrix .lp-matrix-mark { color: var(--muted); font-size: var(--t-xs); }
 .legion-profiles .lp-probe { display: grid; justify-items: start; gap: 4px; }
 
 /* Perfis e acessos: a lista da montagem (team-list.css), com o editor em abas. */
@@ -106,21 +106,21 @@
 .legion-profiles .st-dirty .lp-mark { color: var(--st-dirty); background: color-mix(in srgb, var(--st-dirty) 14%, var(--bg)); }
 .legion-profiles .st-saved .lp-mark { color: var(--st-saved); background: color-mix(in srgb, var(--st-saved) 14%, var(--bg)); }
 .legion-profiles .lp-mark[hidden] { display: none; }
-.legion-profiles .lp-pending { margin: 0; text-align: center; color: var(--st-dirty); font-size: 12px; }
+.legion-profiles .lp-pending { margin: 0; text-align: center; color: var(--st-dirty); font-size: var(--t-sm); }
 .legion-profiles .lp-back { justify-self: start; min-height: 32px; margin: -6px 0 -4px -6px; }
 /* Um perfil aberto ocupa a tela no painel estreito. Na visão ampliada, abre ao lado. */
 .legion-profiles .lp-team:has(> .lp-editor) > .lp-list { display: none; }
 .legion-profiles .lp-add {
   justify-self: center; gap: 6px; min-height: 40px; padding: 7px 16px; border: 1px dashed color-mix(in srgb, var(--sea) 45%, var(--border));
-  border-radius: 999px; color: var(--sea); font-size: 12.5px; font-weight: 600;
-  transition: background .18s, border-color .18s, transform .18s;
+  border-radius: var(--r-pill); color: var(--sea); font-size: var(--t-sm); font-weight: var(--w-semi);
+  transition: background var(--d-fast), border-color var(--d-fast), transform var(--d-fast);
 }
 .legion-profiles .lp-add svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .legion-profiles .lp-add:not(:disabled):hover, .legion-profiles .lp-add[aria-pressed=true] {
   color: var(--sea); background: var(--tint); border-style: solid; transform: translateY(-1px);
 }
 .legion-profiles .lp-team .lp-editor {
-  gap: 14px; padding: 18px; border-radius: 16px; position: relative;
+  gap: 14px; padding: 18px; border-radius: var(--r-lg); position: relative;
   animation: lp-rise .32s cubic-bezier(.2, .8, .2, 1) both;
 }
 .legion-profiles .lp-team .lp-editor::before {
@@ -130,11 +130,11 @@
   border: 1px solid transparent;
 }
 .legion-profiles .lp-team .st-ed-head { grid-template-columns: auto minmax(0, 1fr) auto; }
-.legion-profiles .lp-team .st-ed-head .st-avatar { font: 650 14px/1 var(--mono); }
+.legion-profiles .lp-team .st-ed-head .st-avatar { font: var(--w-bold) var(--t-lg)/1 var(--mono); }
 .legion-profiles .lp-team .st-ed-meta { margin: 5px 0 0; }
-.legion-profiles .lp-team .st-ed-meta span:first-child { color: var(--sea); font-family: var(--mono); font-size: 11px; }
+.legion-profiles .lp-team .st-ed-meta span:first-child { color: var(--sea); font-family: var(--mono); font-size: var(--t-xs); }
 .legion-profiles .lp-team .lp-edit-state {
-  display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--muted); font-size: 11.5px;
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--muted); font-size: var(--t-sm);
 }
 .legion-profiles .lp-team .lp-edit-state::before {
   content: ""; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 70%, transparent);
@@ -146,36 +146,36 @@
 @keyframes lp-blink { 50% { opacity: .35; scale: .8; } }
 .legion-profiles .lp-team .lp-editor { container: lp-editor / inline-size; }
 .legion-profiles .lp-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.legion-profiles .lp-tabs button { padding: 7px 6px; border: 0; font-size: 12.5px; min-height: 0; white-space: nowrap; }
+.legion-profiles .lp-tabs button { padding: 7px 6px; border: 0; font-size: var(--t-sm); min-height: 0; white-space: nowrap; }
 @container lp-editor (min-width: 540px) { .legion-profiles .lp-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .legion-profiles .lp-team .lp-editor h2:focus { outline: none; }
 .legion-profiles .lp-fields { gap: 12px; }
 .legion-profiles .lp-fields.lp-enter { animation: lp-fade .24s ease both; }
 .legion-profiles .lp-pane-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .legion-profiles .lp-pick { display: grid; gap: 8px; }
-.legion-profiles .lp-fields h3 { font-size: 13px; margin-top: 4px; }
+.legion-profiles .lp-fields h3 { font-size: var(--t-md); margin-top: 4px; }
 .legion-profiles .lp-team textarea.lp-control { min-height: 76px; }
 .legion-profiles .lp-team textarea.lp-soul { min-height: 260px; }
-.legion-profiles .lp-team .lp-control { border-radius: 10px; background: var(--st-field); min-height: 38px; padding: 8px 11px; }
+.legion-profiles .lp-team .lp-control { border-radius: var(--r-md); background: var(--st-field); min-height: 38px; padding: 8px 11px; }
 .legion-profiles .lp-history { display: grid; gap: 10px; }
 
 /* Interruptor: o checkbox vira uma chave deslizante. */
-.legion-profiles .lp-switch { align-items: center; gap: 8px; font-weight: 560; color: var(--muted); }
+.legion-profiles .lp-switch { align-items: center; gap: 8px; font-weight: var(--w-semi); color: var(--muted); }
 .legion-profiles .lp-switch input {
-  appearance: none; position: relative; width: 32px; height: 18px; border-radius: 999px; cursor: pointer;
-  background: color-mix(in srgb, var(--muted) 35%, var(--border)); transition: background .2s;
+  appearance: none; position: relative; width: 32px; height: 18px; border-radius: var(--r-pill); cursor: pointer;
+  background: color-mix(in srgb, var(--muted) 35%, var(--border)); transition: background var(--d-fast);
 }
 .legion-profiles .lp-switch input::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--panel); box-shadow: 0 1px 2px color-mix(in srgb, #000 30%, transparent);
-  transition: translate .22s cubic-bezier(.3, 1.4, .5, 1);
+  transition: translate var(--d-mid) cubic-bezier(.3, 1.4, .5, 1);
 }
 .legion-profiles .lp-switch input:checked { background: var(--sea); }
 .legion-profiles .lp-switch input:checked::after { translate: 14px 0; }
 .legion-profiles .lp-switch input:disabled { opacity: .55; cursor: default; }
 .legion-profiles .lp-switch:has(input:checked) { color: var(--sea); }
-.legion-profiles .lp-switches { display: grid; border: 1px solid var(--border); border-radius: 12px; background: var(--st-field); }
-.legion-profiles .lp-switch-row { justify-content: space-between; flex-direction: row-reverse; padding: 10px 12px; color: var(--fg); font-weight: 520; }
+.legion-profiles .lp-switches { display: grid; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--st-field); }
+.legion-profiles .lp-switch-row { justify-content: space-between; flex-direction: row-reverse; padding: 10px 12px; color: var(--fg); font-weight: var(--w-medium); }
 .legion-profiles .lp-switch-row + .lp-switch-row { border-top: 1px solid var(--border); }
 .legion-profiles .lp-switch-row:has(input:checked) { color: var(--fg); }
 
@@ -183,13 +183,13 @@
 .legion-profiles .lp-team .lp-editor-actions { flex-wrap: wrap; }
 .legion-profiles .lp-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-end: auto; }
 .legion-profiles .lp-button.lp-ghost { border-color: var(--border); background: none; }
-.legion-profiles .lp-tools .lp-button.lp-ghost { border-color: transparent; color: var(--muted); padding-inline: 8px; font-size: 12px; }
+.legion-profiles .lp-tools .lp-button.lp-ghost { border-color: transparent; color: var(--muted); padding-inline: 8px; font-size: var(--t-sm); }
 .legion-profiles .lp-tools .lp-button.lp-ghost:not(:disabled):hover { color: var(--sea); background: var(--tint); }
 .legion-profiles .lp-button.st-save { border-color: var(--sea); }
 .legion-profiles .lp-button.st-cancel { border-color: transparent; }
 .legion-profiles .lp-team .lp-notice { margin: 0; }
 .legion-profiles .lp-alternatives { display: grid; gap: 12px; }
-.legion-profiles .lp-alternative { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--border); border-radius: 12px; }
+.legion-profiles .lp-alternative { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--border); border-radius: var(--r-lg); }
 .legion-profiles .lp-alternative-head { display: flex; justify-content: space-between; align-items: center; }
 .legion-profiles .lp-add-alt { justify-self: start; border-style: dashed; color: var(--sea); }
 @keyframes lp-rise { from { opacity: 0; transform: translateY(10px) scale(.985); } }
@@ -203,12 +203,12 @@
 }
 .mp-compact { gap: 14px; }
 .mp-field { display: grid; gap: 10px; min-width: 0; }
-.mp-label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 640; color: var(--fg); }
+.mp-label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: var(--t-md); font-weight: var(--w-bold); color: var(--fg); }
 .mp-agents { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 8px; }
 .mp-agent {
   position: relative; display: grid; place-items: center; min-height: 46px; padding: 4px 10px; cursor: pointer; text-align: center;
-  border-radius: 13px; background: var(--mp-field); color: var(--muted); font-size: 13px; line-height: 1.25; font-weight: 600;
-  transition: background .22s, color .22s, box-shadow .22s, scale .15s;
+  border-radius: var(--r-lg); background: var(--mp-field); color: var(--muted); font-size: var(--t-md); line-height: 1.25; font-weight: var(--w-semi);
+  transition: background var(--d-mid), color var(--d-mid), box-shadow var(--d-mid), scale var(--d-fast);
 }
 .mp-agent input { position: absolute; opacity: 0; pointer-events: none; }
 .mp-agent:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 9%, var(--bg)); }
@@ -216,9 +216,9 @@
 .mp-agent:has(:checked) { color: var(--sea); background: var(--mp-chosen); box-shadow: inset 0 0 0 1.5px var(--sea); }
 .mp-agent:has(:focus-visible) { outline: 2px solid var(--sea); outline-offset: 2px; }
 .mp-select, .mp-custom {
-  display: block; width: 100%; height: 44px; margin: 0; padding: 0 13px; font-size: 13.5px; color: var(--fg);
-  background-color: var(--mp-field); border: 1px solid transparent; border-radius: 12px;
-  transition: border-color .15s, box-shadow .15s;
+  display: block; width: 100%; height: 44px; margin: 0; padding: 0 13px; font-size: var(--t-md); color: var(--fg);
+  background-color: var(--mp-field); border: 1px solid transparent; border-radius: var(--r-lg);
+  transition: border-color var(--d-fast), box-shadow var(--d-fast);
 }
 .mp-select {
   appearance: none; padding-inline-end: 32px;
@@ -226,7 +226,7 @@
   background-repeat: no-repeat; background-position: right 10px center; background-size: 15px;
 }
 .mp-custom {
-  font-family: var(--mono); font-size: 12.5px; animation: mp-in .25s ease both;
+  font-family: var(--mono); font-size: var(--t-sm); animation: mp-in .25s ease both;
   border-inline-start: 2px solid var(--sea);
 }
 .mp-select:hover, .mp-custom:hover { border-color: color-mix(in srgb, var(--sea) 35%, var(--border)); }
@@ -236,8 +236,8 @@
 .mp-model-box { display: grid; gap: 8px; }
 .mp-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mp-card {
-  position: relative; display: grid; align-content: start; min-height: 88px; padding: 13px 14px; border-radius: 15px; cursor: pointer; text-align: start;
-  background: var(--mp-field); transition: background .22s, box-shadow .22s, scale .15s;
+  position: relative; display: grid; align-content: start; min-height: 88px; padding: 13px 14px; border-radius: var(--r-lg); cursor: pointer; text-align: start;
+  background: var(--mp-field); transition: background var(--d-mid), box-shadow var(--d-mid), scale var(--d-fast);
   animation: mp-in .34s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(min(var(--i, 0), 6) * 45ms);
 }
 .mp-main > .mp-card:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 0; }
@@ -248,34 +248,34 @@
 .mp-card:has(input:checked) { background: var(--mp-chosen); box-shadow: inset 0 0 0 1.5px var(--sea); }
 .mp-card:has(input:focus-visible) { outline: 2px solid var(--sea); outline-offset: 2px; }
 .mp-card-text { display: grid; gap: 4px; min-width: 0; }
-.mp-card-text b { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; padding-inline-end: 24px; font-size: 14.5px; font-weight: 660; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.mp-card-text b { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; padding-inline-end: 24px; font-size: var(--t-lg); font-weight: var(--w-bold); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .mp-card-text > small {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-  color: var(--muted); font-size: 12px; line-height: 1.4;
+  color: var(--muted); font-size: var(--t-sm); line-height: 1.4;
 }
 .st-team .mp-more, .mp-more {
   display: flex; width: 100%; min-height: 44px; margin: 0; padding: 0; justify-content: center; gap: 7px;
-  color: var(--muted); font-size: 12.5px; font-weight: 600; background: none;
+  color: var(--muted); font-size: var(--t-sm); font-weight: var(--w-semi); background: none;
 }
 .mp-models:has(.mp-more[aria-expanded="false"]) { margin-block-end: -14px; }
 .mp-more:not(:disabled):hover { color: var(--fg); background: none; }
-.mp-more small { font-size: 12px; opacity: .7; }
+.mp-more small { font-size: var(--t-sm); opacity: .7; }
 .mp-more::after {
   content: ""; width: 6px; height: 6px; margin-inline-start: 3px; border: solid currentColor; border-width: 0 1.8px 1.8px 0;
-  rotate: 45deg; translate: 0 -2px; transition: rotate .26s, translate .26s;
+  rotate: 45deg; translate: 0 -2px; transition: rotate var(--d-mid), translate var(--d-mid);
 }
 .mp-more[aria-expanded="true"]::after { rotate: 225deg; translate: 0 1px; }
-.mp-rest { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .34s cubic-bezier(.2, .8, .2, 1); }
+.mp-rest { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--d-mid) cubic-bezier(.2, .8, .2, 1); }
 .mp-rest > div { display: grid; gap: 6px; min-height: 0; overflow: hidden; }
 .mp-rest.mp-open { grid-template-rows: 1fr; }
 .mp-rest .mp-card { min-height: 0; padding-block: 10px; }
 .mp-badge {
-  padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 620; line-height: 17px;
+  padding: 0 7px; border-radius: var(--r-pill); font-size: var(--t-xs); font-weight: var(--w-semi); line-height: 17px;
   color: var(--sea); background: color-mix(in srgb, var(--sea) 16%, transparent);
 }
 .mp-tick {
   position: absolute; top: 13px; right: 13px; width: 18px; height: 18px; border-radius: 50%; background: var(--sea);
-  scale: 0; opacity: 0; transition: scale .26s cubic-bezier(.3, 1.5, .5, 1), opacity .15s;
+  scale: 0; opacity: 0; transition: scale var(--d-mid) cubic-bezier(.3, 1.5, .5, 1), opacity var(--d-fast);
 }
 .mp-card:has(input:checked) .mp-tick { scale: 1; opacity: 1; }
 .mp-card:has(input:checked) .mp-tick::after {
@@ -289,19 +289,19 @@
   animation: mp-in .3s backwards, mp-shimmer 1.3s linear infinite; animation-delay: calc(var(--i) * 60ms), 0s;
 }
 .mp-ghost::before { display: none; }
-.mp-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.mp-note { margin: 0; color: var(--muted); font-size: var(--t-sm); line-height: 1.45; }
 .mp-note:empty { display: none; }
 .mp-note.mp-warn { color: var(--amber); }
-.mp-level { color: var(--sea); font-size: 14px; font-weight: 680; }
+.mp-level { color: var(--sea); font-size: var(--t-lg); font-weight: var(--w-bold); }
 .mp-level.mp-warn { color: var(--amber); }
 /* Cada nível é uma barra mais alta que a anterior; o preenchimento sobe em sequência. */
 .mp-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; height: 44px; }
 .mp-bar { position: relative; display: flex; align-items: end; cursor: pointer; }
 .mp-bar input { position: absolute; opacity: 0; pointer-events: none; }
 .mp-bar i {
-  display: block; width: 100%; height: calc(10px + 34px * var(--h, 0)); border-radius: 7px;
+  display: block; width: 100%; height: calc(10px + 34px * var(--h, 0)); border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--fg) 9%, var(--bg)); transform-origin: bottom;
-  transition: background .2s, scale .2s; transition-delay: calc(var(--i) * 30ms), 0s;
+  transition: background var(--d-fast), scale var(--d-fast); transition-delay: calc(var(--i) * 30ms), 0s;
 }
 .mp-bar.mp-on i { background: color-mix(in srgb, var(--sea) calc(45% + 55% * var(--h)), var(--bg)); }
 .mp-bar:hover i { scale: 1 1.07; }
@@ -335,7 +335,7 @@
 .legion-profiles .lp-http-access { padding: 0 0 8px 20px; }
 .legion-profiles .lp-http-tools .lp-check[hidden] { display: none; }
 .legion-profiles .lp-suggestions { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-.legion-profiles .lp-capability { border-top: 1px solid var(--border); padding: 8px 0; font-size: 12px; }
+.legion-profiles .lp-capability { border-top: 1px solid var(--border); padding: 8px 0; font-size: var(--t-sm); }
 .legion-profiles .lp-match { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .legion-profiles .lp-match .lp-hint { width: 100%; max-height: 5em; overflow: auto; }
 

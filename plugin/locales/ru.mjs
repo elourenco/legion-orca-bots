@@ -85,6 +85,7 @@ export default {
   'O que vamos fazer?': 'Что будем делать?',
   'Orientação sua (opcional)': 'Ваши указания (необязательно)',
   'Os testes alteraram arquivos da entrega': 'Тесты изменили файлы поставки',
+  'Os testes do projeto não passaram': 'Проверки проекта не пройдены',
   'PR #{n}': 'PR #{n}',
   'PR aberto': { one: 'PR открыт', few: '{n} PR открыто', many: '{n} PR открыто', other: '{n} PR открыто' },
   'PR integrado': { one: '{n} PR слит', few: '{n} PR слиты', many: '{n} PR слито', other: '{n} PR слито' },

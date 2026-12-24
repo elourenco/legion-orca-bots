@@ -299,5 +299,6 @@ try {
   assert.deepEqual(errors, [])
   console.log('OK · critérios, dúvida, prova parcial, revisão por requisito e PR até o merge')
 } finally {
-  await b.close()
+  await Promise.race([b.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
 }
+process.exit()

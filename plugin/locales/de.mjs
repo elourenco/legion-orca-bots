@@ -85,6 +85,7 @@ export default {
   'O que vamos fazer?': 'Was machen wir?',
   'Orientação sua (opcional)': 'Ihr Hinweis (optional)',
   'Os testes alteraram arquivos da entrega': 'Die Tests haben Dateien der Lieferung geändert',
+  'Os testes do projeto não passaram': 'Die Projekttests sind nicht bestanden',
   'PR #{n}': 'PR #{n}',
   'PR aberto': { one: 'PR offen', other: '{n} PRs offen' },
   'PR integrado': { one: 'PR gemergt', other: '{n} PRs gemergt' },

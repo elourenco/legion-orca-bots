@@ -85,6 +85,7 @@ export default {
   'O que vamos fazer?': '무엇을 해볼까요?',
   'Orientação sua (opcional)': '내 안내 (선택)',
   'Os testes alteraram arquivos da entrega': '테스트가 전달 파일을 변경했습니다',
+  'Os testes do projeto não passaram': '프로젝트 테스트를 통과하지 못했습니다',
   'PR #{n}': 'PR #{n}',
   'PR aberto': { other: 'PR {n}개 열림' },
   'PR integrado': { other: 'PR 머지됨' },

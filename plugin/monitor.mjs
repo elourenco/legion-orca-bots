@@ -124,6 +124,7 @@ function headline(job, running, pending, coverage, follow) {
   if (job.state === 'done') return job.request.stage === 'consulta' ? t('Consulta respondida') : job.request.stage === 'plano' ? t('Plano pronto') : t('Entrega concluída')
   if (follow) return t(followHeadline[follow.stage])
   if (job.nodes.some(step => step.auto && step.state === 'running')) return t('Rodando os testes do projeto')
+  if (job.nodes.some(step => step.auto && step.state === 'blocked')) return t('Os testes do projeto não passaram')
   if (pending && !job.gate && coverage?.questions.length) return tn(coverage.questions.length, 'Falta uma resposta sua', 'Faltam {n} respostas suas')
   if (pending) return job.gate === 'clarify' ? t('Esperando sua resposta no chat') : job.publication?.phase === 'review' ? t('Sua vez de revisar') : t('Sua vez de decidir')
   if (job.state !== 'running' && !running.length) return text(job)

@@ -255,6 +255,7 @@ function phraseOf(row, { profiles, full }) {
   if (row.questions) return tn(row.questions, 'Falta uma resposta sua', 'Faltam {n} respostas suas')
   if (row.decisions.length) return row.decisions[0]
   if (row.follow && row.state === 'running') return t(followHeadline[row.follow])
+  if (blocked[0]?.type === 'freeze-revision' && !blocked[0].profileId) return t('Os testes do projeto não passaram')
   if (['blocked', 'unknown'].includes(row.state) || blocked.length) return blocked[0] ? who(blocked[0]) + ': ' + stateLabel(blocked[0].state) : stateLabel(row.state)
   if (row.state === 'paused') return t('Pausada') + ' · ' + t('nenhum despacho novo')
   if (running.length) {
@@ -491,13 +492,13 @@ function detailHeader(job, view, d) {
         ${action('wake', icon('message') + esc(t('Avisar o Legion')))}
         ${active ? action('cancel', icon('cross') + esc(t('Cancelar')), 'danger') : ''}</div></details>` : ''}
     </div></div>
-    <div class="lg-title" data-key="title-${esc(job.id)}">
+    <div class="lg-title" data-version="${job.version}" data-key="title-${esc(job.id)}">
       <h1>${esc(job.request.title)}</h1>
       <div class="lg-title-top"><div class="ds-tags">${status(job.state)}
         <span class="tl-tag"${intake ? ' data-intake-kind' : ''}>${esc(intake ? t('{kind} pelo chat', { kind: t(intake) }) : stageName(job.request.stage))}</span>
         ${job.request.repos.length > 1 ? `<span class="tl-tag">${esc(tn(job.request.repos.length, '{n} projeto', '{n} projetos'))}</span>` : job.request.repos.map(repo => `<span class="tl-tag">${esc(repo)}</span>`).join('')}
         ${job.route && job.route.toLowerCase() !== job.request.stage ? `<span class="tl-tag">${esc(t('Rota {name}', { name: job.route.toLocaleLowerCase(localeTag()) }))}</span>` : ''}
-        ${job.state === 'done' ? verdicts(job).map(text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`).join('') : ''}<span class="hint">v${job.version}</span></div></div>
+        ${job.state === 'done' ? verdicts(job).map(text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`).join('') : ''}</div></div>
       ${job.branchReady ? `<div class="lg-branches" role="group" aria-label="${esc(t('Branches da entrega'))}">${Object.entries(job.branchBindings).map(([repo, b]) =>
         `<button type="button" data-act="copy-branch" data-value="${esc(b.branch)}" title="${esc(b.branch + ' → ' + b.base)}" aria-label="${esc(t('Copiar branch {branch}', { branch: b.branch }))}">${icon('branch')}<b>${esc(repo)}</b>
           <span><code>${esc(b.branch)}</code>${icon('arrow')}<code>${esc(b.base)}</code></span><span class="lg-branch-copy">${icon('copy')}${icon('check')}</span></button>`).join('')}</div>` : ''}

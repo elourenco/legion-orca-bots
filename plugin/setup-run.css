@@ -7,7 +7,7 @@
 :root:not(.dark) .sr-run { --sr-guard: #1fa99e; --sr-helm: #5fdcbb; --sr-core: var(--sea); }
 .sr-stage { position: relative; width: min(100%, 320px, 46vh); min-width: 220px; aspect-ratio: 1; margin-inline: auto; animation: sr-open .7s var(--sr-ease) backwards; }
 .sr-stage::before {
-  content: ""; position: absolute; inset: 8%; border-radius: 50%; opacity: .45; transition: opacity 1s;
+  content: ""; position: absolute; inset: 8%; border-radius: 50%; opacity: .45; transition: opacity var(--d-slow);
   background: radial-gradient(circle, color-mix(in srgb, var(--sea) 26%, transparent), transparent 68%);
 }
 .sr-run[data-phase="2"] .sr-stage::before { opacity: .65; }
@@ -22,7 +22,7 @@
 /* Anel: uma parte por etapa */
 .sr-track { stroke: color-mix(in srgb, var(--fg) 11%, transparent); stroke-width: 4; stroke-linecap: round; }
 .sr-part { stroke: var(--sea); stroke-width: 4; stroke-linecap: round; opacity: 0; stroke-dasharray: 1; stroke-dashoffset: 1; }
-.sr-part[data-state=done] { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .6s var(--sr-ease), opacity .1s; }
+.sr-part[data-state=done] { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset var(--d-slow) var(--sr-ease), opacity var(--d-fast); }
 .sr-part[data-state=current] { opacity: 1; stroke-dasharray: .28 1; animation: sr-run 1.25s ease-in-out infinite; }
 .sr-part[data-state=failed] { opacity: 1; stroke: var(--amber); stroke-dashoffset: 0; }
 
@@ -30,8 +30,8 @@
 .sr-node { position: absolute; width: 38px; height: 38px; translate: -50% -50%; animation: sr-pop .5s cubic-bezier(.3, 1.5, .5, 1) backwards; animation-delay: calc(.35s + var(--i) * 110ms); }
 .sr-node i {
   display: grid; place-items: center; width: 100%; height: 100%; border: 1px solid var(--sr-line); border-radius: 32%;
-  color: var(--sea); background: color-mix(in srgb, var(--sea) 13%, var(--bg)); font-size: 11.5px; font-style: normal; font-weight: 650;
-  transition: background .4s, color .4s, border-color .4s, box-shadow .4s;
+  color: var(--sea); background: color-mix(in srgb, var(--sea) 13%, var(--bg)); font-size: var(--t-sm); font-style: normal; font-weight: var(--w-bold);
+  transition: background var(--d-mid), color var(--d-mid), border-color var(--d-mid), box-shadow var(--d-mid);
 }
 .sr-run .sr-node svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; }
 .sr-node img { width: 76%; height: 76%; border-radius: 22%; }
@@ -44,7 +44,7 @@
 .sr-run[data-phase="1"][data-state=running] .sr-pulse { opacity: 1; animation: sr-flow 1.1s ease-in infinite; animation-delay: calc(var(--i) * 90ms); }
 
 /* Elmo: apagado, peças que encaixam com o bot, e aceso com a identidade */
-.sr-guard, .sr-helm, .sr-core { fill: var(--sr-off); stroke: var(--sr-line); stroke-width: .7; transition: fill .8s, stroke .8s, transform .8s var(--sr-ease); }
+.sr-guard, .sr-helm, .sr-core { fill: var(--sr-off); stroke: var(--sr-line); stroke-width: .7; transition: fill var(--d-slow), stroke var(--d-slow), transform var(--d-slow) var(--sr-ease); }
 .sr-left { transform: translate(-5px, 3px); }
 .sr-right { transform: translate(5px, 3px); }
 .sr-run:not([data-phase="0"]) .sr-guard { transform: none; }
@@ -66,15 +66,15 @@
 /* Textos e etapas */
 .sr-run header { display: grid; gap: 4px; justify-items: center; text-align: center; }
 .sr-run h1 { overflow-wrap: anywhere; }
-.sr-run .sv-lead { margin: 0; font-size: 13px; }
-.sr-count { margin: 0; color: var(--sea); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sr-run .sv-lead { margin: 0; font-size: var(--t-md); }
+.sr-count { margin: 0; color: var(--sea); font-size: var(--t-sm); font-weight: var(--w-bold); font-variant-numeric: tabular-nums; }
 .sr-steps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.sr-steps > li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 14px; border-radius: 14px; color: var(--muted); transition: background .3s, color .3s; }
-.sr-steps b { font-size: 13.5px; font-weight: 560; }
+.sr-steps > li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 14px; border-radius: var(--r-lg); color: var(--muted); transition: background var(--d-mid), color var(--d-mid); }
+.sr-steps b { font-size: var(--t-md); font-weight: var(--w-semi); }
 .sr-steps small { animation: sr-fade .4s; }
 .sr-steps > li:is([data-state=current], [data-state=failed]) { color: var(--fg); background: var(--sv-soft); }
 .sr-steps > li[data-state=done] { color: var(--fg); }
-.sr-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid color-mix(in srgb, var(--fg) 20%, transparent); border-radius: 50%; transition: background .3s, border-color .3s; }
+.sr-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid color-mix(in srgb, var(--fg) 20%, transparent); border-radius: 50%; transition: background var(--d-mid), border-color var(--d-mid); }
 .sr-run .sr-mark svg { width: 13px; height: 13px; stroke-width: 2.6; }
 [data-state=current] > .sr-mark { border-color: transparent; }
 [data-state=done] > .sr-mark { border-color: var(--sea); color: var(--bg); background: var(--sea); }
@@ -85,18 +85,18 @@
 /* O lugar do botão já existe durante a configuração: a cena não pula quando ele chega. */
 .sr-end { display: grid; gap: 12px; min-height: 44px; }
 .sr-end > * { animation: sr-rise .5s var(--sr-ease) .25s backwards; }
-.sr-end .sv-notes { padding: 12px 14px; border: 0; border-radius: 14px; background: var(--sv-soft); }
+.sr-end .sv-notes { padding: 12px 14px; border: 0; border-radius: var(--r-lg); background: var(--sv-soft); }
 .sr-run[data-state=failed] .sr-stage { animation: sr-shake .45s ease-in-out; }
 
 /* Erro da configuração, de volta ao Resumo */
 .sv-setup .sv-failure {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 14px; border-radius: 16px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 14px; border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--amber) 13%, var(--bg)); animation: sr-rise .4s var(--sr-ease);
 }
 .sv-failure:focus { outline: none; }
 .sv-setup .sv-failure > svg { width: 20px; height: 20px; color: var(--amber); }
 .sv-failure > div { display: grid; gap: 4px; }
-.sv-failure p { margin: 0; font-size: 13px; line-height: 1.5; }
+.sv-failure p { margin: 0; font-size: var(--t-md); line-height: 1.5; }
 .sv-failure p + p { color: var(--muted); }
 .sv-setup .sv-failure .sv-link { justify-self: start; margin-inline-start: -12px; }
 

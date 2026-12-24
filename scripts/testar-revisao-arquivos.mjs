@@ -74,5 +74,6 @@ try {
   assert.deepEqual(errors, [])
   console.log('OK · texto exato, abas, rolagem, quebra, 320 px, tema claro, Escape e conteúdo não confiável')
 } finally {
-  await browser.close()
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]) // o Chromium às vezes não responde ao fechar
 }
+process.exit()
