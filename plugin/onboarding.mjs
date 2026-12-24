@@ -7,6 +7,7 @@ import { list, t, tn } from './i18n.mjs'
 import { takeoverNotice } from './domain-editor.mjs'
 import { createdForLegion } from './bot-identity.mjs'
 import { avatarMarkup } from './team-diagram.mjs'
+import { endMarkup, mountRun } from './setup-run.mjs'
 
 // O progresso do setup sobrevive ao painel ser recriado (por exemplo, ao sair
 // para criar o bot no Orca). Fica no armazenamento do plugin e expira.
@@ -16,6 +17,8 @@ const progressStore = () => globalThis.orca?.storage
 const stepNames = [['bot', 'Orquestrador'], ['projects', 'Projetos'], ['team', 'Equipe'], ['summary', 'Resumo']]
 const choiceSteps = stepNames.map(([key]) => key)
 const phases = ['team', 'bind', 'activate', 'check']
+// Cada etapa fica na tela o bastante para ser lida, mesmo quando termina antes disso.
+const pace = { step: 1300, crew: 110, failed: 1900, still: 250, stillFailed: 1200 }
 const projectPoll = 4000
 const botPoll = 5000
 const projectCount = n => tn(n, '{n} projeto', '{n} projetos')
@@ -99,15 +102,6 @@ export function teamLabel(team, size = 0) {
   ].filter(Boolean).join(' · ')
 }
 
-export function firstRequest(projects) {
-  const names = projects.slice(0, 2).map(name => name)
-  const where = names.length > 1 ? list(names) : names[0] || t('no projeto principal')
-  return t('“Planeje [sua funcionalidade] em {where}. Inclua testes e aguarde minha aprovação.”', { where })
-}
-
-// ---------------------------------------------------------------------------
-// Interface
-
 export function mountSetup(host, {
   domain: resume = null, domains = () => [], request = send, focusedBot = '',
   onSaved, onVerified, onFinish, onAdvanced, onActivation, onBack,
@@ -147,6 +141,8 @@ export function mountSetup(host, {
   let mounted = null
   let receipts = new Map()
   let run = null
+  let scene = null // a tela de Configurar tudo, montada uma vez por execução
+  let phaseAt = 0
   let message = ''
   let readiness = null
   let readinessKey = ''
@@ -291,6 +287,8 @@ export function mountSetup(host, {
     mounted = null
     step = next
     if (step !== 'bot') lost = false
+    // O erro mostrado no Resumo vale até a pessoa seguir para outra etapa.
+    if (run && !['summary', 'running'].includes(step)) run.error = null
     if (choiceSteps.includes(step)) applyBots()
     entering = true
     render()
@@ -307,15 +305,7 @@ export function mountSetup(host, {
   // Voltar segue a ordem das etapas: Resumo → Equipe → Projetos → Orquestrador → fora do setup.
   function back() {
     if (step === 'running') {
-      if (!run?.error && !run?.review) return
-      // A equipe já foi salva: daqui em diante só falta o bot dela.
-      if (!resume && run.domain) {
-        forget()
-        resume = run.domain
-        team = { kind: 'resume', team: resume }
-        draft = null
-      }
-      go('summary')
+      if (run?.review) toSummary()
       return
     }
     const previous = step === 'summary' ? (!resume ? 'team' : bots.bound ? null : 'bot')
@@ -325,6 +315,18 @@ export function mountSetup(host, {
     if (!previous) return onBack?.(run?.domain || null)
     settled = false
     go(previous)
+  }
+
+  // Da configuração de volta ao Resumo. Se a equipe já foi salva, daqui em diante só falta o bot dela.
+  function toSummary(options) {
+    if (!resume && run.domain) {
+      forget()
+      resume = run.domain
+      team = { kind: 'resume', team: resume }
+      draft = null
+    }
+    auto = false
+    go('summary', options)
   }
 
   const afterBot = () => go(stepAfterBot({ resume, plan, settled, ready: Boolean(draft) }))
@@ -424,8 +426,7 @@ export function mountSetup(host, {
     const steps = stepNames.filter(([key]) => !resume || !['projects', 'team'].includes(key))
     const at = steps.findIndex(([key]) => key === step)
     const index = at < 0 ? steps.length - 1 : at
-    const stopped = step === 'running' && (run?.error || run?.review)
-    const nav = stopped || choiceSteps.includes(step)
+    const nav = step === 'running' || choiceSteps.includes(step)
       ? `<button type="button" class="sv-back" data-sv="back">${icon('arrow')}${t('Voltar')}</button>` : ''
     return `${nav}<ol class="sv-steps" aria-label="${esc(t('Etapas da configuração'))}">${steps.map(([, label], i) => {
       const state = i < index ? 'done' : i === index ? 'current' : 'todo'
@@ -743,9 +744,9 @@ export function mountSetup(host, {
       <div class="sv-text"><small>${label}</small><b>${esc(title)}</b>${details.filter(Boolean).map(text => `<small>${esc(text)}</small>`).join('')}</div>${action}</li>`
     const change = (action, label) => `<button type="button" class="sv-link" data-sv="${action}">${label}</button>`
     return `${stepper()}<h1 tabindex="-1">${auto ? t('Encontramos tudo') : t('Tudo pronto para configurar')}</h1>
-      ${lead(auto ? t('Nada precisa de escolha, então o setup começou por aqui. Confira e configure com um clique.')
+      ${run?.error ? '' : lead(auto ? t('Nada precisa de escolha, então o setup começou por aqui. Confira e configure com um clique.')
         : t('Confira e configure com um clique.'))}
-      ${resume ? '' : warnings()}
+      ${failureNotice()}${resume ? '' : warnings()}
       <ul class="sv-review${entering ? ' sv-enter' : ''}">
         ${row({ key: 'bot', face: bot ? esc(initials(bot.name)) : warn, label: t('Orquestrador'),
           title: bot ? t('Bot {name}', { name: bot.name }) : t('Escolha um bot'),
@@ -763,91 +764,98 @@ export function mountSetup(host, {
       ${statusLine()}`
   }
 
-  function viewRunning() {
-    const bot = currentBot()
-    const name = nameOfTeam()
+  // Uma linha por etapa: [concluída, em andamento, falhou, detalhe].
+  function phaseLabels() {
     const existing = resume || team.kind === 'reuse'
+    const name = currentBot()?.name ?? run.domain?.botName ?? ''
     const size = tn(run.domain?.profiles?.filter(profile => profile.enabled).length || roles(), '{n} perfil', '{n} perfis') + ' · ' +
       projectCount(run.domain?.repos?.length ?? choice?.projects.length ?? 0)
-    const botName = bot?.name ?? ''
-    const labels = {
+    return {
       team: [existing ? t('Equipe conferida') : t('Equipe criada'), existing ? t('Conferindo a equipe…') : t('Criando a equipe…'),
         existing ? t('Equipe não conferida') : t('Equipe não criada'), size],
-      bind: [t('Bot {name} vinculado', { name: botName }), t('Vinculando o bot {name}…', { name: botName }), t('Bot não vinculado'), ''],
+      bind: [t('Bot {name} vinculado', { name }), t('Vinculando o bot {name}…', { name }), t('Bot não vinculado'), ''],
       activate: [t('Identidade e skill instaladas'), t('Instalando identidade e skill…'), t('Identidade e skill não instaladas'),
         t('backup salvo antes de alterar')],
       check: [t('Projetos e provedores conferidos'), t('Conferindo projetos e provedores…'), t('Conferência incompleta'), ''],
     }
+  }
+  // Quem aparece em volta do elmo: os especialistas ativos, sem o orquestrador, que é o próprio elmo.
+  function crew() {
+    const profiles = run.domain?.profiles ?? draft?.team.profiles
+    const members = profiles ? profiles.filter(profile => profile.enabled)
+      : (readiness?.models ?? []).flatMap(({ ids, names }) => ids.map((id, i) => ({ id, nome: names[i] })))
+    return members.filter(({ id }) => id !== 'orchestrator')
+  }
+
+  function showRun() {
+    if (!scene) scene = mountRun(root, { steps: phases })
     const index = phases.indexOf(run.phase)
-    return `${stepper()}<h1 tabindex="-1">${run.review ? t('Falta sua confirmação') : run.error ? t('A configuração parou') : esc(t('Configurando a equipe {name}', { name }))}</h1>
-      ${lead(run.review ? t('O que já foi feito está salvo. Confira o que será substituído e confirme para terminar.') : run.error ? t('O que já foi feito está salvo. Resolva o item abaixo e continue de onde parou.')
-        : t('Leva cerca de meio minuto. Mantenha o painel aberto até terminar.'))}
-      <progress class="sv-progress" max="${phases.length}" value="${run.done ? phases.length : index}" aria-label="${esc(t('Progresso da configuração'))}"></progress>
-      <ol class="sv-checklist" aria-live="polite">${phases.map((phase, i) => {
-        const state = run.done || i < index ? 'done' : i === index ? (run.error || run.review ? 'failed' : 'current') : 'todo'
-        const [title, busy, failed, detail] = labels[phase]
-        return `<li data-state="${state}"><span class="sv-mark" data-state="${state}">${state === 'done' ? check : state === 'failed' ? warn
-          : state === 'current' ? '<i class="sv-spinner"></i>' : ''}</span><div class="sv-text"><b>${esc(state === 'current' ? busy
-            : state === 'failed' && run.error ? failed : state === 'done' ? title : busy.replace(/(…|\.{3})$/, ''))}</b>
-          ${detail && state === 'done' ? `<small>${esc(detail)}</small>` : ''}</div></li>`
-      }).join('')}</ol>
-      ${run.review ? `<div class="sv-warning sv-takeover" role="alert"><b>${esc(t('O bot {name} já está em uso', { name: botName }))}</b>
+    const state = step === 'done' ? 'done' : run.error ? 'failed' : 'running'
+    const labels = phaseLabels()
+    const rows = phases.map((phase, i) => {
+      const [title, busy, failed, detail] = labels[phase]
+      if (state === 'done' || i < index) return { state: 'done', title, detail }
+      if (i > index) return { state: 'todo', title: busy.replace(/(…|\.{3})$/, ''), detail: '' }
+      return state === 'failed' ? { state, title: failed, detail: '' } : { state: 'current', title: busy, detail: '' }
+    })
+    const common = { state, index, rows, members: crew() }
+    if (state === 'done') return scene.update({ ...common, ...conclusion() })
+    scene.update({ ...common,
+      title: state === 'failed' ? t('A configuração parou') : t('Configurando a equipe {name}', { name: nameOfTeam() }),
+      count: t('Etapa {n} de {total}', { n: index + 1, total: phases.length }),
+      lead: state === 'failed' ? t('Voltando ao Resumo…') : t('Mantenha o painel aberto até terminar.'),
+      live: rows[index].title })
+  }
+
+  function conclusion() {
+    const { domain, readiness: found } = run
+    const specialists = crew().length
+    const issues = run.coverage?.filter(row => row === t('Confira o cadastro e a raiz Git') || row === 'Confira o cadastro e a raiz Git').length ?? 0
+    const gaps = found?.gaps ?? []
+    const notes = [
+      issues && tn(issues, '{n} projeto pede conferência', '{n} projetos pedem conferência') + '. ' + t('Confira o cadastro e a raiz Git em Equipe → Diagnóstico.'),
+      !found?.agents ? t('Não foi possível conferir os agentes deste computador.')
+        : !found.agents.length ? t('O Orca não encontrou nenhum agente neste computador. Instale um, como Claude ou Codex, antes de iniciar entregas.')
+          : gaps.length && gapTexts(gaps).join(' ') + ' ' + t('Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.'),
+    ].filter(Boolean)
+    const title = t('A equipe {name} está pronta', { name: domain.name })
+    return { title, live: title, count: t('Configuração concluída'),
+      lead: [specialists ? tn(specialists, 'Orquestrador e {n} especialista', 'Orquestrador e {n} especialistas') : t('Orquestrador'),
+        projectCount(domain.repos?.length ?? 0)].join(' · '),
+      end: endMarkup(notes, `<button type="button" class="sv-primary" data-sv="start">${t('Começar')} ${icon('arrow')}</button>`) }
+  }
+
+  // Bot em uso: a configuração espera a confirmação do que será substituído.
+  function viewReview() {
+    return `${stepper()}<h1 tabindex="-1">${t('Falta sua confirmação')}</h1>
+      ${lead(t('O que já foi feito está salvo. Confira o que será substituído e confirme para terminar.'))}
+      <div class="sv-warning sv-takeover" role="alert"><b>${esc(t('O bot {name} já está em uso', { name: currentBot()?.name ?? '' }))}</b>
         ${takeoverNotice(run.preview)}
         <label class="sv-check"><input type="checkbox" name="sv-takeover">${esc(t('Entendi: os arquivos atuais vão para o backup e o bot passa a coordenar esta equipe.'))}</label>
         <div class="sv-actions"><button type="button" class="sv-primary" data-sv="takeover" disabled>${t('Substituir e ativar')}</button>
-          <button type="button" class="sv-secondary" data-sv="activation">${t('Revisar na Ativação')}</button></div></div>` : ''}
-      ${run.error ? `<div class="sv-warning" role="alert"><p>${esc(problem(run.error))}</p>
-        <div class="sv-actions">${!run.domain && ['changed', 'conflict', 'partial', 'binding'].includes(run.error.message)
-          ? `<button type="button" class="sv-primary" data-sv="refresh-projects">${t('Atualizar projetos e revisar')}</button>`
-          : `<button type="button" class="sv-primary" data-sv="retry">${t('Tentar de novo')}</button>`}
-        ${run.domain?.botId ? `<button type="button" class="sv-secondary" data-sv="activation">${t('Abrir a Ativação')}</button>` : ''}</div></div>` : ''}`
-  }
-
-  function viewDone() {
-    const bot = currentBot()
-    const domain = run.domain
-    const profiles = domain.profiles?.filter(profile => profile.enabled) ?? []
-    const issues = run.coverage?.filter(row => row === t('Confira o cadastro e a raiz Git') || row === 'Confira o cadastro e a raiz Git').length ?? 0
-    const repos = domain.repos ?? []
-    const primary = domain.targets?.find(target => target.primary)?.alias ?? repos[0]
-    const gaps = run.readiness?.gaps ?? []
-    const checked = Boolean(run.readiness?.agents)
-    const without = checked && !run.readiness.agents.length
-    const attention = Number(issues > 0) + Number(!checked || gaps.length > 0)
-    const item = (ok, title, detail, extra = '') => `<li><span class="sv-mark" data-state="${ok ? 'done' : 'warn'}">${ok ? check : warn}</span>
-      <div class="sv-text"><b>${title}</b><small>${detail}</small>${extra}</div></li>`
-    const botName = bot?.name ?? domain.botName
-    return `<p class="sv-kicker">${t('Configuração concluída')}</p><h1 tabindex="-1">${esc(t('A equipe {name} está pronta', { name: domain.name }))}</h1>
-      ${lead(attention ? t('O Legion conferiu tudo sozinho.') + ' ' + tn(attention, 'Só um item pede sua atenção.', '{n} itens pedem sua atenção.')
-        : t('O Legion conferiu tudo sozinho.'))}
-      <ul class="sv-summary">
-        ${item(true, esc(t('Bot {name} ativo', { name: botName })), esc(t('Identidade e skill conferidas') + ' · ' + tn(run.files || 4, '{n} arquivo', '{n} arquivos')))}
-        ${item(!issues, issues ? tn(issues, '{n} projeto pede conferência', '{n} projetos pedem conferência')
-            : tn(repos.length, '{n} projeto encontrado', '{n} projetos encontrados'),
-          issues ? t('Confira o cadastro e a raiz Git em Equipe → Diagnóstico.')
-            : esc(repos.length > 1 ? tn(repos.length - 1, '{primary} (principal) e mais {n} repositório', '{primary} (principal) e mais {n} repositórios', { primary })
-              : t('{primary} (principal)', { primary })))}
-        ${!checked ? item(false, tn(profiles.length, '{n} perfil configurado', '{n} perfis configurados'),
-          t('Não foi possível conferir os agentes deste computador.'))
-          : gaps.length ? item(false, tn(gaps.length, '{n} perfil pede ajuste', '{n} perfis pedem ajuste'), esc(without
-            ? t('O Orca não encontrou nenhum agente neste computador. Instale um, como Claude ou Codex, antes de iniciar entregas.')
-            : gapTexts(gaps).join(' ') + ' ' + t('Ajuste em Personalizar antes de iniciar entregas.')))
-          : item(true, tn(profiles.length, '{n} perfil pronto', '{n} perfis prontos'), esc((profiles.length > 1
-          ? tn(profiles.length - 1, 'Orquestrador e {n} especialista', 'Orquestrador e {n} especialistas') : t('Orquestrador')) +
-          ' · ' + t('usam as contas do Orca')))}
-      </ul>
-      <section class="sv-card"><h2>${t('Sugestão para o primeiro pedido')}</h2><p class="sv-quote">${esc(firstRequest(primary ? [primary, ...repos.filter(r => r !== primary)] : repos))}</p></section>
-      <div class="sv-actions"><button type="button" class="sv-primary" data-sv="open-chat">${icon('chat')}${esc(t('Abrir conversa com {name}', { name: botName }))}</button>
-        <button type="button" class="sv-secondary" data-sv="finish-profiles">${t('Personalizar equipe')}</button>
-        <button type="button" class="sv-secondary" data-sv="finish-flow">${t('Ir para o Fluxo')}</button></div>
+          <button type="button" class="sv-secondary" data-sv="activation">${t('Revisar na Ativação')}</button></div></div>
       ${statusLine()}`
   }
 
+  // O motivo da parada, no topo do Resumo. Configurar tudo continua de onde parou.
+  function failureNotice() {
+    if (!run?.error) return ''
+    const outdated = !run.domain && ['changed', 'conflict', 'partial', 'binding'].includes(run.error.message)
+    return `<div class="sv-failure" role="alert" tabindex="-1">${icon('alert')}<div><b>${esc(phaseLabels()[run.phase][2])}</b>
+      <p>${esc(problem(run.error))}</p>
+      ${outdated ? '' : `<p>${run.domain ? t('O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.')
+        : t('Resolva e escolha Configurar tudo para tentar de novo.')}</p>`}
+      ${outdated ? `<button type="button" class="sv-link" data-sv="refresh-projects">${t('Atualizar projetos e revisar')}</button>`
+        : run.domain?.botId ? `<button type="button" class="sv-link" data-sv="activation">${t('Abrir a Ativação')}</button>` : ''}</div></div>`
+  }
+
   function render() {
-    const views = { loading: viewLoading, projects: viewProjects, bot: viewBots, summary: viewSummary, running: viewRunning, done: viewDone }
-    if (step !== 'team' && !views[step]) return
+    const views = { loading: viewLoading, projects: viewProjects, bot: viewBots, summary: viewSummary, running: viewReview }
+    if (!['team', 'done'].includes(step) && !views[step]) return
     root.dataset.step = step
     remember()
+    if (step === 'done' || (step === 'running' && !run.review)) return showRun()
+    scene = null
     if (step === 'team') return showTeam()
     const focused = root.contains(document.activeElement) ? document.activeElement : null
     const name = focused?.name || focused?.dataset?.sv
@@ -929,15 +937,23 @@ export function mountSetup(host, {
     const confirmed = takeover && run.review ? run.preview?.hash : null
     run.error = null
     run.review = false
+    phaseAt = Date.now()
     go('running')
     const signal = scope.signal
-    const phase = name => {
+    const still = document.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const wait = (ms, reduced = pace.still) => new Promise(resolve => setTimeout(resolve, still ? Math.min(ms, reduced) : ms))
+    const settle = () => wait(Math.max(0, phaseAt + pace.step + (run.phase === 'team' ? crew().length * pace.crew : 0) - Date.now()))
+    // Ao continuar depois de uma parada, as etapas já concluídas não se repetem na tela.
+    const phase = async name => {
+      if (phases.indexOf(name) <= phases.indexOf(run.phase)) return
+      await settle()
+      signal.throwIfAborted()
       run.phase = name
-      if (!disposed) render()
+      phaseAt = Date.now()
+      render()
     }
     try {
       if (!run.domain) {
-        phase('team')
         if (resume) run.domain = await request('domain', { domainId: resume.id }, signal)
         else {
           const payload = {
@@ -949,14 +965,14 @@ export function mountSetup(host, {
         }
         onSaved?.(run.domain)
       }
-      phase('bind')
+      await phase('bind')
       if (!run.domain.botId) {
         const key = JSON.stringify(['bind', run.domain.id, run.domain.revision, bot.id])
         run.domain = await request('saveDomain', { domainId: run.domain.id, revision: run.domain.revision, patch: {},
           botId: bot.id, requestId: receipt(key) }, signal)
         onSaved?.(run.domain)
       } else if (run.domain.botId !== bot.id) throw new Error('binding')
-      phase('activate')
+      await phase('activate')
       const snapshot = { domainId: run.domain.id, revision: run.domain.revision }
       let preview = await request('bootstrapPreview', snapshot, signal)
       if (!preview.verified) {
@@ -968,9 +984,12 @@ export function mountSetup(host, {
           files.length === 1 && files[0] === 'SOUL.md' && !preview.requiresRebind
         const inUse = preview.requiresRebind || files.length
         if (inUse && !own && (!confirmed || confirmed !== preview.hash)) {
+          await settle()
+          signal.throwIfAborted()
           run.review = true
           run.preview = preview
           render()
+          query('h1')?.focus()
           if (confirmed) status(t('A prévia mudou. Confira e confirme de novo.'))
           return
         }
@@ -981,18 +1000,25 @@ export function mountSetup(host, {
       }
       run.files = preview.changes?.length
       onVerified?.(run.domain.id, run.domain.revision)
-      phase('check')
+      await phase('check')
       run.coverage = run.domain.targets ? await request('targetCoverage', snapshot, signal).catch(() => null) : null
       run.readiness = await request('teamReadiness', { domainId: run.domain.id }, signal).catch(() => null)
       signal.throwIfAborted()
-      run.done = true
       forget()
+      await settle()
+      signal.throwIfAborted()
       go('done')
     } catch (error) {
       if (signal.aborted || disposed) return
+      // A etapa que falhou aparece na cena, e o Resumo volta sozinho com o motivo.
+      await settle()
+      if (disposed) return
       run.error = error instanceof Error ? error : new Error(String(error))
       render()
-      query('[role=alert]')?.focus?.()
+      await wait(pace.failed, pace.stillFailed)
+      if (disposed) return
+      toSummary({ focus: false })
+      query('.sv-failure')?.focus()
     }
   }
 
@@ -1033,20 +1059,10 @@ export function mountSetup(host, {
       case 'bot-continue': if (currentBot()) afterBot(); break
       case 'customize': if (resume) onAdvanced?.(resume.id); else go('team'); break
       case 'recheck-readiness': void checkReadiness(true); break
-      case 'run': case 'retry': void configure(); break
+      case 'run': void configure(); break
       case 'takeover': if (query('[name=sv-takeover]')?.checked) void configure(true); break
       case 'activation': onActivation?.(run?.domain || resume || null); break
-      case 'open-chat': {
-        button.disabled = true
-        status(t('Abrindo a conversa…'))
-        // Com a conversa aberta, o setup termina e o painel segue para o Fluxo.
-        void request('openLeadChat', { domainId: run.domain.id }, scope.signal).then(() => onFinish?.(run.domain, 'flow'))
-          .catch(() => status(t('Não encontramos a conversa principal do bot. Abra o bot em Espaços de Trabalho → Bots.')))
-          .finally(() => { if (button.isConnected) button.disabled = false })
-        break
-      }
-      case 'finish-profiles': onFinish?.(run.domain, 'profiles'); break
-      case 'finish-flow': onFinish?.(run.domain, 'flow'); break
+      case 'start': onFinish?.(run.domain); break
     }
   })
 
@@ -1109,10 +1125,12 @@ export function mountSetup(host, {
   })
 
   return {
+    // Já há escolhas ou uma configuração em curso nesta tela?
+    busy: () => Boolean(run),
     // Sair da tela de conclusão por outro caminho (as abas do painel) também encerra o setup.
     finish() {
       if (step !== 'done' || !run?.domain) return false
-      onFinish?.(run.domain, 'flow')
+      onFinish?.(run.domain)
       return true
     },
     destroy() {

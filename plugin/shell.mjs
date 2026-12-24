@@ -154,10 +154,8 @@ export function shell({ view, preferences, legacy }) {
         if (!overview.domains.length) welcoming = true
         list()
       },
-      onFinish: (next, target) => {
-        if (!leave()) return
-        changed(next, true)
-        if (target === 'profiles') teamPane('profiles')
+      onFinish: next => {
+        if (leave()) changed(next, true)
       },
     })
     picker = instance
@@ -460,7 +458,14 @@ export function shell({ view, preferences, legacy }) {
   function updateOverview(data) {
     const old = JSON.stringify(overview.domains)
     overview = data
-    if (picker) return
+    if (picker) {
+      // O primeiro setup terminou em outro painel: este, aberto sozinho, não tem mais o que pedir.
+      if (old !== '[]' || !data.domains.length || picker.busy()) return
+      picker.destroy()
+      picker = null
+      void select(data.active, undefined, false, data).catch(error)
+      return
+    }
     if (old !== JSON.stringify(data.domains)) list()
     synced()
   }

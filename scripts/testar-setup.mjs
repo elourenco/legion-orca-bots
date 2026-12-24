@@ -44,7 +44,8 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
   const listed = () => [...state.bots, ...state.remote]
   const entries = () => state.repos.map(r => ({ id: r.id, path: r.path, kind: 'git', hostId: 'local', name: r.name,
     projectGroupId: r.group ?? null, projectGroupName: r.group ? r.groupName : undefined }))
-  const app = registerHandlers({
+  // Reabrir o Orca ou desativar e ativar o plugin recria o worker sobre o mesmo banco.
+  const start = () => registerHandlers({
     panels: { handle: (key, fn) => handlers.set(key, fn) },
     host: { call: async (method, input) => {
       if (method === 'project.list') return { projects: entries() }
@@ -85,7 +86,13 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
       throw Error('Operação real proibida no teste: ' + line)
     },
   })
-  return { state, handlers, app, register, base }
+  const fixture = { state, handlers, app: start(), register, base,
+    restart() {
+      fixture.app.dispose()
+      handlers.clear()
+      fixture.app = start()
+    } }
+  return fixture
 }
 
 async function open(fixture, { width = 410, dark = true, welcome = false, clock = false, motion = false } = {}) {
@@ -380,25 +387,52 @@ try {
     // Configurar tudo: o bot ocupado para a ativação sem perder a equipe salva.
     f.state.idle = false
     await page.getByRole('button', { name: 'Configurar tudo' }).click()
-    await page.getByRole('heading', { name: 'A configuração parou' }).waitFor({ timeout: 20000 })
-    assert.match(await page.locator('.sv-warning').textContent(), /ocupado/)
+    // O erro volta sozinho ao Resumo, com o motivo no topo e o foco nele.
+    await page.locator('.sr-run[data-state=failed]').waitFor({ timeout: 20000 })
+    await page.locator('.sv-failure').getByText('Identidade e skill não instaladas').waitFor()
+    await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
+    assert.match(await page.locator('.sv-failure').textContent(), /ocupado.*continuar de onde parou/s)
+    assert.equal(await page.evaluate(() => document.activeElement.className), 'sv-failure')
     await shot(page, 'parou')
     const saved = await f.handlers.get('overview')({}, { signal: AbortSignal.timeout(5000) })
     assert.equal(saved.data.domains.length, 1)
     assert.equal(saved.data.domains[0].botId, 'bot-dona')
+    // Configurar tudo continua da etapa que parou, sem criar outra equipe.
     f.state.idle = true
-    await page.getByRole('button', { name: 'Tentar de novo' }).click()
+    await page.evaluate(() => {
+      window.phases = []
+      new MutationObserver(() => {
+        const phase = document.querySelector('.sr-run')?.dataset.phase
+        if (phase && phase !== window.phases.at(-1)) window.phases.push(phase)
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] })
+    })
+    await page.getByRole('button', { name: 'Configurar tudo' }).click()
     await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).waitFor({ timeout: 30000 })
-    assert.match(await page.locator('.sv-summary').textContent(), /Bot Dona ativo/)
-    assert.match(await page.locator('.sv-summary').textContent(), /3 projetos encontrados/)
+    assert.match(await page.locator('.sr-run header').textContent(), /Orquestrador e 7 especialistas · 3 projetos/)
+    assert.deepEqual(await page.evaluate(() => window.phases), ['2', '3', '4'])
+    assert.equal(await page.locator('.sr-steps > li[data-state=done]').count(), 4)
+    assert.equal(await page.locator('.sr-node').count(), 7)
+    assert.deepEqual(await page.locator('.sv-setup button').allTextContents().then(rows => rows.map(row => row.trim())), ['Começar'])
     await shot(page, 'pronto-claro')
-    // Abrir a conversa encerra o setup e leva ao Fluxo; a conclusão não volta.
-    await page.getByRole('button', { name: 'Abrir conversa com Dona' }).click()
+    assert.equal((await f.handlers.get('overview')({}, { signal: AbortSignal.timeout(5000) })).data.domains.length, 1)
+    // Fechar o Orca na conclusão, sem escolher Começar, também encerra o setup.
+    const ended = async () => {
+      f.restart()
+      await page.reload()
+      await page.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
+      assert.equal(await page.locator('.sv-setup, .wl-screen').count(), 0)
+      assert.equal(await page.evaluate(() => localStorage.getItem('setup-progress-v1')), 'null')
+    }
+    await ended()
+    await page.locator('.nb-team').first().click()
     await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
-    assert.equal(await page.locator('.sv-setup').count(), 0)
-    await page.locator('#teamTab').click()
-    await page.locator('#flowTab').click()
-    assert.equal(await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).count(), 0)
+    await ended()
+    f.state.botFocus = 'bot-dona'
+    f.restart()
+    await page.reload()
+    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    assert.equal(await page.locator('.sv-setup, .wl-screen').count(), 0)
+    f.state.botFocus = null
     assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
     await page.close()
 
@@ -559,9 +593,24 @@ try {
     await notes.waitFor()
     assert.match(await notes.textContent(), /porque o Antigravity não está instalado aqui.*Planner e Developer vão usar o Claude, porque o Codex não está instalado aqui.*Nenhum MCP cadastrado no Orca/s)
     await shot(page, 'novo-dev-resumo')
+    // Outro painel, com o setup aberto sozinho, sai dele quando a primeira equipe fica pronta aqui.
+    const other = await open(f)
+    await other.locator('.sv-setup').waitFor()
     await page.getByRole('button', { name: 'Configurar tudo' }).click()
     await page.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor({ timeout: 30000 })
-    assert.match(await page.locator('.sv-summary').textContent(), /8 perfis prontos/)
+    assert.match(await page.locator('.sr-run header').textContent(), /Orquestrador e 7 especialistas · 1 projeto/)
+    await other.evaluate(() => window.events.changed({}))
+    await other.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
+    assert.equal(await other.locator('.sv-setup').count(), 0)
+    await other.close()
+    // Começar fecha o setup e abre o Fluxo da equipe; a conclusão não volta.
+    await page.getByRole('button', { name: 'Começar' }).click()
+    await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    assert.equal(await page.locator('.sv-setup').count(), 0)
+    await page.locator('#teamTab').click()
+    await page.locator('#flowTab').click()
+    assert.equal(await page.locator('.sv-setup').count(), 0)
+    assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
     const { domains } = await call(f, 'overview')
     const team = await call(f, 'domain', { domainId: domains[0].id })
     assert.deepEqual([...new Set(team.profiles.map(profile => profile.agente))], ['claude'])

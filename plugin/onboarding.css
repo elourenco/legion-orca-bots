@@ -16,7 +16,6 @@
 .sv-setup h1:focus { outline: none; }
 .sv-setup h2 { font-size: 14px; }
 .sv-lead { color: var(--muted); font-size: 14px; line-height: 1.5; margin-block-start: -8px; }
-.sv-kicker { color: var(--sea); font-weight: 650; font-size: 12px; margin-block-end: -10px; }
 .sv-visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
@@ -59,7 +58,7 @@
 .sv-empty { color: var(--muted); font-size: 13px; }
 
 /* Cartões, opções e listas */
-.sv-card, .sv-summary, .sv-options {
+.sv-card, .sv-options {
   border: 1px solid var(--sv-line);
   border-radius: 12px;
   background: var(--sv-card);
@@ -126,35 +125,6 @@
 }
 .sv-field textarea { font: 12px/1.45 var(--mono); resize: vertical; }
 
-.sv-summary { list-style: none; padding: 0; margin: 0; }
-.sv-summary > li, .sv-checklist > li {
-  display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 56px;
-}
-.sv-summary > li + li { border-top: 1px solid var(--sv-line); }
-.sv-mark {
-  flex: none; display: grid; place-items: center;
-  width: 26px; height: 26px; border-radius: 50%;
-  border: 1.5px solid var(--sv-line); color: var(--muted);
-}
-.sv-mark svg { width: 15px; height: 15px; stroke-width: 2.4; }
-.sv-mark[data-state=done] { background: var(--sea); border-color: var(--sea); color: var(--bg); }
-.sv-mark:is([data-state=warn], [data-state=failed], [data-state=todo]):has(svg) { border-color: var(--amber); color: var(--amber); }
-.sv-mark[data-state=current] { border-color: var(--sea); }
-.sv-spinner {
-  width: 14px; height: 14px; border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--sea) 30%, transparent); border-top-color: var(--sea);
-  animation: sv-spin .8s linear infinite;
-}
-.sv-checklist { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
-.sv-checklist > li[data-state=todo] { color: var(--muted); }
-.sv-progress {
-  width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden;
-  background: var(--sv-line); accent-color: var(--sea); appearance: none;
-}
-.sv-progress::-webkit-progress-bar { background: var(--sv-line); }
-.sv-progress::-webkit-progress-value { background: var(--sea); border-radius: 3px; transition: width .3s; }
-.sv-progress::-moz-progress-bar { background: var(--sea); }
-
 .sv-ignored { list-style: none; padding: 0; margin: 0; display: grid; gap: 0; }
 .sv-ignored li {
   display: grid; gap: 2px; padding: 10px 14px;
@@ -167,7 +137,6 @@
 .sv-ignored li:only-child { border-radius: 10px; }
 .sv-howto { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
 .sv-tip { font-size: 12px; }
-.sv-quote { font-style: italic; color: var(--fg) !important; }
 .sv-details summary {
   display: flex; align-items: center; min-height: 44px; color: var(--muted); font-weight: 600;
 }
@@ -242,11 +211,10 @@
 @keyframes sv-spin { to { transform: rotate(360deg); } }
 @keyframes sv-pulse { 50% { opacity: .35; transform: scale(.8); } }
 @media (prefers-reduced-motion: reduce) {
-  .sv-pulse, .sv-spinner { animation: none; }
-  .sv-progress::-webkit-progress-value { transition: none; }
+  .sv-pulse { animation: none; }
 }
 @media (forced-colors: active) {
-  .sv-mark[data-state=done], .sv-setup .sv-primary { border: 1px solid ButtonText; }
+  .sv-setup .sv-primary { border: 1px solid ButtonText; }
 }
 
 /* Boas-vindas · aparece uma vez antes do primeiro setup */

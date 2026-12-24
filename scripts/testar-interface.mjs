@@ -318,14 +318,13 @@ try {
     await click('[data-st=list]')
     await click('[data-st=finish]')
     await loc('.sv-review').getByText(/personalizada/).waitFor()
-    // Sem Fazer depois. Configurar tudo salva a equipe; se o vínculo do bot falha, a tela de
-    // parada tem Voltar, e sair do setup leva a equipe salva ao Fluxo com o passo que falta.
+    // Sem Fazer depois. Configurar tudo salva a equipe; se o vínculo do bot falha, o Resumo
+    // volta com o motivo, e sair do setup leva a equipe salva ao Fluxo com o passo que falta.
     assert.equal(await loc('[data-sv=later]').count(), 0)
     failNextBind = true
     await click('[data-sv=run]')
-    await loc('.sv-warning').waitFor()
+    await loc('.sv-failure').getByText('Bot não vinculado').waitFor()
     assert.equal(await loc('[data-sv=later]').count(), 0)
-    await click('[data-sv=back]')
     await loc('.sv-setup h1').getByText('Tudo pronto para configurar').waitFor()
     // A equipe já foi salva: só o orquestrador ainda pode mudar.
     await click('[data-sv=back]')

@@ -1,0 +1,121 @@
+/* Configurar tudo: cena com o elmo, o anel de etapas e os especialistas. */
+.sr-run {
+  --sr-guard: #33c4b9; --sr-helm: #83f2cf; --sr-core: #e3fff6; --sr-ease: cubic-bezier(.2, .8, .2, 1);
+  --sr-line: color-mix(in srgb, var(--sea) 26%, var(--border)); --sr-off: color-mix(in srgb, var(--sea) 13%, var(--bg));
+  display: grid; gap: 14px; align-content: center; min-height: calc(100vh - 110px);
+}
+:root:not(.dark) .sr-run { --sr-guard: #1fa99e; --sr-helm: #5fdcbb; --sr-core: var(--sea); }
+.sr-stage { position: relative; width: min(100%, 320px, 46vh); min-width: 220px; aspect-ratio: 1; margin-inline: auto; animation: sr-open .7s var(--sr-ease) backwards; }
+.sr-stage::before {
+  content: ""; position: absolute; inset: 8%; border-radius: 50%; opacity: .45; transition: opacity 1s;
+  background: radial-gradient(circle, color-mix(in srgb, var(--sea) 26%, transparent), transparent 68%);
+}
+.sr-run[data-phase="2"] .sr-stage::before { opacity: .65; }
+.sr-run[data-phase="3"] .sr-stage::before { opacity: .8; }
+.sr-run[data-state=done] .sr-stage::before { opacity: 1; animation: sr-breathe 3.6s ease-in-out infinite; }
+.sr-run .sr-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: none; overflow: visible; }
+.sr-stage circle, .sr-float { transform-origin: 160px 160px; }
+
+.sr-ticks { stroke: var(--sr-line); stroke-width: 6; stroke-linecap: butt; stroke-dasharray: 1.4 6.66; opacity: .7; animation: sr-turn 90s linear infinite reverse; }
+.sr-orbit { stroke: var(--sr-line); stroke-width: 1.2; stroke-dasharray: 2 8; stroke-linecap: round; animation: sr-turn 24s linear infinite; }
+
+/* Anel: uma parte por etapa */
+.sr-track { stroke: color-mix(in srgb, var(--fg) 11%, transparent); stroke-width: 4; stroke-linecap: round; }
+.sr-part { stroke: var(--sea); stroke-width: 4; stroke-linecap: round; opacity: 0; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.sr-part[data-state=done] { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .6s var(--sr-ease), opacity .1s; }
+.sr-part[data-state=current] { opacity: 1; stroke-dasharray: .28 1; animation: sr-run 1.25s ease-in-out infinite; }
+.sr-part[data-state=failed] { opacity: 1; stroke: var(--amber); stroke-dashoffset: 0; }
+
+/* Especialistas */
+.sr-node { position: absolute; width: 38px; height: 38px; translate: -50% -50%; animation: sr-pop .5s cubic-bezier(.3, 1.5, .5, 1) backwards; animation-delay: calc(.35s + var(--i) * 110ms); }
+.sr-node i {
+  display: grid; place-items: center; width: 100%; height: 100%; border: 1px solid var(--sr-line); border-radius: 32%;
+  color: var(--sea); background: color-mix(in srgb, var(--sea) 13%, var(--bg)); font-size: 11.5px; font-style: normal; font-weight: 650;
+  transition: background .4s, color .4s, border-color .4s, box-shadow .4s;
+}
+.sr-run .sr-node svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.sr-node img { width: 76%; height: 76%; border-radius: 22%; }
+.sr-run:is([data-phase="3"], [data-state=done]):not([data-state=failed]) .sr-node i {
+  color: var(--bg); border-color: var(--sea); background: var(--sea); box-shadow: 0 0 16px color-mix(in srgb, var(--sea) 38%, transparent);
+  transition-delay: calc(.15s + var(--i) * 90ms);
+}
+.sr-spoke { stroke: var(--sr-line); stroke-width: 1.2; stroke-dasharray: 1; animation: sr-draw .4s ease-out backwards; animation-delay: calc(.25s + var(--i) * 110ms); }
+.sr-pulse { stroke: var(--sea); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: .22 1; stroke-dashoffset: .22; opacity: 0; }
+.sr-run[data-phase="1"][data-state=running] .sr-pulse { opacity: 1; animation: sr-flow 1.1s ease-in infinite; animation-delay: calc(var(--i) * 90ms); }
+
+/* Elmo: apagado, peças que encaixam com o bot, e aceso com a identidade */
+.sr-guard, .sr-helm, .sr-core { fill: var(--sr-off); stroke: var(--sr-line); stroke-width: .7; transition: fill .8s, stroke .8s, transform .8s var(--sr-ease); }
+.sr-left { transform: translate(-5px, 3px); }
+.sr-right { transform: translate(5px, 3px); }
+.sr-run:not([data-phase="0"]) .sr-guard { transform: none; }
+.sr-run:is([data-phase="2"], [data-phase="3"], [data-phase="4"]) .sr-guard { fill: var(--sr-guard); stroke: transparent; }
+.sr-run:is([data-phase="3"], [data-phase="4"]) .sr-helm { fill: var(--sr-helm); stroke: transparent; }
+.sr-run[data-state=done] .sr-core { fill: var(--sr-core); stroke: transparent; }
+.sr-core { transform-box: fill-box; transform-origin: center; }
+.sr-run[data-state=done] .sr-core { animation: sr-spark 3.4s ease-in-out infinite; }
+.sr-run:is([data-state=running], [data-state=done]) .sr-float { animation: sr-float 5s ease-in-out infinite; }
+.sr-scan { opacity: 0; }
+.sr-run[data-phase="2"][data-state=running] .sr-scan { opacity: 1; animation: sr-scan 1.5s ease-in-out infinite; }
+
+/* Ondas da conferência e do sucesso */
+.sr-wave { stroke: var(--sea); stroke-width: 1.5; opacity: 0; }
+.sr-run[data-phase="3"][data-state=running] .sr-wave { animation: sr-wave 1.9s ease-out infinite; }
+.sr-run[data-state=done] .sr-wave { stroke-width: 2.5; animation: sr-wave 1.2s ease-out 2; }
+.sr-run .sr-wave.sr-late { animation-delay: .4s; }
+
+/* Textos e etapas */
+.sr-run header { display: grid; gap: 4px; justify-items: center; text-align: center; }
+.sr-run h1 { overflow-wrap: anywhere; }
+.sr-run .sv-lead { margin: 0; font-size: 13px; }
+.sr-count { margin: 0; color: var(--sea); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sr-steps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.sr-steps > li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 14px; border-radius: 14px; color: var(--muted); transition: background .3s, color .3s; }
+.sr-steps b { font-size: 13.5px; font-weight: 560; }
+.sr-steps small { animation: sr-fade .4s; }
+.sr-steps > li:is([data-state=current], [data-state=failed]) { color: var(--fg); background: var(--sv-soft); }
+.sr-steps > li[data-state=done] { color: var(--fg); }
+.sr-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid color-mix(in srgb, var(--fg) 20%, transparent); border-radius: 50%; transition: background .3s, border-color .3s; }
+.sr-run .sr-mark svg { width: 13px; height: 13px; stroke-width: 2.6; }
+[data-state=current] > .sr-mark { border-color: transparent; }
+[data-state=done] > .sr-mark { border-color: var(--sea); color: var(--bg); background: var(--sea); }
+[data-state=done] > .sr-mark svg { animation: sr-pop .35s cubic-bezier(.3, 1.6, .5, 1); }
+[data-state=failed] > .sr-mark { border-color: transparent; color: var(--amber); }
+.sr-run [data-state=failed] > .sr-mark svg { width: 20px; height: 20px; stroke-width: 1.9; }
+.sr-run .sr-spin { background: none; width: 20px; height: 20px; border: 2px solid color-mix(in srgb, var(--sea) 25%, transparent); border-top-color: var(--sea); border-radius: 50%; animation: sr-turn .8s linear infinite; }
+/* O lugar do botão já existe durante a configuração: a cena não pula quando ele chega. */
+.sr-end { display: grid; gap: 12px; min-height: 44px; }
+.sr-end > * { animation: sr-rise .5s var(--sr-ease) .25s backwards; }
+.sr-end .sv-notes { padding: 12px 14px; border: 0; border-radius: 14px; background: var(--sv-soft); }
+.sr-run[data-state=failed] .sr-stage { animation: sr-shake .45s ease-in-out; }
+
+/* Erro da configuração, de volta ao Resumo */
+.sv-setup .sv-failure {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 14px; border-radius: 16px;
+  background: color-mix(in srgb, var(--amber) 13%, var(--bg)); animation: sr-rise .4s var(--sr-ease);
+}
+.sv-failure:focus { outline: none; }
+.sv-setup .sv-failure > svg { width: 20px; height: 20px; color: var(--amber); }
+.sv-failure > div { display: grid; gap: 4px; }
+.sv-failure p { margin: 0; font-size: 13px; line-height: 1.5; }
+.sv-failure p + p { color: var(--muted); }
+.sv-setup .sv-failure .sv-link { justify-self: start; margin-inline-start: -12px; }
+
+@keyframes sr-open { from { opacity: 0; transform: scale(.86); } }
+@keyframes sr-turn { to { transform: rotate(360deg); } }
+@keyframes sr-run { from { stroke-dashoffset: .28; } to { stroke-dashoffset: -1; } }
+@keyframes sr-pop { from { opacity: 0; transform: scale(.2); } }
+@keyframes sr-draw { from { stroke-dashoffset: 1; } }
+@keyframes sr-flow { from { stroke-dashoffset: .22; } to { stroke-dashoffset: -1; } }
+@keyframes sr-scan { from { transform: translateY(0); } to { transform: translateY(90px); } }
+@keyframes sr-wave { from { opacity: .75; transform: scale(.42); } to { opacity: 0; transform: scale(1.12); } }
+@keyframes sr-float { 50% { transform: translateY(-3px); } }
+@keyframes sr-breathe { 50% { opacity: .7; } }
+@keyframes sr-spark { 50% { transform: scale(.84); } }
+@keyframes sr-fade { from { opacity: 0; } }
+@keyframes sr-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes sr-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .sr-run *, .sr-run *::before, .sr-run .sr-stage, .sv-setup .sv-failure { animation: none !important; transition: none !important; }
+  .sr-part[data-state=current] { stroke-dasharray: 1; stroke-dashoffset: 0; opacity: .5; }
+}
+@media (forced-colors: active) { .sr-mark, .sr-node i { border-color: CanvasText; } .sv-setup .sv-failure { border: 1px solid CanvasText; } }
