@@ -13,6 +13,7 @@ export default {
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'Change this in Team → Profiles and access before starting deliveries.',
   'Aprovar e publicar': 'Approve and publish',
   'Branch enviada. Falta criar o PR.': 'Branch pushed. The PR still needs to be created.',
+  'Carregando o arquivo…': 'Loading the file…',
   'Code review': 'Code review',
   'Comentários e verificações ficam na página do PR.': 'Comments and checks are on the PR page.',
   'Começar': 'Get started',

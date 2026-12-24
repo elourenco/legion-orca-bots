@@ -13,6 +13,7 @@ export default {
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': '請在開始交付前到「團隊 → 設定檔和存取權限」中調整。',
   'Aprovar e publicar': '核准並發布',
   'Branch enviada. Falta criar o PR.': '分支已推送。還需要建立 PR。',
+  'Carregando o arquivo…': '正在載入檔案…',
   'Code review': '程式碼審查',
   'Comentários e verificações ficam na página do PR.': '留言和檢查在 PR 頁面上。',
   'Começar': '開始使用',

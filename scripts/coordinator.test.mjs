@@ -19,6 +19,7 @@ import { counts } from '../plugin/status.mjs'
 import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 import { documentBody, documentHistory } from '../plugin/documents.mjs'
 import { coverageOf } from '../plugin/requirements.mjs'
+import { readDiffs } from '../plugin/diffs.mjs'
 import { parsePull } from '../plugin/follow-github.mjs'
 import { createFollower, recordPulls } from '../plugin/follower.mjs'
 import { performanceOf } from '../plugin/observability.mjs'
@@ -1489,4 +1490,30 @@ test('mais de trinta pedidos no PR aparecem aos poucos, e textos longos vão em 
   })
   recordPulls(f.store, f.domain.id, id, { api: pull })
   assert.deepEqual(f.fresh(id).follow.pulls.api.threads.map(row => row.id), threads.slice(30).map(row => row.id))
+})
+
+test('o diff sai do registro da entrega e continua disponível por conteúdo', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  const { revision } = f.fresh(id)
+  for (const step of ['aceite', 'revisao']) await f.complete(id, step, { input: { revision } })
+  await f.report(id, 'verificar', { revision, ci: true, documentation: true })
+  const diff = 'new file mode 100644\n@@ -0,0 +1,2000 @@\n' + '+linha de código\n'.repeat(2000)
+  const ops = { inspectRepo: async () => ({ head: sha, tree: sha, pending: ['a.js'], files: [{ path: 'a.js', diff }], groups: [], pr: {} }), branchHead: async () => sha }
+  const send = (action, payload) => f.publication(id, action, payload, { ops, verify: async () => {} })
+  await send('inspect')
+  const [file] = f.fresh(id).publication.repos[0].files
+  assert.deepEqual([file.kind, file.added, file.removed, file.diff], ['A', 2000, 0, undefined])
+  assert.ok(JSON.stringify(f.fresh(id).publication).length < 2000)
+  assert.equal(readDiffs(f.store, id, [file.hash])[file.hash], diff)
+  assert.deepEqual(readDiffs(f.store, 'outra', [file.hash]), {})
+  assert.throws(() => readDiffs(f.store, id, ["x' OR 1=1"]), /setup/)
+  // O mesmo conteúdo numa nova rodada continua visto.
+  await send('seen', { repo: 'api', path: 'a.js', seen: true })
+  await send('adjust', { note: 'Ajuste' })
+  assert.deepEqual(f.fresh(id).reviewDraft.seen, [{ repo: 'api', path: 'a.js', hash: file.hash }])
 })

@@ -13,6 +13,7 @@ export default {
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'Teslimatlara başlamadan önce Ekip → Profiller ve erişim bölümünde ayarlayın.',
   'Aprovar e publicar': 'Onayla ve yayınla',
   'Branch enviada. Falta criar o PR.': 'Dal gönderildi. PR\'nin oluşturulması gerekiyor.',
+  'Carregando o arquivo…': 'Dosya yükleniyor…',
   'Code review': 'Kod incelemesi',
   'Comentários e verificações ficam na página do PR.': 'Yorumlar ve denetimler PR sayfasındadır.',
   'Começar': 'Başla',

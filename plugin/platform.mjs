@@ -24,6 +24,7 @@ import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs
 import { chatKey, native, resolveWorkspace, settleRevision, sideChat } from './runtime.mjs'
 import { createRadar, orcaSupport } from './radar.mjs'
 import { createFollower } from './follower.mjs'
+import { readDiffs } from './diffs.mjs'
 import { coverageOf, readProof } from './requirements.mjs'
 import { createCheckRunner, readChecks, saveChecks, suggestChecks } from './checks.mjs'
 
@@ -901,7 +902,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (action === 'edit') {
       const file = job.publication?.repos.find(r => r.repo === payload.repo)?.files.find(f => f.path === payload.path)
       const line = payload.line ?? 1
-      requireState(file && !payload.path.startsWith('-') && !/^deleted file mode /m.test(file.diff) &&
+      requireState(file && !payload.path.startsWith('-') && (file.kind ? file.kind !== 'D' : !/^deleted file mode /m.test(file.diff)) &&
         Number.isSafeInteger(line) && line > 0,'binding')
       await agent(['file','open',payload.path,'--line',String(line),'--worktree','path:'+job.branchBindings[payload.repo].workspace,'--focus'],signal)
       return
@@ -998,6 +999,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return suggestChecks(root)
   })
   handle('followRefresh', ({ domainId, jobId }) => follower.refresh(domainId, jobId))
+  handle('diffs', ({ domainId, jobId, hashes }) => readDiffs(store(), store().job(domainId, jobId).id, hashes))
   handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
   async function proposedEditsFor({ domainId, jobId, version, decisionId }) {
     const job = store().job(domainId, jobId)

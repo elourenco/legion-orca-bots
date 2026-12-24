@@ -2,6 +2,7 @@ import { esc, patchView } from './ui.mjs'
 import { createPRCards, smoothCards } from './pr-cards.mjs'
 import { mark, t, tn } from './i18n.mjs'
 import { fileKey as key, parseDiff, publicationReady, reviewFiles as fields } from './review-model.mjs'
+import { createDiffs } from './diff-cache.mjs'
 
 export { parseDiff, publicationReady }
 
@@ -45,7 +46,8 @@ const counts = ({ added, removed }) => `<span class="lg-pub-counts" aria-label="
 const kindMark = kind => `<span class="lg-pub-kind" data-kind="${kind}" aria-hidden="true">${kind}</span>`
 const pageRows = 500
 
-function diffRows(file, { rows }, reviewing, limit) {
+function diffRows(file, { rows, loading }, reviewing, limit) {
+  if (loading) return `<p class="hint lg-pub-loading" role="status">${esc(t('Carregando o arquivo…'))}</p>`
   if (!rows.length) return file.diff ? `<pre>${esc(file.diff)}</pre>` : `<p class="hint">${esc(t('Diff textual indisponível.'))}</p>`
   const rest = Math.min(rows.length - limit, pageRows)
   return rows.slice(0, limit).map(row => `<div class="lg-pub-row" data-tone="${row.tone}">
@@ -57,7 +59,7 @@ function diffRows(file, { rows }, reviewing, limit) {
 // Um arquivo por vez: com muitos arquivos grandes, abrir todos na mesma página perde a pessoa.
 function reader(files, state) {
   const { file, seen, comments, reviewing, nativeDiff, limit, parse } = state
-  const index = files.indexOf(file), parsed = parse(file.diff), viewed = seen.has(file.key)
+  const index = files.indexOf(file), parsed = parse(file), viewed = seen.has(file.key)
   const threads = comments.filter(item => item.repo === file.repo && item.path === file.path)
   const pending = files.some(item => item !== file && !seen.has(item.key))
   return `<article class="lg-pub-reader" data-key="reader" data-file="${index}">
@@ -87,7 +89,7 @@ function fileList(files, state) {
     ${files.length > 8 ? `<div class="lg-pub-tools"><input type="search" data-filter value="${esc(query)}" placeholder="${esc(t('Filtrar arquivos'))}" aria-label="${esc(t('Filtrar arquivos'))}">
       ${reviewing ? `<button type="button" class="lg-secondary" data-pub="unseen" aria-pressed="${unseen}">${esc(t('Só não vistos'))}</button>` : ''}</div>` : ''}
     <div class="lg-pub-files" role="group" aria-label="${esc(t('Arquivos alterados'))}">${shown.map(item => {
-      const parsed = parse(item.diff), viewed = seen.has(item.key), slash = item.path.lastIndexOf('/') + 1
+      const parsed = parse.stats(item), viewed = seen.has(item.key), slash = item.path.lastIndexOf('/') + 1
       const heading = many && lastRepo !== item.repo ? `<div class="lg-pub-repo"><strong>${esc(item.repo)}</strong></div>` : ''
       lastRepo = item.repo
       return `${heading}<div class="lg-pub-file" data-key="${esc(item.key)}" data-file="${files.indexOf(item)}" data-seen="${viewed}" ${item === file ? `data-current="${reading ? 'reading' : 'next'}"` : ''}>
@@ -108,7 +110,7 @@ function findingsView(job) {
 }
 
 function changesHead(files, { parse, openable, listed, foldable, edited }, title, hint) {
-  const total = files.map(file => parse(file.diff)).reduce((sum, item) => ({ added: sum.added + item.added, removed: sum.removed + item.removed }), { added: 0, removed: 0 })
+  const total = files.map(file => parse.stats(file)).reduce((sum, item) => ({ added: sum.added + item.added, removed: sum.removed + item.removed }), { added: 0, removed: 0 })
   return `<header class="lg-pub-heading"><div><h2>${esc(title)}</h2><p>${esc(hint)}${counts(total)}</p></div>
     ${foldable ? button(esc(listed ? t('Recolher código') : t('Ver código')), 'fold', `aria-expanded="${listed}"`) : ''}
     ${openable ? tabButton() : ''}</header>
@@ -228,17 +230,14 @@ function done(publication) {
   return `${intro(publication.phase === 'follow' ? t('PR criado') : t('Entrega concluída'), publication.repos.some(target => target.receipt?.manual) ? t('Crie o PR na página do provedor. A entrega continua no Fluxo.') : created ? tn(created, '{n} pull request criado.', '{n} pull requests criados.') : t('Nenhum pull request foi criado.'))}${publication.repos.map(receipt).join('')}`
 }
 
-export function mountPublication(element, { getJob, command, nativeDiff = false }) {
+export function mountPublication(element, { getJob, command, nativeDiff = false, loadDiffs }) {
   let job = getJob()
   let disposed = false, busy = false, mode = 'grouped', quick = true
   let error = '', doing = '', approvalKey = '', roundIndex = -1
   // Leitura: arquivo aberto, filtro da lista e quantas linhas do diff já apareceram.
   let editing = false, current = '', reading = false, query = '', unseen = false, listed = null, limit = pageRows
-  const parsedDiffs = new Map()
-  const parse = diff => {
-    if (!parsedDiffs.has(diff)) parsedDiffs.set(diff, parseDiff(diff))
-    return parsedDiffs.get(diff)
-  }
+  const diffs = createDiffs({ load: loadDiffs, onReady: () => draw() })
+  const parse = Object.assign(file => diffs.parse(file), { stats: diffs.stats })
   const commitDrafts = new Map()
   const body = document.createElement('section')
   const dialog = document.createElement('dialog')
@@ -292,7 +291,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
       approvalKey = identity
       editing = false
       closeReader()
-      parsedDiffs.clear()
+      diffs.retry()
       query = ''
       unseen = false
       roundIndex = -1
@@ -416,7 +415,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
       draw()
     } else if (action === 'edit') {
       const { repo, path } = file
-      const line = parse(file.diff).rows.find(row => row.tone === 'add')?.line
+      const line = parse(file).rows.find(row => row.tone === 'add')?.line
       void execute(action, { repo, path, ...(line ? { line } : {}) }, { refresh: false }).then(() => {
         if (disposed || error) return
         editing = true

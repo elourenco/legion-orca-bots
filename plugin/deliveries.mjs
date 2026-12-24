@@ -801,7 +801,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       if (element !== pubElement) {
         publication?.destroy()
         pubElement = element
-        publication = mountPublication(element,{getJob:()=>job,command,nativeDiff:true})
+        publication = mountPublication(element,{getJob:()=>job,command,nativeDiff:true,
+          loadDiffs:hashes=>request('diffs',{domainId,jobId:job.id,hashes})})
       } else publication.update(job)
     }
     if (restoreFeed) restoreFeed()

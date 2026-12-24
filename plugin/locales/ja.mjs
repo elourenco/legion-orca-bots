@@ -13,6 +13,7 @@ export default {
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'デリバリーを開始する前に「チーム → プロファイルとアクセス」で調整してください。',
   'Aprovar e publicar': '承認して公開',
   'Branch enviada. Falta criar o PR.': 'ブランチを送信しました。PR の作成が必要です。',
+  'Carregando o arquivo…': 'ファイルを読み込み中…',
   'Code review': 'コードレビュー',
   'Comentários e verificações ficam na página do PR.': 'コメントとチェックは PR ページにあります。',
   'Começar': '始める',

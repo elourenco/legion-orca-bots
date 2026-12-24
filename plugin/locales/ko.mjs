@@ -13,6 +13,7 @@ export default {
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': '작업을 시작하기 전에 팀 → 프로필 및 접근 권한에서 조정하세요.',
   'Aprovar e publicar': '승인하고 게시',
   'Branch enviada. Falta criar o PR.': '브랜치를 푸시했습니다. PR을 만들어야 합니다.',
+  'Carregando o arquivo…': '파일을 불러오는 중…',
   'Code review': '코드 리뷰',
   'Comentários e verificações ficam na página do PR.': '댓글과 검사는 PR 페이지에 있습니다.',
   'Começar': '시작하기',

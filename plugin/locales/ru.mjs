@@ -13,6 +13,7 @@ export default {
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'Измените это в разделе «Команда → Профили и доступ» до запуска задач.',
   'Aprovar e publicar': 'Одобрить и опубликовать',
   'Branch enviada. Falta criar o PR.': 'Ветка отправлена. Осталось создать PR.',
+  'Carregando o arquivo…': 'Загрузка файла…',
   'Code review': 'Ревью кода',
   'Comentários e verificações ficam na página do PR.': 'Комментарии и проверки находятся на странице PR.',
   'Começar': 'Начать',

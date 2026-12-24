@@ -1,5 +1,6 @@
 import { codeHtml, markChanges } from './review-code.mjs'
-import { fileKey, parseDiff, publicationReady, reviewFiles, reviewOpen } from './review-model.mjs'
+import { fileKey, publicationReady, reviewFiles, reviewOpen } from './review-model.mjs'
+import { createDiffs } from './diff-cache.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
 import { labels } from './observability.mjs'
 import { coverageOf, fileCriteria } from './requirements.mjs'
@@ -67,20 +68,15 @@ export async function mountReviewTab(target) {
   body.innerHTML = `<p class="rv-loading" role="status">${esc(t('Lendo entregas…'))}</p>`
   main.replaceChildren(body)
 
-  let job, files = [], parsed = new Map(), turn = 0, queue = Promise.resolve()
+  let job, files = [], turn = 0, queue = Promise.resolve()
   let current = '', direction = 'next', query = '', unseen = false, limit = pageRows, busy = false, error = ''
   // Comentário em escrita, envio da revisão e arquivos editados fora daqui.
   let composer = null, submitting = false, choice = 'approve', editing = 0, edited = false, checking = false
 
   const publication = () => job.publication
   const seenKeys = () => new Set(publication().phase === 'review' ? publication().seen.map(item => fileKey(item.repo, item.path)) : files.map(file => file.key))
-  const parse = file => {
-    if (!parsed.has(file.key)) {
-      const result = parseDiff(file.diff)
-      parsed.set(file.key, { ...result, ranges: markChanges(result.rows) })
-    }
-    return parsed.get(file.key)
-  }
+  const diffs = createDiffs({ load: hashes => request('diffs', { ...target, hashes }), onReady: () => draw(), extend: result => ({ ...result, ranges: markChanges(result.rows) }) })
+  const parse = file => diffs.parse(file)
   // Agrupar por requisito só faz sentido quando quem implementou disse o que cada arquivo atende.
   let grouped = true, links = null
   const criteriaFor = file => links?.get(JSON.stringify([file.repo, file.path])) ?? []
@@ -113,7 +109,8 @@ export async function mountReviewTab(target) {
       <button type="submit" class="lg-accent">${esc(t('Comentar'))}</button></footer></form>`
 
   function rowsView(file, open) {
-    const { rows, ranges, kind } = parse(file)
+    const { rows, ranges, kind, loading } = parse(file)
+    if (loading) return `<p class="rv-empty" role="status">${esc(t('Carregando o arquivo…'))}</p>`
     if (!rows.length) return file.diff ? `<pre>${esc(file.diff)}</pre>` : `<p class="rv-empty">${esc(t('Diff textual indisponível.'))}</p>`
     const rest = Math.min(rows.length - limit, pageRows)
     return rows.slice(0, limit).map((row, index) => {
@@ -144,7 +141,7 @@ export async function mountReviewTab(target) {
 
   // Uma mudança pequena cabe em uma rolagem: os arquivos ficam em sequência, com um só "Visto" no fim.
   const stacked = () => publication()?.phase === 'review' && files.length > 1 && files.length <= 3 && !query &&
-    files.reduce((sum, file) => sum + parse(file).rows.length, 0) <= 400
+    files.reduce((sum, file) => sum + diffs.size(file), 0) <= 400
   const publishable = () => publication().repos.every(row => job.pullRequests?.[row.repo] || (row.pr?.title?.trim() && row.pr.summary?.trim()))
 
   function fileView(file, seen, open, single = true) {
@@ -178,7 +175,7 @@ export async function mountReviewTab(target) {
       <div class="rv-tools"><input type="search" data-filter placeholder="${esc(t('Filtrar arquivos'))}" aria-label="${esc(t('Filtrar arquivos'))}" title="/">
       ${reviewing ? `<button type="button" class="lg-secondary" data-rv="unseen" aria-pressed="${unseen}">${esc(t('Só não vistos'))}</button>` : ''}</div>
       <nav aria-label="${esc(t('Arquivos alterados'))}">${shown.map(file => {
-        const folder = (many ? file.repo + ' · ' : '') + (dir(file.path) || '/'), data = parse(file), viewed = reviewing && seen.has(file.key), notes = threads(file).length
+        const folder = (many ? file.repo + ' · ' : '') + (dir(file.path) || '/'), data = diffs.stats(file), viewed = reviewing && seen.has(file.key), notes = threads(file).length
         const section = byRequirement ? groupOf(file) : folder
         const heading = section === group ? '' : byRequirement ? groupHeading(section, order++) : `<h3 data-key="d-${esc(folder)}">${icons.folder}<span>${esc(folder)}</span></h3>`
         group = section
@@ -273,7 +270,7 @@ export async function mountReviewTab(target) {
     const renewed = identity(job) !== identity(next)
     job = next
     if (!renewed) return
-    parsed = new Map()
+    diffs.retry()
     arrange()
     composer = null
     submitting = edited = false

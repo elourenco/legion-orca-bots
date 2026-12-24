@@ -6,6 +6,7 @@ import { prepareDeliveryBranches } from './branches.mjs'
 import { validatePR } from './publication-pr.mjs'
 import * as git from './publication-git.mjs'
 import { fileKey, reviewFiles, reviewOpen } from './review-model.mjs'
+import { diffHash, saveDiffs } from './diffs.mjs'
 import { attachReview, endFollow, finishFollow, startFollow } from './follower.mjs'
 import { reviewLink } from './hosts.mjs'
 import { openThreads } from './follow.mjs'
@@ -25,12 +26,12 @@ function context(job, repo) {
 
 // O que a pessoa já leu continua lido na próxima versão, desde que o diff do arquivo seja o mesmo.
 function draftOf(p, comments = []) {
-  const diffs = new Map(reviewFiles(p).map(file => [file.key, digest(file.diff)]))
+  const diffs = new Map(reviewFiles(p).map(file => [file.key, diffHash(file)]))
   const seen = p.phase === 'review' ? p.seen : reviewFiles(p)
   return { comments, seen: seen.map(({repo,path}) => ({repo,path,hash:diffs.get(fileKey(repo,path))})) }
 }
 function fromDraft(draft, repos) {
-  const diffs = new Map(reviewFiles({repos}).map(file => [file.key, digest(file.diff)]))
+  const diffs = new Map(reviewFiles({repos}).map(file => [file.key, diffHash(file)]))
   return {
     seen: (draft?.seen ?? []).filter(s => diffs.get(fileKey(s.repo,s.path)) === s.hash).map(({repo,path}) => ({repo,path})),
     comments: (draft?.comments ?? []).filter(c => diffs.has(fileKey(c.repo,c.path))),
@@ -281,6 +282,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       }
       requireState(repos.length,'changed')
       requireState(Buffer.byteLength(JSON.stringify([repos,job.reviewRounds])) < 10*1024*1024,'capacity')
+      for (const row of repos) row.files = saveDiffs(db,job.id,row.files)
       job.publication = {phase:'review',revision:job.revision,repos,...fromDraft(job.reviewDraft,repos)}
       delete job.reviewDraft
     } else if (action === 'draft') {

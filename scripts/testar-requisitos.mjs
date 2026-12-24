@@ -14,6 +14,7 @@ const { inJob } = await import('../plugin/runtime.mjs')
 const { jobSummary, sanitize } = await import('../plugin/observability.mjs')
 const { contractOf, answerQuestion, coverageOf } = await import('../plugin/requirements.mjs')
 const { parsePull } = await import('../plugin/follow-github.mjs')
+const { parseDiff } = await import('../plugin/review-model.mjs')
 const { startFollow } = await import('../plugin/follower.mjs')
 const { advance } = await import('../plugin/executions.mjs')
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -68,6 +69,12 @@ const files = [
   ['src/tema/cores.ts', [' export const cores = {', "-  destaque: '#0a7d62',", "+  destaque: '#0b8a6c',", ' }']],
   ['docs/specs/2026-12-24-cupom.spec.md', ['+# Cupom de desconto no carrinho'], 'A'],
 ].map(([path, rows, kind]) => ({ path, diff: diff(path, rows, kind) }))
+// O registro guarda só o resumo. O texto chega quando o arquivo aparece.
+const bodies = Object.fromEntries(files.map(file => [createHash('sha256').update(file.diff).digest('hex'), file.diff]))
+const light = files.map(({ path, diff: text }) => {
+  const { rows, ...stats } = parseDiff(text)
+  return { path, hash: createHash('sha256').update(text).digest('hex'), ...stats, rows: rows.length }
+})
 const pullRow = patch => ({ state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', headRefOid: 'h', commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: ['Tipos', 'Testes', 'Build', 'Prévia'].map(name => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'SUCCESS' })) } } } }] }, ...patch })
 const th = (id, body, path = 'src/cupom/aplicar.ts') => ({ id, isResolved: false, path, line: 3, first: { nodes: [{ body, author: { login: 'marina-r' } }] }, comments: { nodes: [{ body, createdAt: '2026-12-24T10:00:00Z' }] } })
 const url = 'https://github.com/example/loja/pull/128'
@@ -106,7 +113,7 @@ function build(stage, extra) {
     }
     job.revision = 'rev'; job.specPath = { repo: 'loja-app', path: files.at(-1).path }
     job.branchBindings = { 'loja-app': { branch: 'cupom-carrinho', base: 'main', workspace: '/tmp/x' } }
-    job.publication = { phase: 'review', revision: 'rev', seen: [], comments: [], repos: [{ repo: 'loja-app', branch: 'cupom-carrinho', base: 'main', tree: 't', files }] }
+    job.publication = { phase: 'review', revision: 'rev', seen: [], comments: [], repos: [{ repo: 'loja-app', branch: 'cupom-carrinho', base: 'main', tree: 't', files: light }] }
     job.gate = 'publication'; job.state = 'decision'
     if (stage === 'revisao') return
     job.publication.repos[0].receipt = { url, number: 128 }
@@ -136,13 +143,13 @@ async function page(stage, url, target) {
   })
   const job = { ...sanitize(jobs[stage]), hasChat: true, publication: jobs[stage].publication }
   const all = Object.values(jobs).map(jobSummary)
-  const data = { job, target, proof: proofOf(jobs[stage], live(stage)), list: { items: all.filter(x => x.state !== 'done'), recent: all.filter(x => x.state === 'done'), sessions: { limit: 3, used: 1, team: 1, teamLimit: 3 }, totals: {}, done: 1 },
+  const data = { job, target, diffs: bodies, proof: proofOf(jobs[stage], live(stage)), list: { items: all.filter(x => x.state !== 'done'), recent: all.filter(x => x.state === 'done'), sessions: { limit: 3, used: 1, team: 1, teamLimit: 3 }, totals: {}, done: 1 },
     index: { title: job.request.title, nextBefore: null, versions: (job.documents?.revision === 1 ? [[1, spec]] : [[2, spec2], [1, spec]]).map(([v, s]) => ({ revision: v, version: v, documents: [{ kind: 'spec', title: 'Especificação', sha256: sha(s) }, { kind: 'plan', title: 'Plano', sha256: sha('# Plano') }] })) },
     bodies: { 1: [spec, sha(spec)], 2: [spec2, sha(spec2)], plan: ['# Plano', sha('# Plano')] } }
   await p.addInitScript(x => {
     window.calls = []
     const answers = { delivery: () => x.job, radar: () => [], coverage: () => x.proof, deliveries: () => x.list, documentIndex: () => x.index, locale: () => null, 'review.list': () => ({ comments: [], counts: {}, latestRevision: x.proof.proof?.revision }), 'review.diff': () => ({ changes: null }),
-      documentRead: i => { const [body, sha256] = x.bodies[i.kind === 'plan' ? 'plan' : i.revision]; return { ...i, body, sha256 } }, followRefresh: () => true, approvalReviews: () => ({ count: 0, open: 0, snapshot: 's' }), branchOptions: () => [{ repo: 'loja-app', bases: ['refs/remotes/origin/main', 'refs/heads/dev'], existing: [], suggestedBranch: 'feature/12-cupom-de-desconto-no-carrinho', suggestedBase: 'refs/remotes/origin/main' }],
+      documentRead: i => { const [body, sha256] = x.bodies[i.kind === 'plan' ? 'plan' : i.revision]; return { ...i, body, sha256 } }, followRefresh: () => true, diffs: i => Object.fromEntries(i.hashes.map(hash => [hash, x.diffs[hash]])), approvalReviews: () => ({ count: 0, open: 0, snapshot: 's' }), branchOptions: () => [{ repo: 'loja-app', bases: ['refs/remotes/origin/main', 'refs/heads/dev'], existing: [], suggestedBranch: 'feature/12-cupom-de-desconto-no-carrinho', suggestedBase: 'refs/remotes/origin/main' }],
       action: () => { x.job = { ...x.job, version: x.job.version + 1, gate: 'branches', decisions: [] }; return { id: x.job.id, version: x.job.version, state: 'decision' } }, publication: () => null, openDocuments: () => true,
       answerSpec: () => { x.index.versions.unshift({ revision: 2, version: 2, documents: [{ kind: 'spec', title: 'Especificação', sha256: x.bodies[2][1] }, { kind: 'plan', title: 'Plano', sha256: x.bodies.plan[1] }] }); x.proof = window.nextProof; return { revision: 2 } } }
     window.orca = { locale: 'pt-BR', document: x.target ? { get: async () => ({ content: { text: JSON.stringify(x.target) } }) } : undefined, shell: { openExternal: async () => {} }, storage: { get: async k => /used/.test(k) ? true : null, set: async () => {} },
@@ -279,7 +286,10 @@ try {
     await p.setViewportSize({ width: 900, height: 820 })
     await p.locator('.sp-group').first().waitFor()
     assert.deepEqual((await p.locator('.sp-group span').allInnerTexts()).map(text => text.split(' ·')[0]), ['R1', 'R2', 'R3', 'Especificação', 'Sem requisito'])
+    await p.locator('.rv-row').first().waitFor()
+    assert.equal((await calls(p)).filter(([name]) => name === 'diffs').length, 1, 'só o arquivo aberto é buscado')
     await p.locator('.sp-group[data-loose] + .rv-item').click()
+    await p.locator('.rv-row').first().waitFor()
     await p.getByRole('button', { name: 'Pedir para desfazer' }).click()
     await p.waitForFunction(() => window.calls.some(([name, input]) => name === 'publication' && input.action === 'comment' && input.payload.path === 'src/tema/cores.ts'))
     await fits(p, 'revisao')
