@@ -11,7 +11,8 @@ import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
 import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
-import { resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
+import { measureRevision, resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
+import { createCheckRunner, saveChecks } from '../plugin/checks.mjs'
 import { Store } from '../plugin/store.mjs'
 import { jobSummary } from '../plugin/observability.mjs'
 import { counts } from '../plugin/status.mjs'
@@ -1395,4 +1396,69 @@ test('o ajuste de rota gravado pelo Planner entra na aprovação do plano', asyn
   await f.perform(id, 'continue')
   assert.deepEqual(f.fresh(id).routeAdjustment.changes, [{ key: 'docs', from: false, to: true }])
   assert.ok(f.fresh(id).nodes.some(step => step.id === 'documentar'))
+})
+
+test('os testes do projeto vêm antes dos pareceres: a falha volta uma vez sozinha e depois espera a pessoa', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  saveChecks(f.store, f.domain, { api: ['npm test'] })
+  let code = 1
+  const woken = []
+  const runner = createCheckRunner(() => f.store, { interval: 3600000, capture: async () => ({ head: 'h', files: {} }),
+    run: async (cwd, command) => ({ command, passed: code === 0, code, ms: 5, tail: 'esperava 2, veio 3' }),
+    measure: (store, job) => measureRevision(store, job, f.options), notify: async job => { woken.push(job.state) } })
+  t.after(() => runner.dispose())
+  await f.start(id, 'implementar')
+  await f.observe(id, 'implementar')
+  // Com testes configurados, o coordenador não mede: ele diz para esperar.
+  assert.equal(task(f.fresh(id), 'fixar-revisao').state, 'ready')
+  assert.equal((await f.perform(id, 'continue')).next, 'checks')
+  await runner.tick()
+  let job = f.fresh(id)
+  assert.deepEqual([task(job, 'implementar').state, job.checkRounds, woken.length], ['ready', 1, 1])
+  await f.start(id, 'implementar')
+  assert.match(f.host.preparations.at(-1).task, /esperava 2, veio 3/)
+  await f.observe(id, 'implementar')
+  await runner.tick()
+  job = f.fresh(id)
+  assert.deepEqual([job.state, task(job, 'fixar-revisao').state], ['blocked', 'blocked'])
+  // Seguir com o teste vermelho exige motivo e vale só para este código.
+  assert.throws(() => f.action(id, 'waive', { stepId: 'fixar-revisao' }), /conflict/)
+  f.action(id, 'retry', { stepId: 'fixar-revisao' })
+  assert.equal(f.fresh(id).checkRounds, 2)
+  await f.start(id, 'implementar')
+  await f.observe(id, 'implementar')
+  code = 0
+  await runner.tick()
+  job = f.fresh(id)
+  assert.match(task(job, 'fixar-revisao').result.summary, /Testes rodados pelo Legion: npm test\./)
+  assert.ok(job.revision)
+  await f.start(id, 'aceite')
+  assert.match(f.host.preparations.at(-1).task, /projectChecks/)
+})
+
+test('arquivo fora dos caminhos do perfil para na etapa, e repetir sem desfazer não passa', async t => {
+  const { project } = await gitProject(t, 'project-escopo')
+  const f = await fixture(t, domain => { domain.profiles.find(row => row.id === 'developer').permissions.paths = ['src'] })
+  f.options.resolve = async () => project.path
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id, { api: project.path })
+  const go = () => f.perform(id, 'start', { stepId: 'implementar', version: f.fresh(id).version, workspace: project.path })
+  await go()
+  await writeFile(join(project.path, 'fora.md'), 'x\n')
+  await f.observe(id, 'implementar')
+  assert.equal(task(f.fresh(id), 'implementar').state, 'failed')
+  assert.match(task(f.fresh(id), 'implementar').result.summary, /fora dos caminhos do perfil: fora\.md/)
+  f.action(id, 'retry', { stepId: 'implementar' })
+  await go()
+  assert.match(f.host.preparations.at(-1).task, /previousAttempt/)
+  await f.observe(id, 'implementar')
+  assert.equal(task(f.fresh(id), 'implementar').state, 'failed')
+  assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
+  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%'").get().n, 0)
 })

@@ -94,6 +94,15 @@ function build(stage, extra) {
     if (stage === 'provando') { qa.state = 'running'; att(qa, 'running', 20000); return }
     for (const x of n('qa')) finish(x, proofs(ids, 'passed'))
     for (const x of job.nodes) if (!['finish'].includes(x.type) && x.state !== 'done') finish(x)
+    job.checks = { at: now, repos: { 'loja-app': { altered: [], touched: ['package.json'], results: [{ command: 'pnpm install --frozen-lockfile', passed: true, code: 0, ms: 8200, tail: '' }, { command: 'pnpm run test', passed: true, code: 0, ms: 21400, tail: '' }] } } }
+    if (stage === 'testes') {
+      const freeze = job.nodes.find(x => x.auto)
+      for (const x of job.nodes) if (['qa', 'review', 'verify'].includes(x.type)) { x.state = 'pending'; delete x.result }
+      freeze.state = 'blocked'; freeze.result = { outcome: 'rejected', summary: 'Os testes do projeto não passaram.', failedRepos: ['loja-app'] }
+      Object.assign(job.checks.repos['loja-app'].results[1], { passed: false, code: 1, tail: ' FAIL  src/cupom/aplicar.test.ts\n  × R1.2 cupom vencido mostra o motivo\n    esperava "Este cupom venceu."\n    recebeu undefined\n\n Tests  1 failed | 11 passed (12)' })
+      job.state = 'blocked'
+      return
+    }
     job.revision = 'rev'; job.specPath = { repo: 'loja-app', path: files.at(-1).path }
     job.branchBindings = { 'loja-app': { branch: 'cupom-carrinho', base: 'main', workspace: '/tmp/x' } }
     job.publication = { phase: 'review', revision: 'rev', seen: [], comments: [], repos: [{ repo: 'loja-app', branch: 'cupom-carrinho', base: 'main', tree: 't', files }] }
@@ -107,7 +116,7 @@ function build(stage, extra) {
     advance(job)
   })
 }
-const stages = ['duvida', 'aprovar', 'codigo', 'provando', 'revisao', 'comentario', 'falhou', 'lendo', 'corrigindo', 'mergear', 'pronta']
+const stages = ['duvida', 'aprovar', 'codigo', 'provando', 'revisao', 'comentario', 'falhou', 'lendo', 'corrigindo', 'mergear', 'pronta', 'testes']
 const jobs = Object.fromEntries(stages.map(s => [s, build(s)]))
 const css = ['legion', 'desk', 'compose', 'publication', 'review', 'profiles', 'routes', 'domain-editor', 'project-picker', 'onboarding', 'team-list', 'setup-run', 'delivery-scene', 'proof', 'reader']
 const b = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
@@ -218,6 +227,14 @@ try {
     await p.locator('.sp-pick input').first().check()
     await p.getByRole('button', { name: 'Enviar', exact: true }).click()
     await p.waitForFunction(() => window.calls.some(([name, input]) => name === 'publication' && input.action === 'fix' && input.confirmed && input.payload.threads.join() === 'a'))
+  }, async () => {
+    // O teste do projeto mostra a saída real, e quem decide seguir é a pessoa.
+    const p = await panel('testes')
+    await p.locator('.sp-tests summary').click()
+    assert.match(await p.locator('.sp-tests').innerText(), /1 teste do projeto falhou[\s\S]*package\.json[\s\S]*Saiu com código 1[\s\S]*recebeu undefined/)
+    await p.locator('.lg-task[data-state=blocked]').click()
+    await p.getByRole('button', { name: 'Seguir mesmo assim' }).waitFor()
+    await fits(p, 'testes')
   }, async () => {
     const p = await panel('mergear')
     assert.equal(await headline(p), 'Pronto para o merge')

@@ -50,6 +50,8 @@
 .lg-monitor .ds-node:is([data-state=running], [data-state=starting]) { color: var(--sea); border-color: var(--sea); background: color-mix(in srgb, var(--sea) 15%, var(--bg)); }
 .lg-monitor .ds-node[data-state=done] { color: var(--bg); border-color: var(--sea); background: var(--sea); }
 .lg-monitor .ds-node[data-state=attention] { color: var(--amber); border-color: var(--amber); background: color-mix(in srgb, var(--amber) 13%, var(--bg)); }
+.lg-monitor .ds-core:is([aria-pressed=true], :hover, :not(:disabled):hover) { background: none; }
+.lg-role-title img { width: 22px; height: 22px; border-radius: 7px; }
 .lg-monitor :is(.ds-node, .ds-core)[aria-pressed=true] { outline: 2px solid var(--sky); outline-offset: 3px; }
 .lg-monitor :is(.ds-node, .ds-core):focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
 .lg-monitor .ds-repo { width: 54px; height: 54px; border: 0; border-radius: 50%; color: var(--fg); }

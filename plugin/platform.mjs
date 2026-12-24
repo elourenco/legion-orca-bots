@@ -25,6 +25,7 @@ import { chatKey, native, resolveWorkspace, settleRevision, sideChat } from './r
 import { createRadar, orcaSupport } from './radar.mjs'
 import { createFollower } from './follow-github.mjs'
 import { coverageOf, readProof } from './requirements.mjs'
+import { createCheckRunner, readChecks, saveChecks, suggestChecks } from './checks.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 const owner = (domain, revision) => {
@@ -980,6 +981,20 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     await openDocuments(job, { base, read: agent, signal, focus })
     return true
   })
+  // Comandos de teste por projeto. Ficam fora da revisão da equipe: mudar um comando não derruba uma aprovação aberta.
+  handle('checks', ({ domainId }) => readChecks(store(), get(domainId).id))
+  handle('saveChecks', ({ domainId, checks, confirmed }) => {
+    requireState(confirmed === true, 'permission')
+    saveChecks(store(), get(domainId), checks)
+    return readChecks(store(), domainId)
+  })
+  handle('suggestChecks', async ({ domainId, repo }, signal) => {
+    const domain = get(domainId)
+    requireState(domain.repos.includes(repo), 'binding')
+    const root = domain.targets ? repositoryTargets(domain).find(row => row.alias === repo).root : join(domain.workspace, repo)
+    signal?.throwIfAborted()
+    return suggestChecks(root)
+  })
   handle('followRefresh', ({ domainId, jobId }) => follower.refresh(domainId, jobId))
   handle('exportReport', ({ domainId, jobId, format }) => reportFor(store().job(domainId, jobId), format))
   async function proposedEditsFor({ domainId, jobId, version, decisionId }) {
@@ -1095,8 +1110,11 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   // Quando todos os PRs entram, a entrega termina e o orquestrador fecha o item no chat.
   const follower = createFollower(store, { ...(pulls ? { read: pulls } : {}), onChange: () => changed(),
     onDone: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true).catch(() => {}) })
+  const checker = createCheckRunner(store, { onChange: () => changed(),
+    notify: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true, false, true).catch(() => {}) })
   return {
     dispose() {
+      checker.dispose()
       follower.dispose()
       disposeDocuments()
       invalidations?.dispose()

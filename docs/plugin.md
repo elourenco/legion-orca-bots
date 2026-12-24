@@ -114,6 +114,17 @@ Na aba, essas opções valem também depois da aprovação, até começar a cria
 
 Com o recibo de todos os projetos com mudança, inclusive Draft e exceto os que você excluiu, a entrega passa a acompanhar os PRs até o merge. O vínculo do PR no Orca e o aviso ao coordenador são posteriores à gravação do recibo. A atualização do item do chat depende do coordenador e das regras do Orca. A CI remota indisponível antes do push não é contabilizada como executada. Uma falha conhecida impede a verificação.
 
+#### Testes do projeto e arquivos alterados
+
+Em **Configuração → Testes do projeto**, defina até seis comandos por projeto, um por linha. **Sugerir** lê o que o projeto declara, sem rodar nada. Quando a implementação termina, o Legion roda os comandos na worktree da entrega, na ordem, e para no primeiro erro. Vale o código de saída, não o relato de um agente.
+
+- **Falha:** a primeira volta sozinha ao Developer com a saída do comando. Se falhar de novo, a entrega espera você: **Corrigir** abre outra rodada, até três no total, e **Seguir mesmo assim** registra o motivo e vale só para aquele código.
+- **Alcance:** os comandos rodam no seu computador, com o seu usuário e sem isolamento, por até 15 minutos cada. Só você os define. Se a entrega mudar a definição dos testes, como `package.json`, o painel e o Reviewer são avisados.
+- **Arquivos gerados:** se um comando alterar arquivos que o Git acompanha, a entrega para. Ignore a saída dos testes no `.gitignore`.
+- Os comandos ficam fora da revisão da equipe: mudá-los não derruba uma aprovação aberta. Eles precisam do Orca aberto para rodar.
+
+O Legion também compara o checkout antes e depois de cada etapa. A etapa falha se o especialista criar um commit, mudar um arquivo fora dos caminhos do perfil ou incluir um tipo de arquivo que a publicação recusaria no fim, como uma imagem. Mudanças que você já tinha feito não contam.
+
 #### Depois do PR
 
 O Legion lê cada PR com a CLI `gh` da pessoa: comentários de revisão abertos, verificações, conflito, rascunho e merge. A leitura acontece a cada minuto e, sem novidade há duas horas, a cada dez. O tempo de espera não entra no tempo da entrega.

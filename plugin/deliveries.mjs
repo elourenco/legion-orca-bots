@@ -595,7 +595,7 @@ function stepDetail(step, job, observed, inline = false) {
       job.revision && step.result.revision === job.revision && !['done', 'cancelled'].includes(job.state)
         ? (step.contest?.revision === job.revision ? '' : action('contest', esc(t('Contestar')), 'link', key)) +
           action('waive', esc(t('Dispensar achado')), 'link danger', key)
-        : ''
+        : step.auto && step.state === 'blocked' && step.result?.outcome === 'rejected' && job.state !== 'cancelled' ? action('waive', esc(t('Seguir mesmo assim')), 'link danger', key) : ''
     }
     </div></section>`
 }

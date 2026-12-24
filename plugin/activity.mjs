@@ -14,6 +14,7 @@ const eventNames = new Map(Object.entries({
   requested:mark('Entrega solicitada'), documents:mark('Documentos atualizados'), replan:mark('Replanejamento'),
   running:mark('Execução iniciada'), starting:mark('Preparando execução'), decision:mark('Decisão solicitada'),
   approve:mark('Aprovação registrada'), adjust:mark('Ajustes solicitados'), failed:mark('Falha na etapa'),
+  checks:mark('Testes do projeto'),
 }))
 const symbols = {
   success:'M5 12l4 4L19 6', action:'M12 5v8m0 5v.2', error:'M7 7l10 10M17 7L7 17',

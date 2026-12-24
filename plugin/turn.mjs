@@ -15,7 +15,7 @@ export async function runTurn(store, domainId, id, options = {}) {
   const read = () => store.job(domainId, id)
   const finished = [], started = [], problems = [], verdicts = []
 
-  for (const step of read().nodes.filter(activeStep)) {
+  for (const step of read().nodes.filter(step => activeStep(step) && !step.auto)) {
     const input = { stepId: step.id, version: read().version, outcome: 'auto' }
     try {
       await observeWorker(store, domainId, id, input, options)
@@ -48,10 +48,12 @@ export async function runTurn(store, domainId, id, options = {}) {
   const job = read()
   const steps = state => job.nodes.filter(step => step.state === state).map(step => step.id)
   const own = job.nodes.filter(step => step.state === 'ready' && step.profileId === 'orchestrator').map(({ id: stepId, label, type }) => ({ stepId, label, type }))
-  const running = job.nodes.filter(activeStep)
+  const running = job.nodes.filter(step => activeStep(step) && !step.auto)
+  // Os testes do projeto rodam no processo do plugin, que chama de volta quando terminam.
+  const checking = job.nodes.some(step => step.auto && (activeStep(step) || step.state === 'ready'))
   const next = verdicts.length ? 'verdict' : own.length && !job.gate ? 'report' : job.state === 'done' ? 'done' : job.state === 'cancelled' ? 'cancelled'
     : job.state === 'unknown' ? 'recover' : job.state === 'paused' ? 'paused' : job.gate === 'merge' ? 'merge' : job.state === 'decision' ? 'person'
-    : running.length ? 'wait' : full ? 'sessions' : job.state === 'blocked' ? 'person' : 'wait'
+    : running.length ? 'wait' : checking ? 'checks' : full ? 'sessions' : job.state === 'blocked' ? 'person' : 'wait'
   return {
     id: job.id, version: job.version, state: job.state, next,
     ...(job.gate ? { gate: job.gate } : {}),

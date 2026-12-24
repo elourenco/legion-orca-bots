@@ -38,6 +38,24 @@ const good = text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`
 const press = (label, act, value = '', kind = 'lg-accent') => `<button type="button" class="${kind}" data-act="${act}"${value ? ` data-value="${esc(value)}"` : ''}>${esc(label)}</button>`
 
 // Três linhas por PR: o que pediram, as verificações e o merge. A que espera a pessoa vem em âmbar.
+// Testes do projeto rodados pelo Legion: o resultado é o código de saída, não o relato de alguém.
+export function checksView(job) {
+  const step = job.nodes.find(row => row.auto)
+  const running = step?.state === 'running', rows = Object.entries(job.checks?.repos ?? {})
+  if (job.checksWaived) return `<p class="sp-tests" data-key="tests" data-state="old">${esc(t('Testes dispensados por você'))}<small>${esc(job.checksWaived.note)}</small></p>`
+  if (running) return `<p class="sp-tests" data-key="tests" data-state="work"><i aria-hidden="true"></i>${esc(t('Rodando os testes do projeto'))}</p>`
+  if (!rows.length) return ''
+  const results = rows.flatMap(([repo, row]) => row.results.map(result => ({ repo, ...result })))
+  const failed = results.filter(row => !row.passed), altered = rows.filter(([, row]) => row.altered.length), touched = rows.flatMap(([, row]) => row.touched)
+  // Com o código reaberto, o último resultado já não vale para o que está sendo escrito.
+  const stale = step && !['done', 'blocked'].includes(step.state)
+  const state = stale ? 'stale' : failed.length || altered.length ? 'bad' : 'ok'
+  return `<details class="sp-tests" data-key="tests" data-state="${state}"><summary><i aria-hidden="true"></i><span>${esc(stale ? t('Testes do projeto: vão rodar de novo') : failed.length ? tn(failed.length, '{n} teste do projeto falhou', '{n} testes do projeto falharam')
+      : altered.length ? t('Os testes alteraram arquivos da entrega') : tn(results.length, '{n} teste do projeto passou', '{n} testes do projeto passaram'))}</span></summary>
+    ${touched.length ? `<p class="hint">${esc(t('A entrega mudou a definição dos testes: {files}', { files: touched.join(', ') }))}</p>` : ''}
+    ${results.map(row => `<div data-state="${row.passed ? 'ok' : 'bad'}"><code>${esc(rows.length > 1 ? row.repo + ' · ' + row.command : row.command)}</code><small>${esc(row.passed ? t('Passou') : row.stopped === 'timeout' ? t('Passou do tempo') : t('Saiu com código {code}', { code: row.code }))} · ${Math.max(1, Math.round(row.ms / 1000))} s</small>${row.passed || !row.tail ? '' : `<pre tabindex="0">${esc(row.tail)}</pre>`}</div>`).join('')}</details>`
+}
+
 // Tudo o que vai para o Desenvolvedor aparece inteiro antes do envio. A pessoa tira o que não quer.
 export function fixForm(job, follow) {
   const item = (name, value, head, text) => `<label class="sp-pick"><input type="checkbox" name="${name}" value="${esc(value)}" checked><span><small>${esc(head)}</small>${text ? `<span class="lg-pre">${esc(text)}</span>` : ''}</span></label>`

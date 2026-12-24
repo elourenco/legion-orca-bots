@@ -306,6 +306,9 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
       targets: job.targets,
       approval: job.approval || null,
       approvedDocuments: documents,
+      ...(step.attempts?.findLast(row => row.state === 'failed')?.result ? { previousAttempt: step.attempts.findLast(row => row.state === 'failed').result.summary } : {}),
+      ...(blind && job.checks && job.revision ? { projectChecks: { note: 'O Legion já rodou estes comandos nesta revisão. Não repita sem um motivo.',
+        results: Object.entries(job.checks.repos).filter(([name]) => !repo || name === repo).flatMap(([name, row]) => row.results.map(({ command, passed }) => ({ repo: name, command, passed }))) } } : {}),
       ...(job.contract ? { criteria: criteriaOf(job.contract) } : {}),
       revision: job.revision,
       // Uma nota de correção escrita para um verificador não chega ao outro.
@@ -395,6 +398,13 @@ export async function startWorker(
       'busy'
     )
     checkPolicy(store, live, node)
+  }
+  // Retrato do checkout antes da etapa. O que já estava fora do combinado continua contando como mudança dela.
+  const { captureChanges } = await import('./changes.mjs')
+  const baseline = await captureChanges(workspace).catch(() => null)
+  if (baseline) {
+    for (const [path, hash] of Object.entries(job.outside?.[repo] ?? {})) if (baseline.files[path] === hash) delete baseline.files[path]
+    store.setFlag('scope:' + task.id, baseline)
   }
   let prepared,
     ambiguous = false
@@ -775,7 +785,20 @@ export async function observeWorker(
     }
   }
   let repositoryRevisions
-  if (!cancel && passed && input.outcome === 'passed') {
+  // O checkout é a prova: uma mudança fora do combinado para aqui, antes de chegar à publicação.
+  let strayed = null, stray = {}
+  const baseline = !cancel && passed && !report.proposedEdits?.length ? store.flag('scope:' + task.id) : null
+  if (baseline) {
+    const { captureChanges, violations, violationText } = await import('./changes.mjs')
+    const after = await captureChanges(task.workspace).catch(() => null)
+    const found = violations({ before: baseline, after, write: step.access === 'write',
+      paths: store.domain(domainId, job.domainRevision).profiles.find(p => p.id === step.profileId)?.permissions.paths ?? [] })
+    if (found) {
+      strayed = violationText(found)
+      stray = Object.fromEntries([...found.outside, ...found.blocked].slice(0, 200).map(path => [path, after.files[path]]))
+    }
+  }
+  if (!cancel && passed && input.outcome === 'passed' && !strayed) {
     if (step.type === 'freeze-revision') {
       repositoryRevisions = await freezeRepositories(
         job,
@@ -806,6 +829,8 @@ export async function observeWorker(
     const missingSpec = !cancel && passed && report.outcome !== 'failed' && live.versionedPlanning &&
       live.request.stage === 'entrega' && planningStep(live, node) && !report.documents?.spec
     // O prazo vencido é falha da tentativa, não cancelamento: a etapa pode ser repetida.
+    if (strayed) (live.outside ??= {})[task.repo] = stray
+    else if (live.outside) delete live.outside[task.repo]
     const timedOut = cancel && task.stop?.expired && node.state === 'stopping' && live.state !== 'cancelling'
     if (timedOut) node.state = 'running'
     finishStep(store, live, node, {
@@ -818,10 +843,12 @@ export async function observeWorker(
         ? 'Cancelada pelo coordenador.'
         : missingSpec
           ? 'O planejamento não produziu a especificação integral.'
+          : strayed
+            ? strayed
           : passed
             ? input.summary || report.summary
             : report.summary || 'Falha confirmada no Orca.',
-      outcome: timedOut ? 'failed' : cancel ? 'cancelled' : missingSpec || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
+      outcome: timedOut ? 'failed' : cancel ? 'cancelled' : missingSpec || strayed || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
       usage: report.usage,
       documents: cancel || missingSpec ? undefined : report.documents,
       criteria: report.criteria,
@@ -838,6 +865,7 @@ export async function observeWorker(
     if (!report.routeAdjustments || input.routeAdjustments !== report.routeAdjustments || !['route', 'setup', 'conflict'].includes(error.message)) throw error
     result = settle({ routeAdjustments: undefined })
   }
+  store.clearFlag('scope:' + task.id)
   if (task.contextDir) {
     const release = cleanup ?? (await import('./providers.mjs')).cleanupWorker
     await release(task.contextDir).catch(() => {})
@@ -845,15 +873,28 @@ export async function observeWorker(
   return result
 }
 
-// Fixar a revisão é uma medição do Legion, sem sessão de agente. Roda logo que os projetos terminam.
+export const measureRevision = (store, job, { revisions, loadTargets } = {}) =>
+  freezeRepositories(job, store.domain(job.domainId, job.domainRevision), revisions || revisionChecks, { load: loadTargets })
+
+// O que o Reviewer confere no diff: a resposta de quem implementou sobre documentação e os testes que o Legion rodou.
+export function revisionSummary(job, checks = {}) {
+  const claims = job.nodes.filter(n => n.result?.docs).map(({ repo, result }) => (repo ? repo + ' · ' : '') +
+    (result.docs.needed ? 'Falta documentar: ' : 'Sem impacto na documentação: ') + result.docs.reason)
+  const tests = Object.entries(checks).map(([repo, row]) => `${repo} · Testes rodados pelo Legion: ${row.results.map(item => item.command).join('; ')}.` +
+    (row.touched.length ? ` A entrega alterou a definição dos testes: ${row.touched.join(', ')}.` : ''))
+  return ['Revisão fixada pelo Legion.', ...tests, ...claims].join('\n')
+}
+
+// Fixar a revisão é uma medição do Legion, sem sessão de agente. Com testes do projeto configurados, quem
+// mede é o processo do plugin, depois de rodá-los.
 export async function settleRevision(store, domainId, id, { revisions, loadTargets } = {}) {
   const job = store.job(domainId, id)
   const step = job.nodes.find(n => n.auto && n.type === 'freeze-revision' && n.state === 'ready')
   if (!step || !job.runId || job.publicationLock || ['paused', 'cancelling', 'unknown'].includes(job.state)) return job
+  const { hasChecks } = await import('./checks.mjs')
+  if (hasChecks(store, job)) return job
   let measured, failure
-  try {
-    measured = await freezeRepositories(job, store.domain(domainId, job.domainRevision), revisions || revisionChecks, { load: loadTargets })
-  } catch (error) { failure = error }
+  try { measured = await measureRevision(store, job, { revisions, loadTargets }) } catch (error) { failure = error }
   return store.atomic(() => {
     const live = store.job(domainId, id)
     const node = live.nodes.find(n => n.id === step.id)
@@ -862,11 +903,9 @@ export async function settleRevision(store, domainId, id, { revisions, loadTarge
     node.state = 'running'
     node.attempts.push({ id: attempt, start: Date.now(), revision: live.revision, profileId: 'orchestrator', ...(node.repo ? { repo: node.repo } : {}) })
     if (measured) live.repositoryRevisions = measured
-    const claims = live.nodes.filter(n => n.result?.docs).map(({ repo, result }) => (repo ? repo + ' · ' : '') +
-      (result.docs.needed ? 'Falta documentar: ' : 'Sem impacto na documentação: ') + result.docs.reason)
+    delete live.checks
     finishStep(store, live, node, measured
-      ? { attempt, outcome: 'passed', targets: Object.fromEntries(Object.entries(measured).map(([repo, value]) => [repo, value.head])),
-        summary: ['Revisão fixada pelo Legion.', ...claims].join('\n') }
+      ? { attempt, outcome: 'passed', targets: Object.fromEntries(Object.entries(measured).map(([repo, value]) => [repo, value.head])), summary: revisionSummary(live) }
       : { attempt, outcome: 'failed', summary: 'Não foi possível fixar a revisão: ' + (/^[\w-]{1,40}$/.test(failure.message) ? failure.message : 'unavailable') + '. Confira a worktree e repita a etapa.' })
     return live
   })

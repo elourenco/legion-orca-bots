@@ -434,6 +434,9 @@ export class Store {
   setFlag(key, value) {
     this.db.prepare('INSERT OR REPLACE INTO flags VALUES(?,?)').run(key, JSON.stringify(value))
   }
+  clearFlag(key) {
+    this.db.prepare('DELETE FROM flags WHERE key=?').run(key)
+  }
   integrity() {
     return (
       this.db.prepare('PRAGMA quick_check').get().quick_check === 'ok' &&

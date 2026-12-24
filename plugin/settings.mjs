@@ -161,6 +161,12 @@ export function mountSettings(
     </form>
     ${panel}${form}
     <button class="primary" form="domainSettings" id="saveSettings">${esc(t('Salvar configurações'))}</button>
+    <details id="checksPanel"><summary>${esc(t('Testes do projeto'))}</summary>
+      <p class="hint">${esc(t('O Legion roda estes comandos na worktree da entrega, antes de QA e Reviewer. Se um falhar, a mudança volta para correção. Eles rodam no seu computador, com o seu usuário.'))}</p>
+      <form id="checks" class="lg-form">${d.repos.map(repo => `<label>${esc(repo)}<textarea name="${esc(repo)}" rows="3" spellcheck="false" maxlength="2400" placeholder="${esc(t('Um comando por linha'))}"></textarea></label>
+        <button type="button" class="link" data-control="suggest-checks" data-repo="${esc(repo)}">${esc(t('Sugerir para {repo}', { repo }))}</button>`).join('')}
+        <button class="lg-secondary">${esc(t('Salvar testes'))}</button></form>
+    </details>
     <details id="memoryPanel"><summary>${esc(t('Memória'))}</summary>
       <p class="hint">${esc(t('Só entradas revisadas são compartilhadas com a execução. Remover uma entrada não altera o contexto de um turno já iniciado.'))}</p>
       <div id="memoryRows"></div>
@@ -283,6 +289,16 @@ export function mountSettings(
           feedback.textContent = errorMessage(e)
         })
     }
+  const checks = $('checks')
+  let checksLoaded = false
+  if (d)
+    $('checksPanel').ontoggle = () => {
+      if (!$('checksPanel').open || checksLoaded) return
+      request('checks', { domainId }).then(saved => {
+        checksLoaded = true
+        for (const repo of d.repos) checks.elements[repo].value ||= (saved[repo] ?? []).join('\n')
+      }).catch(e => { feedback.textContent = errorMessage(e) })
+    }
   const split = text =>
     text
       .split(',')
@@ -299,6 +315,11 @@ export function mountSettings(
       if (event.target.id === 'hostPolicy') {
         await request('hostLimit', { value: Number(data.hostLimit) })
         return
+      }
+      if (event.target.id === 'checks') {
+        await request('saveChecks', { domainId, confirmed: true,
+          checks: Object.fromEntries(d.repos.map(repo => [repo, data[repo].split('\n').map(line => line.trim()).filter(Boolean)])) })
+        return t('Testes salvos. Valem para as próximas etapas.')
       }
       if (event.target.id === 'proposal') {
         await request('memory', { ...data, domainId, revision: d.revision, requestId, operation: 'propose' })
@@ -374,6 +395,12 @@ export function mountSettings(
     if (control === 'profiles') return onProfiles()
     if (control === 'import') return onImport()
     void send(target, async () => {
+      if (control === 'suggest-checks') {
+        const { repo } = target.dataset, found = await request('suggestChecks', { domainId, repo })
+        if (!found.length) return t('Não encontrei testes declarados em {repo}. Escreva o comando que você usa.', { repo })
+        checks.elements[repo].value = found.join('\n')
+        return t('Confira os comandos de {repo} antes de salvar.', { repo })
+      }
       if (control === 'coverage') {
         const data = new FormData($('domainSettings'))
         const names = d.targets ? d.repos : split(data.get('repos'))

@@ -430,6 +430,8 @@ export function invalidate(job, step) {
       delete job.repositoryRevisions
     }
     if (node.type === 'approval') job.approval = null
+    // Uma dispensa dos testes vale para o código daquele momento.
+    if (node.access === 'write' && !node.auto) delete job.checksWaived
     node.state = 'pending'
     delete node.result
     delete node.readyAt
@@ -440,6 +442,19 @@ export function invalidate(job, step) {
     delete job.documentStep
     delete job.contract
   }
+}
+
+// Teste que não passou volta a quem implementou, com a saída do comando. Só os projetos que falharam reabrem.
+export const maxCheckRounds = 3
+export function correctChecks(job, step) {
+  requireState(step.auto && step.result?.outcome === 'rejected', 'conflict')
+  job.checkRounds = (job.checkRounds ?? 0) + 1
+  requireState(job.checkRounds <= maxCheckRounds, 'limit')
+  const repos = step.result.failedRepos ?? []
+  job.findings = { correction: 'testes', at: Date.now(), items: [{ stepId: step.id, label: step.label, revision: '', summary: step.result.summary, artifacts: [] }] }
+  const writers = job.nodes.filter(n => n.type === 'task' && n.access === 'write' && n.profileId === 'developer' && !n.localFreeze && (!n.repo || !repos.length || repos.includes(n.repo)))
+  requireState(writers.length, 'route')
+  for (const writer of writers) invalidate(job, writer)
 }
 
 export function publicationBusy(lock) {
@@ -532,6 +547,10 @@ export function userAction(store, action) {
           step && ['failed', 'cancelled', 'blocked'].includes(step.state) && action.confirmed === true,
           'conflict'
         )
+        if (action.type === 'retry' && step.auto && step.result?.outcome === 'rejected') {
+          correctChecks(job, step)
+          break
+        }
         const correction = job.corrections.find(c => c.from === step.id && step.result?.outcome === 'rejected')
         const target = correction ? job.nodes.find(n => n.id === correction.to) : step
         if (correction) {
@@ -571,6 +590,13 @@ export function userAction(store, action) {
       // ou aceitar o risco com justificativa registrada.
       case 'contest':
       case 'waive': {
+        if (action.type === 'waive' && step?.auto) {
+          // Seguir com um teste vermelho é escolha da pessoa, com motivo registrado. A revisão ainda precisa ser fixada.
+          requireState(step.state === 'blocked' && step.result?.outcome === 'rejected' && action.confirmed === true && action.source === 'panel' && note, 'conflict')
+          job.checksWaived = { note, at: Date.now() }
+          invalidate(job, step)
+          break
+        }
         requireState(
           step && blindTypes.has(step.type) && step.state === 'blocked' && step.result?.outcome === 'rejected' &&
             job.revision && step.result.revision === job.revision && action.confirmed === true,
@@ -873,6 +899,7 @@ export function finishStep(store, job, step, report) {
     ...(step.repo ? { repo: step.repo } : {}),
     ...(criteria.length ? { criteria } : {}),
     ...(accepted && report.docs ? { docs: report.docs } : {}),
+    ...(step.auto && report.failedRepos?.length ? { failedRepos: report.failedRepos } : {}),
     // Sem o arquivo do verificador, o parecer é o que o orquestrador informou.
     ...(verifies && !cancelled && outcome !== 'failed' ? { signed: Boolean(report.verdict) } : {}),
   }

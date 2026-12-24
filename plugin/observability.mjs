@@ -44,6 +44,7 @@ export const labels = {
   read: mark('Lida pelo especialista'),
   unavailable: mark('Indisponível'),
   budget: mark('Limite de consumo atingido'),
+  checks: mark('Testes do projeto'),
 }
 export const metrics = {
   inputTokens: mark('Entrada'),

@@ -23,6 +23,8 @@ const git = async (workspace, args) =>
     })
   ).stdout
 
+export const gitText = async (workspace, args) => (await git(workspace, args)).toString('utf8')
+
 // Hashing is bounded and never follows a worktree symlink. A changing checkout
 // is rejected instead of producing a fingerprint assembled from two revisions.
 async function untracked(workspace) {

@@ -6,7 +6,7 @@ import { avatarMarkup } from './team-list.mjs'
 import { sceneView } from './delivery-scene.mjs'
 import { coverageOf } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
-import { followView, pactView } from './proof-view.mjs'
+import { checksView, followView, pactView } from './proof-view.mjs'
 
 const adjustableNames = { docs: mark('Documentação'), designReview: mark('Revisão de design'), tests: mark('Automação de testes pelo QA') }
 
@@ -123,6 +123,7 @@ export function verdicts(job) {
 function headline(job, running, pending, coverage, follow) {
   if (job.state === 'done') return job.request.stage === 'consulta' ? t('Consulta respondida') : job.request.stage === 'plano' ? t('Plano pronto') : t('Entrega concluída')
   if (follow) return t(followHeadline[follow.stage])
+  if (job.nodes.some(step => step.auto && step.state === 'running')) return t('Rodando os testes do projeto')
   if (pending && !job.gate && coverage?.questions.length) return tn(coverage.questions.length, 'Falta uma resposta sua', 'Faltam {n} respostas suas')
   if (pending) return job.gate === 'clarify' ? t('Esperando sua resposta no chat') : job.publication?.phase === 'review' ? t('Sua vez de revisar') : t('Sua vez de decidir')
   if (job.state !== 'running' && !running.length) return text(job)
@@ -235,6 +236,7 @@ export function monitor(job, selected, card, stepDetail, decisions, open, gate =
     ${followView(job, follow, pullOpen)}
     ${done ? conclusion(job, perf, projects, coverage) : ''}
     ${pactView(coverage, { open: pactOpen, asking })}
+    ${checksView(job)}
     ${multiple ? projectRows(projects, pressed) : ''}
     ${extraPanel(extra, card || selected)}
     ${stageList(tasks, picked && !card ? picked.id : '', running.length, open, done || multiple || Boolean(follow))}

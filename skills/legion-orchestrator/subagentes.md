@@ -69,6 +69,7 @@ Quando a mensagem começar com **Continuação solicitada pelo painel Legion.**,
 | `next` | O que fazer |
 | --- | --- |
 | `wait` | Há especialistas trabalhando. Encerre o turno e espere o evento do Orca. Não consulte em laço. |
+| `checks` | O Legion está rodando os testes do projeto e chama você quando terminar. Encerre o turno. |
 | `sessions` | Faltou sessão livre. Encerre o turno: a próxima chamada tenta de novo. |
 | `report` | Conclua as etapas de `report`, que são suas, com a operação `report`. Depois chame `continue`. |
 | `verdict` | Um verificador não gravou o parecer. Leia `summary` e, se precisar, `orca orchestration worker-read`. Informe o resultado com `observe`, `version`, `stepId`, `outcome` e `summary`. Um teste reprovado é `rejected`. |
