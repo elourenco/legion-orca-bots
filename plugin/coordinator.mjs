@@ -12,6 +12,7 @@ import {
   recoverBinding,
   leadReport,
   startWorker,
+  settleRevision,
   observeWorker,
   sendGuidance,
   native,
@@ -396,7 +397,10 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     const { reviewCommand } = await import('./reviews.mjs')
     return reviewCommand(store, job, input, call)
   }
-  if (operation === 'observe') return summary(await observeWorker(store, domainId, id, input, options))
+  if (operation === 'observe') {
+    await observeWorker(store, domainId, id, input, options)
+    return summary(await settleRevision(store, domainId, id, options))
+  }
   if (operation === 'recover-attempt') {
     const { recoverAttempt } = await import('./recovery.mjs')
     return summary(await recoverAttempt(store, job, input, call, options.lifecycle))
@@ -413,7 +417,9 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
       const { verifyRepositories } = await import('./revisions.mjs')
       await verifyRepositories(job, options.revisions, { load: options.loadTargets })
     }
-    return leadReport(store, domainId, id, input)
+    const receipt = leadReport(store, domainId, id, input)
+    const settled = await settleRevision(store, domainId, id, options)
+    return settled.version === receipt.version ? receipt : { ...receipt, version: settled.version }
   }
   if (operation === 'start') return summary(await startWorker(store, domainId, id, input, options))
   if (operation === 'clarify') return clarify(store, domainId, id, input)

@@ -309,6 +309,14 @@ function checkShape(route) {
   return { issues, order }
 }
 
+// Duas etapas originais não precisam de uma sessão própria: sem documentação a escrever, quem implementa
+// já responde sobre ela, e fixar a revisão é uma medição que o Legion faz sozinho. Uma etapa que a equipe
+// mudou no editor de rotas continua como ela definiu.
+const originalImpact = entry => entry.id === 'impacto-docs' && entry.type === 'task' && entry.profileId === 'developer' &&
+  entry.label === 'Developer: conferir impacto documental'
+const originalFreeze = entry => entry.type === 'freeze-revision' && entry.profileId === 'developer' &&
+  entry.label === 'Developer: integrar e fixar revisão'
+
 function activeNodes(route, facts, limit, order) {
   const all = new Map(route.nodes.map(entry => [entry.id, entry]))
   const bypass = new Map()
@@ -317,7 +325,7 @@ function activeNodes(route, facts, limit, order) {
     const entry = all.get(id)
     const when = entry.when ?? {}
     const deps = [...new Set(entry.deps.flatMap(dep => bypass.get(dep) ?? [dep]))]
-    const enabled = (!when.stages || when.stages.includes(facts.stage)) &&
+    const enabled = !(facts.lean && !facts.docs && originalImpact(entry)) && (!when.stages || when.stages.includes(facts.stage)) &&
       (!when.minCapacity || limit >= when.minCapacity) &&
       conditions.every(key => when[key] === undefined || when[key] === condition(facts, key))
     if (enabled) {
@@ -325,6 +333,7 @@ function activeNodes(route, facts, limit, order) {
         ...entry,
         label: !facts.docs && entry.labelWithoutDocs ? entry.labelWithoutDocs : entry.label,
         deps,
+        ...(facts.lean && originalFreeze(entry) ? { auto: true } : {}),
       })
     } else {
       bypass.set(id, deps)
@@ -538,8 +547,9 @@ export function simulate(route, options = {}) {
     level: effective?.level,
   }
   const facts = { ...options, stage: consultation ? 'consulta' : stage, gap }
-  const nodes = activeNodes(effective, facts, limit, result.order)
+  let nodes = activeNodes(effective, facts, limit, result.order)
   checkProfiles(nodes, options.profiles, issues, true)
+  if (facts.lean) nodes = nodes.map(entry => entry.auto ? { ...entry, profileId: null, label: 'Legion: fixar a revisão' } : entry)
   const { waves, conflicts } = schedule(nodes, limit)
   const failures = failurePaths(effective, nodes)
   return { valid: !issues.size, issues: [...issues], nodes, waves, conflicts, failures, limit, reclassify, level: effective.level }

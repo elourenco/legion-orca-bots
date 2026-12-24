@@ -119,7 +119,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     levelLimit: domain.settings.limits[route.level],
     routeLimit: route.maxParallel,
   })
-  const plan = simulate(selected, { ...facts, capacity: capacity.limit, profiles: domain.profiles })
+  const plan = simulate(selected, { ...facts, lean: true, capacity: capacity.limit, profiles: domain.profiles })
   requireState(plan.valid, 'route')
   const request = { ...facts, title, repos, routeId: route.id }
   for (const field of ['description', 'source', 'base', 'criteria', 'constraints', 'evidence']) {
@@ -872,6 +872,7 @@ export function finishStep(store, job, step, report) {
     revision: job.revision,
     ...(step.repo ? { repo: step.repo } : {}),
     ...(criteria.length ? { criteria } : {}),
+    ...(accepted && report.docs ? { docs: report.docs } : {}),
     // Sem o arquivo do verificador, o parecer é o que o orquestrador informou.
     ...(verifies && !cancelled && outcome !== 'failed' ? { signed: Boolean(report.verdict) } : {}),
   }

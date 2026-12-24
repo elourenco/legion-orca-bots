@@ -10,8 +10,8 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
-import { answerSpec, createExecution, userAction } from '../plugin/executions.mjs'
-import { resolveWorkspace } from '../plugin/runtime.mjs'
+import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
+import { resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
 import { Store } from '../plugin/store.mjs'
 import { jobSummary } from '../plugin/observability.mjs'
 import { counts } from '../plugin/status.mjs'
@@ -178,9 +178,9 @@ async function fixture(t, configure) {
   }
   const throughFreeze = async (id, target = sha) => {
     host.revision=target
-    await complete(id, 'implementar')
-    await complete(id, 'impacto-docs')
-    await complete(id, 'fixar-revisao', { input: { targets: { api: target } } })
+    // Sem documentação a escrever, o Legion fixa a revisão sozinho quando a implementação termina.
+    await complete(id, 'implementar', { report: { docs: { needed: false, reason: 'Nenhum texto público mudou.' } } })
+    assert.equal(fresh(id).targets.api, target)
   }
   return { store, domain, host, options, perform, fresh, create, begin, start, observe, complete, report, action, approve, throughFreeze, publication, prepare }
 }
@@ -383,8 +383,8 @@ test('entrega legada aguarda decisão humana, encerra com QA e Reviewer independ
   assert.equal(finished.state, 'done')
   assert.equal(task(finished, 'aceite').result.revision, finished.revision)
   assert.equal(task(finished, 'revisao').result.revision, finished.revision)
-  assert.equal(f.host.calls.filter(args => args[1] === 'worker-start').length, 5)
-  assert.equal(f.host.cleaned.length, 5)
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-start').length, 3)
+  assert.equal(f.host.cleaned.length, 3)
 })
 
 test('parecer negativo só permite correção após o par estabilizar e invalida a revisão e os pareceres afetados', async t => {
@@ -814,10 +814,6 @@ test('o coordenador exige outra decisão para aplicar bytes e congela o resultad
   assert.equal(await readFile(join(checkout, edit.path), 'utf8'), edit.content)
   await assert.rejects(readFile(join(project.path, edit.path)), { code: 'ENOENT' })
   await assert.rejects(f.observe(id, 'implementar', result), /conflict/)
-  for (const step of ['impacto-docs', 'fixar-revisao']) {
-    await start(step)
-    await f.observe(id, step)
-  }
   const { revision, repositoryRevisions } = f.fresh(id)
   assert.ok(revision)
   for (const step of ['aceite', 'revisao']) {
@@ -891,7 +887,7 @@ test('entrega gerenciada exige branches e revisão humana da versão atual antes
   assert.equal(edited.nodes.find(n => n.id === 'revisao').state,'pending')
   diff = '+z'
   f.host.revision = altSha
-  await f.complete(id,'fixar-revisao',{input:{targets:{api:altSha}}})
+  await settleRevision(f.store, f.domain.id, id, f.options)
   const {revision} = f.fresh(id)
   for (const step of ['aceite','revisao']) await f.complete(id,step,{input:{revision}})
   await f.report(id,'verificar',{revision,ci:true,documentation:true})
@@ -929,7 +925,7 @@ test('correção leva os vetos da rodada ao Developer e os pareceres seguintes a
   const review = briefOf(f.host, -1)
   assert.deepEqual(qa.dependencies, [{ id: 'fixar-revisao', outcome: 'passed' }])
   assert.equal(qa.authorClaims, undefined)
-  assert.equal(review.authorClaims[0].claim, 'Evidência verificada')
+  assert.equal(review.authorClaims[0].claim, 'Revisão fixada pelo Legion.\nSem impacto na documentação: Nenhum texto público mudou.')
   const previous = f.fresh(id).revision
   await f.observe(id, 'aceite', { input: { revision: previous } })
   await f.observe(id, 'revisao', { input: { outcome: 'rejected', revision: previous, summary: 'P1: o parser aceita evento duplicado.' } })
@@ -941,10 +937,8 @@ test('correção leva os vetos da rodada ao Developer e os pareceres seguintes a
   const fix = briefOf(f.host)
   assert.equal(fix.findings[0].summary, 'P1: o parser aceita evento duplicado.')
   assert.equal(fix.findings[0].revision, previous)
-  await f.observe(id, 'implementar')
-  await f.complete(id, 'impacto-docs')
   f.host.revision = altSha
-  await f.complete(id, 'fixar-revisao', { input: { targets: { api: altSha } } })
+  await f.observe(id, 'implementar')
   await f.start(id, 'aceite')
   await f.start(id, 'revisao')
   const blindQa = briefOf(f.host, -2)
@@ -1177,8 +1171,6 @@ test('da dúvida ao merge: a resposta vira critério, a prova é por critério e
     await f.start(id, 'implementar')
     assert.deepEqual(f.host.preparations.at(-1).criteria, { role: 'build', ids: ['R1.1', 'R1.2'] })
     await f.observe(id, 'implementar', { report: { criteria: { criteria: proof('done') } } })
-    await f.complete(id, 'impacto-docs')
-    await f.complete(id, 'fixar-revisao', { input: { targets: { api: target } } })
     const { revision } = f.fresh(id)
     await f.start(id, 'aceite')
     assert.equal(f.host.preparations.at(-1).criteria.role, 'prove')
@@ -1319,4 +1311,36 @@ test('publicar em um passo confere tudo antes da primeira escrita e retoma de on
   assert.deepEqual(done, ['commit', 'push', 'push', 'pr'])
   assert.equal(f.fresh(id).gate, 'merge')
   assert.equal(f.fresh(id).publication.repos[0].pr.title, 'Novo título')
+})
+
+test('o Legion fixa a revisão sem sessão de agente, registra a falha e deixa repetir', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  assert.equal(f.fresh(id).nodes.some(step => step.id === 'impacto-docs'), false)
+  const { capture } = f.options.revisions
+  f.options.revisions.capture = async () => { throw Error('capacity') }
+  await f.complete(id, 'implementar', { report: { docs: { needed: true, reason: 'O README cita o limite antigo.' } } })
+  const failed = task(f.fresh(id), 'fixar-revisao')
+  assert.equal(failed.state, 'failed')
+  assert.match(failed.result.summary, /capacity/)
+  assert.equal(f.fresh(id).state, 'blocked')
+  f.options.revisions.capture = capture
+  f.action(id, 'retry', { stepId: 'fixar-revisao' })
+  await settleRevision(f.store, f.domain.id, id, f.options)
+  const job = f.fresh(id)
+  assert.match(task(job, 'fixar-revisao').result.summary, /Falta documentar: O README cita o limite antigo\./)
+  assert.equal(task(job, 'aceite').state, 'ready')
+  assert.equal(f.host.dispatches.length, 1)
+  // Com documentação na rota, a etapa do Developer continua: quem escreve parte do que ele apontou.
+  const { nodes } = strategy(f.domain, demand({ local: true, docs: true }))
+  assert.ok(nodes.some(step => step.id === 'impacto-docs') && nodes.some(step => step.id === 'documentar'))
+  // Uma etapa que a equipe mudou no editor de rotas fica como ela definiu.
+  const own = structuredClone(f.domain)
+  for (const route of own.routes) for (const step of route.nodes) if (['impacto-docs', 'fixar-revisao'].includes(step.id)) step.label = 'Developer: rodar o build final'
+  const kept = strategy(own, demand({ local: true })).nodes
+  assert.ok(kept.some(step => step.id === 'impacto-docs'))
+  assert.equal(kept.find(step => step.id === 'fixar-revisao').profileId, 'developer')
 })

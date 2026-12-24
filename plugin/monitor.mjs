@@ -62,7 +62,7 @@ const metricPaths = {
   decisions: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M9 14l2 2 4-5',
 }
 
-export const stepTitle = label => label.replace(/^(?:Orchestrator|Developer|QA Engineer|Reviewer|Planner|Researcher|Technical Writer|Product Designer):\s*/i, '')
+export const stepTitle = label => label.replace(/^(?:Legion|Orchestrator|Developer|QA Engineer|Reviewer|Planner|Researcher|Technical Writer|Product Designer):\s*/i, '')
 
 const roleHeading = id => `<h3 class="lg-role-title">${avatarMarkup({ id, nome: roleName(id) })}${esc(roleName(id))}</h3>`
 

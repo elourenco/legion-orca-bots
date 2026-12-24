@@ -108,8 +108,10 @@ test('E2E multi-repo exige implementações, integração global, QA e Reviewer 
       assert.equal(node.result.outcome, 'passed')
     }
   const freeze = final.nodes.find(n => n.type === 'freeze-revision')
-  assert.equal(freeze.deps.length, 2)
-  assert.ok(freeze.deps.every(id => final.nodes.find(n => n.id === id).localFreeze))
+  // Uma medição só, depois da implementação dos dois projetos.
+  assert.equal(freeze.auto, true)
+  for (const repo of ['api', 'app']) assert.ok(freeze.deps.some(id => final.nodes.some(n => n.id === id && n.originId === 'implementar' && n.repo === repo)))
+  assert.equal(final.nodes.some(n => n.localFreeze), false)
 })
 
 test('relatório de api não pode completar etapa atribuída a app', async t => {

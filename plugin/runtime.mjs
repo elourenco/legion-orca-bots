@@ -435,6 +435,7 @@ export async function startWorker(
       timeoutMs: snapshot.settings.timeout * 60000,
       planningDocument: planningStep(job, step),
       ...(verifierTypes.has(step.type) ? { verdict: true } : {}),
+      ...(write && step.profileId === 'developer' && !job.request.docs && job.nodes.some(n => n.auto) ? { docsClaim: true } : {}),
       ...(role ? { criteria: { role, ids: criteriaOf(job.contract).map(row => row.id) } } : {}),
       ...(specCopy ? { specCopy } : {}),
       // O painel grava o idioma do Orca. Os relatórios aparecem nele.
@@ -816,6 +817,7 @@ export async function observeWorker(
       documents: cancel || missingSpec ? undefined : report.documents,
       criteria: report.criteria,
       verdict: report.verdict,
+      docs: report.docs,
       ownSummary: report.summary,
     })
     return live
@@ -825,6 +827,33 @@ export async function observeWorker(
     await release(task.contextDir).catch(() => {})
   }
   return result
+}
+
+// Fixar a revisão é uma medição do Legion, sem sessão de agente. Roda logo que os projetos terminam.
+export async function settleRevision(store, domainId, id, { revisions, loadTargets } = {}) {
+  const job = store.job(domainId, id)
+  const step = job.nodes.find(n => n.auto && n.type === 'freeze-revision' && n.state === 'ready')
+  if (!step || !job.runId || job.publicationLock || ['paused', 'cancelling', 'unknown'].includes(job.state)) return job
+  let measured, failure
+  try {
+    measured = await freezeRepositories(job, store.domain(domainId, job.domainRevision), revisions || revisionChecks, { load: loadTargets })
+  } catch (error) { failure = error }
+  return store.atomic(() => {
+    const live = store.job(domainId, id)
+    const node = live.nodes.find(n => n.id === step.id)
+    if (live.version !== job.version || node.state !== 'ready') return live
+    const attempt = randomUUID()
+    node.state = 'running'
+    node.attempts.push({ id: attempt, start: Date.now(), revision: live.revision, profileId: 'orchestrator', ...(node.repo ? { repo: node.repo } : {}) })
+    if (measured) live.repositoryRevisions = measured
+    const claims = live.nodes.filter(n => n.result?.docs).map(({ repo, result }) => (repo ? repo + ' · ' : '') +
+      (result.docs.needed ? 'Falta documentar: ' : 'Sem impacto na documentação: ') + result.docs.reason)
+    finishStep(store, live, node, measured
+      ? { attempt, outcome: 'passed', targets: Object.fromEntries(Object.entries(measured).map(([repo, value]) => [repo, value.head])),
+        summary: ['Revisão fixada pelo Legion.', ...claims].join('\n') }
+      : { attempt, outcome: 'failed', summary: 'Não foi possível fixar a revisão: ' + (/^[\w-]{1,40}$/.test(failure.message) ? failure.message : 'unavailable') + '. Confira a worktree e repita a etapa.' })
+    return live
+  })
 }
 
 export async function sendGuidance(store, domainId, id, input, call = native) {

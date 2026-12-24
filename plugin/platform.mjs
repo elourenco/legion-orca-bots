@@ -21,7 +21,7 @@ import { setLocale, t } from './i18n.mjs'
 import { identifySelections, discovery, changedBindings, eligible, sameBinding } from './mcp-catalog.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
-import { chatKey, native, resolveWorkspace, sideChat } from './runtime.mjs'
+import { chatKey, native, resolveWorkspace, settleRevision, sideChat } from './runtime.mjs'
 import { createRadar, orcaSupport } from './radar.mjs'
 import { createFollower } from './follow-github.mjs'
 import { coverageOf, readProof } from './requirements.mjs'
@@ -828,7 +828,10 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         await proposedEditsFor(input)
       }
     } else if (!['pause', 'cancel', 'stop'].includes(input.type)) await assigned(d, signal)
-    const result = userAction(store(), action)
+    let result = userAction(store(), action)
+    // Uma nova tentativa pode liberar a medição da revisão, que não espera o orquestrador.
+    const settled = await settleRevision(store(), d.id, result.id).catch(() => null)
+    if (settled && settled.version !== result.version) result = { ...result, version: settled.version, state: settled.state }
     changed()
     if (['stop', 'cancel'].includes(input.type)) {
       await signalStops(d.id).catch(() => {
@@ -918,8 +921,10 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       await ownerContext(db,get(domainId),job,signal)
     }
     const {publicationCommand} = await import('./publication.mjs')
-    try { await publicationCommand(db,input,{call:agent,signal}) }
-    finally { changed() }
+    try {
+      await publicationCommand(db,input,{call:agent,signal})
+      await settleRevision(db,domainId,jobId).catch(() => {})
+    } finally { changed() }
     const live = db.job(domainId,jobId)
     if (['pr','publish'].includes(action) && live.state === 'done') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))

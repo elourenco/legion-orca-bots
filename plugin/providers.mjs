@@ -28,6 +28,7 @@ export const providers = Object.freeze({ has: isAgentId, label: agentLabel })
 const documentFiles = { plan: 'plano.md', spec: 'especificacao.md' }
 const proofFile = 'criterios.json'
 const verdictFile = 'parecer.json'
+const docsFile = 'documentacao.json'
 // Uma skill grande ocupa o lugar do código no contexto. Acima disto, o briefing leva só o endereço dela.
 const inlineSkill = 8 * 1024
 const onDemand = skill => Buffer.byteLength(skill.text) > inlineSkill
@@ -431,7 +432,7 @@ export async function diagnoseProfile(profile, options = {}) {
   return { ...diagnosis, issues: shown, warnings: profile?.mcp?.length ? [profileMcpNotice(profile)] : [] }
 }
 
-export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false } = {}) {
+export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false, docsClaim = false } = {}) {
   if (typeof task !== 'string' || !task.trim() || Buffer.byteLength(task) > maxFile || task.includes('\0') || containsCredential(task) ||
       typeof runId !== 'string' || !validId.test(runId) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000) {
     throw new Error('Briefing, Run ou tempo máximo inválido.')
@@ -466,7 +467,7 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
     for (const skill of context.skills.filter(onDemand)) await writeFile(join(contextDir, skillFile(skill)), skill.text, { flag: 'wx', mode: 0o600 })
     if (specCopy) await writeFile(join(contextDir, approvedSpec), specCopy.text, { flag: 'wx', mode: 0o600 })
     const specFile = join(contextDir, 'briefing.md')
-    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), timeoutMs, language, criteria, specCopy, verdict }),
+    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), timeoutMs, language, criteria, specCopy, verdict, docsClaim }),
       { flag: 'wx', mode: 0o600 })
     return { transport: 'orca', contextDir, specFile, resultToken, diagnosis,
       agent: profile.agente, model: profile.modelo, effort: profile.esforco,
@@ -504,7 +505,7 @@ const verdictRules = file => [
 
 // O briefing vira a especificação da Task no Orca. O worker recebe as regras do
 // Legion, a SOUL, as skills e os arquivos autorizados, e responde com worker_done.
-function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, timeoutMs, language, criteria, specCopy, verdict }) {
+function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, timeoutMs, language, criteria, specCopy, verdict, docsClaim }) {
   const { permissions } = profile
   const mcp = context.mcp
   const large = context.skills.filter(onDemand)
@@ -551,6 +552,7 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
       ] : []),
       ...(criteria ? proofRules(criteria, join(contextDir, proofFile)) : []),
       ...(verdict ? verdictRules(join(contextDir, verdictFile)) : []),
+      ...(docsClaim ? [`- Ao terminar, diga em ${join(contextDir, docsFile)} se a mudança pede documentação: {"needed":false,"reason":"por que a documentação atual continua válida"} ou {"needed":true,"reason":"o que precisa mudar"}. O Reviewer confere essa afirmação no diff.`] : []),
       ...(specCopy ? [`- Copie, sem editar, ${join(contextDir, approvedSpec)} para ${specCopy.path} no projeto. É a especificação aprovada desta entrega.`] : []),
     ].join('\n'),
   ]
@@ -614,6 +616,8 @@ export async function readNativeResult(path, { call, runId, taskId, dispatchId }
   const criteria = await readProofFile(contextDir)
   if (criteria) result.criteria = criteria
   const verdict = await readVerdict(contextDir)
+  const docs = await readJson(join(contextDir, docsFile))
+  if (typeof docs?.needed === 'boolean' && typeof docs.reason === 'string' && docs.reason.trim()) result.docs = { needed: docs.needed, reason: docs.reason.trim().slice(0, 1000) }
   if (verdict) result.verdict = verdict
   if (contract.planningDocument && result.outcome === 'succeeded') {
     try {

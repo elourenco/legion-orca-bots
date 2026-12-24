@@ -35,6 +35,8 @@ export function expandCoverage(plan, repos, corrections, primary = repos.at(-1),
   }
   const nodes = plan.nodes.flatMap(node => {
     if (shared(node)) return [{ ...node, deps: deps(node, null) }]
+    // A medição automática alcança todos os projetos de uma vez, sem uma integração por checkout.
+    if (node.auto) return [{ ...node, repo: primary, globalFreeze: true, deps: deps(node, null) }]
     const local = repos.map((repo, i) => ({
       ...node,
       id: copies.get(node.id)[i],
@@ -75,7 +77,8 @@ export function expandCoverage(plan, repos, corrections, primary = repos.at(-1),
 export function assertCoverage(job, step, attempt) {
   if (job.request.repos.length < 2) return
   if (step.repo) requireState(attempt.repo === step.repo, 'binding')
-  if (step.type === 'freeze-revision') {
+  if (step.auto) requireState(step.deps.every(id => job.nodes.find(n => n.id === id)?.state === 'done'), 'changed')
+  if (step.type === 'freeze-revision' && !step.auto) {
     for (const repo of job.request.repos) {
       const locals = job.nodes.filter(n => n.localFreeze && n.repo === repo)
       requireState(
