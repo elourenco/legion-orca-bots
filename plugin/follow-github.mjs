@@ -14,8 +14,10 @@ const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner
   reviewThreads(first:50){nodes{id isResolved path line originalLine comments(last:1){nodes{body createdAt author{login}}}
     first:comments(first:1){nodes{body author{login}}}}}}}}`
 
+// Controles, marcas de direção e caracteres invisíveis poderiam esconder texto de quem lê no painel.
+const hidden = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]|[\u{e0000}-\u{e007f}]/gu
 const plain = (value, size) => typeof value === 'string' && !containsCredential(value)
-  ? value.replace(/<!--[\s\S]*?-->/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, size) : ''
+  ? value.replace(/<!--[\s\S]*?-->/g, '').replace(hidden, '').trim().slice(0, size) : ''
 const good = ['SUCCESS', 'NEUTRAL', 'SKIPPED']
 
 export function parsePull(url, row) {

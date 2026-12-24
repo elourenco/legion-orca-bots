@@ -55,6 +55,13 @@ svg.sp-shield.sp-shield { width: 22px; height: 22px; stroke: none; overflow: vis
 .sp-threads blockquote { margin: 0; padding: 8px 11px; border-radius: 10px; background: var(--bg); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .sp-threads blockquote p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; white-space: pre-wrap; }
 .sp-threads .link { justify-self: start; }
+.sp-picks { display: grid; gap: 8px; max-height: 46vh; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lg-form label.sp-pick { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; font-weight: 450; transition: border-color .2s, background .2s, opacity .2s; }
+.lg-form label.sp-pick:has(:checked) { border-color: color-mix(in srgb, var(--sea) 55%, var(--border)); background: color-mix(in srgb, var(--sea) 6%, transparent); }
+.lg-form label.sp-pick:not(:has(:checked)) { opacity: .62; }
+.lg-form .sp-pick input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--sea); }
+.sp-pick > span { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.sp-pick .lg-pre { font-size: 13px; line-height: 1.5; }
 .sp-quit { display: flex; justify-content: center; margin: 0 0 6px; }
 
 /* A especificação no leitor: os números viram cartões, sem mudar o texto que os comentários citam */

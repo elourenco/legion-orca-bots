@@ -812,12 +812,14 @@ export function finishStep(store, job, step, report) {
   requireState(['failed', 'rejected', 'passed', 'cancelled'].includes(outcome), 'setup')
   const criteria = outcome === 'cancelled' ? [] : readProof(report.criteria, job.contract)
   const proves = provesCriteria(job, step)
-  // Um critério reprovado não vira parecer aprovado, mesmo que o resumo diga outra coisa.
-  if (proves && outcome === 'passed' && criteria.some(row => row.state === 'failed')) outcome = 'rejected'
+  // O veto é de quem verificou: nem o critério reprovado nem o parecer gravado viram aprovação no caminho.
+  const verifies = verifierTypes.has(step.type), claimed = outcome
+  if (claimed === 'passed' && ((proves && criteria.some(row => row.state === 'failed')) || (verifies && report.verdict?.outcome === 'rejected'))) outcome = 'rejected'
   const cancelled = step.state === 'stopping' || outcome === 'cancelled'
   const accepted = !cancelled && outcome === 'passed'
   if (accepted) assertCoverage(job, step, attempt)
-  const summary = safeText(report.summary, 16000)
+  const vetoed = outcome !== claimed
+  const summary = safeText(vetoed && (report.verdict?.reason || report.ownSummary) || report.summary, 16000)
   requireState(summary, 'setup')
   if (accepted && step.type === 'freeze-revision') {
     requireState(
@@ -870,6 +872,8 @@ export function finishStep(store, job, step, report) {
     revision: job.revision,
     ...(step.repo ? { repo: step.repo } : {}),
     ...(criteria.length ? { criteria } : {}),
+    // Sem o arquivo do verificador, o parecer é o que o orquestrador informou.
+    ...(verifies && !cancelled && outcome !== 'failed' ? { signed: Boolean(report.verdict) } : {}),
   }
   if (accepted && proves) for (const row of criteria) {
     if (row.state === 'passed') (job.proven ??= {})[row.id] = { at: Date.now(), ...(row.evidence ? { evidence: row.evidence } : {}) }

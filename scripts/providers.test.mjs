@@ -203,6 +203,28 @@ test('o resultado nativo vem do worker_done do despacho e os documentos do conte
   await assert.rejects(readNativeResult(plan.contextDir, { ...binding, runId: 'run_outro' }), /incompatível/)
 })
 
+test('skill grande vai só como endereço, e o parecer é lido do arquivo do especialista', async t => {
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), 'legion-demanda-')))
+  t.after(() => rm(workspace, { recursive: true, force: true }))
+  const large = '---\nname: grande\ndescription: Desenhe diagramas.\n---\n\n' + 'conteúdo extenso '.repeat(900)
+  const launch = await prepareWorker({ profile: { ...basicProfile, skills: ['grande', 'curta'] }, workspace, verdict: true,
+    skillOverrides: { grande: large, curta: '# Curta' }, task: 'Revise.', runId: 'run_demanda' })
+  t.after(launch.cleanup)
+  const spec = await readFile(launch.specFile, 'utf8')
+  assert.match(spec, /## Skill curta/)
+  assert.doesNotMatch(spec, /conteúdo extenso/)
+  assert.match(spec, /- grande: Desenhe diagramas\. Arquivo: .*skill-grande\.md/)
+  assert.equal(await readFile(join(launch.contextDir, 'skill-grande.md'), 'utf8'), large)
+  assert.match(spec, /parecer\.json/)
+  const read = () => readNativeResult(launch.contextDir, { runId: 'run_demanda', taskId: 'task_v', dispatchId: 'ctx_v', call: async () => ({ messages: [
+    { type: 'worker_done', body: 'Feito', payload: { taskId: 'task_v', dispatchId: 'ctx_v', outcome: 'succeeded' } }] }) })
+  assert.equal((await read()).verdict, undefined)
+  await writeFile(join(launch.contextDir, 'parecer.json'), '{"outcome":"talvez"}')
+  assert.equal((await read()).verdict, undefined)
+  await writeFile(join(launch.contextDir, 'parecer.json'), '{"outcome":"rejected","reason":" Falta teste. "}')
+  assert.deepEqual((await read()).verdict, { outcome: 'rejected', reason: 'Falta teste.' })
+})
+
 test('o briefing nativo inclui só skills compartilhadas e do projeto despachado', async t => {
   const workspace = await fixture(t)
   const mobile = { key: 'project-' + 'a'.repeat(64), alias: 'mobile' }

@@ -16,7 +16,11 @@ Em **Code review**, escolha **Requisitos** para ver os arquivos pelo critério q
 
 ### Depois do PR
 
-A entrega continua no Fluxo até o merge, com comentários, verificações e conflitos do GitHub. **Corrigir** leva os pedidos de volta ao Developer e atualiza o mesmo PR. O Legion não responde comentários nem faz merge.
+A entrega continua no Fluxo até o merge, com comentários, verificações e conflitos do GitHub. **Corrigir** mostra o texto completo dos pedidos, deixa você escolher o que enviar e atualiza o mesmo PR. O texto chega ao Developer marcado como de terceiros. O Legion não responde comentários nem faz merge.
+
+### Pareceres e contexto
+
+QA, Reviewer e Design gravam o próprio veredito, e um veto não vira aprovação no caminho. Skills grandes deixam de ocupar o briefing e são lidas só quando a etapa precisa.
 
 ### Como atualizar
 

@@ -13,7 +13,7 @@ import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
 import { fileCriteria, openQuestions } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
-import { shieldRow } from './proof-view.mjs'
+import { fixForm, shieldRow } from './proof-view.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -575,7 +575,7 @@ function stepDetail(step, job, observed, inline = false) {
     <small class="${inline ? 'lg-mode' : 'lg-access'}">${esc(step.access === 'write' ? t('Escrita autorizável') : t('Leitura'))}${step.repo ? ' · ' + esc(step.repo) : ''}</small>
     ${facts.length ? `<dl class="lg-facts">${facts.map(([label, values]) =>
       `<div><dt>${esc(label)}</dt><dd>${values.map(esc).join(' · ')}</dd></div>`).join('')}</dl>` : ''}
-    ${step.result ? `${inline ? `<b class="lg-result-title">${esc(t('Resultado da etapa'))}</b>` : ''}<p class="lg-pre">${esc(step.result.summary)}</p>` : ''}
+    ${step.result ? `${inline ? `<b class="lg-result-title">${esc(t('Resultado da etapa'))}</b>` : ''}<p class="lg-pre">${esc(step.result.summary)}</p>${step.result.signed === false ? `<small>${esc(t('Resultado informado pelo orquestrador: o especialista não gravou o próprio parecer.'))}</small>` : ''}` : ''}
     ${inline ? attemptSummary(step.attempts) : `
     ${attempt ? `<small>${esc([attempt.provider || 'Legion', attempt.model].filter(Boolean).join(' · '))} · ${fmt(observed ? observed.at(-1)?.duration : attempt.end ? attempt.end - attempt.start : null)}</small>` : ''}
     ${(observed || step.attempts).map((a, i) => `<p data-key="attempt-${esc(a.id || i)}"><small>${esc(t('Tentativa {n}', { n: i + 1 }))} · ${esc(stateLabel(a.status || a.state))} · ${esc(tokenDetail(a.metrics))}</small></p>`).join('')}`}
@@ -1212,6 +1212,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   }
   host.onchange = event => {
     if (event.target.closest('[data-branch-preparation]')) updateBranchMode(event.target)
+    const fix = event.target.closest('#lg-fix')
+    if (fix) fix.querySelector('[type=submit]').disabled = !fix.querySelector('.sp-pick :checked')
   }
   host.onsubmit = event => {
     if (event.target.matches('[data-branch-preparation]')) {
@@ -1222,7 +1224,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
     event.preventDefault()
     const data = new FormData(event.target)
-    if (creating) void runPreview()
+    if (event.target.id === 'lg-fix') {
+      dialog.close()
+      void lock(() => publish('fix', { threads: data.getAll('thread'), checks: data.getAll('check'), note: data.get('note') }))
+    } else if (creating) void runPreview()
     else if (event.target.id === 'lg-confirm') {
       dialog.close()
       void lock(async () => {
@@ -1286,7 +1291,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         const inventory = await request('branchOptions',refreshScope())
         if (panel.isConnected) panel.innerHTML = branchPreparationView(job,inventory)
       } else if (act === 'inspect') await publish('inspect')
-      else if (act === 'follow-fix') await publish('fix')
+      else if (act === 'follow-fix') {
+        dialog.innerHTML = fixForm(job, followState(job))
+        dialog.showModal()
+      }
       else if (act === 'follow-finish') {
         const follow = followState(job)
         if (['ready', 'merged'].includes(follow?.stage) || button.dataset.sure !== undefined) await publish('finish')

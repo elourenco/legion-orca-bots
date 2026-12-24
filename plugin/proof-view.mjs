@@ -38,6 +38,19 @@ const good = text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`
 const press = (label, act, value = '', kind = 'lg-accent') => `<button type="button" class="${kind}" data-act="${act}"${value ? ` data-value="${esc(value)}"` : ''}>${esc(label)}</button>`
 
 // Três linhas por PR: o que pediram, as verificações e o merge. A que espera a pessoa vem em âmbar.
+// Tudo o que vai para o Desenvolvedor aparece inteiro antes do envio. A pessoa tira o que não quer.
+export function fixForm(job, follow) {
+  const item = (name, value, head, text) => `<label class="sp-pick"><input type="checkbox" name="${name}" value="${esc(value)}" checked><span><small>${esc(head)}</small>${text ? `<span class="lg-pre">${esc(text)}</span>` : ''}</span></label>`
+  const rows = follow.pulls.flatMap(({ repo, pull, number }) => !pull ? [] : [
+    ...openThreads(job.follow, pull).map(row => item('thread', row.id, [row.author, row.path && row.path + (row.line ? ':' + row.line : ''), 'PR #' + number].filter(Boolean).join(' · '), row.text)),
+    ...pull.checks.failed.map(row => item('check', JSON.stringify([repo, row.name]), t('Verificação que falhou') + ' · ' + row.name, row.detail))])
+  return `<form class="lg-form sp-fix" id="lg-fix"><h2>${esc(t('Enviar para correção'))}</h2>
+    <p class="hint">${esc(t('Este texto foi escrito no GitHub por outras pessoas. Leia antes de enviar e desmarque o que não faz sentido.'))}</p>
+    <div class="sp-picks">${rows.join('')}</div>
+    <label>${esc(t('Orientação sua (opcional)'))}<textarea name="note" rows="2" maxlength="2000"></textarea></label>
+    <div class="lg-actions"><button type="button" class="lg-secondary" data-act="dismiss">${esc(t('Voltar'))}</button><button type="submit" class="lg-accent">${esc(t('Enviar'))}</button></div></form>`
+}
+
 export function followView(job, follow, open = '') {
   if (!follow) return ''
   const several = follow.pulls.length > 1

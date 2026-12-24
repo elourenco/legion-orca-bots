@@ -194,7 +194,16 @@ try {
     assert.equal(await p.locator('.sp-threads blockquote').count(), 2)
     await fits(p, 'comentario')
     await p.getByRole('button', { name: 'Corrigir' }).click()
-    await p.waitForFunction(() => window.calls.some(([name, input]) => name === 'publication' && input.action === 'fix' && input.confirmed))
+    // Nada sai antes de a pessoa ler o texto inteiro e escolher.
+    await p.locator('#lg-fix').waitFor()
+    assert.equal(await p.locator('.sp-pick').count(), 2)
+    assert.ok(!(await calls(p)).some(([name]) => name === 'publication'))
+    await fits(p, 'correcao')
+    for (const box of await p.locator('.sp-pick input').all()) await box.uncheck()
+    assert.equal(await p.getByRole('button', { name: 'Enviar', exact: true }).isDisabled(), true)
+    await p.locator('.sp-pick input').first().check()
+    await p.getByRole('button', { name: 'Enviar', exact: true }).click()
+    await p.waitForFunction(() => window.calls.some(([name, input]) => name === 'publication' && input.action === 'fix' && input.confirmed && input.payload.threads.join() === 'a'))
   }, async () => {
     const p = await panel('mergear')
     assert.equal(await headline(p), 'Pronto para o merge')

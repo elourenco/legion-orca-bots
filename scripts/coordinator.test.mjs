@@ -1,5 +1,5 @@
 import { publicationCommand } from '../plugin/publication.mjs'
-import { inJob } from '../plugin/runtime.mjs'
+import { brief, inJob } from '../plugin/runtime.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -336,7 +336,7 @@ test('despacha raízes homônimas em worktrees separadas e exige QA e revisão n
   // Com os PRs criados, a entrega acompanha até o merge. A pessoa também pode concluir antes.
   assert.equal(f.fresh(id).state,'running')
   assert.equal(f.fresh(id).gate,'merge')
-  await assert.rejects(send('fix'),/changed/)
+  await assert.rejects(send('fix',{threads:[],checks:[]}),/changed/)
   await send('finish')
   assert.equal(f.fresh(id).state,'done')
   assert.equal(f.fresh(id).publication.phase,'done')
@@ -1220,12 +1220,19 @@ test('da dúvida ao merge: a resposta vira critério, a prova é por critério e
   await look()
   assert.equal(reads, 4)
 
-  await send('fix')
+  await assert.rejects(send('fix'), /setup/)
+  await assert.rejects(send('fix', { threads: ['t1', 'outro'], checks: [] }), /changed/)
+  await send('fix', { threads: ['t1'], checks: [], note: 'Só a data' })
   job = f.fresh(id)
   assert.equal(job.state, 'running')
   assert.equal(job.gate, undefined)
   assert.equal(job.reviewRounds.at(-1).comments[0].text, 'Diga o dia.')
   assert.deepEqual(coverageOf(job).items.map(item => item.state), ['old', 'old'])
+  // O texto do PR chega como texto de terceiros, separado da orientação da pessoa.
+  const data = JSON.parse(brief(job, task(job, 'implementar'), f.domain, []).split('--- DADOS ---\n')[1].split('\n--- FIM ---')[0])
+  assert.deepEqual(data.humanReview, { revision: job.reviewRounds.at(-1).revision, note: 'Só a data' })
+  assert.match(data.pullRequestRequests.origin, /terceiros/)
+  assert.deepEqual(data.pullRequestRequests.comments, [{ repo: 'api', path: 'src/a.ts', line: 1, author: 'pessoa', text: 'Diga o dia.' }])
   // O PR já existe: o push da nova rodada o atualiza e volta a acompanhar, sem criar outro.
   await round(altSha)
   assert.equal(created, 1)
@@ -1254,4 +1261,24 @@ test('um critério reprovado impede o parecer aprovado', async t => {
   await f.observe(id, 'aceite', { input: { revision: f.fresh(id).revision }, report: { criteria: [{ id: 'R1.1', state: 'failed' }] } })
   assert.equal(task(f.fresh(id), 'aceite').result.outcome, 'rejected')
   assert.equal(coverageOf(f.fresh(id)).items[0].state, 'bad')
+})
+
+test('o veto gravado pelo Reviewer vale mesmo que o orquestrador informe aprovação', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  const { revision } = f.fresh(id)
+  await f.start(id, 'aceite')
+  assert.equal(f.host.preparations.at(-1).verdict, true)
+  await f.observe(id, 'aceite', { input: { revision, verdict: { outcome: 'passed' } } })
+  // O arquivo é a única fonte da assinatura: o que o orquestrador envia não conta.
+  assert.equal(task(f.fresh(id), 'aceite').result.signed, false)
+  await f.start(id, 'revisao')
+  await f.observe(id, 'revisao', { input: { revision, summary: 'Tudo certo' }, report: { verdict: { outcome: 'rejected', reason: 'Falta validar a entrada.' } } })
+  const { result, state } = task(f.fresh(id), 'revisao')
+  assert.deepEqual([state, result.outcome, result.summary, result.signed], ['blocked', 'rejected', 'Falta validar a entrada.', true])
+  assert.equal(f.host.preparations.find(entry => !entry.verdict) !== undefined, true)
 })

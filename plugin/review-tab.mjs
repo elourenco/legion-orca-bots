@@ -232,7 +232,7 @@ export async function mountReviewTab(target) {
     const steps = job.nodes.filter(node => ['task', 'freeze-revision', 'review', 'qa', 'design-review', 'architecture-review'].includes(node.type))
     return `<section class="rv-waiting" data-key="waiting"><h2>${esc(ready ? t('A nova versão está pronta para você') : t('Os ajustes estão em andamento'))}</h2>
       <p>${esc(ready ? t('Só os arquivos que mudaram pedem uma nova leitura.') : t('Esta aba se atualiza sozinha. Você pode fechar e voltar depois.'))}</p>
-      ${round?.note || round?.comments?.length ? `<blockquote>${esc(round.note)}${round.comments?.length ? `<small>${icons.comment}${esc(tn(round.comments.length, '{n} comentário', '{n} comentários'))}</small>` : ''}</blockquote>` : ''}
+      ${round?.note || round?.comments?.length || round?.failures?.length ? `<blockquote>${esc(round.note)}${round.comments?.length ? `<small>${icons.comment}${esc(tn(round.comments.length, '{n} comentário', '{n} comentários'))}</small>` : ''}</blockquote>` : ''}
       ${ready ? `<button type="button" class="lg-accent" data-rv="inspect">${esc(t('Revisar nova versão'))}</button>` : ''}
       <ol>${steps.map(node => `<li data-key="${esc(node.id)}" data-state="${esc(node.state)}"><i>${node.state === 'done' ? icons.check : ''}</i><span><b>${esc(stepRole(node))}</b>${esc(stepTitle(node.label))}</span><small>${esc(t(labels[node.state] ?? node.state))}</small></li>`).join('')}</ol></section>`
   }

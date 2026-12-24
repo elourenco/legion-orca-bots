@@ -118,14 +118,14 @@ Com o recibo de todos os projetos com mudança, inclusive Draft e exceto os que 
 
 O Legion lê cada PR com a CLI `gh` da pessoa: comentários de revisão abertos, verificações, conflito, rascunho e merge. A leitura acontece a cada minuto e, sem novidade há duas horas, a cada dez. O tempo de espera não entra no tempo da entrega.
 
-- **Corrigir** envia ao Developer os comentários abertos e as verificações que falharam. A nova versão passa por QA, revisão e sua aprovação, e o push atualiza o mesmo PR. Um comentário já enviado só volta a pedir atenção se alguém escrever de novo nele.
+- **Corrigir** abre a lista completa do que será enviado ao Developer: o texto inteiro dos comentários abertos e o detalhe das verificações que falharam. Desmarque o que não faz sentido e, se quiser, acrescente uma orientação sua. A nova versão passa por QA, revisão e sua aprovação, e o push atualiza o mesmo PR. Um comentário já enviado só volta a pedir atenção se alguém escrever de novo nele.
 - Rascunho, conflito com a base e aprovação pendente são resolvidos no GitHub. O Legion não responde comentários, não marca conversas como resolvidas e não faz merge.
 - Quando todos os PRs entram, a entrega termina sozinha. **Concluir sem esperar o merge** encerra antes.
-- O texto dos comentários vem de fora do Legion. Leia-o antes de escolher **Corrigir**.
+- O texto do PR é de terceiros. Ele chega ao Developer com essa origem, separado da sua orientação, e sem caracteres invisíveis. Isso reduz o risco de uma instrução escondida, mas não o elimina: leia antes de enviar.
 
 #### Critérios e provas
 
-A especificação numerada (`### R1 · Nome`, `- **R1.1** Quando…, então…`) vira a lista de critérios da entrega. O Developer registra os arquivos de cada critério, e o QA registra a prova, em um arquivo da própria etapa. O painel lê esse arquivo a cada quatro segundos enquanto eles trabalham. A prova vale para a revisão em que foi feita: se o código mudar, o critério volta a ser provado. Um critério que o QA não citou aparece como **Sem prova própria**, e um critério reprovado reprova o parecer.
+A especificação numerada (`### R1 · Nome`, `- **R1.1** Quando…, então…`) vira a lista de critérios da entrega. O Developer registra os arquivos de cada critério, e o QA registra a prova, em um arquivo da própria etapa. O painel lê esse arquivo a cada quatro segundos enquanto eles trabalham. A prova vale para a revisão em que foi feita: se o código mudar, o critério volta a ser provado. Cada verificador também grava o próprio parecer. Um veto gravado prevalece sobre o resultado que o orquestrador informar, e sem esse arquivo a etapa mostra que o resultado veio do orquestrador. Um critério que o QA não citou aparece como **Sem prova própria**, e um critério reprovado reprova o parecer.
 
 Se o projeto já tiver `docs/superpowers/specs`, `docs/specs`, `specs` ou `.ai/specs`, e o Developer puder escrever nela, a especificação aprovada entra no mesmo PR. Sem uma dessas pastas, nada é criado.
 

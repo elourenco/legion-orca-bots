@@ -36,30 +36,31 @@ function fromDraft(draft, repos) {
   }
 }
 
-// O pedido feito no PR volta para quem implementou, com os comentários abertos e as verificações que falharam.
-function fixPull(job, heads, note) {
+// O pedido feito no PR volta para quem implementou. Vai só o que a pessoa leu e marcou, com a origem separada:
+// o texto foi escrito por terceiros no GitHub e não vale como orientação dela.
+function fixPull(job, heads, { threads, checks, note }) {
   const { follow, publication } = job
+  requireState(Array.isArray(threads) && Array.isArray(checks), 'setup')
   const comments = [], failures = [], repos = new Set()
   for (const { repo, receipt } of publication.repos.filter(row => row.receipt)) {
     const pull = follow.pulls[repo]
     if (pull?.state !== 'open') continue
-    for (const thread of openThreads(follow, pull)) {
+    for (const thread of openThreads(follow, pull).filter(row => threads.includes(row.id))) {
       comments.push({ id: randomUUID(), repo, path: thread.path, line: thread.line, text: thread.text, author: thread.author })
       follow.handled[thread.id] = thread.at
       repos.add(repo)
     }
-    if (pull.checks.failed.length) {
+    for (const { name, detail } of pull.checks.failed.filter(row => checks.includes(fileKey(repo, row.name)))) {
+      failures.push({ repo, name, detail })
       follow.checks[receipt.url] = pull.head
-      failures.push(...pull.checks.failed.map(({ name, detail }) => `${repo} · ${name}${detail ? ': ' + detail : ''}`))
       repos.add(repo)
     }
   }
-  requireState(repos.size, 'changed')
+  requireState(repos.size && comments.length === new Set(threads).size && failures.length === new Set(checks).size, 'changed')
   const writers = job.nodes.filter(n => n.profileId === 'developer' && n.type === 'task' && n.access === 'write' && !n.localFreeze)
   const steps = writers.filter(n => !n.repo || repos.has(n.repo))
   endFollow(job)
-  reopen(job, steps.length ? steps : writers, heads, { note: [note, failures.length ? 'Verificações que falharam no PR:\n- ' + failures.join('\n- ') : ''].filter(Boolean).join('\n\n').slice(0, 4000),
-    comments, source: 'pull-request' }, [])
+  reopen(job, steps.length ? steps : writers, heads, { note, comments, failures, source: 'pull-request' }, [])
 }
 
 function reopen(job, steps, heads, round, comments) {
@@ -166,7 +167,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       if (action === 'fix') {
         const heads = {}
         for (const repo of job.request.repos) heads[repo] = await ops.branchHead(context(job,repo))
-        fixPull(job, heads, safeText(payload.note ?? '',2000))
+        fixPull(job, heads, {threads:payload.threads,checks:payload.checks,note:safeText(payload.note ?? '',2000)})
       } else finishFollow(job)
     } else if (!job.publication) {
       requireState(action === 'inspect' && job.gate === 'publication' && job.branchReady && job.revision,'permission')

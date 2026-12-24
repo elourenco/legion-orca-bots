@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { answerQuestion, contractOf, coverageOf, fileCriteria, openQuestions, readProof } from '../plugin/requirements.mjs'
 import { followState, pullStage } from '../plugin/follow.mjs'
 import { parsePull } from '../plugin/follow-github.mjs'
-import { followView, pactView, shieldRow } from '../plugin/proof-view.mjs'
+import { fixForm, followView, pactView, shieldRow } from '../plugin/proof-view.mjs'
 
 const spec = `# Cupom
 
@@ -140,4 +140,12 @@ test('a faixa e o bloco do PR escapam textos de fora e resumem muitos critérios
   assert.doesNotMatch(view, /<script>/)
   assert.match(view, /data-act="follow-fix"/)
   assert.equal(followView(live, null), '')
+  // Antes de enviar, o texto aparece inteiro, escapado e sem caracteres que não se veem.
+  const long = structuredClone(thread)
+  long.reviewThreads.nodes[0].first.nodes[0].body = long.reviewThreads.nodes[0].comments.nodes[0].body = 'início ' + 'x'.repeat(900) + '\u202e\u{e0041} <b>fim</b>'
+  live.follow.pulls.api = parsePull(url, pull({ ...long, ...checks({ __typename: 'CheckRun', name: 'Lint', status: 'COMPLETED', conclusion: 'FAILURE', title: 'Erro na linha 3' }) }))
+  const form = fixForm(live, followState(live))
+  assert.match(form, /x{900} &lt;b&gt;fim/)
+  assert.match(form, /Lint[\s\S]*Erro na linha 3/)
+  assert.equal(form.match(/type="checkbox"/g).length, 2)
 })

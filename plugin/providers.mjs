@@ -27,6 +27,11 @@ const maxFiles = 32
 export const providers = Object.freeze({ has: isAgentId, label: agentLabel })
 const documentFiles = { plan: 'plano.md', spec: 'especificacao.md' }
 const proofFile = 'criterios.json'
+const verdictFile = 'parecer.json'
+// Uma skill grande ocupa o lugar do código no contexto. Acima disto, o briefing leva só o endereço dela.
+const inlineSkill = 8 * 1024
+const onDemand = skill => Buffer.byteLength(skill.text) > inlineSkill
+const skillFile = skill => `skill-${skill.name}.md`
 const approvedSpec = 'especificacao-aprovada.md'
 // Problemas do perfil: [texto em português, parâmetros]. O histórico da entrega
 // guarda o português; o diagnóstico do painel recebe a tradução no idioma ativo.
@@ -426,7 +431,7 @@ export async function diagnoseProfile(profile, options = {}) {
   return { ...diagnosis, issues: shown, warnings: profile?.mcp?.length ? [profileMcpNotice(profile)] : [] }
 }
 
-export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy } = {}) {
+export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false } = {}) {
   if (typeof task !== 'string' || !task.trim() || Buffer.byteLength(task) > maxFile || task.includes('\0') || containsCredential(task) ||
       typeof runId !== 'string' || !validId.test(runId) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000) {
     throw new Error('Briefing, Run ou tempo máximo inválido.')
@@ -458,9 +463,10 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
       workspace: context.workspace, provider: profile.agente, modelo: profile.modelo, esforco: profile.esforco,
       timeoutMs, permissions: profile.permissions, frozen: Boolean(frozen),
       ...(planningDocument ? { planningDocument: true } : {}) })
+    for (const skill of context.skills.filter(onDemand)) await writeFile(join(contextDir, skillFile(skill)), skill.text, { flag: 'wx', mode: 0o600 })
     if (specCopy) await writeFile(join(contextDir, approvedSpec), specCopy.text, { flag: 'wx', mode: 0o600 })
     const specFile = join(contextDir, 'briefing.md')
-    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), timeoutMs, language, criteria, specCopy }),
+    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), timeoutMs, language, criteria, specCopy, verdict }),
       { flag: 'wx', mode: 0o600 })
     return { transport: 'orca', contextDir, specFile, resultToken, diagnosis,
       agent: profile.agente, model: profile.modelo, effort: profile.esforco,
@@ -488,11 +494,20 @@ const proofRules = ({ role, ids }, file) => [
   '- Não declare o que você não fez nem conferiu. Um critério fora do arquivo aparece como não comprovado.',
 ]
 
+const skillSummary = text => {
+  const line = /^description:[ \t]*(.+)$/m.exec(/^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? '')?.[1].replace(/^["']|["']$/g, '').trim() ?? ''
+  return line.length > 200 ? line.slice(0, 199).trimEnd() + '…' : line
+}
+const verdictRules = file => [
+  `- Grave o seu parecer em ${file}, em JSON: {"outcome":"passed"} quando a revisão pode seguir, ou {"outcome":"rejected","reason":"o que impede, em uma ou duas frases"} quando não pode. Só você decide este resultado: o Legion o lê direto do arquivo.`,
+]
+
 // O briefing vira a especificação da Task no Orca. O worker recebe as regras do
 // Legion, a SOUL, as skills e os arquivos autorizados, e responde com worker_done.
-function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, timeoutMs, language, criteria, specCopy }) {
+function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, timeoutMs, language, criteria, specCopy, verdict }) {
   const { permissions } = profile
   const mcp = context.mcp
+  const large = context.skills.filter(onDemand)
   const paths = permissions.paths.map(path => path === '.' ? 'todo o projeto' : path)
   const access = permissions.write
     ? `Você pode alterar arquivos somente em: ${paths.join(', ')}. Não faça commit, push nem publique nada.`
@@ -520,7 +535,9 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
     ].join('\n'),
     '## Tarefa', task,
     '## SOUL do perfil', currentSoul(profile.soul).trim(),
-    ...context.skills.flatMap(skill => [`## Skill ${skill.name}`, skill.text.trim()]),
+    ...context.skills.filter(skill => !onDemand(skill)).flatMap(skill => [`## Skill ${skill.name}`, skill.text.trim()]),
+    ...(large.length ? ['## Skills sob demanda', 'Leia o arquivo só se esta etapa precisar do que ele descreve.\n' +
+      large.map(skill => `- ${skill.name}: ${skillSummary(skill.text)} Arquivo: ${join(contextDir, skillFile(skill))}`).join('\n')] : []),
     ...context.documents.map(document => `## Arquivo autorizado: ${document.path}\n\n\`\`\`\n${document.content}\n\`\`\``),
     '## Entrega',
     [
@@ -533,6 +550,7 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
         ...specFormat,
       ] : []),
       ...(criteria ? proofRules(criteria, join(contextDir, proofFile)) : []),
+      ...(verdict ? verdictRules(join(contextDir, verdictFile)) : []),
       ...(specCopy ? [`- Copie, sem editar, ${join(contextDir, approvedSpec)} para ${specCopy.path} no projeto. É a especificação aprovada desta entrega.`] : []),
     ].join('\n'),
   ]
@@ -544,8 +562,13 @@ async function readDocument(contextDir, kind) {
 }
 
 // O andamento por critério é opcional: ausente ou ilegível, a etapa segue sem ele.
-export async function readProofFile(contextDir) {
-  const text = await readOwnFile(join(contextDir, proofFile), 64 * 1024).catch(() => undefined)
+export const readProofFile = contextDir => readJson(join(contextDir, proofFile))
+const readVerdict = async contextDir => {
+  const { outcome, reason } = await readJson(join(contextDir, verdictFile)) ?? {}
+  return ['passed', 'rejected'].includes(outcome) ? { outcome, reason: typeof reason === 'string' ? reason.trim().slice(0, 2000) : '' } : undefined
+}
+async function readJson(path) {
+  const text = await readOwnFile(path, 64 * 1024).catch(() => undefined)
   if (!text || containsCredential(text)) return undefined
   try { return JSON.parse(text) } catch { return undefined }
 }
@@ -590,6 +613,8 @@ export async function readNativeResult(path, { call, runId, taskId, dispatchId }
     summary: summary.slice(0, maxPlanReportBytes) }
   const criteria = await readProofFile(contextDir)
   if (criteria) result.criteria = criteria
+  const verdict = await readVerdict(contextDir)
+  if (verdict) result.verdict = verdict
   if (contract.planningDocument && result.outcome === 'succeeded') {
     try {
       const [plan, spec] = await Promise.all([readDocument(contextDir, 'plan'), readDocument(contextDir, 'spec')])
