@@ -6,6 +6,7 @@ import { esc, icon, initials, request as send } from './ui.mjs'
 import { list, t, tn } from './i18n.mjs'
 import { takeoverNotice } from './domain-editor.mjs'
 import { createdForLegion } from './bot-identity.mjs'
+import { avatarMarkup } from './team-diagram.mjs'
 
 // O progresso do setup sobrevive ao painel ser recriado (por exemplo, ao sair
 // para criar o bot no Orca). Fica no armazenamento do plugin e expira.
@@ -19,6 +20,8 @@ const projectPoll = 4000
 const botPoll = 5000
 const projectCount = n => tn(n, '{n} projeto', '{n} projetos')
 const check = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>'
+const people = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M12.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.4a5 5 0 0 1 3 4.6v1"/></svg>'
+const maxFaces = 4 // ícones por modelo no Resumo; os demais viram +n
 const warn = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7v6m0 3v.3"/></svg>'
 
 // ---------------------------------------------------------------------------
@@ -86,12 +89,14 @@ export function stepAfterBot({ resume = null, plan, settled = false, ready = fal
   return plan?.kind === 'single' ? 'team' : 'projects'
 }
 
-export function teamLabel(team, roles = 8) {
-  const specialists = Math.max(0, roles - 1)
-  if (team.kind === 'resume' || team.kind === 'reuse') return t('Existente · {name}', { name: team.team.name })
-  if (team.kind === 'update') return t('Atualizar a composição de {name}', { name: team.team.name })
-  if (team.kind === 'choose') return t('Escolha a equipe')
-  return tn(specialists, '{team} · padrão com orquestrador e {n} especialista', '{team} · padrão com orquestrador e {n} especialistas', { team: team.name })
+// Situação da equipe no Resumo. `size` falta quando a equipe salva ainda não foi lida.
+export function teamLabel(team, size = 0) {
+  const specialists = size - 1
+  return [
+    ['resume', 'reuse'].includes(team.kind) && t('Equipe já salva'),
+    team.kind === 'update' && t('Composição atualizada'),
+    specialists > 0 && tn(specialists, 'Orquestrador e {n} especialista', 'Orquestrador e {n} especialistas'),
+  ].filter(Boolean).join(' · ')
 }
 
 export function firstRequest(projects) {
@@ -145,6 +150,7 @@ export function mountSetup(host, {
   let message = ''
   let readiness = null
   let readinessKey = ''
+  let entering = false // a entrada em cascata só vale ao abrir o Resumo
   const query = selector => root.querySelector(selector)
 
   const roles = () => roster?.roles?.length || 8
@@ -286,7 +292,9 @@ export function mountSetup(host, {
     step = next
     if (step !== 'bot') lost = false
     if (choiceSteps.includes(step)) applyBots()
+    entering = true
     render()
+    entering = false
     if (focus) query('h1')?.focus()
     if (step === 'projects' && ['none', 'unavailable'].includes(plan?.kind)) poll(recheckProjects, projectPoll)
     if (step === 'bot' && !bots.bound && (creating || !bots.free?.length)) {
@@ -655,21 +663,20 @@ export function mountSetup(host, {
         : tn(group.length, '{names} usa um modelo que o {agent} não oferece aqui.', '{names} usam um modelo que o {agent} não oferece aqui.', values)
     })
   }
+  // Só a troca de agente pede explicação: o modelo que cada perfil vai usar já está na lista.
   function swapTexts(rows) {
     const groups = new Map()
-    for (const row of rows) {
-      const key = JSON.stringify([row.reason, row.from, row.to, row.reason === 'model' && row.model])
+    for (const row of rows.filter(({ reason }) => reason === 'agent')) {
+      const key = JSON.stringify([row.from, row.to])
       groups.set(key, [...groups.get(key) ?? [], row])
     }
-    return [...groups.values()].map(group => {
-      const values = { names: list(group.map(row => row.name)), from: agentLabel(group[0].from), to: agentLabel(group[0].to), model: group[0].model }
-      return group[0].reason === 'agent'
-        ? tn(group.length, '{names} vai usar o {to}, porque o {from} não está instalado aqui.', '{names} vão usar o {to}, porque o {from} não está instalado aqui.', values)
-        : tn(group.length, '{names} vai usar {model}, o que o {to} oferece aqui.', '{names} vão usar {model}, o que o {to} oferece aqui.', values)
-    })
+    return [...groups.values()].map(group => tn(group.length,
+      '{names} vai usar o {to}, porque o {from} não está instalado aqui.', '{names} vão usar o {to}, porque o {from} não está instalado aqui.',
+      { names: list(group.map(row => row.name)), from: agentLabel(group[0].from), to: agentLabel(group[0].to) }))
   }
   function readinessNotes() {
-    if (!readiness) return `<small data-sv-readiness="loading">${t('Conferindo agentes e MCPs deste computador…')}</small>`
+    if (!readiness) return `<div class="sv-cast sv-cast-wait" aria-hidden="true">${'<i></i>'.repeat(3)}</div>
+      <p class="sv-visually-hidden" data-sv-readiness="loading" role="status">${t('Conferindo agentes e MCPs deste computador…')}</p>`
     const notes = []
     const warnings = []
     if (readiness.failed || !readiness.agents) warnings.push(t('Não foi possível conferir os agentes deste computador.'))
@@ -690,11 +697,18 @@ export function mountSetup(host, {
       else notes.push(t('Nenhum MCP cadastrado no Orca.'))
     }
     const models = readiness.models ?? []
-    return `${models.length ? `<ul class="sv-models" aria-label="${esc(t('Modelos sugeridos'))}">${models.map(row =>
-      `<li><b>${esc([agentLabel(row.agent), row.model].filter(Boolean).join(' · '))}</b><small>${esc(row.names.join(', '))}</small></li>`).join('')}</ul>` : ''}
-      <div data-sv-readiness="${warnings.length ? 'warn' : 'ok'}">${notes.map(text => `<small>${esc(text)}</small>`).join('')}
-      ${warnings.map(text => `<small class="sv-attention">${esc(text)}</small>`).join('')}
+    return `${models.length ? `<ul class="sv-cast" aria-label="${esc(t('Modelos sugeridos'))}">${models.map(castRow).join('')}</ul>` : ''}
+      <div class="sv-notes" data-sv-readiness="${warnings.length ? 'warn' : 'ok'}">${notes.map(text => `<p>${icon('sliders')}<span>${esc(text)}</span></p>`).join('')}
+      ${warnings.map(text => `<p class="sv-attention">${icon('alert')}<span>${esc(text)}</span></p>`).join('')}
       ${warnings.length ? `<button type="button" class="sv-link" data-sv="recheck-readiness">${t('Verificar agora')}</button>` : ''}</div>`
+  }
+  // Um modelo por linha, com os nomes e os ícones de quem o usa.
+  function castRow({ agent, model, names, ids }, index) {
+    const shown = ids.length > maxFaces ? maxFaces - 1 : ids.length
+    return `<li style="--i:${index}"><div class="sv-text"><b>${esc(model || agentLabel(agent))}${model ? ` <span>${esc(agentLabel(agent))}</span>` : ''}</b>
+      <small>${esc(names.join(', '))}</small></div>
+      <span class="sv-faces" aria-hidden="true">${ids.slice(0, shown).map((id, i) => `<i data-face="${esc(id)}">${avatarMarkup({ id, nome: names[i] })}</i>`).join('')}
+      ${ids.length > shown ? `<i>+${ids.length - shown}</i>` : ''}</span></li>`
   }
   async function checkReadiness(force = false) {
     const input = resume ? { domainId: resume.id } : { choice: selectionPayload(basePayload()) }
@@ -702,40 +716,52 @@ export function mountSetup(host, {
     if (!force && key === readinessKey && readiness && !readiness.failed) return
     readinessKey = key
     readiness = null
-    render()
+    showReadiness()
     const result = await request('teamReadiness', input, scope.signal).catch(() => ({ failed: true }))
     if (disposed || key !== readinessKey) return
     readiness = result
-    if (step === 'summary') render()
+    showReadiness()
+  }
+  // Só a parte da equipe muda quando a conferência chega: o resto da tela fica como está.
+  function showReadiness() {
+    const region = step === 'summary' && query('[data-sv-cast]')
+    if (region) region.innerHTML = readinessNotes()
   }
 
   function viewSummary() {
     const bot = currentBot()
     const projects = resume ? (resume.repos ?? []) : choice.projects.map(p => p.name)
     const primary = resume ? null : choice.projects.find(p => p.id === choice.primaryId)
-    const where = resume ? projectCount(projects.length) + (projects.length ? ' · ' + projects.join(', ') : '')
-      : (choice.groupId ? choice.name + ' · ' : '') + projectCount(choice.projects.length)
+    const where = (choice?.groupId && !resume ? choice.name + ' · ' : '') + projectCount(projects.length)
+    const others = projects.filter(name => name !== primary?.name)
     // Os projetos escolhidos podem ser de uma equipe que já tem outro bot.
     const kept = !resume && bots.bound && botId && botId !== bots.bound.id
-    const teamText = teamLabel(team, draft?.team.profiles.filter(profile => profile.enabled).length ?? roles()) + (draft?.customized && !draft.team.id ? ' · ' + t('personalizada') : '')
+    const existing = resume || team.kind === 'reuse'
+    const size = draft?.team.profiles.filter(profile => profile.enabled).length ?? (existing ? 0 : roles())
+    const teamText = [teamLabel(team, size), draft?.customized && !draft.team.id && t('personalizada')].filter(Boolean).join(' · ')
+    const row = ({ key, face, label, title, details, action = '' }) => `<li data-sv-row="${key}"><span class="sv-face" aria-hidden="true">${face}</span>
+      <div class="sv-text"><small>${label}</small><b>${esc(title)}</b>${details.filter(Boolean).map(text => `<small>${esc(text)}</small>`).join('')}</div>${action}</li>`
+    const change = (action, label) => `<button type="button" class="sv-link" data-sv="${action}">${label}</button>`
     return `${stepper()}<h1 tabindex="-1">${auto ? t('Encontramos tudo') : t('Tudo pronto para configurar')}</h1>
       ${lead(auto ? t('Nada precisa de escolha, então o setup começou por aqui. Confira e configure com um clique.')
         : t('Confira e configure com um clique.'))}
       ${resume ? '' : warnings()}
-      <ul class="sv-summary">
-        <li><span class="sv-mark" data-state="${bot ? 'done' : 'todo'}">${bot ? check : warn}</span><div class="sv-text"><b>${t('Orquestrador')}</b>
-          <small>${bot ? esc(t('Bot {name}', { name: bot.name }) + ' · ' + agentLabel(bot.agent) + (bots.bound ? ' · ' + t('já vinculado') : '')) : t('Escolha um bot')}</small>${kept ? `<small>${esc(t('Esta equipe já usa o bot {name}. Ele continua como orquestrador.', { name: bot.name }))}</small>` : ''}</div>
-          ${bots.bound ? '' : `<button type="button" class="sv-secondary" data-sv="to-bot">${t('Trocar')}</button>`}</li>
-        <li><span class="sv-mark" data-state="done">${check}</span><div class="sv-text"><b>${t('Projetos')}</b>
-          <small>${esc(where)}</small>${primary && projects.length > 1 ? `<small>${esc(t('Principal · {name}', { name: primary.name }))}</small>` : ''}</div>
-          ${resume ? '' : `<button type="button" class="sv-secondary" data-sv="to-projects">${t('Trocar')}</button>`}</li>
-        <li><span class="sv-mark" data-state="done">${check}</span>
-          <div class="sv-text"><b>${t('Equipe')}</b><small>${esc(teamText)}</small>${readinessNotes()}</div>
-          <button type="button" class="sv-secondary" data-sv="customize">${t('Personalizar')}</button></li>
+      <ul class="sv-review${entering ? ' sv-enter' : ''}">
+        ${row({ key: 'bot', face: bot ? esc(initials(bot.name)) : warn, label: t('Orquestrador'),
+          title: bot ? t('Bot {name}', { name: bot.name }) : t('Escolha um bot'),
+          details: [bot && [agentLabel(bot.agent), bots.bound && t('já vinculado')].filter(Boolean).join(' · '),
+            kept && t('Esta equipe já usa o bot {name}. Ele continua como orquestrador.', { name: bot.name })],
+          action: bots.bound ? '' : change('to-bot', t('Trocar')) })}
+        ${row({ key: 'projects', face: icon('folder'), label: t('Projetos'), title: where,
+          details: [primary && (others.length ? t('Principal · {name}', { name: primary.name }) : primary.name), others.length && list(others)],
+          action: resume ? '' : change('to-projects', t('Trocar')) })}
+        ${row({ key: 'team', face: people, label: t('Equipe'), title: nameOfTeam(), details: [teamText],
+          action: change('customize', t('Personalizar')) + `<div class="sv-team" data-sv-cast>${readinessNotes()}</div>` })}
       </ul>
-      <p class="sv-note">${resume || team.kind === 'reuse'
-        ? t('Ao configurar, o Legion confere a equipe, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores.')
-        : t('Ao configurar, o Legion cria a equipe, vincula o bot, faz backup, instala a identidade e a skill e confere projetos e provedores.')}</p>
+      <details class="sv-plan"><summary>${t('O que o Legion vai fazer')}</summary>
+        <ol>${[existing ? t('Conferir a equipe e vincular o bot') : t('Criar a equipe e vincular o bot'),
+          t('Guardar um backup dos arquivos do bot antes de alterar'), t('Instalar a identidade e a skill no bot'),
+          t('Conferir projetos e provedores')].map(text => `<li>${esc(text)}</li>`).join('')}</ol></details>
       <div class="sv-actions"><button type="button" class="sv-primary" data-sv="run"${bot ? '' : ' disabled'}>${t('Configurar tudo')}</button>
         <p class="sv-hint">${t('Deixe o bot sem conversas em andamento durante a configuração.')}</p></div>
       ${statusLine()}`

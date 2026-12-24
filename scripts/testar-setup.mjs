@@ -201,8 +201,8 @@ try {
     // Com o bot escolhido e um único projeto, o setup segue para a Equipe.
     await finishTeam(page)
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor({ timeout: 9000 })
-    assert.match(await page.locator('.sv-summary').textContent(), /1 projeto/)
-    assert.match(await page.locator('.sv-summary').textContent(), /Bot Dona · Claude/)
+    assert.match(await page.locator('.sv-review').textContent(), /1 projeto\s*solo/)
+    assert.match(await page.locator('.sv-review').textContent(), /Bot Dona\s*Claude/)
     // Voltar segue a ordem das etapas: Resumo → Equipe → Projetos → Orquestrador.
     await page.getByRole('button', { name: 'Voltar' }).click()
     await page.getByRole('heading', { name: 'Monte a equipe' }).waitFor()
@@ -256,7 +256,7 @@ try {
     await page.locator('[data-st=save]').click()
     await page.locator('[data-st-role=developer].st-saved').waitFor()
     await finishTeam(page)
-    await page.locator('.sv-summary').getByText(/personalizada/).waitFor()
+    await page.locator('.sv-review').getByText(/personalizada/).waitFor()
     await page.getByRole('button', { name: 'Voltar' }).click()
     // Lista da equipe: os opcionais têm chave, os de toda entrega têm cadeado.
     await page.getByRole('switch').first().waitFor()
@@ -314,9 +314,9 @@ try {
     assert.equal(await page.locator('.sv-steps').isVisible(), true)
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.stRole), 'planner')
     await finishTeam(page)
-    await page.locator('.sv-summary').getByText(/6 especialistas/).waitFor()
+    await page.locator('.sv-review').getByText(/6 especialistas/).waitFor()
     // Trocar o bot no Resumo volta direto para lá.
-    await page.locator('.sv-summary li').filter({ hasText: 'Bot Dona' }).getByRole('button', { name: 'Trocar' }).click()
+    await page.locator('.sv-review li').filter({ hasText: 'Bot Dona' }).getByRole('button', { name: 'Trocar' }).click()
     await page.getByRole('button', { name: 'Continuar com Dona' }).click()
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
     // Com o painel recriado no Resumo, a Equipe carrega o rascunho de novo.
@@ -324,7 +324,7 @@ try {
     await page.locator('[data-st-role=developer].st-saved').waitFor()
     assert.deepEqual(await members(), ['technical-writer'])
     await finishTeam(page)
-    await page.locator('.sv-summary').getByText(/personalizada/).waitFor()
+    await page.locator('.sv-review').getByText(/personalizada/).waitFor()
     await page.close()
     // Com animações ligadas, a lista chega ao mesmo resultado e não deixa sobras.
     const moving = await open(f, { motion: true })
@@ -417,7 +417,7 @@ try {
     await again.getByRole('button', { name: 'Continuar com Assistente' }).click()
     await again.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
     await finishTeam(again)
-    await again.locator('.sv-summary').getByText('Esta equipe já usa o bot Dona. Ele continua como orquestrador.').waitFor()
+    await again.locator('.sv-review').getByText('Esta equipe já usa o bot Dona. Ele continua como orquestrador.').waitFor()
     await shot(again, 'equipe-com-bot')
     // Se o bot dessa equipe sumiu do Orca, o setup avisa e Voltar leva aos projetos.
     await again.getByRole('button', { name: 'Voltar' }).click()
@@ -467,7 +467,7 @@ try {
     assert.equal(await page.locator('.sv-steps li').count(), 2)
     await page.getByRole('button', { name: 'Continuar com Dona' }).click()
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
-    assert.match(await page.locator('.sv-summary').textContent(), /Existente · Dona/)
+    assert.match(await page.locator('.sv-review').textContent(), /Dona\s*Equipe já salva/)
     await shot(page, 'retomar')
     await page.close()
     f.app.dispose()
@@ -494,7 +494,7 @@ try {
     await other.locator('[data-setup-notice]').getByText('Ative o orquestrador Dona', { exact: false }).waitFor({ timeout: 20000 })
     await page.getByRole('button', { name: 'Ativar o orquestrador' }).click()
     await page.getByRole('heading', { name: 'Encontramos tudo' }).waitFor()
-    assert.match(await page.locator('.sv-summary').textContent(), /já vinculado/)
+    assert.match(await page.locator('.sv-review').textContent(), /já vinculado/)
     assert.equal(await page.getByRole('button', { name: 'Trocar' }).count(), 0)
     await page.setViewportSize({ width: 320, height: 820 })
     await shot(page, 'resumo-escuro-320')

@@ -141,7 +141,8 @@ export function modelSummary(profiles, machine) {
   for (const profile of profiles) {
     const label = modelLabel(profile, machine)
     const key = profile.agente + ' ' + label
-    if (!groups.has(key)) groups.set(key, { agent: profile.agente, model: label, names: [] })
+    if (!groups.has(key)) groups.set(key, { agent: profile.agente, model: label, ids: [], names: [] })
+    groups.get(key).ids.push(profile.id)
     groups.get(key).names.push(profile.nome || profile.id)
   }
   return [...groups.values()]

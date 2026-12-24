@@ -131,7 +131,6 @@
   display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 56px;
 }
 .sv-summary > li + li { border-top: 1px solid var(--sv-line); }
-.sv-summary .sv-text .sv-field { margin-block-start: 8px; }
 .sv-mark {
   flex: none; display: grid; place-items: center;
   width: 26px; height: 26px; border-radius: 50%;
@@ -311,12 +310,66 @@ body.lg-first-run:has(#flow:not([hidden])) .bar :is(nav, .barActions) { visibili
 .sv-check { display: flex; align-items: start; gap: 8px; font-size: 13px; }
 .sv-check input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--sea); }
 
-/* Avisos do computador no Resumo e bots que já têm função */
+/* Bots que já têm função */
 .sv-badge[data-tone=warn] { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--sv-line)); }
-.sv-setup [data-sv-readiness] { display: grid; gap: 4px; justify-items: start; margin-block-start: 4px; }
-.sv-text .sv-attention { color: var(--amber); }
 
-/* Modelos sugeridos no Resumo: o modelo e, abaixo, os papéis que o usam. */
-.sv-models { display: grid; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
-.sv-models li { display: grid; gap: 1px; padding-left: 10px; border-left: 2px solid var(--border); }
-.sv-models b { font-size: 12.5px; font-weight: 600; }
+/* Resumo: três blocos preenchidos, sem caixas dentro de caixas */
+.sv-setup { --sv-soft: color-mix(in srgb, var(--fg) 5.5%, var(--bg)); }
+.sv-review { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sv-review > li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 12px;
+  padding: 12px 6px 12px 14px; border-radius: 16px; background: var(--sv-soft);
+}
+.sv-review > li > .sv-text { gap: 1px; }
+.sv-review > li > .sv-text > b { font-size: 15px; font-weight: 650; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.sv-review .sv-text small { line-height: 1.45; }
+.sv-setup .sv-review > li > .sv-link { padding-inline: 10px; font-size: 13px; }
+.sv-face {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 30%;
+  color: var(--sea); background: color-mix(in srgb, var(--sea) 15%, var(--bg)); font-size: 15px; font-weight: 700;
+}
+.sv-review > [data-sv-row=bot] .sv-face { border-radius: 50%; }
+.sv-review > [data-sv-row=bot] .sv-face:has(svg) { color: var(--amber); background: color-mix(in srgb, var(--amber) 15%, var(--bg)); }
+.sv-face svg { width: 20px; height: 20px; }
+
+/* Equipe: um modelo por linha, com os ícones de quem o usa */
+.sv-team { grid-column: 1 / -1; padding-inline-end: 8px; }
+.sv-cast { display: grid; margin: 12px 0 0; padding: 0; list-style: none; border-block-start: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); }
+.sv-cast li { display: flex; align-items: center; gap: 12px; padding-block: 10px; animation: sv-rise .32s ease-out backwards; animation-delay: calc(var(--i) * 55ms); }
+.sv-cast li + li { border-block-start: 1px solid color-mix(in srgb, var(--fg) 6%, transparent); }
+.sv-cast b { font-size: 13.5px; font-weight: 640; }
+.sv-cast b span { margin-inline-start: 4px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.sv-faces { flex: none; display: flex; }
+.sv-faces i {
+  display: grid; place-items: center; box-sizing: content-box; width: 28px; height: 28px; border: 2px solid var(--sv-soft); border-radius: 34%;
+  color: var(--sea); background: color-mix(in srgb, var(--sea) 17%, var(--bg)); font-size: 10.5px; font-style: normal; font-weight: 650;
+}
+.sv-faces i + i { margin-inline-start: -6px; }
+.sv-faces svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.sv-faces img { width: 76%; height: 76%; border-radius: 22%; }
+.sv-notes { display: grid; gap: 8px; padding-block: 12px 4px; border-block-start: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); }
+.sv-notes p { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.sv-notes svg { width: 14px; height: 14px; margin-block-start: 2px; }
+.sv-notes .sv-attention { color: var(--amber); }
+.sv-setup .sv-notes .sv-link { justify-self: start; margin-inline-start: 12px; padding-inline: 10px; }
+.sv-cast-wait { gap: 10px; padding-block: 14px 6px; }
+.sv-cast-wait i { height: 34px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 7%, transparent); animation: sv-wait 1.3s ease-in-out infinite; }
+.sv-cast-wait i:nth-child(2) { animation-delay: .15s; }
+.sv-cast-wait i:nth-child(3) { animation-delay: .3s; }
+
+/* O que o Legion vai fazer: recolhido, a um toque */
+.sv-plan { margin-block: -6px; }
+.sv-plan summary { min-height: 44px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.sv-plan summary:hover { color: var(--fg); }
+.sv-plan ol { display: grid; gap: 6px; margin: 0 0 8px; padding-inline-start: 22px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.sv-plan li::marker { color: var(--sea); font-weight: 650; }
+
+.sv-enter > li { animation: sv-rise .36s cubic-bezier(.2, .8, .2, 1) backwards; }
+.sv-enter > li:nth-child(2) { animation-delay: .07s; }
+.sv-enter > li:nth-child(3) { animation-delay: .14s; }
+@keyframes sv-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes sv-wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .sv-review > li, .sv-cast li, .sv-cast-wait i { animation: none; }
+}
+@media (forced-colors: active) { .sv-review > li { border: 1px solid CanvasText; } }

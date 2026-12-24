@@ -238,8 +238,8 @@ try {
     await click('[data-sv=projects-continue]')
     await click('[data-st=finish]')
     await loc('.sv-setup h1').getByText('Tudo pronto para configurar').waitFor()
-    assert.match(await loc('.sv-summary').textContent(), /Equipe Legion · padrão com orquestrador e 7 especialistas/)
-    assert.match(await loc('.sv-summary').textContent(), /Bot Legion Atlas · Claude/)
+    assert.match(await loc('.sv-review').textContent(), /Equipe Legion\s*Orquestrador e 7 especialistas/)
+    assert.match(await loc('.sv-review').textContent(), /Bot Legion Atlas\s*Claude/)
     // A rename after the choice: the team preview asks to read the projects again.
     repos[0].name = 'api-renomeada'
     await click('[data-sv=customize]')
@@ -317,7 +317,7 @@ try {
     await shot('equipe-editor-claro-ampliado', 1100)
     await click('[data-st=list]')
     await click('[data-st=finish]')
-    await loc('.sv-summary').getByText(/personalizada/).waitFor()
+    await loc('.sv-review').getByText(/personalizada/).waitFor()
     // Sem Fazer depois. Configurar tudo salva a equipe; se o vínculo do bot falha, a tela de
     // parada tem Voltar, e sair do setup leva a equipe salva ao Fluxo com o passo que falta.
     assert.equal(await loc('[data-sv=later]').count(), 0)

@@ -85,8 +85,8 @@ test('o resumo agrupa os papéis por modelo e avisa quando o Orca não listou os
   const found = await load([...team, profile('extra', 'amp', '')])
   assert.deepEqual(found.unread, ['codex'])
   assert.deepEqual(modelSummary(team.filter(item => item.agente !== 'antigravity'), found), [
-    { agent: 'codex', model: 'gpt-6.3-astra', names: ['planner'] }, { agent: 'codex', model: 'gpt-6.2-sol', names: ['developer'] },
-    { agent: 'claude', model: 'CLAUDE-OPUS-5-5', names: ['reviewer', 'product-designer'] }])
+    { agent: 'codex', model: 'gpt-6.3-astra', ids: ['planner'], names: ['planner'] }, { agent: 'codex', model: 'gpt-6.2-sol', ids: ['developer'], names: ['developer'] },
+    { agent: 'claude', model: 'CLAUDE-OPUS-5-5', ids: ['reviewer', 'product-designer'], names: ['reviewer', 'product-designer'] }])
 })
 
 test('só ficam marcados os MCPs sugeridos que existem, com o nome cadastrado pela pessoa', () => {
