@@ -402,6 +402,18 @@ function checkPath(route, nodes, facts, issues) {
 // Escrita condicional, como a automação de testes pelo QA, só exige a permissão quando a demanda a ativa.
 const conditional = entry => conditions.some(key => entry.when?.[key] === true)
 
+// Perfis presentes em alguma etapa sem condição: tirá-los da equipe travaria a rota.
+export function fixedProfiles(routes) {
+  return new Set(['orchestrator', ...array(routes).flatMap(route => array(route?.nodes)
+    .filter(entry => entry.profileId && !conditional(entry)).map(entry => entry.profileId))])
+}
+
+// Perfil fora da equipe de que uma condição da rota depende, se houver.
+export function absentProfile(route, key, profiles) {
+  const ids = new Set(array(route?.nodes).filter(entry => entry.when?.[key] === true).map(entry => entry.profileId))
+  return array(profiles).find(profile => ids.has(profile.id) && !profile.enabled)
+}
+
 function checkProfiles(nodes, profiles, issues, requireAvailable, { deferConditionalWrites = false } = {}) {
   const known = profilesById(profiles)
   for (const entry of nodes) {

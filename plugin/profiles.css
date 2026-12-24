@@ -190,13 +190,29 @@
 @keyframes lp-rise { from { opacity: 0; transform: translateY(10px) scale(.985); } }
 @keyframes lp-fade { from { opacity: 0; transform: translateY(4px); } }
 
-/* Seletor de modelo: agente, modelos do Orca em cartões e esforço em pílulas. */
-.mp { --mp-field: var(--st-field, var(--soft)); display: grid; gap: 14px; }
-.mp-field { display: grid; gap: 6px; min-width: 0; }
-.mp-label { font-size: 12px; font-weight: 560; color: var(--muted); }
+/* Seletor de modelo: agente em botões, modelos do Orca em blocos e esforço em barras. Sem contornos: o preenchimento separa. */
+.mp {
+  --mp-field: color-mix(in srgb, var(--fg) 5.5%, var(--bg));
+  --mp-chosen: color-mix(in srgb, var(--sea) 17%, var(--bg));
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px;
+}
+.mp-compact { gap: 14px; }
+.mp-field { display: grid; gap: 10px; min-width: 0; }
+.mp-label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 640; color: var(--fg); }
+.mp-agents { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 8px; }
+.mp-agent {
+  position: relative; display: grid; place-items: center; min-height: 46px; padding: 4px 10px; cursor: pointer; text-align: center;
+  border-radius: 13px; background: var(--mp-field); color: var(--muted); font-size: 13px; line-height: 1.25; font-weight: 600;
+  transition: background .22s, color .22s, box-shadow .22s, scale .15s;
+}
+.mp-agent input { position: absolute; opacity: 0; pointer-events: none; }
+.mp-agent:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 9%, var(--bg)); }
+.mp-agent:active { scale: .97; }
+.mp-agent:has(:checked) { color: var(--sea); background: var(--mp-chosen); box-shadow: inset 0 0 0 1.5px var(--sea); }
+.mp-agent:has(:focus-visible) { outline: 2px solid var(--sea); outline-offset: 2px; }
 .mp-select, .mp-custom {
-  display: block; width: 100%; height: 38px; margin: 0; padding: 0 11px; font-size: 13.5px; color: var(--fg);
-  background-color: var(--mp-field); border: 1px solid var(--border); border-radius: 10px;
+  display: block; width: 100%; height: 44px; margin: 0; padding: 0 13px; font-size: 13.5px; color: var(--fg);
+  background-color: var(--mp-field); border: 1px solid transparent; border-radius: 12px;
   transition: border-color .15s, box-shadow .15s;
 }
 .mp-select {
@@ -213,79 +229,88 @@
   outline: none; border-color: var(--sea); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sea) 20%, transparent);
 }
 .mp-model-box { display: grid; gap: 8px; }
-.mp-models { display: grid; gap: 6px; }
-/* Só rola quando o agente oferece muitos modelos; o respiro guarda a sombra do cartão escolhido. */
-.mp-models.mp-scroll { max-height: 316px; overflow-y: auto; padding: 4px; margin: -4px; overscroll-behavior: contain; }
-.mp-compact .mp-models.mp-scroll { max-height: 214px; }
+.mp-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mp-card {
-  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  min-height: 46px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 11px;
-  background: var(--mp-field); cursor: pointer; text-align: start;
-  transition: border-color .18s, background .18s, box-shadow .2s, transform .18s;
-  animation: mp-in .32s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i, 0) * 45ms);
+  position: relative; display: grid; align-content: start; min-height: 88px; padding: 13px 14px; border-radius: 15px; cursor: pointer; text-align: start;
+  background: var(--mp-field); transition: background .22s, box-shadow .22s, scale .15s;
+  animation: mp-in .34s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(min(var(--i, 0), 6) * 45ms);
 }
+.mp-main > .mp-card:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 0; }
+.mp-compact .mp-card { min-height: 0; padding-block: 10px; }
 .mp-card input { position: absolute; opacity: 0; pointer-events: none; }
-.mp-card:hover { border-color: color-mix(in srgb, var(--sea) 40%, var(--border)); transform: translateY(-1px); }
-.mp-card:has(input:checked) {
-  border-color: var(--sea); background: color-mix(in srgb, var(--sea) 10%, var(--mp-field));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sea) 14%, transparent);
-}
+.mp-card:hover { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); }
+.mp-card:active { scale: .98; }
+.mp-card:has(input:checked) { background: var(--mp-chosen); box-shadow: inset 0 0 0 1.5px var(--sea); }
 .mp-card:has(input:focus-visible) { outline: 2px solid var(--sea); outline-offset: 2px; }
-.mp-card-text { display: grid; gap: 1px; min-width: 0; }
-.mp-card-text b { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 610; }
-.mp-card-text > small { color: var(--muted); font-size: 11.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.mp-card-text { display: grid; gap: 4px; min-width: 0; }
+.mp-card-text b { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; padding-inline-end: 24px; font-size: 14.5px; font-weight: 660; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.mp-card-text > small {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  color: var(--muted); font-size: 12px; line-height: 1.4;
+}
+.st-team .mp-more, .mp-more {
+  display: flex; width: 100%; min-height: 44px; margin: 0; padding: 0; justify-content: center; gap: 7px;
+  color: var(--muted); font-size: 12.5px; font-weight: 600; background: none;
+}
+.mp-models:has(.mp-more[aria-expanded="false"]) { margin-block-end: -14px; }
+.mp-more:not(:disabled):hover { color: var(--fg); background: none; }
+.mp-more small { font-size: 12px; opacity: .7; }
+.mp-more::after {
+  content: ""; width: 6px; height: 6px; margin-inline-start: 3px; border: solid currentColor; border-width: 0 1.8px 1.8px 0;
+  rotate: 45deg; translate: 0 -2px; transition: rotate .26s, translate .26s;
+}
+.mp-more[aria-expanded="true"]::after { rotate: 225deg; translate: 0 1px; }
+.mp-rest { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .34s cubic-bezier(.2, .8, .2, 1); }
+.mp-rest > div { display: grid; gap: 6px; min-height: 0; overflow: hidden; }
+.mp-rest.mp-open { grid-template-rows: 1fr; }
+.mp-rest .mp-card { min-height: 0; padding-block: 10px; }
 .mp-badge {
   padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 620; line-height: 17px;
-  color: var(--sea); background: var(--tint);
+  color: var(--sea); background: color-mix(in srgb, var(--sea) 16%, transparent);
 }
 .mp-tick {
-  position: relative; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--border);
-  transition: background .2s, border-color .2s;
+  position: absolute; top: 13px; right: 13px; width: 18px; height: 18px; border-radius: 50%; background: var(--sea);
+  scale: 0; opacity: 0; transition: scale .26s cubic-bezier(.3, 1.5, .5, 1), opacity .15s;
 }
-.mp-card:has(input:checked) .mp-tick { border-color: var(--sea); background: var(--sea); }
+.mp-card:has(input:checked) .mp-tick { scale: 1; opacity: 1; }
 .mp-card:has(input:checked) .mp-tick::after {
   content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px;
   border: solid var(--bg); border-width: 0 2px 2px 0; rotate: 45deg;
   animation: mp-check .28s cubic-bezier(.3, 1.6, .5, 1) both;
 }
 .mp-ghost {
-  cursor: default; border-color: transparent;
+  cursor: default;
   background: linear-gradient(100deg, var(--mp-field) 30%, color-mix(in srgb, var(--sea) 10%, var(--mp-field)) 50%, var(--mp-field) 70%) 0 0 / 300% 100%;
   animation: mp-in .3s backwards, mp-shimmer 1.3s linear infinite; animation-delay: calc(var(--i) * 60ms), 0s;
 }
-.mp-ghost:hover { transform: none; border-color: transparent; }
-.mp-note { margin: 0; color: var(--muted); font-size: 11.5px; }
+.mp-ghost::before { display: none; }
+.mp-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .mp-note:empty { display: none; }
 .mp-note.mp-warn { color: var(--amber); }
-.mp-efforts {
-  position: relative; display: flex; flex-wrap: wrap; gap: 2px; padding: 3px 3px 8px;
-  border: 1px solid var(--border); border-radius: 11px; background: var(--mp-field);
+.mp-level { color: var(--sea); font-size: 14px; font-weight: 680; }
+.mp-level.mp-warn { color: var(--amber); }
+/* Cada nível é uma barra mais alta que a anterior; o preenchimento sobe em sequência. */
+.mp-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; height: 44px; }
+.mp-bar { position: relative; display: flex; align-items: end; cursor: pointer; }
+.mp-bar input { position: absolute; opacity: 0; pointer-events: none; }
+.mp-bar i {
+  display: block; width: 100%; height: calc(10px + 34px * var(--h, 0)); border-radius: 7px;
+  background: color-mix(in srgb, var(--fg) 9%, var(--bg)); transform-origin: bottom;
+  transition: background .2s, scale .2s; transition-delay: calc(var(--i) * 30ms), 0s;
 }
-.mp-efforts::after {
-  content: ""; position: absolute; left: 8px; bottom: 3px; height: 2px; border-radius: 2px;
-  width: calc((100% - 16px) * var(--level, 0));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--sea) 25%, transparent), var(--sea));
-  transition: width .4s cubic-bezier(.2, .9, .3, 1.1);
+.mp-bar.mp-on i { background: color-mix(in srgb, var(--sea) calc(45% + 55% * var(--h)), var(--bg)); }
+.mp-bar:hover i { scale: 1 1.07; }
+.mp-bar:has(input:checked) i { background: var(--sea); box-shadow: 0 6px 20px color-mix(in srgb, var(--sea) 28%, transparent); }
+.mp-bar:has(input:focus-visible) i { outline: 2px solid var(--sea); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .mp-bar i { border: 1px solid ButtonText; }
+  .mp-bar.mp-on i, .mp-agent:has(:checked), .mp-card:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
-.mp-pill {
-  position: relative; flex: 1 1 auto; padding: 6px 5px; border-radius: 8px; cursor: pointer; text-align: center;
-  color: var(--muted); font-size: 12.5px; font-weight: 560; white-space: nowrap;
-  transition: background .18s, color .18s, box-shadow .2s;
-  animation: mp-in .28s ease backwards; animation-delay: calc(var(--i, 0) * 35ms);
-}
-.mp-pill input { position: absolute; opacity: 0; pointer-events: none; }
-.mp-pill:hover { color: var(--fg); }
-.mp-pill:has(input:checked) {
-  color: var(--sea); background: var(--panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, #000 22%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--sea) 40%, var(--border));
-}
-.mp-pill:has(input:focus-visible) { outline: 2px solid var(--sea); outline-offset: 1px; }
-.mp-pill.mp-off { text-decoration: line-through; color: var(--amber); }
 @keyframes mp-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes mp-check { from { scale: 0; } }
 @keyframes mp-shimmer { to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .mp *, .legion-profiles .lp-team *, .legion-profiles .lp-team { animation: none !important; transition: none !important; }
+  .mp *, .mp *::before, .mp *::after, .legion-profiles .lp-team *, .legion-profiles .lp-team { animation: none !important; transition: none !important; }
 }
 
 /* Visão ampliada: a equipe fica fixa à esquerda e o editor abre ao lado. */

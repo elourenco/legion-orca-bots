@@ -174,17 +174,35 @@ test('rascunho contextual concorre por revisão, materializa uma vez e preserva 
   const legacy = (await ask('previewSelectedTeam', choice)).team.profiles.find(p => p.id === 'developer')
   assert.deepEqual(legacy.mcp, ['GitHub', 'legion-context7'])
   assert.equal(legacy.mcpBindings, undefined)
-  const confirmation = { ...choice, draftRevision: 1, requestId: randomUUID() }
+  // Tirar e incluir: só perfis de etapas condicionais saem, e o rascunho guarda a escolha.
+  assert.deepEqual([...baseline.team.fixed].sort(), ['developer', 'orchestrator', 'planner', 'qa-engineer', 'reviewer'])
+  const place = (id, enabled, draftRevision) => {
+    const { agente, modelo, esforco, skills, mcp } = baseline.team.profiles.find(p => p.id === id)
+    return rpc('saveSelectedProfile', { choice, profileId: id, draftRevision, values: { agente, modelo, esforco, skills, mcp, enabled } })
+  }
+  for (const id of baseline.team.fixed) assert.equal((await place(id, false, 1)).error, 'profile', id)
+  assert.equal((await place('technical-writer', 'não', 1)).error, 'profile')
+  const removed = await place('technical-writer', false, 1)
+  assert.deepEqual([removed.data.profile.enabled, removed.data.draftRevision], [false, 2])
+  const without = (await ask('previewSelectedTeam', choice)).team.profiles
+  assert.deepEqual(without.filter(p => !p.enabled).map(p => p.id), ['technical-writer'])
+  assert.equal((await place('technical-writer', true, 2)).data.profile.enabled, true)
+  assert.equal((await place('technical-writer', false, 3)).ok, true)
+  const confirmation = { ...choice, draftRevision: 4, requestId: randomUUID() }
   assert.equal((await rpc('confirmProjects', { ...confirmation, draftRevision: 0 })).error, 'conflict')
   const [created, retried] = await Promise.all([
     ask('confirmProjects', confirmation), ask('confirmProjects', { ...confirmation, requestId: randomUUID() }),
   ])
   assert.deepEqual(created, retried)
   assert.equal(created.botId, '')
+  assert.equal(created.profiles.find(p => p.id === 'technical-writer').enabled, false)
   assert.equal(created.targets[0].projectId, 'pr0')
   assert.deepEqual(created.profiles.find(p => p.id === 'developer').permissions, permissions)
   assert.equal((await ask('overview')).domains.length, 1)
   assert.equal((await rpc('saveSelectedProfile', edit)).error, 'conflict')
+  // Em uma equipe já salva, a composição não muda por aqui.
+  assert.equal((await rpc('saveContextualProfile', { domainId: created.id, revision: 1, profileId: 'researcher',
+    requestId: randomUUID(), values: { ...values, enabled: false } })).error, 'profile')
   assert.equal((await ask('previewSelectedTeam', choice)).draftRevision, 0)
 
   const editExisting = { domainId: created.id, revision: 1, profileId: 'developer', requestId: randomUUID(),

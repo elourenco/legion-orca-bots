@@ -1,6 +1,5 @@
 // Diagrama da equipe: o orquestrador no centro e os especialistas em volta.
-// Usado na montagem (Equipe sugerida) e na edição (Perfis e acessos), para que
-// as duas telas mostrem a mesma equipe do mesmo jeito.
+// Usado na edição (Perfis e acessos). A etapa Equipe do setup usa os mesmos ícones em lista.
 import { esc, initials } from './ui.mjs'
 import { t } from './i18n.mjs'
 

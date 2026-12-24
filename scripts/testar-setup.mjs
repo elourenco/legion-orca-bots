@@ -88,10 +88,10 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
   return { state, handlers, app, register, base }
 }
 
-async function open(fixture, { width = 410, dark = true, welcome = false, clock = false } = {}) {
+async function open(fixture, { width = 410, dark = true, welcome = false, clock = false, motion = false } = {}) {
   // Só a situação que confere as boas-vindas passa por elas.
   if (!welcome) await fixture.handlers.get('welcomeSeen')({}, { signal: AbortSignal.timeout(5000) })
-  const page = await browser.newPage({ viewport: { width, height: 820 }, reducedMotion: 'reduce' })
+  const page = await browser.newPage({ viewport: { width, height: 820 }, reducedMotion: motion ? 'no-preference' : 'reduce' })
   page.setDefaultTimeout(8000)
   page.on('pageerror', error => { errors.push(error); console.error(error.message) })
   page.on('console', m => { if (m.type() === 'error') console.error(m.text()) })
@@ -147,6 +147,21 @@ const dona = [
   { id: 'r-admin', folder: 'dona/admin', name: 'dona-admin', group: 'dona', groupName: 'Dona' },
   { id: 'r-site', folder: 'site', name: 'dona-site' },
 ]
+// Etapa Equipe: a montagem carrega e segue para o Resumo.
+const finishTeam = async page => {
+  await page.getByRole('heading', { name: 'Monte a equipe' }).waitFor({ timeout: 9000 })
+  await page.getByRole('button', { name: 'Continuar com esta equipe' }).click()
+}
+// Catálogos como os que o Orca entrega: versões anteriores e apelidos do mesmo modelo.
+const levels = ['low', 'medium', 'high', 'xhigh', 'max'].map(value => ({ value }))
+const claudeModels = [['opus', 'Opus 5.6', 'claude-opus-5-6', 'For complex work and everyday tasks'], ['fable', 'Fable 5.2', 'claude-fable-5-2', 'For your toughest challenges'],
+  ['sonnet', 'Sonnet 5.6', 'claude-sonnet-5-6', 'Most efficient for simpler tasks'], ['haiku', 'Haiku 5.5', 'claude-haiku-5-5', 'Fastest for quick answers']]
+const catalogs = {
+  claude: [...claudeModels.map(([, label, id, text], i) => ({ id, resolvedModel: id, label, description: label + ' · ' + text, isDefault: !i, efforts: levels })),
+    ...claudeModels.map(([id, label, resolvedModel, text]) => ({ id, resolvedModel, label: id[0].toUpperCase() + id.slice(1), description: label + ' · ' + text, efforts: levels }))],
+  codex: ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra'].map((id, i) => ({ id,
+    label: id.toUpperCase(), description: 'Previous generation model for complex coding and professional work.', isDefault: !i, efforts: levels })),
+}
 const botDona = { id: 'bot-dona', name: 'Dona', agent: 'claude', model: 'claude-opus-5-5' }
 
 try {
@@ -164,7 +179,7 @@ try {
     if (output) await first.screenshot({ path: join(output, 'setup-boas-vindas.png'), fullPage: true })
     await first.getByRole('button', { name: 'Configurar o Legion' }).click()
     await first.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
-    assert.deepEqual(await first.locator('.sv-steps li').evaluateAll(items => items.map(li => li.textContent.trim())), ['Orquestrador', 'Projetos', 'Resumo'])
+    assert.deepEqual(await first.locator('.sv-steps li').evaluateAll(items => items.map(li => li.textContent.trim())), ['Orquestrador', 'Projetos', 'Equipe', 'Resumo'])
     assert.equal(await first.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Orquestrador')
     // Voltar na primeira etapa leva às boas-vindas, e o botão abre o setup de novo.
     await first.getByRole('button', { name: 'Voltar' }).click()
@@ -183,11 +198,14 @@ try {
     repo.path = join(tmp, 'sem-projetos', 'solo')
     execFileSync('git', ['init', '-q', repo.path])
     f.state.repos.push(repo)
-    // Com o bot escolhido e um único projeto, o setup segue para o Resumo.
+    // Com o bot escolhido e um único projeto, o setup segue para a Equipe.
+    await finishTeam(page)
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor({ timeout: 9000 })
     assert.match(await page.locator('.sv-summary').textContent(), /1 projeto/)
     assert.match(await page.locator('.sv-summary').textContent(), /Bot Dona · Claude/)
-    // Voltar segue a ordem das etapas: Resumo → Projetos → Orquestrador.
+    // Voltar segue a ordem das etapas: Resumo → Equipe → Projetos → Orquestrador.
+    await page.getByRole('button', { name: 'Voltar' }).click()
+    await page.getByRole('heading', { name: 'Monte a equipe' }).waitFor()
     await page.getByRole('button', { name: 'Voltar' }).click()
     await page.getByRole('heading', { name: 'Onde a equipe vai trabalhar?' }).waitFor()
     await page.getByRole('button', { name: 'Voltar' }).click()
@@ -204,6 +222,7 @@ try {
       repos: structuredClone(dona), focus: 'r-app', bots: [],
       remote: [{ id: 'srv', name: 'Servidor Dona', agent: 'claude', server: { name: 'mac-mini' } }],
     })
+    f.state.models = catalogs
     const page = await open(f)
     await page.getByRole('heading', { name: 'Nenhum bot livre' }).waitFor()
     assert.match(await page.locator('.sv-ignored').textContent(), /Servidor Dona.*outro computador/)
@@ -223,14 +242,117 @@ try {
     assert.equal(await page.locator('input[name=sv-primary]:checked').getAttribute('value'), 'r-app')
     await shot(page, 'projetos')
     await page.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
-    await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
-    // Trocar o bot no Resumo volta direto para lá, inclusive depois de recriar o painel.
+    await page.locator('[data-st-role=developer]').waitFor()
+    assert.equal(await page.locator('.sv-steps [aria-current=step]').textContent().then(t => t.trim()), 'Equipe')
+    await shot(page, 'equipe')
+    await page.setViewportSize({ width: 320, height: 820 })
+    await shot(page, 'equipe-320')
+    await page.setViewportSize({ width: 410, height: 820 })
+    // Um perfil ajustado continua no rascunho depois de recriar o painel.
+    await page.locator('[data-st-role=developer]').click()
+    await page.locator('[data-mp-more]').click()
+    await page.locator('.mp-card:has(input[value=":custom"])').click()
+    await page.locator('[data-mp-custom]').fill('modelo-da-equipe')
+    await page.locator('[data-st=save]').click()
+    await page.locator('[data-st-role=developer].st-saved').waitFor()
+    await finishTeam(page)
+    await page.locator('.sv-summary').getByText(/personalizada/).waitFor()
+    await page.getByRole('button', { name: 'Voltar' }).click()
+    // Lista da equipe: os opcionais têm chave, os de toda entrega têm cadeado.
+    await page.getByRole('switch').first().waitFor()
+    assert.deepEqual(await page.getByRole('switch').evaluateAll(items => items.map(item => item.dataset.stToggle)),
+      ['researcher', 'product-designer', 'technical-writer'])
+    assert.equal(await page.locator('.tl-lock').count(), 5)
+    const members = () => page.locator('.tl-out [data-tl-item]').evaluateAll(items => items.map(item => item.dataset.tlItem))
+    await page.getByRole('switch', { name: 'Technical Writer na equipe' }).click()
+    await page.getByRole('switch', { name: 'Product Designer na equipe' }).click()
+    assert.deepEqual(await members(), ['product-designer', 'technical-writer'])
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.stToggle), 'product-designer')
+    await page.locator('.tl-out').getByText('Quem implementa cuida da documentação.').waitFor()
+    assert.equal(await page.locator('[data-tl-count]').textContent(), '5 especialistas')
+    await shot(page, 'equipe-fora')
+    await page.getByRole('switch', { name: 'Product Designer na equipe' }).click()
+    assert.deepEqual(await members(), ['technical-writer'])
+    // Tocar no perfil abre uma tela só dele; voltar devolve o foco à linha.
+    await page.locator('[data-st-role=planner]').click()
+    await page.getByRole('heading', { name: 'Planner', level: 2 }).waitFor()
+    assert.equal(await page.locator('.sv-steps').isVisible(), false)
+    // Sem mudança, não há barra de salvar.
+    assert.equal(await page.locator('[data-st=save]').isVisible(), false)
+    await page.locator('.mp-card input:checked').waitFor({ state: 'attached' })
+    await shot(page, 'perfil')
+    // Trocar o agente é um toque; apelidos do mesmo modelo ficam em Mais modelos.
+    await page.locator('.mp-agent', { hasText: 'Claude' }).click()
+    await page.locator('.mp-main > .mp-card', { hasText: 'Haiku 5.5' }).waitFor()
+    assert.deepEqual(await page.locator('.mp-main > .mp-card b').evaluateAll(items => items.map(item => item.firstChild.textContent)),
+      ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5'])
+    assert.equal(await page.locator('.mp-card input:checked').inputValue(), 'claude-opus-5-6')
+    await page.locator('[data-mp-more]').click()
+    await page.locator('.mp-rest').getByText('Acompanha a versão mais nova. Hoje, Fable 5.2.').waitFor()
+    // O esforço responde ao toque e ao teclado, e explica o nível.
+    await page.locator('.mp-bar').nth(3).click()
+    assert.equal(await page.locator('.mp-level').textContent(), 'Muito alto')
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await page.locator('.mp-level').textContent(), 'Máximo')
+    await page.getByText('Raciocínio máximo. Demora e consome mais.').waitFor()
+    // Nenhum texto passa da altura da própria linha.
+    assert.deepEqual(await page.locator('.mp-card').evaluateAll(cards => cards.filter(card => card.scrollHeight > card.clientHeight + 1).map(card => card.textContent)), [])
+    await shot(page, 'perfil-modelos')
+    await page.setViewportSize({ width: 320, height: 820 })
+    await shot(page, 'perfil-320')
+    await page.setViewportSize({ width: 410, height: 820 })
+    await page.locator('[data-st-tab=skills]').click()
+    assert.equal(await page.locator('[data-tl-picks=used] [data-st-option]').count(), 8)
+    assert.equal(await page.locator('[data-tl-picks=other] [data-st-option]:visible').count(), 8)
+    await shot(page, 'perfil-skills')
+    await page.locator('[data-st=everything]').click()
+    assert.ok(await page.locator('[data-tl-picks=other] [data-st-option]:visible').count() > 20)
+    // Há edições: Esc pede uma escolha, e Descartar volta sem gravar.
+    await page.keyboard.press('Escape')
+    await page.locator('[data-tl-unsaved]:visible').waitFor()
+    await page.locator('[data-st=cancel]').click()
+    assert.equal(await page.locator('.sv-steps').isVisible(), true)
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.stRole), 'planner')
+    await finishTeam(page)
+    await page.locator('.sv-summary').getByText(/6 especialistas/).waitFor()
+    // Trocar o bot no Resumo volta direto para lá.
     await page.locator('.sv-summary li').filter({ hasText: 'Bot Dona' }).getByRole('button', { name: 'Trocar' }).click()
-    await page.getByRole('heading', { name: 'Qual bot vai coordenar a equipe?' }).waitFor()
-    await page.reload()
     await page.getByRole('button', { name: 'Continuar com Dona' }).click()
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
+    // Com o painel recriado no Resumo, a Equipe carrega o rascunho de novo.
+    await page.reload()
+    await page.locator('[data-st-role=developer].st-saved').waitFor()
+    assert.deepEqual(await members(), ['technical-writer'])
+    await finishTeam(page)
+    await page.locator('.sv-summary').getByText(/personalizada/).waitFor()
     await page.close()
+    // Com animações ligadas, a lista chega ao mesmo resultado e não deixa sobras.
+    const moving = await open(f, { motion: true })
+    await moving.getByRole('button', { name: 'Continuar com Dona' }).click()
+    await moving.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
+    await moving.getByRole('switch', { name: 'Technical Writer na equipe' }).click()
+    await moving.getByRole('switch', { name: 'Researcher na equipe' }).click()
+    await moving.locator('[data-st-role=reviewer]').click()
+    await moving.getByRole('button', { name: 'Equipe', exact: true }).last().click()
+    await moving.locator('[data-st-role=reviewer]').waitFor()
+    await moving.locator('.tl-moving').waitFor({ state: 'detached' })
+    // O trilho vai do centro do primeiro ícone ao centro do último.
+    await moving.waitForTimeout(500)
+    const gaps = await moving.evaluate(() => {
+      const box = el => el.getBoundingClientRect(), icons = [...document.querySelectorAll('[data-tl-in] .st-avatar')].map(box)
+      const rail = box(document.querySelector('[data-tl-rail]')), middle = r => r.top + r.height / 2
+      return [rail.top - middle(icons[0]), rail.bottom - middle(icons.at(-1))].map(Math.abs)
+    })
+    assert.ok(gaps.every(gap => gap < 1.5), 'trilho fora dos ícones: ' + gaps)
+    assert.deepEqual(await moving.locator('.tl-out [data-tl-item]').evaluateAll(items => items.map(item => item.dataset.tlItem)), ['researcher'])
+    // Se o rascunho não salva, o perfil volta para a lista e a falha aparece.
+    const store = f.handlers.get('saveSelectedProfile')
+    f.handlers.set('saveSelectedProfile', async () => ({ ok: false, error: 'unavailable' }))
+    await moving.getByRole('switch', { name: 'Product Designer na equipe' }).click()
+    await moving.locator('[data-st-error]:visible').waitFor()
+    assert.equal(await moving.locator('.tl-out [data-tl-item=product-designer]').count(), 0)
+    f.handlers.set('saveSelectedProfile', store)
+    await moving.close()
     f.app.dispose()
     void atlas
   }
@@ -251,6 +373,7 @@ try {
     await shot(page, 'varios-bots-claro')
     await page.getByRole('button', { name: 'Continuar com Dona' }).click()
     await page.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
+    await finishTeam(page)
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
     await shot(page, 'resumo-claro')
 
@@ -293,9 +416,12 @@ try {
     await again.locator('input[name=sv-bot][value=bot-helper]').check({ force: true })
     await again.getByRole('button', { name: 'Continuar com Assistente' }).click()
     await again.getByRole('button', { name: 'Continuar com 3 projetos' }).click()
+    await finishTeam(again)
     await again.locator('.sv-summary').getByText('Esta equipe já usa o bot Dona. Ele continua como orquestrador.').waitFor()
     await shot(again, 'equipe-com-bot')
     // Se o bot dessa equipe sumiu do Orca, o setup avisa e Voltar leva aos projetos.
+    await again.getByRole('button', { name: 'Voltar' }).click()
+    await again.getByRole('heading', { name: 'Monte a equipe' }).waitFor()
     await again.getByRole('button', { name: 'Voltar' }).click()
     const all = f.state.bots
     f.state.bots = all.filter(bot => bot.id !== 'bot-dona')
@@ -309,6 +435,7 @@ try {
     await again.getByRole('heading', { name: 'O bot vinculado não foi encontrado' }).waitFor()
     f.state.bots = all
     await again.getByRole('button', { name: 'Verificar agora' }).click()
+    await finishTeam(again)
     await again.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor()
     await again.close()
     f.app.dispose()
@@ -426,6 +553,7 @@ try {
     await f.register(bot)
     await writeFile(join(f.base, bot.id, 'SOUL.md'), '# loja\n\nDescribe loja here: what it is for, how it talks, and what it must never do.\n')
     f.state.bots.push(bot)
+    await finishTeam(page)
     await page.getByRole('heading', { name: 'Tudo pronto para configurar' }).waitFor({ timeout: 9000 })
     const notes = page.locator('[data-sv-readiness=ok]')
     await notes.waitFor()
@@ -497,6 +625,7 @@ try {
     await page.locator('input[name=sv-bot]').check({ force: true })
     await page.locator('.sv-warning').getByText('Agenda já tem instruções próprias', { exact: false }).waitFor()
     await page.getByRole('button', { name: 'Continuar com Agenda' }).click()
+    await finishTeam(page)
     await page.locator('[data-sv-readiness=ok]').getByText('3 MCPs no Orca, nenhum marcado. Escolha em Personalizar.').waitFor()
 
     // A montagem lista o catálogo sem marcar MCPs automaticamente; a pessoa escolhe cada vínculo.
@@ -522,7 +651,7 @@ try {
     await page.locator('[data-st-tab=mcp]').click()
     for (const name of ['jira', 'sentry', 'figma-dev'])
       assert.equal(await page.locator(`[data-st-option="${name}"] input`).isChecked(), true)
-    await page.locator('[data-st=cancel]').click()
+    await page.locator('[data-st=list]').click()
 
     // Falha de leitura aparece como falha, com nova tentativa.
     f.state.servers = null
@@ -534,7 +663,7 @@ try {
     f.state.servers = ['jira', 'notion', 'sentry']
     await page.locator('[data-st=retry-mcp]').click()
     await page.locator('[data-st-option=notion]').waitFor()
-    await page.locator('[data-st=cancel]').click()
+    await page.locator('[data-st=list]').click()
     await page.locator('[data-st=finish]').click()
 
     // Usar o bot em uso continua possível, com confirmação.

@@ -102,7 +102,7 @@ export function shell({ view, preferences, legacy }) {
     })
   }
   const visibleDomains = () => intent === 'decisions' ? overview.domains.filter(d => d.counts?.decisions) : overview.domains
-  // Setup v2: Orquestrador → Projetos → Resumo. Opens a saved team that
+  // Setup v2: Orquestrador → Projetos → Equipe → Resumo. Opens a saved team that
   // still needs its orchestrator when one is given.
   function projects(resume = null) {
     view('flow')

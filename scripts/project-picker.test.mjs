@@ -109,7 +109,7 @@ test('setup: um projeto é selecionado sem perguntar, mesmo sem foco', () => {
     const plan = suggestProjects(model)
     assert.equal(plan.kind, 'single')
     assert.equal(plan.primaryId, project.id)
-    assert.equal(stepAfterBot({ plan }), 'summary')
+    assert.equal(stepAfterBot({ plan }), 'team')
     const choice = projectChoice(model, plan.key, plan.primaryId)
     assert.deepEqual(choice.projects.map(p => p.id), [project.id])
     assert.equal(choice.groupId, project.groupId)
@@ -133,7 +133,9 @@ test('setup: sugere o grupo do projeto em foco com o principal, e as outras opç
   // Depois do bot, o grupo sugerido ainda é conferido em Projetos. Trocar o bot no Resumo volta direto.
   assert.equal(stepAfterBot({ plan: { kind: 'choice' } }), 'projects')
   assert.equal(stepAfterBot({ plan }), 'projects')
-  assert.equal(stepAfterBot({ plan, settled: true }), 'summary')
+  assert.equal(stepAfterBot({ plan, settled: true, ready: true }), 'summary')
+  // Sem a equipe carregada (painel recriado), passa pela etapa Equipe antes do Resumo.
+  assert.equal(stepAfterBot({ plan, settled: true }), 'team')
   assert.equal(stepAfterBot({ resume: { id: 'dona' } }), 'summary')
   // The focused project is the default primary, an explicit pick wins.
   assert.equal(projectChoice(model, 'group:atlas', atlasAPI.id).primaryId, atlasAPI.id)

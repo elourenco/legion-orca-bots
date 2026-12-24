@@ -408,7 +408,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('saveContextualProfile', async ({ domainId, revision, profileId, values, requestId }, signal) => {
     const current = store().domain(domainId, revision)
     const profile = current.profiles.find(item => item.id === profileId)
-    requireState(profile, 'profile')
+    // Em uma equipe já em uso, ativar ou desativar um perfil passa por Perfis e acessos.
+    requireState(profile && !Object.hasOwn(values ?? {}, 'enabled'), 'profile')
     const profiles = current.profiles.map(item => item === profile ? contextualProfile(item, values) : item)
     // Replaying a committed edit must not depend on today's host inventory.
     const submitted = updateDomain(current, { profiles })
@@ -516,6 +517,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         label: text(row.label, 80),
         description: text(row.description, 160),
         isDefault: row.isDefault === true,
+        // Apelidos, como `opus`, apontam para o modelo que o Orca usa hoje.
+        resolved: /^[\w.:/-]{1,100}$/.test(row.resolvedModel ?? '') ? row.resolvedModel : '',
         efforts: (Array.isArray(row.efforts) ? row.efforts : [])
           .map(item => item?.value).filter(value => EFFORTS.includes(value)),
         defaultEffort: EFFORTS.includes(row.defaultEffort) ? row.defaultEffort : '',

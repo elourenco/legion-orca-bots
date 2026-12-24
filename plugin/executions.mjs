@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { simulate, classifyRoute, stages } from './routes.mjs'
+import { absentProfile, simulate, classifyRoute, stages } from './routes.mjs'
 import { containsCredential, verifierIndependence } from './profiles.mjs'
 import { digest, requireState } from './store.mjs'
 import { expandCoverage, assertCoverage } from './coverage.mjs'
@@ -47,6 +47,14 @@ export const safeText = (text, size = 4000) => {
   return text.trim()
 }
 
+// Quem assume cada condição quando o perfil dela está fora da equipe.
+const absences = {
+  gap: mark('A investigação fica com quem planeja ou responde, porque {name} está fora da equipe.'),
+  ux: mark('A proposta de experiência fica com quem planeja, porque {name} está fora da equipe.'),
+  docs: mark('A documentação fica com quem implementa, porque {name} está fora da equipe.'),
+  designReview: mark('Não haverá parecer visual, porque {name} está fora da equipe.'),
+}
+
 export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const stage = input.stage
   const title = safeText(input.title, 160)
@@ -71,6 +79,15 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     docs: !!input.docs,
     tests: !!input.tests,
   }
+  // Quem ficou fora da equipe não derruba o pedido: outra pessoa da rota assume, e o aviso registra a troca.
+  const handovers = []
+  const cover = (route, key, text) => {
+    const profile = facts[key] && absentProfile(route, key, domain.profiles)
+    if (!profile) return
+    facts[key] = false
+    handovers.push(t(text, { name: profile.nome || profile.id }))
+  }
+  cover(domain.routes.find(r => r.level === 0), 'gap', absences.gap)
   const level = classifyRoute(facts)
   const selected = input.routeId
     ? domain.routes.find(r => r.id === input.routeId)
@@ -84,7 +101,14 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     domain.profiles.find(p => p.id === selected.nodes.find(n => n.when?.tests && n.access === 'write')?.profileId)
   const handover = tester && tester.permissions?.write !== true
     ? t('Os testes que faltam ficam com quem implementa, porque o perfil {name} não tem escrita.', { name: tester.nome || tester.id }) : ''
-  if (handover) facts.tests = false
+  if (handover) {
+    facts.tests = false
+    handovers.push(handover)
+  }
+  if (stage !== 'consulta' && !facts.gap) {
+    cover(selected, 'ux', absences.ux)
+    if (stage === 'entrega') for (const key of ['docs', 'designReview']) cover(selected, key, absences[key])
+  }
   const reclassify = facts.gap && stage !== 'consulta'
   const route = reclassify ? domain.routes.find(r => r.level === 0) : selected
   const capacity = executionCapacity({
@@ -102,7 +126,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     requireState(!Array.isArray(value) || value.every(line => typeof line === 'string'), 'setup')
     request[field] = safeText(Array.isArray(value) ? value.map(line => '- ' + line.trim()).join('\n') : value)
   }
-  if (handover) request.criteria = safeText([request.criteria, '- ' + handover].filter(Boolean).join('\n'))
+  if (handovers.length) request.criteria = safeText([request.criteria, ...handovers.map(text => '- ' + text)].filter(Boolean).join('\n'))
   // Rótulo opcional para comparar braços de um benchmark controlado.
   const experiment = safeText(input.experiment ?? '', 80)
   requireState(!experiment || /^[\w .:-]+$/.test(experiment), 'setup')
@@ -153,7 +177,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     corrections: covered.corrections,
     ...(route.evidence?.length ? { requiredEvidence: [...route.evidence] } : {}),
     // Só os perfis que a rota usa nesta demanda contam para o aviso.
-    warnings: [...(handover ? [handover] : []),
+    warnings: [...handovers,
       ...verifierIndependence(domain.profiles.filter(p => covered.nodes.some(n => n.profileId === p.id)))],
   }
 }
