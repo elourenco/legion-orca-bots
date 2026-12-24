@@ -138,7 +138,7 @@ function noticeText(job) {
 // Sent after a confirmed action that released work. The message only wakes the bot:
 // what it may do is whatever the record says when it reads it.
 function continueText(job) {
-  return `Continuação solicitada pelo painel Legion. A pessoa responsável confirmou uma ação na entrega ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Consulte o registro, sem stdin:\n\n${jobCommand(job)}\n\nSiga a seção de continuação da skill subagentes. As autorizações são somente as gravadas no registro.`
+  return `Continuação solicitada pelo painel Legion. A pessoa responsável confirmou uma ação na entrega ${job.id}, versão ${job.version}, no domínio ${job.domainId}. Retome agora, sem stdin:\n\n${jobCommand(job, 'continue')}\n\nSiga a seção de continuação da skill subagentes. As autorizações são somente as gravadas no registro.`
 }
 
 function panelStartText(job) {

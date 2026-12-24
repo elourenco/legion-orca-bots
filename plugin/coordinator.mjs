@@ -410,6 +410,10 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     return reconcileEdits(store, domainId, id, input)
   }
   requireState(!['done', 'canceled'].includes(item.status), 'changed')
+  if (operation === 'continue') {
+    const { runTurn } = await import('./turn.mjs')
+    return runTurn(store, domainId, id, options)
+  }
   if (operation === 'decision-question') return approvalQuestion(store, job, input)
   if (operation === 'decision-intent') return recordApprovalIntent(store, job, input, options)
   if (operation === 'report') {
@@ -451,7 +455,7 @@ export async function main() {
   try {
     requireState(domain && id && operation)
     let raw = ''
-    if (!['help', 'queue', 'show', 'card', 'status', 'begin'].includes(operation)) {
+    if (!['help', 'queue', 'show', 'card', 'status', 'begin', 'continue'].includes(operation)) {
       const parts = []
       const limit = ['report','review'].includes(operation) ? maxPlanReportBytes : 64000
       let bytes = 0

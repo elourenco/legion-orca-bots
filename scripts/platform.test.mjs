@@ -647,7 +647,7 @@ test('ação que libera trabalho pede continuação no chat e o reaviso manual c
   assert.equal(resumed.notice, 'accepted')
   const message = wakes()[1][3]
   assert.match(message, /^Continuação solicitada pelo painel Legion\./)
-  assert.ok(message.includes('versão ' + resumed.version + ',') && message.includes(` ${input.domainId} ${input.jobId} show\n`))
+  assert.ok(message.includes('versão ' + resumed.version + ',') && message.includes(` ${input.domainId} ${input.jobId} continue\n`))
   live.history.entries = [{ kind: 'message', role: 'user', text: message }]
   live.nativeWait = { ...live.nativeWait, status: 'unproven' }
   const manual = await ask('notifyLead', { ...input, version: resumed.version })

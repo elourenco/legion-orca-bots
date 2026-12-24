@@ -29,6 +29,7 @@ const documentFiles = { plan: 'plano.md', spec: 'especificacao.md' }
 const proofFile = 'criterios.json'
 const verdictFile = 'parecer.json'
 const docsFile = 'documentacao.json'
+const routeFile = 'rota.json'
 // Uma skill grande ocupa o lugar do código no contexto. Acima disto, o briefing leva só o endereço dela.
 const inlineSkill = 8 * 1024
 const onDemand = skill => Buffer.byteLength(skill.text) > inlineSkill
@@ -549,6 +550,7 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
         `- Grave também a especificação integral em ${join(contextDir, documentFiles.spec)} (obrigatória na entrega, opcional no planejamento de leitura).`,
         '- O resumo do worker_done não substitui esses arquivos.',
         ...specFormat,
+        `- Se o plano mostrar que a rota precisa mudar, grave ${join(contextDir, routeFile)} em JSON com "reason" e só as chaves que mudam: "docs", "tests" e "designReview" (true ou false) e, com mais de um projeto, "sequence" com os nomes na ordem em que devem ser alterados. A pessoa aprova esse ajuste junto com o plano. Sem necessidade, não grave o arquivo.`,
       ] : []),
       ...(criteria ? proofRules(criteria, join(contextDir, proofFile)) : []),
       ...(verdict ? verdictRules(join(contextDir, verdictFile)) : []),
@@ -627,6 +629,8 @@ export async function readNativeResult(path, { call, runId, taskId, dispatchId }
         validateDocumentInput(documents)
         if (containsCredential(plan) || containsCredential(spec ?? '')) throw new Error('credential')
         result.documents = documents
+        const route = await readJson(join(contextDir, routeFile))
+        if (route && typeof route === 'object' && !Array.isArray(route)) result.routeAdjustments = route
       }
     } catch {
       return rejected('Os documentos do planejamento estão inválidos, grandes demais ou parecem conter uma credencial.')

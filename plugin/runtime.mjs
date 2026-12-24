@@ -670,6 +670,14 @@ export async function observeWorker(
         (!task.contextOnly || (report.runId === job.runId && report.reportStatus === 'accepted')),
       'binding'
     )
+    if (input.outcome === 'auto') {
+      // Quem verificou assina o próprio resultado. Nas outras etapas vale o desfecho que o especialista declarou.
+      const verifies = verifierTypes.has(step.type) && report.outcome !== 'failed'
+      if (verifies && !report.verdict) throw Object.assign(new Error('verdict'), { summary: report.summary })
+      input = { ...input, outcome: verifies ? report.verdict.outcome : report.outcome === 'failed' ? 'failed' : 'passed',
+        ...(step.revisionFrom ? { revision: job.revision } : {}),
+        ...(planningStep(job, step) && report.routeAdjustments ? { routeAdjustments: report.routeAdjustments } : {}) }
+    }
     requireState(['passed', 'rejected', 'failed'].includes(input.outcome), 'setup')
   }
   if (passed && !cancel && report.proposedEdits?.length && report.outcome === 'succeeded') {
@@ -786,7 +794,7 @@ export async function observeWorker(
       input = { ...input, targets }
     } else if (step.revisionFrom) await verifyRepositories(job, revisions || revisionChecks, { load: loadTargets })
   }
-  const result = store.atomic(() => {
+  const settle = extra => store.atomic(() => {
     const live = store.job(domainId, id)
     const node = live.nodes.find(n => n.id === step.id)
     if (!cancel) checkPolicy(store, live, node)
@@ -802,6 +810,7 @@ export async function observeWorker(
     if (timedOut) node.state = 'running'
     finishStep(store, live, node, {
       ...input,
+      ...extra,
       attempt: task.id,
       summary: timedOut
         ? 'Tempo máximo da etapa excedido. O Orca parou o worker.'
@@ -822,6 +831,13 @@ export async function observeWorker(
     })
     return live
   })
+  let result
+  try { result = settle() }
+  catch (error) {
+    // Um ajuste de rota que a equipe não atende não derruba o plano: ele segue com a rota original.
+    if (!report.routeAdjustments || input.routeAdjustments !== report.routeAdjustments || !['route', 'setup', 'conflict'].includes(error.message)) throw error
+    result = settle({ routeAdjustments: undefined })
+  }
   if (task.contextDir) {
     const release = cleanup ?? (await import('./providers.mjs')).cleanupWorker
     await release(task.contextDir).catch(() => {})

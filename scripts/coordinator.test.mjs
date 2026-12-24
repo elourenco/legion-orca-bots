@@ -1344,3 +1344,55 @@ test('o Legion fixa a revisão sem sessão de agente, registra a falha e deixa r
   assert.ok(kept.some(step => step.id === 'impacto-docs'))
   assert.equal(kept.find(step => step.id === 'fixar-revisao').profileId, 'developer')
 })
+
+test('uma chamada por despertar colhe, fixa a revisão e inicia o que está pronto', async t => {
+  const f = await fixture(t)
+  const id = await f.begin()
+  const turn = () => f.perform(id, 'continue')
+  // O worker_done chega pela caixa do Orca: aqui, o relatório e o estado do despacho.
+  const finish = (stepId, report = {}) => {
+    const row = attempt(f.fresh(id), stepId), dispatch = f.host.dispatches.find(value => value.id === row.dispatchId)
+    dispatch.status = 'completed'
+    f.host.reports.set(row.contextDir, { taskId: dispatch.taskId, dispatchId: dispatch.id, outcome: 'succeeded', summary: 'Feito ' + stepId, ...report })
+  }
+  let result = await turn()
+  assert.deepEqual([result.started, result.next], [['plano'], 'wait'])
+  assert.deepEqual((await turn()).started, undefined)
+  // Um ajuste que não vale não derruba o plano; um que vale entra na aprovação.
+  finish('plano', { documents: { spec: '### R1 · A\n- R1.1 Funciona.', plan: '# Plano' }, routeAdjustments: { tests: 'sim', reason: 'x' } })
+  result = await turn()
+  assert.deepEqual([result.finished[0].outcome, result.next, result.decisions.length], ['passed', 'person', 1])
+  assert.equal(f.fresh(id).routeAdjustment, undefined)
+  f.approve(id)
+  await f.prepare(id, { api: undefined })
+  result = await turn()
+  assert.deepEqual([result.started, result.next], [['implementar'], 'wait'])
+  finish('implementar')
+  result = await turn()
+  assert.deepEqual(result.started, ['aceite', 'revisao'])
+  assert.ok(result.revision)
+  // Sem o parecer assinado, a decisão volta para quem pode ler o relato.
+  finish('aceite')
+  finish('revisao', { verdict: { outcome: 'passed' } })
+  result = await turn()
+  assert.deepEqual([result.next, result.verdicts, result.finished.map(row => row.stepId)], ['verdict', [{ stepId: 'aceite', summary: 'Feito aceite' }], ['revisao']])
+  finish('aceite', { verdict: { outcome: 'passed' }, criteria: [] })
+  result = await turn()
+  assert.deepEqual([result.next, result.report.map(row => row.stepId), result.unproven], ['report', ['verificar'], ['R1.1']])
+  assert.ok(JSON.stringify(result).length < 1500, 'a resposta precisa ser curta: ela entra na conversa do orquestrador')
+  await f.report(id, 'verificar', { revision: f.fresh(id).revision, ci: true, documentation: true })
+  assert.deepEqual((({ next, gate }) => [next, gate])(await turn()), ['person', 'publication'])
+})
+
+test('o ajuste de rota gravado pelo Planner entra na aprovação do plano', async t => {
+  const f = await fixture(t)
+  const id = await f.begin()
+  await f.perform(id, 'continue')
+  const row = attempt(f.fresh(id), 'plano'), dispatch = f.host.dispatches[0]
+  dispatch.status = 'completed'
+  f.host.reports.set(row.contextDir, { taskId: dispatch.taskId, dispatchId: dispatch.id, outcome: 'succeeded', summary: 'Plano',
+    documents: { spec: '# Escopo', plan: '# Plano' }, routeAdjustments: { docs: true, reason: 'O README muda.' } })
+  await f.perform(id, 'continue')
+  assert.deepEqual(f.fresh(id).routeAdjustment.changes, [{ key: 'docs', from: false, to: true }])
+  assert.ok(f.fresh(id).nodes.some(step => step.id === 'documentar'))
+})
