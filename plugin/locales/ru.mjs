@@ -1,6 +1,7 @@
 // Русский. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'A entrega abre aqui.': 'Задача откроется здесь.',
+  'Abrindo…': 'Открываем…',
   'Abrir chat': 'Открыть чат',
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'Измените это в разделе «Команда → Профили и доступ» до запуска задач.',
   'Começar': 'Начать',
@@ -12,6 +13,7 @@ export default {
   'Mantenha o painel aberto até terminar.': 'Не закрывайте панель до завершения.',
   'O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.': 'Уже выполненное сохранено. Устраните проблему и выберите «Настроить всё», чтобы продолжить с места остановки.',
   'O que vamos fazer?': 'Что будем делать?',
+  'Parar de esperar': 'Не ждать',
   'Resolva e escolha Configurar tudo para tentar de novo.': 'Устраните проблему и выберите «Настроить всё», чтобы повторить попытку.',
   'Sem vínculo': 'Не привязано',
   'Sem sugestões específicas para este perfil.': 'Для этого профиля нет специальных рекомендаций.',

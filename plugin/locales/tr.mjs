@@ -1,6 +1,7 @@
 // Türkçe. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'A entrega abre aqui.': 'Teslimat burada açılır.',
+  'Abrindo…': 'Açılıyor…',
   'Abrir chat': 'Sohbeti aç',
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'Teslimatlara başlamadan önce Ekip → Profiller ve erişim bölümünde ayarlayın.',
   'Começar': 'Başla',
@@ -12,6 +13,7 @@ export default {
   'Mantenha o painel aberto até terminar.': 'Bitene kadar paneli açık tutun.',
   'O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.': 'Yapılanlar kaydedildi. Sorunu çözün ve kaldığı yerden devam etmek için Hepsini kur seçeneğini seçin.',
   'O que vamos fazer?': 'Ne yapalım?',
+  'Parar de esperar': 'Beklemeyi bırak',
   'Resolva e escolha Configurar tudo para tentar de novo.': 'Sorunu çözün ve yeniden denemek için Hepsini kur seçeneğini seçin.',
   'Sem vínculo': 'Bağlı değil',
   'Sem sugestões específicas para este perfil.': 'Bu profile özgü öneri yok.',

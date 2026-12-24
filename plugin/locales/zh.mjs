@@ -1,6 +1,7 @@
 // 中文（简体）. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'A entrega abre aqui.': '交付会在此处打开。',
+  'Abrindo…': '正在打开…',
   'Abrir chat': '打开聊天',
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': '请在开始交付前到“团队 → 档案和访问权限”中调整。',
   'Começar': '开始使用',
@@ -12,6 +13,7 @@ export default {
   'Mantenha o painel aberto até terminar.': '完成前请保持面板打开。',
   'O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.': '已完成的内容已保存。请解决问题，然后选择“全部设置”，从停止处继续。',
   'O que vamos fazer?': '我们要做什么？',
+  'Parar de esperar': '停止等待',
   'Resolva e escolha Configurar tudo para tentar de novo.': '请解决问题，然后选择“全部设置”重试。',
   'Voltando ao Resumo…': '正在返回摘要…',
   'Voltar ao chat': '返回聊天',

@@ -1,6 +1,7 @@
 // 日本語. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'A entrega abre aqui.': 'デリバリーはここに開きます。',
+  'Abrindo…': '開いています…',
   'Abrir chat': 'チャットを開く',
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'デリバリーを開始する前に「チーム → プロファイルとアクセス」で調整してください。',
   'Começar': '始める',
@@ -12,6 +13,7 @@ export default {
   'Mantenha o painel aberto até terminar.': '完了するまでパネルを開いたままにしてください。',
   'O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.': '完了した内容は保存されています。問題を解決してから「すべてセットアップ」を選ぶと、停止したところから続行します。',
   'O que vamos fazer?': '何をしましょうか？',
+  'Parar de esperar': '待機をやめる',
   'Resolva e escolha Configurar tudo para tentar de novo.': '問題を解決してから「すべてセットアップ」を選んで、もう一度お試しください。',
   'Voltando ao Resumo…': '概要に戻っています…',
   'Voltar ao chat': 'チャットに戻る',

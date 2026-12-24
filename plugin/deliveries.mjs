@@ -180,7 +180,7 @@ export function previewView(plan, d) {
 }
 
 // O pedido nasce no chat do orquestrador. Depois de abrir o chat, o cartão espera a entrega que a conversa registrar.
-export function readyView(d, { waiting = false } = {}) {
+export function readyView(d, { waiting = false, opening = false } = {}) {
   const team = specialists(d)
   const shown = team.slice(0, 6)
   const name = d.botName || t('orquestrador')
@@ -194,7 +194,8 @@ export function readyView(d, { waiting = false } = {}) {
     </div>
     <div class="lg-ready-ask"><div><h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido') : t('O que vamos fazer?'))}</h2>
         <p class="hint"${waiting ? ' role="status"' : ''}>${esc(waiting ? t('A entrega abre aqui.') : t('Converse com {name} do seu jeito.', { name }))}</p></div>
-      ${action('ask', (waiting ? '<i class="lg-guide-live" aria-hidden="true"></i>' : icon('message')) + esc(waiting ? t('Voltar ao chat') : t('Abrir chat')), waiting ? 'lg-guide-back' : 'lg-accent')}</div>
+      ${opening ? `<button type="button" class="lg-guide-back" disabled><i class="lg-guide-live" aria-hidden="true"></i>${esc(t('Abrindo…'))}</button>` : action('ask', (waiting ? '<i class="lg-guide-live" aria-hidden="true"></i>' : icon('message')) + esc(waiting ? t('Voltar ao chat') : t('Abrir chat')), waiting ? 'lg-guide-back' : 'lg-accent')}</div>
+    ${waiting ? action('ask-cancel', icon('cross'), 'lg-guide-cancel', `aria-label="${esc(t('Parar de esperar'))}" title="${esc(t('Parar de esperar'))}"`) : ''}
   </section>`
 }
 
@@ -720,7 +721,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         content.innerHTML = createView(d, draft)
         if (draft.title) runPreview()
       } else if (latestList) {
-        const guide = d.botId && (awaiting || (fresh && !latestList.items.length)) ? readyView(d, { waiting: Boolean(awaiting) }) : ''
+        const guide = d.botId && (awaiting || (fresh && !latestList.items.length)) ? readyView(d, { waiting: Boolean(awaiting) && !awaiting.opening, opening: awaiting?.opening }) : ''
         const html = queueView(latestList, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
         animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
@@ -870,9 +871,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     fresh = false
     void Promise.resolve(orca.storage.set(usedKey, true)).catch(() => {})
   }
-  // Abre o Home Chat do orquestrador (o intake só aceita pedidos de lá) e espera,
-  // na lista, a entrega que a conversa registrar.
+  // Abre uma conversa nova com o orquestrador, ou volta à que já abriu, e espera, na lista,
+  // a entrega que ela registrar.
   async function openChat() {
+    const before = awaiting
     awaiting = null
     creating = false
     if (job || filter === 'closed' || query || latestList?.paged) {
@@ -880,10 +882,13 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       query = ''
       await load()
     }
-    awaiting = { ids: new Set(latestList?.items.map(row => row.id) ?? []) }
+    const wait = awaiting = { ids: before?.ids ?? new Set(latestList?.items.map(row => row.id) ?? []), chatId: before?.chatId, opening: true }
     draw()
     try {
-      await request('openLeadChat', { domainId })
+      const { chatId } = await request('openLeadChat', { domainId, ...(wait.chatId && { chatId: wait.chatId }) })
+      if (awaiting !== wait) return
+      Object.assign(wait, { chatId, opening: false })
+      draw()
     } catch {
       awaiting = null
       draw()
@@ -1196,6 +1201,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       } else if (act === 'create') {
         showCreate()
       } else if (act === 'ask') await openChat()
+      else if (act === 'ask-cancel') {
+        awaiting = null
+        draw()
+      }
       else if (act === 'copy-branch') await copyText(button, value)
       else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {

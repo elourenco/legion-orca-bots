@@ -23,6 +23,8 @@ const folder = join(tmp, 'db'),
   readmeAssets = process.env.LEGION_README
 const bot = { id: 'demo-legion', name: 'Legion Atlas', agent: 'claude' }
 const chatId = randomUUID()
+// Conversas criadas pelo Abrir chat e as que o Orca trouxe de volta.
+const newChats = [], openedChats = []
 const wakeRequest = randomUUID()
 const once = async (host, key, input) => host.get(key)(input, { signal: AbortSignal.timeout(10000) })
 const handlers = new Map(),
@@ -80,11 +82,18 @@ const app = registerHandlers(orca, {
       { orcaSessionId: chatId, state: occupied ? 'working' : 'done' },
     ] }
     if (args[0] === 'bot' && args[1] === 'tools') return { own: [], inherited: [], hostMcpServers: false, problems: {} }
-    if (args[0] === 'bot' && args[1] === 'chats')
-      return { bot: bot.name, chats: [{ id: 'orca_session_id:' + chatId, home: true }] }
+    if (args[0] === 'bot' && args[1] === 'chats') {
+      if (args[2] === 'open') openedChats.push(args[3])
+      return { bot: bot.name, chats: [{ id: 'orca_session_id:' + chatId, home: true }, ...newChats.map(id => ({ id, home: false, closed: false, lastAsked: null, lastSaid: null }))] }
+    }
+    if (args[0] === 'agent' && args[1] === 'launch') {
+      await new Promise(resolve => setTimeout(resolve, 400))
+      newChats.push(randomUUID())
+      return { outcome: { kind: 'structured', sessionId: newChats.at(-1) } }
+    }
     const address = 'orca_session_id:' + chatId
     if (args[0] === 'agent' && args[1] === 'show' && args[2] === address)
-      return { kind: 'chat', orcaSessionId: chatId, places: [{ hostId: 'local', kind: 'chat', orcaSessionId: chatId }] }
+      return { kind: 'chat', orcaSessionId: chatId, places: [{ hostId: 'local', kind: 'chat', orcaSessionId: chatId, worktreeId: 'folder:casa' }] }
     if (args[0] === 'agent' && args[1] === 'read' && args[2] === address)
       return { kind: 'chat', source: 'chat', orcaSessionId: chatId, limited: false, entries: [] }
     if (args[0] === 'agent' && args[1] === 'wait' && args[2] === wakeRequest)
@@ -629,12 +638,20 @@ try {
     await loc('#lg-create [name=title]').waitFor()
     await click('[data-act=back]')
     await click('.lg-ready [data-act=ask]')
+    // Enquanto o Orca cria a conversa, o botão mostra que está abrindo.
+    await loc('.lg-ready button:disabled').getByText('Abrindo…').waitFor()
     await loc('#lg-ready-title').getByText('Esperando seu pedido', { exact: true }).waitFor()
-    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Voltar ao chat'])
+    assert.deepEqual([newChats.length, openedChats.length], [1, 0])
+    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Voltar ao chat', ''])
+    await shot('06-esperando-pedido-320', 320)
     await shot('06-esperando-pedido', 410)
-    // Voltar ao chat abre a conversa de novo e continua esperando.
+    // Voltar ao chat traz a mesma conversa, sem criar outra, e continua esperando.
     await click('.lg-ready [data-act=ask]')
-    await loc('#lg-ready-title').getByText('Esperando seu pedido', { exact: true }).waitFor()
+    await loc('.lg-ready [data-act=ask]:enabled').getByText('Voltar ao chat').waitFor()
+    assert.deepEqual([newChats.length, openedChats], [1, [newChats[0]]])
+    // A espera não prende o cartão: dá para sair dela.
+    await click('[data-act=ask-cancel]')
+    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
     // O formulário continua disponível para quem prefere preencher campos.
     await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Resuma o README e a estrutura do projeto')

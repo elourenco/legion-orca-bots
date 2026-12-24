@@ -21,7 +21,7 @@ import { setLocale, t } from './i18n.mjs'
 import { identifySelections, discovery, changedBindings, eligible, sameBinding } from './mcp-catalog.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
-import { chatKey, native, resolveWorkspace } from './runtime.mjs'
+import { chatKey, native, resolveWorkspace, sideChat } from './runtime.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 const owner = (domain, revision) => {
@@ -676,15 +676,38 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     owner(get(domainId), revision)
     return receipt
   })
-  // Opens the orchestrator Home after the setup. Only the owner Home of the
-  // bound bot qualifies, the same rule used by the delivery notices.
-  handle('openLeadChat', async ({ domainId }, signal) => {
+  // Opens a conversation for a new request. A chat the person already opened from the panel comes
+  // back; an untouched one is reused, so repeated clicks leave no empty tabs behind. Otherwise Orca
+  // starts a chat in the bot's own folder workspace, where the intake accepts requests typed by the person.
+  // Without that workspace, the owner Home of the bound bot is the way in.
+  handle('openLeadChat', async ({ domainId, chatId }, signal) => {
     const domain = get(domainId)
     requireState(domain.botId, 'binding')
     const bot = await assigned(domain, signal)
-    const chat = await contextChat(read, { botId: bot.id }, bot, signal)
-    await read(['bot', 'chats', 'open', chatKey(chat.id), '--bot', bot.id, '--focus'], signal)
-    return true
+    const home = await contextChat(read, { botId: bot.id }, bot, signal)
+    const show = async id => {
+      await read(['bot', 'chats', 'open', id, '--bot', bot.id, '--focus'], signal)
+      return { chatId: id }
+    }
+    const { chats } = await read(['bot', 'chats', '--bot', bot.id], signal)
+    const open = chats.filter(chat => chatKey(chat?.id) && !chat.closed && (!chat.hostId || chat.hostId === 'local'))
+    const known = open.find(chat => chatId && chatKey(chat.id) === chatId) ??
+      open.find(chat => sideChat(chat) && chat.lastAsked === null && chat.lastSaid === null)
+    if (known) return show(chatKey(known.id))
+    const homeId = chatKey(home.id)
+    const place = await read(['agent', 'show', 'orca_session_id:' + homeId], signal)
+      .then(session => session?.places?.find(row => row?.hostId === 'local' && /^folder:[\w-]+$/.test(row.worktreeId)), () => null)
+    signal?.throwIfAborted()
+    if (!place) return show(homeId)
+    const launched = await read(['agent', 'launch', '--agent', bot.agent, '--worktree', place.worktreeId, '--surface', 'chat',
+      ...(typeof bot.model === 'string' && bot.model ? ['--model', bot.model] : []), '--focus'], signal, { timeout: 30000 })
+      .catch(error => {
+        // Orca recusou a conversa nova. Uma resposta perdida não vira segunda tentativa: o próximo clique a encontra vazia.
+        if (error.message !== 'unavailable') throw error
+        return null
+      })
+    const created = launched?.outcome?.kind === 'structured' && chatKey(launched.outcome.sessionId)
+    return created ? { chatId: created } : show(homeId)
   })
   handle('prepareBootstrap', async ({ domainId, revision }, signal) => {
     const domain = owner(get(domainId), revision)

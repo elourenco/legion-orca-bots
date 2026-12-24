@@ -1,6 +1,7 @@
 // Français. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'A entrega abre aqui.': 'La livraison s’ouvre ici.',
+  'Abrindo…': 'Ouverture…',
   'Abrir chat': 'Ouvrir le chat',
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'Ajustez dans Équipe → Profils et accès avant de lancer des livraisons.',
   'Começar': 'Commencer',
@@ -12,6 +13,7 @@ export default {
   'Mantenha o painel aberto até terminar.': 'Gardez le panneau ouvert jusqu’à la fin.',
   'O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.': 'Ce qui a déjà été fait est enregistré. Corrigez le problème et choisissez Tout configurer pour reprendre là où cela s’est arrêté.',
   'O que vamos fazer?': 'Que voulez-vous faire ?',
+  'Parar de esperar': 'Ne plus attendre',
   'Resolva e escolha Configurar tudo para tentar de novo.': 'Corrigez le problème et choisissez Tout configurer pour réessayer.',
   'Voltando ao Resumo…': 'Retour au Résumé…',
   'Voltar ao chat': 'Retour au chat',

@@ -1,6 +1,7 @@
 // English. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'A entrega abre aqui.': 'The delivery opens here.',
+  'Abrindo…': 'Opening…',
   'Abrir chat': 'Open chat',
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': 'Change this in Team → Profiles and access before starting deliveries.',
   'Começar': 'Get started',
@@ -12,6 +13,7 @@ export default {
   'Mantenha o painel aberto até terminar.': 'Keep the panel open until it finishes.',
   'O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.': 'What was already done is saved. Fix this and choose Set up everything to continue where it stopped.',
   'O que vamos fazer?': 'What shall we do?',
+  'Parar de esperar': 'Stop waiting',
   'Resolva e escolha Configurar tudo para tentar de novo.': 'Fix this and choose Set up everything to try again.',
   'Sem vínculo': 'Not linked',
   'Sem sugestões específicas para este perfil.': 'No specific suggestions for this profile.',

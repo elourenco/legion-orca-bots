@@ -1,6 +1,7 @@
 // 한국어. Keys are the Portuguese source text (see plugin/i18n.mjs).
 export default {
   'A entrega abre aqui.': '작업이 여기에 열립니다.',
+  'Abrindo…': '여는 중…',
   'Abrir chat': '채팅 열기',
   'Ajuste em Equipe → Perfis e acessos antes de iniciar entregas.': '작업을 시작하기 전에 팀 → 프로필 및 접근 권한에서 조정하세요.',
   'Começar': '시작하기',
@@ -12,6 +13,7 @@ export default {
   'Mantenha o painel aberto até terminar.': '완료될 때까지 패널을 열어 두세요.',
   'O que já foi feito está salvo. Resolva e escolha Configurar tudo para continuar de onde parou.': '이미 완료된 작업은 저장되었습니다. 문제를 해결하고 모두 설정을 선택하면 멈춘 곳부터 계속합니다.',
   'O que vamos fazer?': '무엇을 해볼까요?',
+  'Parar de esperar': '그만 기다리기',
   'Resolva e escolha Configurar tudo para tentar de novo.': '문제를 해결하고 모두 설정을 선택하여 다시 시도하세요.',
   'Voltando ao Resumo…': '요약으로 돌아가는 중…',
   'Voltar ao chat': '채팅으로 돌아가기',
