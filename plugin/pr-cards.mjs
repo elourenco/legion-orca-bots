@@ -50,7 +50,7 @@ export function createPRCards({ body, getRepos, draw, execute, command, saved })
   let edit = null, preview
 
   const target = () => getRepos()[edit?.index]
-  const card = index => body.querySelectorAll('.lg-pr')[index]
+  const card = index => body.querySelector(`.lg-pr[data-key="${CSS.escape('pr-' + getRepos()[index]?.repo)}"]`)
   const changed = () => ['title', 'body', 'template', 'draft'].some(key => edit[key] !== (target().pr[key] ?? ''))
   const act = (action, name, text, options = '') => `<button type="button" class="lg-secondary lg-pr-act" data-pub="${action}" ${options}>${icons[name]}${esc(text)}</button>`
   const route = row => `<p class="lg-pr-route"><b>${esc(row.repo)}</b><span title="${esc(row.branch + ' → ' + row.base)}"><code>${esc(row.branch)}</code><i aria-hidden="true">→</i><code>${esc(row.base)}</code></span></p>`

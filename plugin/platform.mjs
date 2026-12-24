@@ -837,7 +837,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }
     // A cancelled delivery that already lives in a chat still has an open item to settle there.
     const cancelled = result.state === 'cancelled' && Boolean(store().job(d.id, result.id).item)
-    if (input.confirmed !== true || !(canNotify(result.state) || cancelled) || !d.botId) return result
+    // Com as branches preparadas em seguida, um aviso só basta: ele sai quando o trabalho estiver liberado.
+    if (input.hold === true || input.confirmed !== true || !(canNotify(result.state) || cancelled) || !d.botId) return result
     // The action is already committed. A transport failure must never turn it into a failed action.
     const notice = await notifyLead({
       domainId: d.id, jobId: result.id, version: result.version, confirmed: true,
@@ -877,7 +878,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   })
   handle('branchOptions', async ({domainId,jobId,version},signal) => {
     const job = store().job(domainId,jobId)
-    requireState(job.version === version && job.gate === 'branches','conflict')
+    // Antes da aprovação do plano, as opções entram no mesmo diálogo.
+    requireState(job.version === version && (job.gate === 'branches' || (job.managedDelivery && !job.approval && job.state === 'decision')),'conflict')
     const {listDeliveryBranches} = await import('./branches.mjs')
     return listDeliveryBranches(job,get(domainId),{call:agent,signal})
   })
@@ -911,7 +913,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       await openReview(job,{base,read:agent,signal})
       return
     }
-    if (['prepare','approve','commit','push','pr','fix','finish'].includes(action)) {
+    if (['prepare','approve','commit','push','pr','publish','fix','finish'].includes(action)) {
       requireState(input.confirmed === true,'permission')
       await ownerContext(db,get(domainId),job,signal)
     }
@@ -919,7 +921,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     try { await publicationCommand(db,input,{call:agent,signal}) }
     finally { changed() }
     const live = db.job(domainId,jobId)
-    if (action === 'pr' && live.state === 'done') {
+    if (['pr','publish'].includes(action) && live.state === 'done') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
     }
     if (action === 'finish' && live.state === 'done') {

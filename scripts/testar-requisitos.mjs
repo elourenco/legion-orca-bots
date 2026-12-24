@@ -132,7 +132,8 @@ async function page(stage, url, target) {
   await p.addInitScript(x => {
     window.calls = []
     const answers = { delivery: () => x.job, radar: () => [], coverage: () => x.proof, deliveries: () => x.list, documentIndex: () => x.index, locale: () => null, 'review.list': () => ({ comments: [], counts: {}, latestRevision: x.proof.proof?.revision }), 'review.diff': () => ({ changes: null }),
-      documentRead: i => { const [body, sha256] = x.bodies[i.kind === 'plan' ? 'plan' : i.revision]; return { ...i, body, sha256 } }, followRefresh: () => true, openDocuments: () => true,
+      documentRead: i => { const [body, sha256] = x.bodies[i.kind === 'plan' ? 'plan' : i.revision]; return { ...i, body, sha256 } }, followRefresh: () => true, approvalReviews: () => ({ count: 0, open: 0, snapshot: 's' }), branchOptions: () => [{ repo: 'loja-app', bases: ['refs/remotes/origin/main', 'refs/heads/dev'], existing: [], suggestedBranch: 'feature/12-cupom-de-desconto-no-carrinho', suggestedBase: 'refs/remotes/origin/main' }],
+      action: () => { x.job = { ...x.job, version: x.job.version + 1, gate: 'branches', decisions: [] }; return { id: x.job.id, version: x.job.version, state: 'decision' } }, publication: () => null, openDocuments: () => true,
       answerSpec: () => { x.index.versions.unshift({ revision: 2, version: 2, documents: [{ kind: 'spec', title: 'Especificação', sha256: x.bodies[2][1] }, { kind: 'plan', title: 'Plano', sha256: x.bodies.plan[1] }] }); x.proof = window.nextProof; return { revision: 2 } } }
     window.orca = { locale: 'pt-BR', document: x.target ? { get: async () => ({ content: { text: JSON.stringify(x.target) } }) } : undefined, shell: { openExternal: async () => {} }, storage: { get: async k => /used/.test(k) ? true : null, set: async () => {} },
       plugin: { request: async (n, i) => { window.calls.push([n, i]); return answers[n] ? { ok: true, data: answers[n](i) } : { ok: false, error: 'context' } }, on() {} } }
@@ -178,6 +179,19 @@ try {
     await fits(p, 'duvida')
     await p.getByRole('button', { name: 'Responder' }).click()
     assert.equal((await calls(p)).find(([name]) => name === 'openDocuments')[1].focus, 'Q1')
+  }, async () => {
+    // Aprovar o plano já prepara a branch sugerida, com um aviso só ao orquestrador.
+    const p = await panel('aprovar')
+    await p.getByRole('button', { name: 'Revisar e aprovar' }).click()
+    await p.locator('.lg-branch-plan').waitFor()
+    assert.match(await p.locator('.lg-branch-plan summary').innerText(), /feature\/12-cupom[\s\S]*a partir de main/)
+    await fits(p, 'aprovar')
+    await p.getByRole('button', { name: 'Confirmar', exact: true }).click()
+    await p.waitForFunction(() => window.calls.some(([name, input]) => name === 'publication' && input.action === 'prepare'))
+    const sent = await calls(p), [, approve] = sent.find(([name]) => name === 'action'), [, prepare] = sent.find(([name, input]) => name === 'publication' && input.action === 'prepare')
+    assert.equal(approve.hold, true)
+    assert.equal(approve.newBranch, undefined)
+    assert.deepEqual(prepare.payload.choices, [{ repo: 'loja-app', mode: 'new', base: 'refs/remotes/origin/main', branch: 'feature/12-cupom-de-desconto-no-carrinho' }])
   }, async () => {
     const p = await panel('provando')
     // O relatório parcial do QA chega sem a etapa terminar.

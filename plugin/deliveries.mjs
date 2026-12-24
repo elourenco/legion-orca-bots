@@ -1,5 +1,5 @@
 import { mountPublication } from './publication-ui.mjs'
-import { branchPreparationView, readBranchPreparation, updateBranchMode } from './branches-ui.mjs'
+import { branchPlanView, branchPreparationView, readBranchPreparation, updateBranchMode } from './branches-ui.mjs'
 import { evidenceView } from './evidence.mjs'
 import { activityView, captureFeed } from './activity.mjs'
 import { showEditReview } from './edit-review.mjs'
@@ -739,7 +739,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (action === 'check') return request('publication',{...scope,action,payload})
     try {
       const result = await request('publication',{...scope,action,payload,confirmed:true})
-      if (result?.status) noticeFeedback(result.status,action === 'pr' && job.publication.repos.some(r=>!r.skipped) ? t('PRs criados.') + ' ' : '')
+      if (result?.status) noticeFeedback(result.status,['pr','publish'].includes(action) && job.publication.repos.some(r=>!r.skipped) ? t('PRs criados.') + ' ' : '')
     } finally {
       if (!disposed && job?.id === scope.jobId && !['diff', 'edit', 'tab'].includes(action)) await load(scope.jobId)
     }
@@ -1146,6 +1146,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const reviews = type === 'approve' && step?.type === 'approval'
       ? await request('approvalReviews',pending) : null
     if (reviews) pending.reviewSnapshot = reviews.snapshot
+    // Sem as opções à mão, a escolha da branch continua disponível depois da aprovação.
+    const branches = reviews && job.managedDelivery ? await request('branchOptions', pending).catch(() => []) : []
     const edits =
       decision?.type === 'edits' && type === 'approve' ? await request('proposedEdits', pending) : []
     if (disposed || seq !== generation || job?.id !== pending.jobId || job.version !== pending.version) return
@@ -1164,6 +1166,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         ${decisionDetails(decision)}`
           : ''
       }
+      ${branchPlanView(job, branches)}
       ${reviewConfirmation(reviews)}
       ${extra[type] ? `<p class="hint">${esc(extra[type])}</p>` : ''}
       ${type === 'reassign' ? selectExpert(d, step) : ''}
@@ -1211,7 +1214,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
   }
   host.onchange = event => {
-    if (event.target.closest('[data-branch-preparation]')) updateBranchMode(event.target)
+    if (event.target.closest('[data-branch-preparation], .lg-branch-plan')) updateBranchMode(event.target)
     const fix = event.target.closest('#lg-fix')
     if (fix) fix.querySelector('[type=submit]').disabled = !fix.querySelector('.sp-pick :checked')
   }
@@ -1231,7 +1234,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     else if (event.target.id === 'lg-confirm') {
       dialog.close()
       void lock(async () => {
-        const action = { ...currentAction, ...Object.fromEntries(data) }
+        const plan = event.target.querySelector('.lg-branch-plan') ? readBranchPreparation(event.target) : null
+        for (const name of ['base', 'mode', 'newBranch', 'existingBranch']) data.delete(name)
+        const action = { ...currentAction, ...Object.fromEntries(data), ...(plan ? { hold: true } : {}) }
         if (action.alternative) action.alternative = Number(action.alternative)
         else delete action.alternative
         if (action.type === 'wake') {
@@ -1240,6 +1245,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
           const result = await request('action', action)
           const refreshed = await load(action.jobId)?.then(() => true, () => false)
           if (disposed) return
+          if (plan && refreshed && job?.id === action.jobId && job.gate === 'branches') return void await publish('prepare', { choices: plan })
           const prefix = (refreshed ? t('Ação registrada.') : t('Ação registrada. Atualize a tela para conferir o resultado.')) + ' '
           // Uma entrega cancelada não tem mais o botão “Avisar o Legion”.
           if (result.notice === 'unknown' && result.state === 'cancelled') feedback(prefix + t('Não foi possível confirmar o aviso ao chat. Abra a conversa e peça ao bot para fechar o item.'), true)

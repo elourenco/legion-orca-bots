@@ -1282,3 +1282,41 @@ test('o veto gravado pelo Reviewer vale mesmo que o orquestrador informe aprova�
   assert.deepEqual([state, result.outcome, result.summary, result.signed], ['blocked', 'rejected', 'Falta validar a entrada.', true])
   assert.equal(f.host.preparations.find(entry => !entry.verdict) !== undefined, true)
 })
+
+test('publicar em um passo confere tudo antes da primeira escrita e retoma de onde parou', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.throughFreeze(id)
+  const { revision } = f.fresh(id)
+  for (const step of ['aceite', 'revisao']) await f.complete(id, step, { input: { revision } })
+  await f.report(id, 'verificar', { revision, ci: true, documentation: true })
+  const done = []
+  let offline = true
+  const ops = {
+    inspectRepo: async () => ({ head: sha, tree: sha, pending: ['a.js'], files: [{ path: 'a.js', diff: '+a' }, { path: 'b.js', diff: '+b' }], groups: [{ paths: ['a.js'], message: 'A' }], pr: { title: 'A', summary: 'S', body: 'S', draft: true } }),
+    commitRepo: async () => { done.push('commit'); return { tree: sha, head: altSha } },
+    pushRepo: async ({ head }) => { done.push('push'); if (offline) throw Error('publication-uncertain'); return { head } },
+    createPR: async ({ head }) => { done.push('pr'); return { url: 'https://github.com/example/test/pull/9', number: 9, head } },
+  }
+  const send = (action, payload) => f.publication(id, action, payload, { ops, verify: async () => {} })
+  await send('inspect')
+  await assert.rejects(send('seen', { seen: true, files: [{ repo: 'api', path: 'outro.js' }] }), /changed/)
+  await send('seen', { seen: true, files: [{ repo: 'api', path: 'a.js' }, { repo: 'api', path: 'b.js' }] })
+  await assert.rejects(send('publish', {}), /reviews/)
+  await send('approve')
+  const repos = f.fresh(id).publication.repos.map(({ repo, groups, pr }) => ({ repo, groups, pr }))
+  await assert.rejects(send('publish', { repos: [{ ...repos[0], pr: { ...repos[0].pr, title: '' } }] }), /setup/)
+  assert.deepEqual(done, [])
+  await send('draft', { repo: 'api', pr: { ...repos[0].pr, title: 'Novo título' } })
+  repos[0].pr = f.fresh(id).publication.repos[0].pr
+  await assert.rejects(send('publish', { repos }), /publication-uncertain/)
+  assert.equal(f.fresh(id).publication.phase, 'push')
+  offline = false
+  await send('publish', { repos })
+  assert.deepEqual(done, ['commit', 'push', 'push', 'pr'])
+  assert.equal(f.fresh(id).gate, 'merge')
+  assert.equal(f.fresh(id).publication.repos[0].pr.title, 'Novo título')
+})

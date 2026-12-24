@@ -199,3 +199,6 @@
 @keyframes rv-draw { from { stroke-dashoffset: 1; } }
 @keyframes rv-bump { 40% { transform: rotate(-90deg) scale(1.14); } }
 @keyframes rv-glow { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sea) 55%, transparent); } to { box-shadow: 0 0 0 12px transparent; } }
+.rv-stack { display: grid; gap: 18px; min-width: 0; }
+.rv-stack .rv-file { scroll-margin-top: calc(var(--top) + 16px); }
+.rv-stack > .rv-end { border: 0; padding: 4px 0 10px; }

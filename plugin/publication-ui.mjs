@@ -12,7 +12,10 @@ const stages = [
   ['pr', mark('Pull requests')],
   ['done', mark('Concluída')],
 ]
-const titles = Object.fromEntries(stages)
+const titles = { ...Object.fromEntries(stages), publish: mark('Publicação') }
+// Em um passo, commits, push e PRs aparecem como uma etapa só.
+const quickStages = [stages[0], ['publish', mark('Publicação')], stages.at(-1)]
+const publishing = phase => ['commit', 'push', 'pr'].includes(phase)
 const button = (text, action, options = '') =>
   `<button type="button" class="lg-secondary" data-pub="${action}" ${options}>${text}</button>`
 const primary = (text, action, disabled = false) =>
@@ -27,9 +30,10 @@ const icons = {
   branch: icon('M6 4v10m0 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm12-4a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 0c0 4-6 3-9.5 5.5'),
 }
 
-function timeline(phase) {
-  const current = stages.findIndex(([id]) => id === (phase === 'follow' ? 'done' : phase))
-  return `<ol class="lg-pub-timeline" aria-label="${esc(t('Progresso da entrega'))}">${stages.map(([id, label], index) => {
+function timeline(phase, quick) {
+  const shown = quick ? quickStages : stages
+  const current = shown.findIndex(([id]) => id === (phase === 'follow' ? 'done' : quick && publishing(phase) ? 'publish' : phase))
+  return `<ol class="lg-pub-timeline" aria-label="${esc(t('Progresso da entrega'))}">${shown.map(([id, label], index) => {
     const complete = index < current || phase === 'done'
     return `<li ${index === current ? 'aria-current="step"' : ''} data-complete="${complete}"><span>${complete ? icons.check : index + 1}</span>${esc(t(label))}</li>`
   }).join('')}</ol>`
@@ -142,6 +146,29 @@ const success = text => `<p class="lg-pub-success">${icons.check}${esc(text)}</p
 const isCommitted = target => Boolean(target.committed)
 const isPushed = target => Boolean(target.pushed)
 
+// Commits, push e PR com um toque. Tudo o que vai sair está à vista, e cada parte ainda pode ser editada.
+function publish(job, drafts, cards, busy) {
+  const { publication } = job
+  const steps = [[t('Commits'), publication.repos.every(isCommitted)], [t('Push'), publication.repos.every(isPushed)], [t('Pull requests'), publication.repos.every(target => target.receipt || target.skipped)]]
+  const next = steps.findIndex(([, finished]) => !finished)
+  const creates = cards.active.filter(target => !job.pullRequests?.[target.repo])
+  return `${intro(t('Publicar a entrega'), t('Um toque cria os commits, envia a branch e abre os PRs. Confira o que vai sair.'))}
+    <ol class="lg-pub-rail" data-busy="${busy}">${steps.map(([label, finished], index) => `<li data-state="${finished ? 'done' : index === next ? 'next' : 'wait'}"><i>${finished ? icons.check : ''}</i>${esc(label)}</li>`).join('')}</ol>
+    ${publication.repos.map((target, index) => {
+      const groups = drafts.get(target.repo) ?? [], known = job.pullRequests?.[target.repo]
+      return `<div class="lg-pub-bundle" data-key="bundle-${esc(target.repo)}">${target.receipt ? receipt(target)
+        : known ? `<section class="lg-pub-card">${identity(target)}<p>${esc(t('O PR #{n} recebe esta versão.', { n: known.number }))}</p></section>`
+        : target.pendingIntent && target.pushed ? pendingPR(target) : cards.view(target, index, '')}
+        ${isCommitted(target) || !groups.length ? '' : `<details class="lg-pub-commits" data-key="commits-${esc(target.repo)}"><summary>${esc(tn(groups.length, '{n} commit', '{n} commits'))}<small>${esc(groups[0].message)}</small></summary>${messages(groups, index)}</details>`}</div>`
+    }).join('')}
+    ${cards.editing ? '' : `<footer class="lg-pub-actions"><button type="button" class="link" data-pub="steps">${esc(t('Passo a passo'))}</button>${primary(esc(creates.length || publication.repos.some(target => job.pullRequests?.[target.repo]) ? t('Publicar') : t('Publicar sem PR')), 'publish')}</footer>`}`
+}
+const messages = (groups, index) => groups.map((group, number) => `<label class="lg-pub-field">${esc(t('Mensagem do commit'))}
+  <input data-field="message" data-repo="${index}" data-group="${number}" value="${esc(group.message)}">
+  <span class="lg-pub-chips">${group.paths.map(path => `<code>${esc(path)}</code>`).join('')}</span></label>`).join('')
+const pendingPR = target => `<section class="lg-pub-card">${identity(target)}
+  <strong>${esc(target.pr.title)}</strong><p>${esc(t('Criação sem recibo. A próxima autorização consulta o PR existente e só tenta criá-lo de novo se nenhum for encontrado.'))}</p></section>`
+
 function commit(publication, drafts, mode) {
   return `${intro(t('Organizar commits'), t('Os commits ficam só no seu computador até o push.'))}
     <div class="lg-pub-mode" role="group" aria-label="${esc(t('Estratégia de commits'))}">
@@ -150,9 +177,7 @@ function commit(publication, drafts, mode) {
     </div>
     ${publication.repos.map((target, index) => `<section class="lg-pub-card">${identity(target)}
       ${isCommitted(target) ? success(t('Commit confirmado')) :
-      (drafts.get(target.repo)?.length ? drafts.get(target.repo) : []).map((group, number) => `<label class="lg-pub-field">${esc(t('Mensagem do commit'))}
-        <input data-field="message" data-repo="${index}" data-group="${number}" value="${esc(group.message)}">
-        <span class="lg-pub-chips">${group.paths.map(path => `<code>${esc(path)}</code>`).join('')}</span></label>`).join('')}
+      messages(drafts.get(target.repo) ?? [], index)}
       ${!isCommitted(target) && !drafts.get(target.repo)?.length ? `<p>${esc(t('As alterações desta branch já estão commitadas.'))}</p>` : ''}
     </section>`).join('')}
     <footer class="lg-pub-actions">${primary(esc(t('Autorizar commits')), 'commit')}</footer>`
@@ -176,8 +201,7 @@ function pr(publication, cards) {
   const inside = only && active.length && !active[0].pendingIntent
   return `${intro(t('Criar pull requests'), t('Confira cada PR. Nada vai para o GitHub antes da sua autorização.'))}${publication.repos.map((target, index) => {
     if (target.receipt) return receipt(target)
-    if (target.pendingIntent) return `<section class="lg-pub-card">${identity(target)}
-      <strong>${esc(target.pr.title)}</strong><p>${esc(t('Criação sem recibo. A próxima autorização consulta o PR existente e só tenta criá-lo de novo se nenhum for encontrado.'))}</p></section>`
+    if (target.pendingIntent) return pendingPR(target)
     return cards.view(target, index, inside ? authorize : '')
   }).join('')}
   ${inside || cards.editing ? '' : `<footer class="lg-pub-actions">${authorize}</footer>`}`
@@ -204,7 +228,7 @@ function done(publication) {
 
 export function mountPublication(element, { getJob, command, nativeDiff = false }) {
   let job = getJob()
-  let disposed = false, busy = false, mode = 'grouped'
+  let disposed = false, busy = false, mode = 'grouped', quick = true
   let error = '', doing = '', approvalKey = '', roundIndex = -1
   // Leitura: arquivo aberto, filtro da lista e quantas linhas do diff já apareceram.
   let editing = false, current = '', reading = false, query = '', unseen = false, listed = null, limit = pageRows
@@ -240,7 +264,8 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
     initialize(publication)
     const files = reviewFiles()
     const state = readerState(files)
-    const panel = {
+    const together = quick && publishing(publication.phase)
+    const panel = together ? () => publish(job, commitDrafts, cards, busy) : {
       review: () => review(job, files, state, roundIndex),
       commit: () => commit(publication, commitDrafts, mode),
       push: () => push(publication),
@@ -253,9 +278,9 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
     // Depois da aprovação, a ação da etapa vem primeiro. O código fica abaixo, para consulta.
     const page = `${panel()}${publication.phase === 'review' ? '' : changes(files, state)}`
     const settle = smoothCards(body)
-    patchView(body, `${timeline(publication.phase)}
+    patchView(body, `${timeline(publication.phase, quick)}
       <p class="lg-pub-feedback" role="status" ${message ? '' : 'hidden'}>${esc(message)}</p>
-      <div class="lg-pub-page" data-key="${publication.phase}" aria-label="${esc(t(titles[publication.phase === 'follow' ? 'done' : publication.phase]))}" ${busy ? `inert data-doing="${esc(doing)}"` : ''}>${page}</div>`)
+      <div class="lg-pub-page" data-key="${together ? 'publish' : publication.phase}" aria-label="${esc(t(titles[together ? 'publish' : publication.phase === 'follow' ? 'done' : publication.phase]))}" ${busy ? `inert data-doing="${esc(doing)}"` : ''}>${page}</div>`)
     settle()
   }
 
@@ -272,7 +297,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
       commitDrafts.clear()
       cards.reset()
       if (dialog.open) dialog.close()
-    } else if (next?.publication?.phase !== job?.publication?.phase) {
+    } else if (next?.publication?.phase !== job?.publication?.phase && !(quick && publishing(next?.publication?.phase) && publishing(job?.publication?.phase))) {
       closeReader()
       cards.reset()
       roundIndex = -1
@@ -439,6 +464,17 @@ export function mountPublication(element, { getJob, command, nativeDiff = false 
           groups.map(group => ({ ...group, paths: [...group.paths] })))
       }
       draw()
+    } else if (action === 'steps') {
+      quick = false
+      draw()
+    } else if (action === 'publish') {
+      const blank = publication.repos.find(target => !isCommitted(target) && commitDrafts.get(target.repo).some(group => !group.message.trim()))
+      const incomplete = cards.active.find(target => !job.pullRequests?.[target.repo] && (!target.pr.title.trim() || !target.pr.summary?.trim()))
+      if (blank || incomplete) {
+        error = blank ? t('Preencha a mensagem de cada commit.') : t('Preencha o título e o resumo de cada PR.')
+        return blank ? draw() : cards.open(publication.repos.indexOf(incomplete))
+      }
+      void execute('publish', { repos: publication.repos.map(({ repo, pr }) => ({ repo, groups: commitDrafts.get(repo), pr })) })
     } else if (action === 'commit') {
       const repos = publication.repos.filter(target => !isCommitted(target)).map(target => ({
         repo: target.repo, groups: commitDrafts.get(target.repo),

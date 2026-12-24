@@ -89,10 +89,10 @@ O limite de **1 a 10 sessões por equipe** vale para o conjunto das entregas. O 
 
 ## Revisão e publicação
 
-1. Após aprovar o plano, use **Escolher branches e worktrees** para conferir a base e o destino de cada projeto.
+1. Ao aprovar o plano, o Legion sugere uma branch nova por projeto e já a prepara. Use **Mudar** no mesmo diálogo para escolher outra base ou uma branch existente.
 2. Os especialistas de escrita alteram os arquivos direto na worktree da entrega. Confira as mudanças na revisão e no QA antes de aprovar a publicação.
 3. QA e revisão de código avaliam a mesma revisão congelada, sem ver o parecer um do outro nem o relato do Developer. Se um deles vetar, você corrige, contesta ou dispensa o achado com justificativa. Em **Revisar diff final**, examine os arquivos, marque os vistos e comente por linha. Se pedir ajustes, uma nova rodada preserva o histórico.
-4. Autorize separadamente **commit**, **push** e **criação dos PRs**. Revise o título e o Markdown de cada repositório alternando entre **Editar** e **Visualizar**.
+4. Use **Publicar** para criar os commits, enviar a branch e abrir os PRs de uma vez, com tudo à vista antes. Na aba de revisão, **Aprovar e publicar** faz o mesmo com o que foi sugerido. Se preferir autorizar cada parte, escolha **Passo a passo**. Revise o título e o Markdown de cada repositório alternando entre **Editar** e **Visualizar**.
 
 A publicação usa Git e a CLI `gh` autenticada para o mesmo repositório em GitHub.com. Em falha parcial, confira os recibos e retome apenas as pendências.
 

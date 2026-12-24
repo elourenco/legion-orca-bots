@@ -92,6 +92,11 @@ try {
   await page.locator('.lg-pub-index').waitFor()
   await button('Aprovar revisão').click()
   await button('Confirmar').click()
+  // Em um passo, tudo o que vai sair aparece junto. O passo a passo continua a um toque.
+  await page.getByRole('heading', { name: 'Publicar a entrega' }).waitFor()
+  assert.equal(await page.locator('.lg-pub-timeline li').count(), 3)
+  await code('2-publicar')
+  await button('Passo a passo').click()
   await code('2-commits')
   await button('Autorizar commits').click()
   await button('Confirmar').click()
@@ -160,21 +165,22 @@ try {
       window.unico.push([action, input])
       const [repo] = job.publication.repos
       if (action === 'skip') repo.skipped = input.skipped
-      if (action === 'pr') { await new Promise(resolve => setTimeout(resolve, 900)); job.publication.phase = 'done' }
+      if (action === 'publish') { await new Promise(resolve => setTimeout(resolve, 900)); job.publication.phase = 'done' }
       return job
     } })
   })
-  assert.deepEqual(await card(0).locator('footer button').allTextContents(), ['Excluir', 'Editar', 'Autorizar PRs'])
+  assert.deepEqual(await card(0).locator('footer button').allTextContents(), ['Excluir', 'Editar'])
   assert.ok((await card(0).boundingBox()).height < 270, 'o card precisa caber em pouco espaço')
   await shot('4-pr-unico')
   await card(0).getByRole('button', { name: 'Editar' }).click()
   await shot('4-pr-unico-editando')
   await page.keyboard.press('Escape')
-  await button('Autorizar PRs').click()
-  await button('Confirmar').click()
+  await button('Publicar').click()
+  assert.equal(await page.locator('.lg-pub-rail').getAttribute('data-busy'), 'true')
   await shot('4-pr-unico-criando')
   await page.getByRole('heading', { name: 'Entrega concluída' }).waitFor()
-  assert.equal((await page.evaluate(() => window.unico)).at(-1)[0], 'pr')
+  assert.equal((await page.evaluate(() => window.unico)).at(-1)[0], 'publish')
+  assert.equal((await page.evaluate(() => window.unico)).at(-1)[1].repos[0].pr.title, 'Contar convites pendentes no resumo')
   // Entrega grande: 24 arquivos, um deles com 1.500 linhas novas.
   await page.evaluate(async () => {
     const { mountPublication } = await import('/publication-ui.mjs')

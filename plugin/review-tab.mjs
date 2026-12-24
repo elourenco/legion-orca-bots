@@ -142,7 +142,12 @@ export async function mountReviewTab(target) {
     return `<h3 class="sp-group" data-key="g-${esc(id || 'loose')}"${id ? '' : ' data-loose'} style="--i:${order}">${row ? shield(state) : id ? icons.doc : icons.alert}<span>${esc(row ? row.id + ' · ' + row.title : id ? t('Especificação') : t('Sem requisito'))}</span></h3>`
   }
 
-  function fileView(file, seen, open) {
+  // Uma mudança pequena cabe em uma rolagem: os arquivos ficam em sequência, com um só "Visto" no fim.
+  const stacked = () => publication()?.phase === 'review' && files.length > 1 && files.length <= 3 && !query &&
+    files.reduce((sum, file) => sum + parse(file).rows.length, 0) <= 400
+  const publishable = () => publication().repos.every(row => job.pullRequests?.[row.repo] || (row.pr?.title?.trim() && row.pr.summary?.trim()))
+
+  function fileView(file, seen, open, single = true) {
     const index = files.indexOf(file), viewed = seen.has(file.key), reviewing = publication().phase === 'review'
     const data = parse(file), last = !files.some(item => item !== file && !seen.has(item.key))
     const lines = new Set(data.rows.slice(0, limit).map(row => row.line))
@@ -152,14 +157,14 @@ export async function mountReviewTab(target) {
         <h2>${slash(file.path) ? `<span>${esc(file.path.slice(0, slash(file.path)))}</span>` : ''}${esc(file.path.slice(slash(file.path)))}</h2>${chips(file)}${balance(data)}
         ${open && data.kind !== 'D' ? `<button type="button" class="lg-secondary" data-rv="edit">${icons.edit}<span>${esc(t('Editar no Orca'))}</span></button>` : ''}
         ${reviewing ? `<button type="button" class="rv-viewed" data-rv="seen" aria-pressed="${viewed}" title="V"><i>${icons.check}</i>${esc(t('Visto'))}</button>` : ''}
-        <span class="rv-steps"><button type="button" class="icon" data-rv="go" data-step="-1" ${index ? '' : 'disabled'} aria-label="${esc(t('Arquivo anterior'))}" title="K">${icons.back}</button>
+        ${single ? `<span class="rv-steps"><button type="button" class="icon" data-rv="go" data-step="-1" ${index ? '' : 'disabled'} aria-label="${esc(t('Arquivo anterior'))}" title="K">${icons.back}</button>
           <small>${esc(t('{n} de {total}', { n: index + 1, total: files.length }))}</small>
-          <button type="button" class="icon" data-rv="go" data-step="1" ${index < files.length - 1 ? '' : 'disabled'} aria-label="${esc(t('Próximo arquivo'))}" title="J">${icons.next}</button></span></header>
+          <button type="button" class="icon" data-rv="go" data-step="1" ${index < files.length - 1 ? '' : 'disabled'} aria-label="${esc(t('Próximo arquivo'))}" title="J">${icons.next}</button></span>` : ''}</header>
       ${loose(file) ? `<div class="rv-banner" data-key="apart" data-tone="wait"><i>${icons.alert}</i><p>${esc(t('Quem implementou não ligou este arquivo a nenhum critério.'))}</p>
         ${open && !undone(file) && undoLine(file) ? `<button type="button" class="lg-secondary" data-rv="undo">${esc(t('Pedir para desfazer'))}</button>` : ''}</div>` : ''}
       ${drifting.length ? `<div class="rv-thread" data-key="loose">${drifting.map(item => thread(item, open)).join('')}</div>` : ''}
       <div class="rv-code" role="group" aria-label="${esc(t('Diff da revisão'))}">${rowsView(file, open)}</div>
-      ${reviewing && !viewed ? `<footer class="rv-end"><button type="button" class="lg-accent" data-rv="witness">${icons.check}${esc(last ? t('Marcar como visto') : t('Visto e próximo'))}</button></footer>` : ''}
+      ${single && reviewing && !viewed ? `<footer class="rv-end"><button type="button" class="lg-accent" data-rv="witness">${icons.check}${esc(last ? t('Marcar como visto') : t('Visto e próximo'))}</button></footer>` : ''}
     </section>`
   }
 
@@ -185,17 +190,19 @@ export async function mountReviewTab(target) {
 
   function submitView(seen) {
     const reviewing = publication().phase === 'review', ready = publicationReady(publication()), pending = files.length - seen.size, notes = publication().comments.length
-    const chosen = reviewing && choice === 'approve' ? 'approve' : 'adjust'
+    const chosen = reviewing && ['approve', 'publish'].includes(choice) ? choice : 'adjust', approving = chosen !== 'adjust'
+    const direct = reviewing && publishable()
     const option = (value, title, hint, disabled = false) => `<label class="rv-option" data-value="${value}" ${disabled ? 'data-disabled' : ''}>
       <input type="radio" name="choice" value="${value}" ${chosen === value ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><b>${esc(title)}</b><small>${esc(hint)}</small></span></label>`
     return `<form class="rv-submit" data-key="submit" data-rv-form="submit" role="dialog" aria-label="${esc(t('Concluir revisão'))}">
-      ${reviewing ? option('approve', t('Aprovar'), ready ? t('Libera os commits. Você ainda pode voltar atrás até criar o PR.') : tn(pending, 'Falta ver {n} arquivo.', 'Faltam {n} arquivos para ver.'), !ready) +
+      ${reviewing ? (direct ? option('publish', t('Aprovar e publicar'), ready ? t('Cria os commits, envia a branch e abre os PRs como estão sugeridos.') : tn(pending, 'Falta ver {n} arquivo.', 'Faltam {n} arquivos para ver.'), !ready) : '') +
+        option('approve', direct ? t('Só aprovar') : t('Aprovar'), ready ? t('Libera os commits. Você ainda pode voltar atrás até criar o PR.') : tn(pending, 'Falta ver {n} arquivo.', 'Faltam {n} arquivos para ver.'), !ready) +
         option('adjust', t('Pedir ajustes'), t('O Developer recebe seus comentários, e a nova versão volta para você.'))
       : `<p>${esc(t('Pedir ajustes desfaz a aprovação. Os commits já feitos ficam na branch, e a mudança entra em novos commits.'))}</p>`}
       ${chosen === 'adjust' || !reviewing ? `<textarea name="note" rows="4" maxlength="2000" data-key="note" ${notes ? '' : 'required'} placeholder="${esc(t('Orientação para os ajustes'))}" aria-label="${esc(t('Orientação para os ajustes'))}"></textarea>` : ''}
-      ${notes ? `<p class="rv-notes">${icons.comment}${esc(chosen === 'approve' ? tn(notes, '{n} comentário não será enviado ao aprovar.', '{n} comentários não serão enviados ao aprovar.') : tn(notes, '{n} comentário será enviado.', '{n} comentários serão enviados.'))}</p>` : ''}
+      ${notes ? `<p class="rv-notes">${icons.comment}${esc(approving ? tn(notes, '{n} comentário não será enviado ao aprovar.', '{n} comentários não serão enviados ao aprovar.') : tn(notes, '{n} comentário será enviado.', '{n} comentários serão enviados.'))}</p>` : ''}
       <footer><button type="button" class="lg-secondary" data-rv="submit">${esc(t('Cancelar'))}</button>
-        <button type="submit" class="${chosen === 'approve' ? 'lg-accent' : 'rv-amber'}" ${chosen === 'approve' && !ready ? 'disabled' : ''}>${esc(chosen === 'approve' ? t('Aprovar revisão') : t('Pedir ajustes'))}</button></footer></form>`
+        <button type="submit" class="${approving ? 'lg-accent' : 'rv-amber'}" ${approving && !ready ? 'disabled' : ''}>${esc(chosen === 'publish' ? t('Aprovar e publicar') : approving ? t('Aprovar revisão') : t('Pedir ajustes'))}</button></footer></form>`
   }
 
   const state = () => {
@@ -241,7 +248,8 @@ export async function mountReviewTab(target) {
     if (!job) return
     const open = reviewOpen(publication()) && job.state === 'decision', seen = publication() ? seenKeys() : new Set()
     patchView(body, `${top(seen, open)}${banners(open)}${publication()
-      ? `<div class="rv-body" data-key="body" ${busy ? 'aria-busy="true"' : ''}>${treeView(seen)}${files.length ? fileView(fileOf(), seen, open) : ''}</div>` : waitingView()}`)
+      ? `<div class="rv-body" data-key="body" ${busy ? 'aria-busy="true"' : ''}>${treeView(seen)}${!files.length ? '' : stacked() ? `<div class="rv-stack" data-key="stack">${files.map(file => fileView(file, seen, open, false)).join('')}
+        ${seen.size < files.length ? `<footer class="rv-end"><button type="button" class="lg-accent" data-rv="witness-all">${icons.check}${esc(t('Marcar tudo como visto'))}</button></footer>` : ''}</div>` : fileView(fileOf(), seen, open)}</div>` : waitingView()}`)
     const filter = body.querySelector('[data-filter]')
     if (filter && filter.value !== query) filter.value = query
   }
@@ -253,7 +261,10 @@ export async function mountReviewTab(target) {
     current = file.key
     direction = way
     draw()
-    window.scrollTo(0, 0)
+    if (stacked()) {
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+      body.querySelector(`.rv-file[data-key="${CSS.escape(file.key)}"]`)?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' })
+    } else window.scrollTo(0, 0)
     body.querySelector('.rv-item[aria-current]')?.scrollIntoView({ block: 'nearest' })
   }
 
@@ -328,8 +339,9 @@ export async function mountReviewTab(target) {
     if (!await send('seen', { repo, path, seen: true }) || current !== file.key) return
     const seen = seenKeys(), at = files.indexOf(file)
     const next = [...files.slice(at + 1), ...files].find(item => !seen.has(item.key))
-    if (next) return show(next)
-    choice = 'approve'
+    if (next && !stacked()) return show(next)
+    if (next) return
+    choice = publishable() ? 'publish' : 'approve'
     submitting = true
     draw()
   }
@@ -354,6 +366,8 @@ export async function mountReviewTab(target) {
       }
       return
     }
+    const inside = files.find(item => item.key === control.closest('.rv-file')?.dataset.key)
+    if (inside) current = inside.key
     const action = control.dataset.rv, file = fileOf()
     if (action === 'open') show(files[Number(control.dataset.file)], Number(control.dataset.file) < files.indexOf(file) ? 'back' : 'next')
     else if (action === 'go') show(files[files.indexOf(file) + Number(control.dataset.step)], control.dataset.step === '1' ? 'next' : 'back')
@@ -370,13 +384,19 @@ export async function mountReviewTab(target) {
       field.setSelectionRange(from, field.value.indexOf('\n```', from))
     } else if (action === 'submit') {
       submitting = !submitting
-      choice = publicationReady(publication()) && !publication().comments.length ? 'approve' : 'adjust'
+      choice = publicationReady(publication()) && !publication().comments.length ? publishable() ? 'publish' : 'approve' : 'adjust'
       draw()
       body.querySelector('.rv-submit :is(input:checked, textarea)')?.focus()
     } else if (action === 'retry') { error = ''; void load().then(check) }
     else if (busy) return
     else if (action === 'undo') void send('comment', { repo: file.repo, path: file.path, line: undoLine(file), text: undoText() })
     else if (action === 'witness') void witness(file)
+    else if (action === 'witness-all') void send('seen', { seen: true, files: files.map(({ repo, path }) => ({ repo, path })) }).then(done => {
+      if (!done) return
+      choice = publishable() ? 'publish' : 'approve'
+      submitting = true
+      draw()
+    })
     else if (action === 'seen') {
       if (seenKeys().has(file.key)) void send('seen', { repo: file.repo, path: file.path, seen: false })
       else void witness(file)
@@ -399,7 +419,13 @@ export async function mountReviewTab(target) {
       if (text && await send('comment', { repo, path, line, text })) { composer = null; draw() }
     } else {
       const approve = !form.elements.note, note = form.elements.note?.value.trim() ?? ''
-      if (await send(approve ? 'approve' : 'adjust', approve ? {} : { note })) { submitting = false; draw(); window.scrollTo(0, 0) }
+      const direct = approve && choice === 'publish'
+      const repos = direct ? publication().repos.map(({ repo, groups, pr }) => ({ repo, groups, pr })) : []
+      if (!await send(approve ? 'approve' : 'adjust', approve ? {} : { note })) return
+      submitting = false
+      draw()
+      window.scrollTo(0, 0)
+      if (direct) await send('publish', { repos })
     }
   }
   document.addEventListener('keydown', event => {

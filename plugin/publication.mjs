@@ -81,7 +81,11 @@ export function humanReview(job, action, data, heads = {}) {
   requireState(job.revision && p?.revision === job.revision, 'changed')
   requireState(p.phase === 'review' || (reviewOpen(p) && ['comment','uncomment','adjust','edited'].includes(action)), 'permission')
   const {repo, path} = data
-  if (action === 'seen' || action === 'comment') {
+  if (action === 'seen' && data.files) {
+    requireState(Array.isArray(data.files) && data.files.length && data.seen === true && data.files.every(row =>
+      p.repos.find(r => r.repo === row.repo)?.files.some(f => f.path === row.path)), 'changed')
+    for (const row of data.files) if (!p.seen.some(f => f.repo === row.repo && f.path === row.path)) p.seen.push({ repo: row.repo, path: row.path })
+  } else if (action === 'seen' || action === 'comment') {
     const file = p.repos.find(r => r.repo === repo)?.files.find(f => f.path === path)
     requireState(file, 'changed')
     if (action === 'seen') {
@@ -140,6 +144,76 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       db.put(job)
     })
   }
+  // Uma etapa da publicação, projeto por projeto. Cada recibo é gravado antes do próximo passo externo.
+  async function runPhase(action) {
+    const p = job.publication
+    requireState(p.phase === action && p.approved?.revision === job.revision,'permission')
+    const key = keys[action]
+    const planned = p.repos.filter(r => !r[key] && !(action === 'pr' && r.skipped)).map(r => {
+      const item = payload.repos?.find(row => row.repo === r.repo)
+      const proposal = action === 'commit' ? item?.groups : action === 'pr' ? item?.pr : {head:r.head}
+      requireState(proposal,'setup')
+      if (action === 'pr') requireState(safeText(proposal.title,256) && safeText(proposal.body,65536) &&
+        safeText(proposal.summary,4000) && typeof proposal.draft === 'boolean','setup')
+      if (action === 'pr') validatePR(proposal)
+      if (action === 'commit') git.validateGroups(proposal,r.pending)
+      return {r,proposal}
+    })
+    for (const {r,proposal} of planned) {
+      signal?.throwIfAborted()
+      policy(db,job,{access:'write'})
+      const ctx = {...context(job,r.repo),head:r.head,tree:r.tree,snapshot:r}
+      const fingerprint = digest([action,r.repo,proposal])
+      requireState(!r.pendingIntent || r.pendingIntent === fingerprint,'conflict')
+      if (action === 'commit') r.groups = proposal
+      if (action === 'pr') r.pr = proposal
+      if (action === 'pr') {
+        ctx.beforeCreate = () => {
+          signal?.throwIfAborted()
+          policy(db,job,{access:'write'})
+          r.pendingIntent = fingerprint
+          save()
+        }
+      } else {
+        r.pendingIntent = fingerprint
+        save()
+      }
+      const result = action === 'commit' ? await ops.commitRepo(ctx,proposal)
+        : action === 'push' ? await ops.pushRepo(ctx) : await ops.createPR(ctx,proposal)
+      if (action === 'commit') {
+        requireState(result.tree === r.tree && result.head,'changed')
+        r.head = result.head
+        r.groups = proposal
+      } else requireState(result.head === r.head,'changed')
+      if (action === 'pr') {
+        requireState(result.number && result.url,'unknown')
+        r.pr = proposal
+        ;(job.pullRequests ??= {})[r.repo] = {number:result.number,url:result.url}
+        job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
+      }
+      r[key] = result
+      delete r.pendingIntent
+      event(job,'publication',null,r.repo+' · '+action+' · '+result.head)
+      save()
+      const binding = job.branchBindings[r.repo]
+      if (action === 'pr' && binding.worktreeId && call && !signal?.aborted) {
+        // The PR receipt, not sidebar decoration, determines completion.
+        try { await call(['reference','add',result.url,'--worktree','id:'+binding.worktreeId],signal) }
+        catch { event(job,'publication',null,r.repo+' · Não foi possível vincular a referência no Orca.') }
+      }
+    }
+    // Numa nova rodada o PR já existe: o push o atualiza, sem criar outro.
+    if (action === 'push') for (const r of p.repos) if (job.pullRequests?.[r.repo]) r.receipt = {...job.pullRequests[r.repo],head:r.head}
+    p.phase = phases[action]
+    if (p.phase === 'pr' && p.repos.every(r => r.receipt)) p.phase = 'done'
+    if (p.phase === 'done' && p.repos.some(r => r.receipt)) {
+      startFollow(job)
+      advance(job)
+    } else if (p.phase === 'done') {
+      delete job.gate
+      advance(job)
+    }
+  }
   try {
     signal?.throwIfAborted()
     const domain = db.domain(domainId)
@@ -184,7 +258,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       delete job.reviewDraft
     } else if (action === 'draft') {
       const target = job.publication.repos.find(r => r.repo === payload.repo)
-      requireState(job.publication.phase === 'pr' && target && !target.receipt && !target.pendingIntent,'permission')
+      requireState(Object.hasOwn(phases,job.publication.phase) && target?.pr && !target.receipt && !target.pendingIntent,'permission')
       validatePR(payload.pr)
       const {title,summary,body,draft} = payload.pr
       requireState(safeText(title,240) && safeText(summary,4000) && safeText(body,65536),'setup')
@@ -194,7 +268,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
     } else if (action === 'skip') {
       // O PR sai da entrega sem tocar na branch. Enquanto ela estiver aberta, a pessoa pode restaurar.
       const target = job.publication.repos.find(r => r.repo === payload.repo)
-      requireState(job.publication.phase === 'pr' && target && !target.receipt && !target.pendingIntent,'permission')
+      requireState(Object.hasOwn(phases,job.publication.phase) && target && !target.receipt && !target.pendingIntent,'permission')
       requireState(typeof payload.skipped === 'boolean')
       if (payload.skipped) target.skipped = true
       else delete target.skipped
@@ -208,72 +282,19 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       humanReview(job,action,payload,heads)
     } else {
       const p = job.publication
-      requireState(Object.hasOwn(phases,action) && p.phase === action && p.approved?.revision === job.revision,'permission')
-      const key = keys[action]
-      const planned = p.repos.filter(r => !r[key] && !(action === 'pr' && r.skipped)).map(r => {
-        const item = payload.repos?.find(row => row.repo === r.repo)
-        const proposal = action === 'commit' ? item?.groups : action === 'pr' ? item?.pr : {head:r.head}
-        requireState(proposal,'setup')
-        if (action === 'pr') requireState(safeText(proposal.title,256) && safeText(proposal.body,65536) &&
-          safeText(proposal.summary,4000) && typeof proposal.draft === 'boolean','setup')
-        if (action === 'pr') validatePR(proposal)
-        if (action === 'commit') git.validateGroups(proposal,r.pending)
-        return {r,proposal}
-      })
-      for (const {r,proposal} of planned) {
-        signal?.throwIfAborted()
-        policy(db,job,{access:'write'})
-        const ctx = {...context(job,r.repo),head:r.head,tree:r.tree,snapshot:r}
-        const fingerprint = digest([action,r.repo,proposal])
-        requireState(!r.pendingIntent || r.pendingIntent === fingerprint,'conflict')
-        if (action === 'commit') r.groups = proposal
-        if (action === 'pr') r.pr = proposal
-        if (action === 'pr') {
-          ctx.beforeCreate = () => {
-            signal?.throwIfAborted()
-            policy(db,job,{access:'write'})
-            r.pendingIntent = fingerprint
-            save()
+      requireState((action === 'publish' ? Object.hasOwn(phases,p.phase) : Object.hasOwn(phases,action)) && p.approved?.revision === job.revision,'permission')
+      if (action === 'publish') {
+        // Um pedido só para commits, push e PRs. Tudo o que a pessoa escreveu é conferido antes da primeira escrita.
+        for (const r of p.repos) {
+          const item = payload.repos?.find(row => row.repo === r.repo)
+          if (!r.committed) git.validateGroups(item?.groups,r.pending)
+          if (!r.receipt && !r.skipped && !job.pullRequests?.[r.repo]) {
+            requireState(safeText(item?.pr?.title ?? '',256) && safeText(item.pr.summary ?? '',4000),'setup')
+            validatePR(item.pr)
           }
-        } else {
-          r.pendingIntent = fingerprint
-          save()
         }
-        const result = action === 'commit' ? await ops.commitRepo(ctx,proposal)
-          : action === 'push' ? await ops.pushRepo(ctx) : await ops.createPR(ctx,proposal)
-        if (action === 'commit') {
-          requireState(result.tree === r.tree && result.head,'changed')
-          r.head = result.head
-          r.groups = proposal
-        } else requireState(result.head === r.head,'changed')
-        if (action === 'pr') {
-          requireState(result.number && result.url,'unknown')
-          r.pr = proposal
-          ;(job.pullRequests ??= {})[r.repo] = {number:result.number,url:result.url}
-          job.artifacts.push({label:'PR · '+r.repo,reference:result.url,revision:job.revision,at:Date.now()})
-        }
-        r[key] = result
-        delete r.pendingIntent
-        event(job,'publication',null,r.repo+' · '+action+' · '+result.head)
-        save()
-        const binding = job.branchBindings[r.repo]
-        if (action === 'pr' && binding.worktreeId && call && !signal?.aborted) {
-          // The PR receipt, not sidebar decoration, determines completion.
-          try { await call(['reference','add',result.url,'--worktree','id:'+binding.worktreeId],signal) }
-          catch { event(job,'publication',null,r.repo+' · Não foi possível vincular a referência no Orca.') }
-        }
-      }
-      // Numa nova rodada o PR já existe: o push o atualiza, sem criar outro.
-      if (action === 'push') for (const r of p.repos) if (job.pullRequests?.[r.repo]) r.receipt = {...job.pullRequests[r.repo],head:r.head}
-      p.phase = phases[action]
-      if (p.phase === 'pr' && p.repos.every(r => r.receipt)) p.phase = 'done'
-      if (p.phase === 'done' && p.repos.some(r => r.receipt)) {
-        startFollow(job)
-        advance(job)
-      } else if (p.phase === 'done') {
-        delete job.gate
-        advance(job)
-      }
+        while (Object.hasOwn(phases,p.phase)) await runPhase(p.phase)
+      } else await runPhase(action)
     }
     if (job.state !== 'done') event(job,'publication',null,action)
     save(true)

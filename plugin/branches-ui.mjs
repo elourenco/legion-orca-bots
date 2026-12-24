@@ -9,7 +9,21 @@ export function branchPreparationView(job, inventory) {
   return `<form data-branch-preparation>
     <div class="lg-heading"><h2>${icon('branch')} ${esc(t('Branches da entrega'))}</h2></div>
     <p class="hint">${esc(t('Confirme a base e a branch de cada repositório antes da implementação.'))}</p>
-    ${inventory.map(row => {
+    ${branchFields(job, inventory)}
+    <div class="lg-actions"><button type="submit" class="lg-accent">${esc(t('Confirmar e preparar'))}</button></div>
+  </form>`
+}
+
+// No diálogo do plano, a branch sugerida já vem pronta. Os campos aparecem só para quem quer mudar.
+export function branchPlanView(job, inventory) {
+  if (!inventory?.length || inventory.some(row => !row.suggestedBase || !row.suggestedBranch)) return ''
+  const short = ref => ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '')
+  return `<details class="lg-branch-plan"><summary>${icon('branch')}<span>${inventory.map(row => `<span><b>${esc(row.repo)}</b><code>${esc(row.suggestedBranch)}</code><small>${esc(t('a partir de {base}', { base: short(row.suggestedBase) }))}</small></span>`).join('')}</span><em>${esc(t('Mudar'))}</em></summary>
+    ${branchFields(job, inventory)}</details>`
+}
+
+function branchFields(job, inventory) {
+  return inventory.map(row => {
       const binding = job.branchBindings?.[row.repo]
       const intent = job.branchIntents?.[row.repo]
       const pinned = binding || intent
@@ -28,9 +42,7 @@ export function branchPreparationView(job, inventory) {
         intent ? `<p class="hint">${esc(intent.requestId ? t('Solicitação pendente de confirmação pelo Orca.') :
           t('O Orca não confirmou a criação. Confirmar de novo cria a branch se ela ainda não existir.'))}</p>` : ''}
       </fieldset>`
-    }).join('')}
-    <div class="lg-actions"><button type="submit" class="lg-accent">${esc(t('Confirmar e preparar'))}</button></div>
-  </form>`
+    }).join('')
 }
 
 export function updateBranchMode(select) {
