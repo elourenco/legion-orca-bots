@@ -13,6 +13,8 @@ import { agentLabel } from './agents.mjs'
 import { fileCriteria, openQuestions } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
 import { fixForm, shieldRow } from './proof-view.mjs'
+import { answered, answerText } from './answer.mjs'
+import { arrive } from './answer-view.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -100,13 +102,14 @@ export function createView(d, draft = {}) {
   const stage = draft.stage || 'plano'
   const repos = d.repos.length === 1
     ? `<p class="hint lg-compose-repo">${t('Projeto <b>{name}</b>', { name: esc(d.repos[0]) })}</p><input type="hidden" name="repo" value="${esc(d.repos[0])}">`
-    : `<fieldset class="lg-chips"><legend>${esc(t('Projetos'))}</legend>${d.repos.map((r, i) => chip('repo', r, r, !i)).join('')}</fieldset>`
+    : `<fieldset class="lg-chips"><legend>${esc(t('Projetos'))}</legend>${d.repos.map((r, i) => chip('repo', r, r, draft.repos?.some(name => d.repos.includes(name)) ? draft.repos.includes(r) : !i)).join('')}</fieldset>`
   const experts = specialists(d)
   return `${back(t('Entregas'))}<h1>${esc(t('Nova entrega'))}</h1>
   <p class="hint">${esc(d.name)} · ${esc(t('Nada começa até você enviar.'))}</p>
   <form class="lg-form lg-compose" id="lg-create">
     <label>${esc(t('O que precisa?'))}<textarea name="title" required maxlength="160" rows="2"
       placeholder="${esc(t('Descreva a demanda como falaria com a equipe'))}">${esc(draft.title || '')}</textarea></label>
+    ${draft.source ? `<p class="hint">${esc(draft.source)}${draft.description ? ' · ' + esc(draft.description.replaceAll('`', '')) : ''}</p>` : ''}
     <fieldset class="lg-stages"><legend>${esc(t('Até onde o Legion vai?'))}</legend>
       ${stageCopy.map(([value, label, help]) => `<label class="lg-stage">
         <input type="radio" name="stage" value="${value}"${value === stage ? ' checked' : ''}>
@@ -130,9 +133,9 @@ export function createView(d, draft = {}) {
         .filter(r => r.version > 0)
         .map(r => option(r.id, r.name + ' · v' + r.version))
         .join('')}</select></label>
-      <label>${esc(t('Descrição'))}<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+      <label>${esc(t('Descrição'))}<textarea name="description" rows="3" maxlength="4000">${esc(draft.description || '')}</textarea></label>
       <label>${esc(t('Critérios de aceite'))}<textarea name="criteria" rows="2" maxlength="4000"></textarea></label>
-      <label>${esc(t('Origem'))}<input name="source" placeholder="${esc(t('Issue, PR ou referência'))}" maxlength="4000"></label>
+      <label>${esc(t('Origem'))}<input name="source" placeholder="${esc(t('Issue, PR ou referência'))}" maxlength="4000" value="${esc(draft.source || '')}"></label>
       <label>${esc(t('Branch ou revisão de referência'))}<input name="base" maxlength="250"></label>
       <label>${esc(t('Limites da demanda'))}<textarea name="constraints" maxlength="4000"></textarea></label>
       <label>${esc(t('Referências para a equipe'))}<textarea name="evidence" maxlength="4000"></textarea></label>
@@ -491,7 +494,7 @@ function detailHeader(job, view, d) {
         ${action('wake', icon('message') + esc(t('Avisar o Legion')))}
         ${active ? action('cancel', icon('cross') + esc(t('Cancelar')), 'danger') : ''}</div></details>` : ''}
     </div></div>
-    <div class="lg-title" data-version="${job.version}" data-key="title-${esc(job.id)}">
+    ${view === 'monitor' && job.request.stage === 'consulta' && job.state === 'done' ? '' : `<div class="lg-title" data-version="${job.version}" data-key="title-${esc(job.id)}">
       <h1>${esc(job.request.title)}</h1>
       <div class="lg-title-top"><div class="ds-tags">${status(job.state)}
         <span class="tl-tag"${intake ? ' data-intake-kind' : ''}>${esc(intake ? t('{kind} pelo chat', { kind: t(intake) }) : stageName(job.request.stage))}</span>
@@ -501,7 +504,7 @@ function detailHeader(job, view, d) {
       ${job.branchReady ? `<div class="lg-branches" role="group" aria-label="${esc(t('Branches da entrega'))}">${Object.entries(job.branchBindings).map(([repo, b]) =>
         `<button type="button" data-act="copy-branch" data-value="${esc(b.branch)}" title="${esc(b.branch + ' → ' + b.base)}" aria-label="${esc(t('Copiar branch {branch}', { branch: b.branch }))}">${icon('branch')}<b>${esc(repo)}</b>
           <span><code>${esc(b.branch)}</code>${icon('arrow')}<code>${esc(b.base)}</code></span><span class="lg-branch-copy">${icon('copy')}${icon('check')}</span></button>`).join('')}</div>` : ''}
-    </div>
+    </div>`}
     ${gaps.length ? `<section class="lg-box" data-key="intake-gaps">
       <h2>${esc(t('Informações solicitadas no chat'))}</h2>
       <ul class="lg-waves">${gaps.map(gap => `<li class="lg-pre">${esc(gap)}</li>`).join('')}</ul>
@@ -795,7 +798,11 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
     const html = detailHeader(job, view, d) + (view === 'monitor' ? '' : gateView()) + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
     const restoreFeed = (view === 'activity' || view === 'evidence') && captureFeed(content)
+    // A consulta terminou à vista: a cena grande recolhe até o lugar dela no cabeçalho.
+    const before = view === 'monitor' && job.request.stage === 'consulta' && job.state === 'done' &&
+      $(`[data-key="monitor-${CSS.escape(job.id)}"]:not([data-tone=done]) .ds-stage`)?.getBoundingClientRect()
     patchView(content, html)
+    if (before) arrive(content, before)
     if (view === 'publication') {
       const element = $('[data-publication]')
       if (element !== pubElement) {
@@ -1331,6 +1338,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         else draw()
       }
       else if (act === 'copy-branch') await copyText(button, value)
+      else if (act === 'answer-copy') await copyText(button, answerText(job, t('Vale atenção')))
+      else if (act === 'answer-delivery') {
+        const found = answered(job)?.answer?.attention?.[Number(value)]
+        if (found) showCreate({ stage: 'entrega', title: (found.request || found.text).replaceAll('`', '').slice(0, 160), repos: job.request.repos,
+          description: found.text, source: t('Consulta “{title}”', { title: job.request.title }) })
+      }
       else if (act === 'example') showCreate(example(value))
       else if (['start', 'enqueue'].includes(act) && proposal) {
         const result = await request('start', {
@@ -1379,7 +1392,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         const data = reportFor(job, act)
         await downloadFile('legion-' + job.id + (act === 'json' ? '.json' : '.md'), data)
       } else if (Object.hasOwn(controlNames, act)) await confirmAction(act, step, decision)
-      if (['open', 'back', 'create', 'example', 'start', 'enqueue', 'ask'].includes(act)) window.scrollTo(0, 0)
+      if (['open', 'back', 'create', 'example', 'start', 'enqueue', 'ask', 'answer-delivery'].includes(act)) window.scrollTo(0, 0)
     })
   }
   // O radar avisa a cada mudança. Um pedido registrado abre a entrega quando a pessoa está na lista.

@@ -7,6 +7,8 @@ import { sceneView } from './delivery-scene.mjs'
 import { coverageOf } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
 import { checksView, followView, pactView } from './proof-view.mjs'
+import { answered } from './answer.mjs'
+import { answerTitle, answerView } from './answer-view.mjs'
 
 const adjustableNames = { docs: mark('Documentação'), designReview: mark('Revisão de design'), tests: mark('Automação de testes pelo QA') }
 
@@ -140,14 +142,13 @@ function conclusion(job, perf, projects, coverage) {
   const steps = job.nodes.filter(node => !['start', 'finish'].includes(node.type)).length
   const numbers = [coverage && [`${coverage.proven}/${coverage.total}`, tn(coverage.total, 'critério', 'critérios')], [clock(perf.elapsed), t('Tempo total')], [repos, tn(repos, 'projeto', 'projetos')],
     coverage ? null : files ? [files, tn(files, 'arquivo', 'arquivos')] : steps > 1 && [steps, tn(steps, 'etapa', 'etapas')]].filter(Boolean)
-  const results = job.nodes.filter(node => node.result?.summary)
-  const result = results.findLast(node => roleOf(node) === 'orchestrator') ?? results.at(-1)
-  const chat = job.hasChat ? [job.request.stage === 'consulta' ? t('Ver resposta no chat') : t('Ver conversa'), 'job-chat'] : null
+  const result = answered(job)
+  const chat = job.hasChat ? [t('Ver conversa'), 'job-chat'] : null
   const main = job.publication ? [t('Ver publicação'), 'view', 'publication'] : job.documents?.revision ? [t('Ver documentos'), 'documents'] : null
   const button = ([label, act, value], kind) => `<button type="button" class="${kind}" data-act="${act}"${value ? ` data-value="${value}"` : ''}>${esc(label)}</button>`
   const actions = [main, chat].filter(Boolean)
   return `<div class="ds-numbers" data-key="numbers">${numbers.map(([value, label]) => `<div><b${typeof value === 'number' ? ' data-ds-count' : ''}>${esc(value)}</b>${esc(label)}</div>`).join('')}</div>
-    ${result ? `<div class="ds-result" data-key="result"><p>${esc(result.result.summary)}</p></div>` : ''}
+    ${result ? `<div class="ds-result" data-key="result"><p>${esc(result.summary)}</p></div>` : ''}
     ${actions.length ? `<div class="ds-end" data-key="end">${actions.map((item, i) => button(item, i ? 'ds-quiet' : 'lg-accent')).join('')}</div>` : ''}`
 }
 
@@ -240,18 +241,20 @@ export function monitor(job, selected, card, stepDetail, decisions, open, gate =
   if (picked && !card) extra = roleHeading(roleOf(picked)) + detail(picked)
   const share = done ? 1 : progress.applicable ? Math.min(1, (progress.completed + running.length * .4) / progress.applicable) : 0
   const title = headline(job, running, pending, coverage, follow)
+  const ask = job.request.stage === 'consulta', replied = ask && done
+  const scene = sceneView({ tone, fill: share, tasks, people: peopleOf(tasks), projects, pressed,
+      orchestrator: tasks.some(step => roleOf(step) === 'orchestrator'), label: roleName('orchestrator') })
   return `<section class="lg-monitor ds-monitor" data-key="monitor-${esc(job.id)}" data-tone="${tone}">
-    ${sceneView({ tone, fill: share, tasks, people: peopleOf(tasks), projects, pressed,
-      orchestrator: tasks.some(step => roleOf(step) === 'orchestrator'), label: roleName('orchestrator') })}
-    <div class="ds-now" data-key="now" role="status">
+    ${ask ? `<div class="cq-hero" data-key="hero"${replied ? ' data-replied' : ''}>${scene}${replied ? answerTitle(job, perf.elapsed) : ''}</div>` : scene}
+    ${replied ? '' : `<div class="ds-now" data-key="now" role="status">
       <b data-key="headline-${esc(title)}">${esc(title)}</b>
       <span data-key="count">${[done ? '' : `<time data-ds-clock>${clock(perf.elapsed)}</time>`,
         follow ? esc(t('PR aberto')) : progress.applicable > 1 && !done ? esc(t('{done} de {total} etapas', { done: progress.completed, total: progress.applicable })) : ''].filter(Boolean).join(' · ')}</span>
-    </div>
+    </div>`}
     <div class="ds-gate" data-key="gate">${gate}</div>
     <div data-key="pending">${decisions(job)}</div>
     ${followView(job, follow, pullOpen)}
-    ${done ? conclusion(job, perf, projects, coverage) : ''}
+    ${replied ? answerView(job) : done ? conclusion(job, perf, projects, coverage) : ''}
     ${pactView(coverage, { open: pactOpen, asking })}
     ${checksView(job)}
     ${multiple ? projectRows(projects, pressed) : ''}

@@ -123,6 +123,31 @@
 .ds-end button { min-height: 44px; border-radius: var(--r-lg); font-size: var(--t-md); font-weight: var(--w-bold); }
 .ds-end .ds-quiet { color: var(--sea); background: color-mix(in srgb, var(--sea) 12%, var(--bg)); }
 
+/* Consulta: a cena acompanha a leitura e, com a resposta pronta, fica ao lado do título. */
+.cq-hero[data-replied] { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; gap: 16px; margin: 10px 0 20px; }
+.ds-monitor .cq-hero[data-replied] .ds-stage { z-index: 1; width: 128px; margin: 0 -6px; }
+.ds-monitor .cq-title { gap: 5px; margin: 0; }
+.cq-title p { margin: 0; color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.cq-title p b { color: var(--sea); font-weight: var(--w-semi); }
+.cq { display: grid; gap: 22px; max-width: 680px; margin-bottom: 12px; font-size: var(--t-md); line-height: 1.55; overflow-wrap: anywhere; }
+.cq p, .cq h2, .cq dl, .cq dd { margin: 0; }
+.cq-lead { font-size: var(--t-lg); line-height: 1.6; white-space: pre-wrap; text-wrap: pretty; }
+.cq h2 { margin-bottom: 5px; color: var(--muted); font-size: var(--t-sm); font-weight: var(--w-medium); letter-spacing: 0; }
+.cq dl > div { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr); gap: 14px; margin: 0; padding: 9px 0; border-top: 1px solid var(--border); }
+.cq dt { color: var(--fg); font-weight: var(--w-semi); }
+.cq dd { color: var(--muted); }
+.cq code { padding: 0; background: none; color: inherit; font-size: .94em; }
+.cq-attention { display: grid; gap: 10px; padding-inline-start: 14px; border-inline-start: 2px solid var(--amber); }
+.cq .cq-attention h2 { margin: 0; color: var(--amber); font-weight: var(--w-semi); }
+.lg-monitor .cq-attention button { min-height: 32px; padding: 4px 0; color: var(--amber); }
+.cq-end { display: flex; gap: 8px; }
+.lg-monitor .cq-end button { min-height: 44px; border-radius: var(--r-lg); font-size: var(--t-md); }
+.lg-monitor .cq-end .lg-accent { flex: 1; font-weight: var(--w-bold); }
+.lg-monitor .cq-copy { display: grid; place-items: center; width: 44px; margin-inline-start: auto; padding: 0; border: 0; background: var(--ds-soft); }
+.lg-monitor .cq-copy svg { grid-area: 1 / 1; width: 17px; height: 17px; transition: opacity var(--d-fast), transform var(--d-fast); }
+.cq-copy svg + svg, .cq-copy[data-copied] svg:first-child { opacity: 0; transform: scale(.4); }
+.cq-copy[data-copied] svg + svg { opacity: 1; transform: none; color: var(--sea); }
+
 /* Cabeçalho: título, etiquetas e o menu com o que quase nunca se usa */
 .ds-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .ds-tags > .hint { margin: 0 0 0 3px; font-size: var(--t-sm); }

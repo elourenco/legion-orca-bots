@@ -9,6 +9,7 @@ import { documentBody, documentPublication, planningStep, publishDocuments } fro
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark, t } from './i18n.mjs'
 import { followState } from './follow.mjs'
+import { answerParts, readAnswer } from './answer.mjs'
 import { answerQuestion, contractOf, openQuestions, provesCriteria, readProof } from './requirements.mjs'
 
 const completed = step => step.state === 'done'
@@ -871,8 +872,12 @@ export function finishStep(store, job, step, report) {
       requireState(!job.versionedPlanning && !step.attempts.some(entry => entry.documentRevision), 'setup')
     }
   }
+  // As partes da resposta passam pela mesma recusa de credenciais que o resumo.
+  const answer = accepted && job.request.stage === 'consulta' ? readAnswer(report.answer) : undefined
+  if (answer) safeText(answerParts(answer).join('\n'), 20000)
   const result = {
     summary,
+    ...(answer ? { answer } : {}),
     outcome: cancelled ? 'cancelled' : outcome,
     revision: job.revision,
     ...(step.repo ? { repo: step.repo } : {}),

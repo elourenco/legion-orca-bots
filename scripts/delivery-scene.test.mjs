@@ -31,10 +31,10 @@ test('cena: a consulta respondida no chat conta como trabalho e termina com o re
   assert.doesNotMatch(working, /Etapas da entrega|0 de 1/)
   const done = view(job([node('responder', 'orchestrator', 'done', { result: { summary: 'React & Vite', outcome: 'passed' } })], { request, state: 'done' }))
   assert.match(done, /data-tone="done"/)
-  assert.match(done, /Consulta respondida/)
-  assert.match(done, /<b>00:22<\/b>Tempo total/)
+  assert.match(done, /Respondida em 22 s<\/b> · dona-admin/)
+  assert.doesNotMatch(done, /ds-numbers|ds-now/)
   assert.match(done, /React &amp; Vite/)
-  assert.match(done, /data-act="job-chat">Ver resposta no chat/)
+  assert.match(done, /data-act="job-chat">Continuar no chat/)
   assert.doesNotMatch(done, /data-ds-clock/)
 })
 
