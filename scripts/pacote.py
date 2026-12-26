@@ -122,6 +122,29 @@ def check_routes(coordinator):
         raise ValueError("Preparação redundante em ambiente com recursos limitados.")
 
 
+def check_library(project):
+    """O índice que o painel lê precisa descrever exatamente as skills e os recursos do ZIP."""
+    index = project / "plugin/legion-index.mjs"
+    if not index.is_file():
+        # As versões anteriores à Biblioteca não têm índice.
+        return
+    skills = json.loads(index.read_text(encoding="utf-8").split("export default ", 1)[1])["skills"]
+    found = {path.parent.name for path in project.glob("skills/*/SKILL.md")}
+    if set(skills) != found:
+        raise ValueError(f"Índice de skills diverge do pacote: {', '.join(sorted(set(skills) ^ found))}")
+    for name, entry in skills.items():
+        text = (project / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        # Mesmo cálculo de digest() em plugin/store.mjs.
+        if hashlib.sha256(json.dumps(text, ensure_ascii=False).encode()).hexdigest() != entry["hash"]:
+            raise ValueError(f"Atualize plugin/legion-index.mjs: {name}")
+        for resource in entry["resources"]:
+            path = project / "skills" / name / resource["path"]
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != resource["sha256"]:
+                raise ValueError(f"Recurso ausente ou diferente do índice: {name}/{resource['path']}")
+    if (project / "scripts/fixtures").exists():
+        raise ValueError("Fixtures de teste não fazem parte do ZIP.")
+
+
 def validate(archive, folder, plugin_tag=None):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp).resolve()
@@ -143,6 +166,7 @@ def validate(archive, folder, plugin_tag=None):
                     raise ValueError(f"Arquivos do plugin ausentes do ZIP: {', '.join(missing)}")
             package.extractall(root)
         project = root / folder
+        check_library(project)
         data = json.loads((project / "config.json").read_text(encoding="utf-8"))
         bots = data["bots"]
         snapshot = (project / "Referencia.html").read_text(encoding="utf-8")

@@ -1,4 +1,6 @@
 // Only rank entries from the domain library. Detection never supplies instructions.
+import { applicable, inferApplicability, roleOperations, taskOperations } from './applicability.mjs'
+
 const specific = {
   'webapp-testing': ['web', 'playwright'],
   'detox-skill': ['detox'],
@@ -15,6 +17,7 @@ const extras = {
   reviewer: ['accessibility-review'],
   'qa-engineer': ['detox-skill'],
 }
+export { specific as surfaces, extras as roleExtras }
 const interests = {
   researcher: /\b(research|pesquisa|diagnostico|investigation|investigacao|debugging|observabilidade)\b/,
   'product-designer': /\b(design|ux|ui|accessibility|acessibilidade|usabilidade)\b/,
@@ -60,4 +63,43 @@ export function skillSuggestions(profile, roles, catalog, tags) {
   return matches.sort((a, b) => Number(!a.stack.length) - Number(!b.stack.length) ||
     Number(profile.skills.includes(a.name)) - Number(profile.skills.includes(b.name)) ||
     a.name.localeCompare(b.name))
+}
+
+const roleOf = (profile, roles) => roles.find(row => row.chave === profile.id)?.chave ??
+  roles.find(row => profile.skills.includes('legion-' + row.chave))?.chave ?? null
+
+/**
+ * Seletor com evidência. Cada módulo é avaliado sozinho e o resultado aponta o sinal que o comprova.
+ * Não altera a seleção: quem adiciona é a pessoa. `task` traz as operações pedidas pela etapa.
+ */
+export function evidenceSuggestions({ profile, roles, entries, modules = [], task = [], declined = [], target = null }) {
+  const role = roleOf(profile, roles)
+  const own = role ? roleOperations[role] ?? [] : Object.values(roleOperations).flat()
+  // Contrato, migração e acessibilidade dependem do pedido. No editor, sem tarefa, ficam na busca manual.
+  const operations = [...own.filter(name => !taskOperations.includes(name)), ...task.filter(name => own.includes(name))]
+  const refused = new Set(declined.filter(row => row.profileId === profile.id && row.targetKey === target).map(row => row.key + ' ' + row.hash))
+  const places = modules.length ? modules : [{ path: '.', tags: [], evidence: [] }]
+  const rows = []
+  for (const entry of entries) {
+    if (entry.status !== 'available' || entry.state === 'blocked' || refused.has(entry.key + ' ' + entry.hash)) continue
+    const applies = entry.applies ?? inferApplicability(entry.name)
+    if (applies.roles) {
+      // Skills do pacote seguem o papel, com a superfície do projeto quando ela é exigida.
+      const found = places.filter(module => !applies.anyOf || applies.anyOf.some(tag => module.tags.includes(tag)))
+      if (!role || !applies.roles.includes(role) || !found.length) continue
+      rows.push({ ...entry, matched: [], technologies: applies.anyOf?.filter(tag => found.some(module => module.tags.includes(tag))) ?? [],
+        modules: applies.anyOf ? found.map(module => module.path) : [],
+        evidence: applies.anyOf ? [...new Set(found.flatMap(module => module.evidence.filter(row => row.tags.some(tag => applies.anyOf.includes(tag))).map(row => row.path)))].slice(0, 8) : [], pending: [], fit: 0 })
+      continue
+    }
+    const fits = places.map(module => ({ module, ...applicable(applies, { module, operations }) })).filter(row => row.eligible)
+    // Sem tecnologia exigida, só uma operação pedida pela tarefa justifica a sugestão.
+    const asked = applies.operations.filter(name => task.includes(name))
+    if (!fits.length || (!applies.technologies.length && !asked.length)) continue
+    rows.push({ ...entry, matched: fits[0].matched, technologies: applies.technologies, pending: [...new Set(fits.flatMap(row => row.pending))],
+      modules: applies.technologies.length ? fits.map(row => row.module.path) : [],
+      evidence: [...new Set(fits.flatMap(({ module }) => module.evidence.filter(row => row.tags.some(tag => applies.technologies.includes(tag))).map(row => row.path)))].slice(0, 8),
+      fit: asked.length * 10 + applies.technologies.length })
+  }
+  return rows.sort((a, b) => b.fit - a.fit || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map(({ applies, fit, ...row }) => row)
 }

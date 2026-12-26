@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { lstat, open, opendir, realpath } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 
 // Discovery is advisory: no scripts, glob expansion, subprocesses or network access.
 const limits = { depth: 4, directories: 128, entries: 4096, manifests: 96, bytes: 128 * 1024 }
@@ -53,9 +53,87 @@ function packageTags(value) {
   return [...tags]
 }
 
+// Manifestos que delimitam um módulo. Os demais sinais pertencem ao módulo ancestral mais próximo.
+const manifestName = /^(?:package\.json|go\.mod|Cargo\.toml|pyproject\.toml|requirements(?:[-.][\w-]+)?\.txt|Pipfile|setup\.py|Package\.swift|Podfile|(?:build|settings)\.gradle(?:\.kts)?|Gemfile|composer\.json|[^/]+\.(?:csproj|fsproj)|orca-plugin\.json)$/
+const exactVersion = /^\d+\.\d+\.\d+$/
+
+// Só a versão exata do manifesto é comprovada. Um intervalo continua desconhecido.
+function packageVersions(value) {
+  const versions = {}
+  for (const field of ['dependencies', 'devDependencies']) {
+    for (const [name, version] of Object.entries(value[field] && typeof value[field] === 'object' ? value[field] : {})) {
+      const tag = packages.get(name)?.[0]
+      if (tag && typeof version === 'string' && exactVersion.test(version)) versions[tag] ??= version
+    }
+  }
+  return versions
+}
+
+function workspacePatterns(value) {
+  const list = Array.isArray(value.workspaces) ? value.workspaces : value.workspaces?.packages
+  return Array.isArray(list) ? list.filter(item => typeof item === 'string' && item.length <= 200).slice(0, 64) : []
+}
+
+// Só `*` e `**` por segmento, sem expandir nada no disco.
+function inWorkspace(path, patterns) {
+  const parts = path.split('/')
+  const match = (pattern, index) => {
+    const [head, ...rest] = pattern
+    if (head === undefined) return index === parts.length
+    if (head === '**') return Array.from({ length: parts.length - index + 1 }, (_, skip) => index + skip).some(next => match(rest, next))
+    return index < parts.length && (head === '*' || head === parts[index]) && match(rest, index + 1)
+  }
+  const segments = pattern => pattern.replace(/^!/, '').replace(/^\.\//, '').replace(/\/$/, '').split('/')
+  // A busca tem poucos níveis. Um padrão maior não casaria e só custaria tempo.
+  patterns = patterns.filter(pattern => segments(pattern).length <= limits.depth * 2)
+  return patterns.some(pattern => !pattern.startsWith('!') && match(segments(pattern), 0)) &&
+    !patterns.some(pattern => pattern.startsWith('!') && match(segments(pattern), 0))
+}
+
+const parent = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.'
+export function nearestModule(path, modules) {
+  const known = new Set(modules.map(item => typeof item === 'string' ? item : item.path))
+  for (let folder = path; ; folder = parent(folder)) {
+    if (known.has(folder)) return folder
+    if (folder === '.') return null
+  }
+}
+
+function modulesOf(signals) {
+  const roots = [...new Set(signals.filter(row => row.manifest).map(row => parent(row.path)))].sort()
+  // Sem manifesto acima dele, o sinal vale para o projeto inteiro em vez de se perder.
+  if (!roots.includes('.') && signals.some(row => nearestModule(parent(row.path), roots) === null)) roots.unshift('.')
+  const modules = new Map(roots.map(path => [path, { path, tags: new Set(), versions: {}, evidence: [] }]))
+  const include = (module, row, shared) => {
+    for (const tag of row.tags) module.tags.add(tag)
+    module.versions = { ...row.versions, ...module.versions }
+    module.evidence.push({ path: row.path, tags: row.tags, ...(shared ? { shared: true } : {}) })
+  }
+  for (const row of signals) {
+    const owner = nearestModule(parent(row.path), roots)
+    if (owner !== null) include(modules.get(owner), row)
+  }
+  // Dependência compartilhada só vale para o módulo que o workspace declara.
+  for (const row of signals.filter(item => item.workspaces?.length)) {
+    const base = parent(row.path)
+    for (const module of modules.values()) {
+      if (module.path === base || (base !== '.' && !module.path.startsWith(base + '/'))) continue
+      if (inWorkspace(base === '.' ? module.path : module.path.slice(base.length + 1), row.workspaces)) include(module, row, true)
+    }
+  }
+  return [...modules.values()].map(module => ({ ...module, tags: [...module.tags].sort() }))
+}
+
 /** Inspect a previously verified canonical root; return only bounded, local stack hints. */
 export async function detectStack(workspace, signal) {
+  const { tags, partial } = await detectProject(workspace, signal)
+  return { tags, partial }
+}
+
+/** The same bounded reading, keeping which manifest proves each hint. Contents never leave this function. */
+export async function detectProject(workspace, signal) {
   const tags = new Set()
+  const signals = []
   let partial = false
   let directories = 0
   let entries = 0
@@ -77,6 +155,7 @@ export async function detectStack(workspace, signal) {
       const before = await handle.stat()
       if (!before.isFile() || before.nlink !== 1) { partial = true; return }
       let found = hints
+      let details = {}
       if (name === 'package.json') {
         if (before.size > limits.bytes) { partial = true; return }
         const buffer = Buffer.alloc(limits.bytes + 1)
@@ -91,6 +170,7 @@ export async function detectStack(workspace, signal) {
         const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, offset)))
         if (!value || typeof value !== 'object' || Array.isArray(value)) { partial = true; return }
         found = packageTags(value)
+        details = { versions: packageVersions(value), workspaces: workspacePatterns(value) }
       }
       const after = await handle.stat()
       const current = await lstat(path)
@@ -99,6 +179,7 @@ export async function detectStack(workspace, signal) {
           before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs ||
           await realpath(path) !== path) { partial = true; return }
       for (const tag of found) tags.add(tag)
+      signals.push({ path: relative(workspace, path), manifest: manifestName.test(name), tags: [...found], ...details })
     } catch { partial = true } finally { await handle?.close().catch(() => {}) }
   }
   const queue = [{ path: workspace, depth: 0 }]
@@ -137,5 +218,6 @@ export async function detectStack(workspace, signal) {
     const { path, depth } = queue.shift()
     await visit(path, depth)
   }
-  return { tags: [...tags].sort(), partial: partial || queue.length > 0 }
+  signals.sort((a, b) => a.path < b.path ? -1 : 1)
+  return { tags: [...tags].sort(), partial: partial || queue.length > 0, modules: modulesOf(signals) }
 }
