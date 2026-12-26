@@ -26,6 +26,7 @@ import { createRadar, orcaSupport } from './radar.mjs'
 import { createFollower } from './follower.mjs'
 import { readDiffs } from './diffs.mjs'
 import { coverageOf, readProof } from './requirements.mjs'
+import { registerSources } from './source-panel.mjs'
 import { createCheckRunner, readChecks, saveChecks, suggestChecks } from './checks.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
@@ -413,6 +414,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const domain = owner(get(domainId), revision)
     requireState(typeof name === 'string' && name.trim().toLocaleLowerCase() === domain.name.toLocaleLowerCase(), 'confirmation')
     const result = store().deleteDomain({ id: domain.id, revision, requestId })
+    sources.forget(domain.id)
     changed()
     return result
   })
@@ -548,6 +550,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     resolveWorkspace(domain, alias, workspace, write, {
       signal, load: async signal => (await selectionInventory(orca.host, signal, read)).projects,
     })
+  const sources = registerSources({ handle, store, folder, diagnosticPath, changed })
   handle('projectStack', async ({ domainId, revision, repo }, signal) => {
     const domain = owner(get(domainId), revision)
     requireState(domain.repos.includes(repo), 'binding')
@@ -1071,6 +1074,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     notify: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true, false, true).catch(() => {}) })
   return {
     dispose() {
+      sources.dispose()
       checker.dispose()
       follower.dispose()
       disposeDocuments()
