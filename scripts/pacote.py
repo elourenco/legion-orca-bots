@@ -284,10 +284,17 @@ def validate(archive, folder, plugin_tag=None):
 
         for profile in (planner, writer):
             diagram = profile / "skills/diagram-design"
+            instructions = (diagram / "SKILL.md").read_text(encoding="utf-8")
+            # A versão anterior continha os dois guias no próprio Markdown.
+            guides = ("references/drawing-checklist.md", "references/visual-type-guide.md")
             for name in ("LICENSE", "assets/template.html", "scripts/verify_geometry.py",
-                         "references/type-flowchart.md", "references/presets/blueprint.md"):
+                         "scripts/self_check.py", "references/type-flowchart.md",
+                         "references/presets/blueprint.md", *(g for g in guides if g in instructions)):
                 if not (diagram / name).is_file():
                     raise ValueError(f"Recurso de diagrama ausente em {profile.name}: {name}")
+            for name in ("scripts/report_issue.py", "references/reporting.md"):
+                if (diagram / name).exists() or name in instructions:
+                    raise ValueError(f"Recurso externo de envio de issues em {profile.name}: {name}")
 
         install("--gerar", str(root / "perfis"))
         install()
