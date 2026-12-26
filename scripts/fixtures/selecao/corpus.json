@@ -1,0 +1,43 @@
+{
+  "nota": "Casos sintéticos do seletor. Os itens imitam só o formato das fontes; nenhuma stack tem preferência. Casos com reservado=true não orientam ajustes de regra.",
+  "itens": [
+    { "id": "cisco-ios-patterns", "description": "Cisco IOS and IOS-XE review patterns for network development" },
+    { "id": "ios-icon-gen", "description": "Generate iOS app icons for frontend builds" },
+    { "id": "react-native-patterns", "description": "React Native development patterns" },
+    { "id": "bun-runtime", "description": "Bun as runtime for backend development" },
+    { "id": "springboot-patterns", "description": "Spring Boot architecture for Java backend development" },
+    { "id": "quarkus-patterns", "description": "Quarkus architecture for backend development" },
+    { "id": "golang-patterns", "description": "Idiomatic Go patterns for development" },
+    { "id": "golang-testing", "description": "Go testing patterns, table-driven tests" },
+    { "id": "product-lens", "description": "Review the product before building and produce a go/no-go decision" },
+    { "id": "swift-concurrency-6-2", "description": "Swift 6.2 concurrency for development" },
+    { "id": "contract-first", "description": "Define the shared contract before parallel implementation" },
+    { "id": "database-migrations", "description": "Safe schema changes and rollbacks for development" },
+    { "id": "frontend-a11y", "description": "Accessibility patterns for interfaces" }
+  ],
+  "stack": [
+    { "caso": "app", "perfil": "developer", "tags": ["react-native", "frontend", "ios", "android", "typescript", "node"], "legado_indevido": ["cisco-ios-patterns"], "esperado": ["ios-icon-gen", "react-native-patterns"] },
+    { "caso": "api", "perfil": "developer", "tags": ["backend", "bun", "typescript", "node"], "legado_indevido": ["springboot-patterns", "quarkus-patterns"], "esperado": ["bun-runtime"] },
+    { "caso": "go-qa", "perfil": "qa-engineer", "tags": ["go"], "legado_indevido": [], "esperado": ["golang-testing"] },
+    { "caso": "go-review", "perfil": "reviewer", "tags": ["go"], "legado_indevido": ["product-lens"], "esperado": [] },
+    { "caso": "swift", "perfil": "developer", "tags": ["swift"], "legado_indevido": [], "esperado": [], "pendente": ["swift-concurrency-6-2"] },
+    { "caso": "sem-stack", "perfil": "developer", "tags": [], "legado_indevido": [], "esperado": [] },
+    { "caso": "stack-inedita", "perfil": "developer", "tags": ["zig"], "legado_indevido": [], "esperado": [], "reservado": true },
+    { "caso": "so-generica", "perfil": "developer", "tags": ["backend"], "legado_indevido": ["springboot-patterns", "quarkus-patterns", "bun-runtime"], "esperado": [], "reservado": true }
+  ],
+  "tarefas": [
+    { "caso": "contrato-pt", "texto": "Alterar o contrato compartilhado entre o app e a API", "operacoes": ["contract"], "esperado": ["contract-first"] },
+    { "caso": "contrato-en", "texto": "Change the shared API contract used by both clients", "operacoes": ["contract"], "esperado": ["contract-first"] },
+    { "caso": "contrato-es", "texto": "Cambiar el contrato de la API que usan dos servicios", "operacoes": ["contract"], "esperado": ["contract-first"], "reservado": true },
+    { "caso": "preposicao-pt", "texto": "Mudar no servidor o contrato da API", "operacoes": ["contract"], "esperado": ["contract-first"] },
+    { "caso": "contrato-negado-es", "texto": "Corregir la etiqueta y no cambiar el contrato de la API", "operacoes": [], "esperado": [] },
+    { "caso": "contrato-negado-pt", "texto": "Corrigir o texto do botão sem alterar o contrato da API", "operacoes": [], "esperado": [] },
+    { "caso": "contrato-negado-en", "texto": "Fix the label. Do not change the API contract", "operacoes": [], "esperado": [] },
+    { "caso": "contrato-negado-de", "texto": "Beschriftung korrigieren, ohne den API-Vertrag zu ändern", "operacoes": [], "esperado": [], "reservado": true },
+    { "caso": "negacao-parcial", "texto": "Não mude a interface. Migrar o banco de dados para a nova coluna", "operacoes": ["migration"], "esperado": ["database-migrations"] },
+    { "caso": "acessibilidade", "texto": "Validar acessibilidade do formulário com leitor de tela", "operacoes": ["accessibility"], "esperado": ["frontend-a11y"] },
+    { "caso": "go-no-go", "texto": "Preparar a decisão go/no-go do lançamento", "operacoes": [], "esperado": [] },
+    { "caso": "contrato-juridico", "texto": "Revisar o contrato de trabalho anexado", "operacoes": [], "esperado": [], "reservado": true },
+    { "caso": "documentacao", "texto": "Corrigir a ortografia do guia de instalação", "operacoes": [], "esperado": [] }
+  ]
+}

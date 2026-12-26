@@ -82,6 +82,12 @@ const messages = {
   setup: 'Não foi possível preparar os perfis. Confira os campos e o Python 3.9 ou superior.',
   busySessions: 'A capacidade de sessões ou um recurso da entrega está em uso. Tente novamente quando houver uma vaga.',
   busy: 'Já existe um pacote em preparação. Aguarde a conclusão.',
+  sourceSetup: 'Ative primeiro o conteúdo fixado por entrega em Fontes, na configuração da equipe.',
+  sourceBlocked: 'Este item tem um impedimento e não pode ser aprovado. Confira o motivo na prévia.',
+  sourceNetwork: 'Não foi possível consultar a fonte. A última consulta válida foi mantida. Tente mais tarde ou importe um clone local.',
+  sourceFormat: 'O Legion não reconhece o formato desta revisão da fonte. A última consulta válida foi mantida.',
+  sourcePath: 'Informe o caminho absoluto de um clone Git disponível neste computador.',
+  sourceWait: 'A última consulta falhou há pouco. Aguarde um minuto antes de tentar de novo.',
   confirmation: 'A confirmação não confere. Confira de novo antes de continuar.',
 }
 export const errorMessage = error => Object.hasOwn(messages, error?.message) ? t(messages[error.message]) :
@@ -97,7 +103,7 @@ export function refreshFeedback(state) {
 }
 
 // Publicar usa a rede; estes esperam o Orca testar os MCPs do bot.
-const patience = { publication: 120000, probeMcp: 60000, profileDiagnosis: 60000, botIntegrations: 60000 }
+const patience = { publication: 120000, sourceSync: 120000, probeMcp: 60000, profileDiagnosis: 60000, botIntegrations: 60000 }
 
 export async function request(name, input = {}, signal) {
   const send = (method,params) => {

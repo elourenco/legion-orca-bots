@@ -22,6 +22,8 @@ const hasBindings = domain => [...(domain.profiles ?? []), ...(domain.draftProfi
 const targetDomainFormat = 'legion-targets-v2'
 const schemaVersion = db => db.prepare('PRAGMA user_version').get().user_version
 const targetSchema = 2
+const sourceSchema = 3
+const fencedTables = ['domains', 'versions', 'jobs', 'claims', 'memories', 'flags', 'receipts']
 
 function readValue(row) {
   requireState(row)
@@ -49,7 +51,19 @@ function readDomainValue(row) {
   return value
 }
 
-function guardTargetWrites(db) {
+// Older connections may have opened the previous schema just before this change.
+// SQLite reparses their writes and cannot resolve this function, so they stop before dispatching.
+function fence(db, name, version) {
+  for (const table of fencedTables) {
+    for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
+      db.exec(`CREATE TRIGGER IF NOT EXISTS legion_${name}_${table}_${operation.toLowerCase()}
+        BEFORE ${operation} ON ${table} BEGIN SELECT legion_${name}_v${version}(); END`)
+    }
+  }
+  db.exec(`PRAGMA user_version=${version}`)
+}
+
+function requireSettled(db) {
   const unresolved = db.prepare(`
     SELECT 1 FROM claims
     UNION ALL
@@ -74,15 +88,44 @@ function guardTargetWrites(db) {
     LIMIT 1
   `).get()
   requireState(!unresolved, 'migrationBusy')
-  // Older connections may have opened schema 1 just before the first target
-  // team was saved. SQLite reparses their writes and cannot resolve this gate.
-  for (const table of ['domains', 'versions', 'jobs', 'claims', 'memories', 'flags', 'receipts']) {
-    for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
-      db.exec(`CREATE TRIGGER IF NOT EXISTS legion_targets_${table}_${operation.toLowerCase()}
-        BEFORE ${operation} ON ${table} BEGIN SELECT legion_targets_v2(); END`)
-    }
-  }
-  db.exec('PRAGMA user_version=2')
+}
+
+function guardTargetWrites(db) {
+  requireSettled(db)
+  fence(db, 'targets', targetSchema)
+}
+
+// Conteúdo aprovado, seleções e manifestos só crescem. Corrigir é publicar uma linha nova.
+const sourceTables = `
+  CREATE TABLE source_contents (
+    domain TEXT NOT NULL REFERENCES domains(id), hash TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL,
+    PRIMARY KEY(domain,hash)
+  ) WITHOUT ROWID;
+  CREATE TABLE source_approvals (
+    id TEXT PRIMARY KEY, domain TEXT NOT NULL REFERENCES domains(id), source TEXT NOT NULL, item TEXT NOT NULL, body TEXT NOT NULL,
+    hash TEXT NOT NULL, created INTEGER NOT NULL
+  ) WITHOUT ROWID;
+  CREATE INDEX source_approval_list ON source_approvals(domain,source,item,created);
+  CREATE TABLE source_revocations (
+    approval TEXT PRIMARY KEY REFERENCES source_approvals(id), domain TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL
+  ) WITHOUT ROWID;
+  CREATE TABLE source_selections (
+    domain TEXT NOT NULL REFERENCES domains(id), version INTEGER NOT NULL, body TEXT NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL,
+    PRIMARY KEY(domain,version)
+  ) WITHOUT ROWID;
+  CREATE TABLE delivery_skills (
+    job TEXT PRIMARY KEY REFERENCES jobs(id), domain TEXT NOT NULL, body TEXT NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL
+  ) WITHOUT ROWID;
+  CREATE TABLE delivery_step_skills (
+    job TEXT NOT NULL REFERENCES delivery_skills(job), step TEXT NOT NULL, target TEXT NOT NULL, body TEXT NOT NULL, hash TEXT NOT NULL,
+    created INTEGER NOT NULL, PRIMARY KEY(job,step,target)
+  ) WITHOUT ROWID;
+  CREATE TABLE learning_proposals (
+    id TEXT PRIMARY KEY, domain TEXT NOT NULL REFERENCES domains(id), state TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL
+  ) WITHOUT ROWID;`
+const immutableTables = {
+  source_contents: ['domain', 'hash'], source_approvals: ['id'], source_revocations: ['approval'], source_selections: ['domain', 'version'],
+  delivery_skills: ['job'], delivery_step_skills: ['job', 'step', 'target'],
 }
 
 function collision(existing, next) {
@@ -118,12 +161,13 @@ export class Store {
     // Reading user_version can already contend with another connection recovering the WAL.
     db.exec('PRAGMA busy_timeout=1500')
     const version = schemaVersion(db)
-    if (version > targetSchema) {
+    if (version > sourceSchema) {
       db.close()
       throw new Error('integrity')
     }
     db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL')
     db.function('legion_targets_v2', () => 1)
+    db.function('legion_sources_v3', () => 1)
     const watermark = db.prepare(
       "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='delivery_changes_domains_update'"
     ).get()
@@ -135,7 +179,7 @@ export class Store {
     ).get()
     if (version === 0 || !watermark || hasFence || !documentSchema) this.atomic(() => {
       const current = schemaVersion(db)
-      requireState(current <= targetSchema, 'integrity')
+      requireState(current <= sourceSchema, 'integrity')
       db.exec(`
       CREATE TABLE IF NOT EXISTS domains (
         id TEXT PRIMARY KEY, revision INTEGER NOT NULL, bot TEXT UNIQUE, name TEXT NOT NULL, workspace TEXT NOT NULL
@@ -213,6 +257,40 @@ export class Store {
   close() {
     this.db.close()
   }
+  sourcesReady() {
+    return schemaVersion(this.db) >= sourceSchema
+  }
+  // Só roda por pedido explícito. O backup é conferido antes, e qualquer gravação feita nesse meio-tempo
+  // cancela a troca: a cópia guardada precisa ser exatamente o estado anterior.
+  enableSources(backup) {
+    if (this.sourcesReady()) return { enabled: true, backup: null }
+    const stamp = () => this.db.prepare('PRAGMA data_version').get().data_version
+    const before = stamp()
+    const settled = () => {
+      requireSettled(this.db)
+      // Uma publicação em andamento pode ter efeito externo sem confirmação.
+      requireState(!this.db.prepare("SELECT 1 FROM jobs WHERE json_type(body,'$.publicationLock')='object' LIMIT 1").get(), 'migrationBusy')
+    }
+    settled()
+    const saved = backup?.(this.db) ?? null
+    this.atomic(() => {
+      if (this.sourcesReady()) return
+      requireState(stamp() === before, 'busy')
+      settled()
+      this.db.exec(sourceTables)
+      for (const [table, keys] of Object.entries(immutableTables)) {
+        for (const action of ['UPDATE', 'DELETE']) {
+          this.db.exec(`CREATE TRIGGER ${table}_no_${action.toLowerCase()} BEFORE ${action} ON ${table}
+            BEGIN SELECT raise(ABORT, 'immutable source'); END`)
+        }
+        this.db.exec(`CREATE TRIGGER ${table}_no_replace BEFORE INSERT ON ${table} WHEN EXISTS (
+          SELECT 1 FROM ${table} WHERE ${keys.map(key => `${key}=NEW.${key}`).join(' AND ')}
+        ) BEGIN SELECT raise(ABORT, 'immutable source'); END`)
+      }
+      fence(this.db, 'sources', sourceSchema)
+    })
+    return { enabled: true, backup: saved }
+  }
   atomic(fn) {
     this.db.exec('BEGIN IMMEDIATE')
     try {
@@ -273,6 +351,9 @@ export class Store {
       this.db.prepare('INSERT INTO versions VALUES(?,?,?,?,?)')
         .run(id, saved.revision, JSON.stringify(body), digest(saved), saved.updatedAt)
       this.db.prepare('DELETE FROM memories WHERE domain=?').run(id)
+      // As propostas de aprendizado saem com a equipe. Aprovações e manifestos ficam para o histórico das entregas.
+      if (this.sourcesReady()) this.db.prepare('DELETE FROM learning_proposals WHERE domain=?').run(id)
+      this.clearFlag('sources:' + id)
       this.setFlag('deletedDomains', [...deleted, id])
       const navigation = this.flag('navigation', null)
       if (navigation?.domainId === id) this.db.prepare("DELETE FROM flags WHERE key='navigation'").run()

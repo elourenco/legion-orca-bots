@@ -47,7 +47,7 @@ def check_binaries(sha):
 def plugin_files(sha):
     files = [MANIFEST, "LICENSE", "docs/plugin.md"]
     # As versões anteriores ao README modular não têm esses guias.
-    guides = ("docs/compatibilidade.md", "docs/equipe.md", "docs/orquestracao.md", "docs/publicacao.md",
+    guides = ("docs/compatibilidade.md", "docs/equipe.md", "docs/fontes.md", "docs/orquestracao.md", "docs/publicacao.md",
               "docs/painel.html", "docs/assets/painel.svg", "docs/subagentes.md", "docs/perfis.md",
               "docs/rotas.md", "docs/provedores.md", "docs/instalacao-dominio.md", "docs/mcp-app.md",
               "docs/politica-mcp.md", "docs/orca-isolado.md")
@@ -122,6 +122,29 @@ def check_routes(coordinator):
         raise ValueError("Preparação redundante em ambiente com recursos limitados.")
 
 
+def check_library(project):
+    """O índice que o painel lê precisa descrever exatamente as skills e os recursos do ZIP."""
+    index = project / "plugin/legion-index.mjs"
+    if not index.is_file():
+        # As versões anteriores à Biblioteca não têm índice.
+        return
+    skills = json.loads(index.read_text(encoding="utf-8").split("export default ", 1)[1])["skills"]
+    found = {path.parent.name for path in project.glob("skills/*/SKILL.md")}
+    if set(skills) != found:
+        raise ValueError(f"Índice de skills diverge do pacote: {', '.join(sorted(set(skills) ^ found))}")
+    for name, entry in skills.items():
+        text = (project / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        # Mesmo cálculo de digest() em plugin/store.mjs.
+        if hashlib.sha256(json.dumps(text, ensure_ascii=False).encode()).hexdigest() != entry["hash"]:
+            raise ValueError(f"Atualize plugin/legion-index.mjs: {name}")
+        for resource in entry["resources"]:
+            path = project / "skills" / name / resource["path"]
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != resource["sha256"]:
+                raise ValueError(f"Recurso ausente ou diferente do índice: {name}/{resource['path']}")
+    if (project / "scripts/fixtures").exists():
+        raise ValueError("Fixtures de teste não fazem parte do ZIP.")
+
+
 def validate(archive, folder, plugin_tag=None):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp).resolve()
@@ -143,6 +166,7 @@ def validate(archive, folder, plugin_tag=None):
                     raise ValueError(f"Arquivos do plugin ausentes do ZIP: {', '.join(missing)}")
             package.extractall(root)
         project = root / folder
+        check_library(project)
         data = json.loads((project / "config.json").read_text(encoding="utf-8"))
         bots = data["bots"]
         snapshot = (project / "Referencia.html").read_text(encoding="utf-8")
@@ -284,10 +308,17 @@ def validate(archive, folder, plugin_tag=None):
 
         for profile in (planner, writer):
             diagram = profile / "skills/diagram-design"
+            instructions = (diagram / "SKILL.md").read_text(encoding="utf-8")
+            # A versão anterior continha os dois guias no próprio Markdown.
+            guides = ("references/drawing-checklist.md", "references/visual-type-guide.md")
             for name in ("LICENSE", "assets/template.html", "scripts/verify_geometry.py",
-                         "references/type-flowchart.md", "references/presets/blueprint.md"):
+                         "scripts/self_check.py", "references/type-flowchart.md",
+                         "references/presets/blueprint.md", *(g for g in guides if g in instructions)):
                 if not (diagram / name).is_file():
                     raise ValueError(f"Recurso de diagrama ausente em {profile.name}: {name}")
+            for name in ("scripts/report_issue.py", "references/reporting.md"):
+                if (diagram / name).exists() or name in instructions:
+                    raise ValueError(f"Recurso externo de envio de issues em {profile.name}: {name}")
 
         install("--gerar", str(root / "perfis"))
         install()

@@ -1,6 +1,7 @@
 import { containsCredential, isProfileId, verifierIndependence } from './profiles.mjs'
 import { mountProfiles } from './profile-editor.mjs'
 import { mountRoutes } from './route-editor.mjs'
+import { mountSources } from './sources-ui.mjs'
 import { errorMessage, esc, icon, patchView, request } from './ui.mjs'
 import { teamCard } from './team-cards.mjs'
 import { agentLabel, isAgentId } from './agents.mjs'
@@ -8,6 +9,7 @@ import { compare as byName, localeTag, mark, t, tn } from './i18n.mjs'
 
 const panes = [
   ['profiles', 'Perfis e acessos'],
+  ['sources', 'Fontes'],
   ['routes', 'Rotas'],
   ['diagnosis', 'Diagnóstico'],
   ['activation', 'Ativação'],
@@ -213,6 +215,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   let catalogPending
   let catalogGeneration = 0
   let routes
+  let sources
   let profileDispose
   let legacyDrafts
   let legacySelection = {}
@@ -317,8 +320,10 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   function resetPanels() {
     profileDispose?.()
     routes?.destroy()
+    sources?.destroy()
     profileDispose = undefined
     routes = undefined
+    sources = undefined
     resetCatalog()
     for (const panel of panels.values()) {
       panel.removeAttribute('aria-busy')
@@ -428,6 +433,8 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         loadBotIntegrations: current.botId ? () => request('botIntegrations', { domainId: current.id }, signal) : undefined,
         skillTargets: data.skillTargets,
         onStack: repo => request('projectStack', envelope({ repo }), signal),
+        onEvidence: ({ profileId, repo, skills }) => request('skillEvidence', envelope({ profileId, repo, skills }), signal),
+        onDecline: row => request('skillDecline', { domainId: current.id, ...row, declined: true, requestId: operationId() }, signal),
         discoveryStatus: data.discoveryStatus,
         onRefresh: async () => {
           const result = await request('refreshMcp', {}, signal)
@@ -460,6 +467,19 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   function drawRoutes() {
     if (!routes) routes = mountRoutes(panels.get('routes'), { domain: current, onExpand, getHostLimit,
       onSave: routes => patchDomain({ routes }, { origin: 'routes' }) })
+  }
+
+  function drawSources() {
+    if (!sources) sources = mountSources(panels.get('sources'), { getDomain: () => current, request, problem, operationId,
+      // Uma cópia editável vira skill da equipe e deixa de acompanhar a origem.
+      onChange: () => panels.get('profiles').dispatchEvent(new Event('legion-sources')),
+      onCopy: async (name, content) => {
+        // O catálogo é descartado a cada mudança de skills; sem ele, uma cópia encobriria a skill do pacote.
+        const { skills } = await teamCatalog()
+        if (!isProfileId(name) || Object.hasOwn(current.skillOverrides, name) || skills.some(row => row.name === name)) throw new Error('skill')
+        return patchDomain({ skillOverrides: { ...current.skillOverrides, [name]: content } }, { origin: 'sources' })
+      } })
+    else sources.refresh()
   }
 
   function drawDiagnosis() {
@@ -631,6 +651,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     if (!current) { drawEmpty(); return }
     if (activePane === 'profiles' && origin !== 'profiles') void drawProfiles()
     if (activePane === 'routes' && origin !== 'routes') drawRoutes()
+    if (activePane === 'sources' && origin !== 'sources') drawSources()
     if (activePane === 'diagnosis') drawDiagnosis()
     if (activePane === 'activation') {
       drawActivation()

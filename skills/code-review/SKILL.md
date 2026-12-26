@@ -2,9 +2,9 @@
 description: 'Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo''s documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Reviews both axes separately, using parallel sub-agents when supported and authorized. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to "review since X".'
 metadata:
     github-path: skills/engineering/code-review
-    github-ref: refs/tags/v1.3.2
+    github-ref: 688f28b1fffc493a91d0d92f4a41ec1a8a853194
     github-repo: https://github.com/mattpocock/skills
-    github-tree-sha: a8ef561571acbb611de8ff19ba6da75b197c63a8
+    github-tree-sha: a9a6c457e738cf5761263878fb5a85c80b464b62
 name: code-review
 ---
 Two-axis review of the diff between the requested revision and a fixed point the user supplies:
@@ -24,7 +24,7 @@ Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main
 
 Review the exact revision in the handoff. For committed changes use `git diff <fixed-point>...<target-sha>` and `git log <fixed-point>..<target-sha> --oneline`. Use HEAD only when it matches the requested revision.
 
-For an uncommitted change, review the supplied patch or the agreed worktree diff, including staged changes and relevant new files. Confirm the base and scope before reviewing. If the requested diff is empty or unavailable, report the blocker. Never substitute another revision.
+For an uncommitted change, use the supplied immutable patch, including staged, unstaged and relevant untracked files. When reviewing an explicitly authorized worktree instead, verify its identity and collect the tracked diff and in-scope new files separately. A Git diff alone omits untracked files. Confirm the base and scope before reviewing. If the requested diff is empty or unavailable, report the blocker. Never substitute another revision.
 
 ### 2. Identify the spec source
 
@@ -67,13 +67,13 @@ If using sub-agents, issue both calls together and aggregate their reports. For 
 
 - The full diff command and commit list.
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
-- The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
+- The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces."
 
 **Spec sub-agent prompt** should include:
 
 - The diff command and commit list.
 - The path or fetched contents of the spec.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 

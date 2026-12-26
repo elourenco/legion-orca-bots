@@ -6,7 +6,7 @@
 
 ## Diagramas
 
-[Diagram Design 2.6, de Cathryn Lavery](https://github.com/cathrynlavery/diagram-design/tree/649625125295c9befca4151a6c06838d2f735fd4/skills/diagram-design) acompanha Planner e Technical Writer sob [licença MIT](diagram-design/LICENSE). A cópia inclui referências, modelos e utilitários locais. O procedimento respeita os limites de escrita dos dois papéis e omite o envio de issues ao projeto de origem.
+[Diagram Design 2.6.283, de Cathryn Lavery](https://github.com/cathrynlavery/diagram-design/tree/aadb0331b392a43329d6bae45f5976e22a519a24/skills/diagram-design) acompanha Planner e Technical Writer sob [licença MIT](diagram-design/LICENSE). A cópia inclui referências, modelos e utilitários locais. O procedimento respeita os limites de escrita dos dois papéis e omite o envio de issues ao projeto de origem.
 
 ## Revisão independente
 
@@ -28,6 +28,10 @@ As skills `legion-developer`, `implement`, `tdd`, `developer-debugging` e `verif
 
 As versões locais de `to-spec` e `writing-plans` e a skill `legion-planner` foram escritas para o fluxo de aprovação do Legion. As referências de método são [to-spec](https://skills.sh/mattpocock/skills/to-spec) e [grill-with-docs](https://skills.sh/mattpocock/skills/grill-with-docs), de Matt Pocock, e [writing-plans](https://skills.sh/obra/superpowers/writing-plans), de obra/superpowers. O Planner entrega a especificação e o plano em leitura, sem publicar tickets nem alterar documentos.
 
+## Contexto e verificação
+
+A busca progressiva e a verificação pelo procedimento do projeto em `research` e `verification-before-completion` usam como referências de método [Iterative Retrieval, Search First e Verification Loop do ECC](https://github.com/affaan-m/ECC/tree/88e768f5966094ce7ee163d205ce61c0a566ae31/skills). O texto é local. Nenhum instalador, hook ou serviço do ECC acompanha o pacote.
+
 ## Pesquisa e triagem
 
 As instruções de `research`, `systematic-debugging` e `legion-researcher` foram escritas para o modo de leitura do Legion. As referências de método são [research](https://skills.sh/mattpocock/skills/research) e [triage](https://skills.sh/mattpocock/skills/triage), de Matt Pocock, e [systematic-debugging](https://skills.sh/obra/superpowers/systematic-debugging), de obra/superpowers. O Researcher entrega a investigação na conversa. A criação de arquivos, a delegação, a atualização de issues e a implementação ficam fora desse papel.
@@ -40,7 +44,7 @@ A adaptação de [handoff](https://skills.sh/mattpocock/skills/handoff), de Matt
 
 ## code-review, grill-me e grilling
 
-Fonte original em [mattpocock/skills, v1.3.2](https://github.com/mattpocock/skills/tree/v1.3.2).
+A base de `grill-me` permanece em [mattpocock/skills, v1.3.2](https://github.com/mattpocock/skills/tree/v1.3.2). A revisão [688f28b](https://github.com/mattpocock/skills/tree/688f28b1fffc493a91d0d92f4a41ec1a8a853194) orientou a atualização de `code-review`, `grilling` e `handoff`, além dos procedimentos locais de `implement` e `tdd`. Os identificadores de árvore nos cabeçalhos referem-se às fontes antes das adaptações.
 
 As cópias do Legion permitem investigar e revisar sem subagentes e usar a especificação ou o diff fornecido pelo Orchestrator. A adaptação de `grilling` consulta decisões já registradas e agrupa apenas perguntas que afetam a solução.
 

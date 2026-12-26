@@ -9,6 +9,7 @@ import { documentBody, documentPublication, planningStep, publishDocuments } fro
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark, t } from './i18n.mjs'
 import { followState } from './follow.mjs'
+import { manifestReference, pinDelivery, prepareDelivery } from './delivery-skills.mjs'
 import { answerParts, readAnswer } from './answer.mjs'
 import { answerQuestion, contractOf, openQuestions, provesCriteria, readProof } from './requirements.mjs'
 
@@ -364,7 +365,10 @@ export function advance(job) {
 }
 
 export function createExecution(store, input, { versionedPlanning = false, managedDelivery = false } = {}) {
-  return store.once({ ...input, type: 'create' }, () => {
+  const action = { ...input, type: 'create' }
+  // Equipe que adotou o conteúdo fixado: a leitura das skills acontece antes da transação.
+  const pinned = store.receipt(action) === undefined ? prepareDelivery(store, input) : null
+  return store.once(action, () => {
     const domain = store.domain(input.domainId)
     requireState(domain.revision === input.domainRevision, 'conflict')
     requireState(domain.botId, 'binding')
@@ -395,10 +399,12 @@ export function createExecution(store, input, { versionedPlanning = false, manag
         ? { repositoryBindings: plan.request.repos.map(alias => bindings.find(target => target.alias === alias)) }
         : {}),
       nodes: plan.nodes.map(n => ({ ...n, state: 'pending', attempts: [] })),
+      ...(pinned ? { skillManifest: manifestReference(pinned) } : {}),
     }
     event(job, 'requested', null, job.request.title)
     advance(job)
     store.put(job)
+    if (pinned) pinDelivery(store, job, pinned)
     if (job.source === 'chat' && job.intake) {
       store.setFlag('latest-intake:' + domain.id, { id: job.id, at: job.createdAt })
     }

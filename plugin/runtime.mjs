@@ -10,6 +10,9 @@ import { checkWorkspaceProof } from './launch-workspace.mjs'
 import { planningStep } from './documents.mjs'
 import { buildsCriteria, criteriaOf, provesCriteria } from './requirements.mjs'
 import { LOCALES } from './i18n.mjs'
+import { assertDelivery, procedureNotes, stepSkills } from './delivery-skills.mjs'
+import { learnedFor } from './learning.mjs'
+import { observedCapabilities } from './capabilities.mjs'
 import {
   activeStep,
   approvedDocuments,
@@ -272,7 +275,7 @@ export function attachmentsFor(job, documents) {
   return files
 }
 
-export function brief(job, step, snapshot, memories, repo = step.repo, documents, attachments = []) {
+export function brief(job, step, snapshot, memories, repo = step.repo, documents, attachments = [], { procedures, learned } = {}) {
   const beside = key => attachments.find(file => file.key === key)?.name
   const memo = memories.filter(
     m =>
@@ -329,6 +332,8 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
           (!blind || e.kind === 'adjust' || e.stepId === step.id))
         .slice(-2),
       memory: memo.slice(0, 10).map(m => m.content),
+      ...(procedures ? { procedures } : {}),
+      ...(learned?.length ? { learned } : {}),
     }),
     '--- FIM ---',
   ].join('\n')
@@ -350,6 +355,7 @@ function checkPolicy(store, job, step) {
   const old = snapshot.profiles.find(p => p.id === step.profileId)
   const live = current.profiles.find(p => p.id === step.profileId)
   requireState(live?.enabled && old && policyHash(old, snapshot) === policyHash(live, current), 'revoked')
+  assertDelivery(store, job, step)
 }
 
 // O projeto que já guarda especificações recebe a desta entrega. Sem uma pasta para isso, nada é criado.
@@ -398,6 +404,8 @@ export async function startWorker(
     })
     requireState(before.repositoryRevisions[repo].workspace === workspace, 'changed')
   }
+  // A lista fixada é conferida antes da reserva: revogação ou bytes ausentes não gastam uma tentativa.
+  const fixed = stepSkills(store, before, step, repo)
   const { job, task, profile, snapshot } = claimStep(store, domainId, id, step.id, [workspace], input.version)
   const update = fn => mutateAttempt(store, domainId, id, step.id, task.id, fn)
   const check = () => {
@@ -434,12 +442,21 @@ export async function startWorker(
     })
     const documents = approvedDocuments(store, job)
     const attachments = attachmentsFor(job, documents)
-    const instructions = brief(job, step, snapshot, store.memories(domainId), repo, documents, attachments)
+    const target = repositoryTargets(domain).find(t => t.alias === repo)
+    const instructions = brief(job, step, snapshot, store.memories(domainId), repo, documents, attachments, {
+      procedures: fixed ? procedureNotes(fixed) : undefined,
+      // Quem dá parecer, inclusive o de arquitetura, não recebe o aprendizado de quem produziu.
+      learned: verifierTypes.has(step.type) ? [] : learnedFor(store, domainId, { targetKey: target?.key, profileId: step.profileId }),
+    })
     const role = buildsCriteria(job, step) ? 'build' : provesCriteria(job, step) ? 'prove' : ''
     const path = role === 'build' && documents?.spec && repo === specRepo(before) ? await specPath(job, workspace, profile.permissions.paths) : ''
     const specCopy = path ? { path, text: documents.spec } : null
     if (path && !job.specPath) update(j => { j.specPath = { repo, path } })
     const scoped = structuredClone(profile)
+    if (fixed) {
+      scoped.skills = fixed.skills.map(row => row.name)
+      delete scoped.projectSkills
+    }
     if (step.access !== 'write') {
       scoped.permissions.write = false
       scoped.tools = scoped.tools.filter(name => name !== 'write')
@@ -448,13 +465,13 @@ export async function startWorker(
     const launch = prepare ?? (await import('./providers.mjs')).prepareWorker
     prepared = await launch({
       profile: scoped,
-      target: repositoryTargets(domain).find(t => t.alias === repo),
+      target,
       workspace,
       workspaceProof,
       runId: job.runId,
       task: instructions,
       frozen: step.revisionFrom ? job.repositoryRevisions[repo] : undefined,
-      skillOverrides: snapshot.skillOverrides,
+      skillOverrides: fixed ? fixed.texts : snapshot.skillOverrides,
       timeoutMs: snapshot.settings.timeout * 60000,
       planningDocument: planningStep(job, step),
       ...(attachments.length ? { attachments } : {}),
@@ -469,7 +486,9 @@ export async function startWorker(
     const size = prepared.specFile ? (await (await import('node:fs/promises')).stat(prepared.specFile)).size : Buffer.byteLength(instructions)
     await checkWorkspaceProof(workspace, workspaceProof)
     check()
+    const observed = fixed && observedCapabilities(scoped, prepared.diagnosis?.evidence.integrations)
     update((j, n, t) => {
+      if (observed) t.capabilities = observed
       t.instructions = size
       t.contextDir = prepared.contextDir
       t.native = true

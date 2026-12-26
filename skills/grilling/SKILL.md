@@ -2,9 +2,9 @@
 description: Identificar decisões materiais em aberto e fazer apenas as perguntas que afetam o plano.
 metadata:
     github-path: skills/productivity/grilling
-    github-ref: refs/tags/v1.3.2
+    github-ref: 688f28b1fffc493a91d0d92f4a41ec1a8a853194
     github-repo: https://github.com/mattpocock/skills
-    github-tree-sha: f551b6e0d219fdda0b6abf277f8f915b3127d1e9
+    github-tree-sha: 0c1baffd5df8c711b6cb2c68948d671fbfa745fb
 name: grilling
 ---
 
@@ -16,4 +16,4 @@ Pergunte apenas quando a resposta alterar um contrato, o escopo, o aceite, o ris
 
 Agrupe as decisões independentes numa rodada curta. Para cada uma, descreva a escolha, recomende uma opção, explique o impacto e indique o que muda com a alternativa. Aguarde a resposta antes de assumir decisões dependentes. Continue a investigação que não depende delas.
 
-Reavalie apenas as partes afetadas pelas respostas. Se a decisão alterar o domínio ou um ADR, indique a atualização necessária ao Technical Writer. Não edite documentos. A confirmação de um requisito não equivale à aprovação do plano.
+Antes de concluir, confira se as decisões dependentes têm evidência ou resposta. Se ainda faltar um fato que possa alterar o plano, registre a lacuna e a verificação necessária. Reavalie apenas as partes afetadas pelas respostas. Se a decisão alterar o domínio ou um ADR, indique a atualização necessária ao Technical Writer. Não edite documentos. A confirmação de um requisito não equivale à aprovação do plano.

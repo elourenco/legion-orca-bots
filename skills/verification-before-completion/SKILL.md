@@ -5,7 +5,7 @@ description: Conferir a evidência da revisão entregue antes de declarar sucess
 
 # Verificação da entrega
 
-Para cada afirmação de sucesso, identifique qual verificação a comprova. Execute os comandos previstos pelo projeto na worktree correta. Confira o código de saída, falhas, testes ignorados e cobertura do cenário. Se a revisão mudar, repita os checks afetados e identifique qualquer evidência reaproveitada.
+Para cada afirmação de sucesso, identifique qual verificação a comprova. Identifique os procedimentos do módulo afetado e execute os comandos autorizados na worktree correta. Se o projeto exigir validação manual ou na CI, confira o resultado da revisão correspondente. Diferencie uma verificação inaplicável, com motivo, de uma verificação necessária que ficou bloqueada. Não instale ferramentas nem troque o runner para suprir uma ausência. Confira o código de saída, falhas, testes ignorados e cobertura do cenário. Se a revisão mudar, repita os checks afetados e identifique qualquer evidência reaproveitada.
 
 Relacione cada critério à revisão, ao comando e ao resultado. Diferencie análise estática, compilação, testes unitários, integração, E2E, execução da aplicação, CI remota e aceite. Uma ferramenta indisponível deixa a verificação pendente. Só classifique uma falha como preexistente se houver evidência na base ou em execução anterior equivalente.
 

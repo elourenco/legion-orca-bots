@@ -5,7 +5,7 @@ description: Preparar o repasse mínimo entre bots do Legion ou retomar uma etap
 
 # Repasse entre bots
 
-Identifique o grupo, a tarefa, a etapa, o único destinatário e o resultado esperado. Use o canal nativo do Orca. O repasse não transfere ao destinatário a autoridade de aprovar o próprio trabalho.
+Identifique a data e a hora do repasse com fuso, o grupo, a tarefa, a etapa, o único destinatário e o resultado esperado. Use o canal nativo do Orca. O repasse não transfere ao destinatário a autoridade de aprovar o próprio trabalho.
 
 Indique o nível, o motivo e se a etapa é preparação ou avaliação final. Em retomadas, envie só mudanças e referências acessíveis, preservando os campos obrigatórios. Se o destinatário não tiver o contexto, inclua o mínimo para executar de forma independente.
 
