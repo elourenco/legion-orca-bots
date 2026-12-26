@@ -158,7 +158,7 @@ function exportFile(payload) {
 }
 
 export function mountProfiles(host, { domain, roles = [], skills = [], integrations = [], versions = [],
-  section, models = {}, agents = [], integrationsFailed = false, loadBotIntegrations, skillTargets = [], onStack,
+  section, models = {}, agents = [], integrationsFailed = false, loadBotIntegrations, skillTargets = [], onStack, onEvidence, onDecline,
   discoveryStatus, onRefresh, onSave, onDiagnose, onSkill, onSkillRead, onProbe, onListHttp, onExport = exportFile, onRoutes }) {
   let current = domain
   let area = views.some(([id]) => id === section) ? section : 'profiles'
@@ -178,6 +178,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
   const suggestionProjects = new Map()
   const mcpQueries = new Map()
   const stacks = new Map()
+  const evidences = new Map()
   const usesSkill = (profile, name) => profile.skills.includes(name) ||
     profile.projectSkills?.some(scope => scope.skills.includes(name))
   let listingGeneration = 0
@@ -325,6 +326,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
       ...savedHistory.filter(version => version.revision !== current.revision)]
     current = next
     probeResults.clear()
+    evidences.clear()
   }
 
   async function save(profile, draft) {
@@ -788,7 +790,26 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
           !extra && new Set([...profile.skills, ...scopedSkills]).size >= LIMITS.skills)
       }
       const list = el('div', 'lp-choices')
-      for (const name of new Set([...scopedSkills, ...matches.map(match => match.name)])) list.append(option(name))
+      // Com a sugestão por evidência ligada, ela substitui a lista por papel e mostra o arquivo que a justifica.
+      const proof = evidences.get(evidenceKey)?.value?.suggestions ?? null
+      const proven = proof?.filter(row => row.source === 'legion' || row.source === 'domain')
+      if (proven) {
+        byName.clear()
+        for (const row of proven) byName.set(row.name, { name: row.name, stack: row.technologies })
+      }
+      for (const name of new Set([...scopedSkills, ...(proven ?? matches).map(match => match.name)])) list.append(option(name))
+      const details = proof && el('div', 'lp-choices', ...proof.filter(row => row.evidence.length || row.pending.length || !proven.includes(row)).map(row => {
+        const external = !proven.includes(row)
+        const places = row.modules.length > 1 || (row.modules[0] ?? '.') !== '.' ? t('Módulos: {names}', { names: row.modules.join(', ') }) : ''
+        return el('div', 'lp-capability', el('strong', '', row.name + (external ? ' · ' + row.source.toLocaleUpperCase(localeTag()) : '')),
+          hint([row.evidence.length ? t('Evidência: {files}', { files: row.evidence.join(', ') }) : '', places,
+            row.pending.length ? t('Versão da tecnologia não comprovada') : '', external ? row.bound ? t('Já vinculada a este perfil') : row.approved ? t('Aprovada: vincule em Fontes') : t('Só no catálogo: revise em Fontes') : '',
+            row.bytes ? t('{n} bytes a mais no briefing', { n: new Intl.NumberFormat(localeTag()).format(row.bytes) }) : ''].filter(Boolean).join(' · ')),
+          onDecline && !scopedSkills.includes(row.name) && !selected.has(row.name) && button(t('Não sugerir esta versão'), async () => {
+            await onDecline({ profileId: profile.id, targetKey: target.key, key: row.key, hash: row.hash }).catch(() => setStatus(t('Não foi possível guardar a recusa. Tente de novo.'), 'lp-warn'))
+            loadStack(true)
+          }, { kind: 'lp-link' }))
+      }))
       const other = library.filter(item => item.status === 'available' && !byName.has(item.name) &&
         !selected.has(item.name) && !scopedSkills.includes(item.name))
       const status = state?.loading ? t('Identificando a stack…') : state?.error ?
@@ -802,7 +823,21 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
         notify(status), button(t('Atualizar stack'), () => loadStack(true), { disabled: state?.loading }),
         hint(t('Marque para adicionar somente a este projeto. As skills compartilhadas continuam ativas.')),
         list.childElementCount ? list : hint(t('Sem sugestões específicas para este perfil.')),
+        ...(details?.childElementCount ? [details] : []),
         other.length ? fold(t('Outras skills para este projeto'), el('div', 'lp-choices', ...other.map(item => option(item.name)))) : null)
+    }
+    // Depende do perfil, ao contrário da stack. Desligada ou sem resposta, vale o seletor de sempre.
+    const evidenceKey = profile.id + ' ' + target?.key
+    function loadEvidence(force) {
+      if (!onEvidence || (!force && evidences.has(evidenceKey))) return
+      const row = {}
+      evidences.set(evidenceKey, row)
+      void Promise.resolve().then(() => onEvidence({ profileId: profile.id, repo, skills: profile.skills })).then(result => {
+        if (evidences.get(evidenceKey) !== row) return
+        if (!result?.enabled) { evidences.delete(evidenceKey); return }
+        row.value = result
+        if (projectPanel.isConnected) drawProjectSkills()
+      }).catch(() => { if (evidences.get(evidenceKey) === row) evidences.delete(evidenceKey) })
     }
     function loadStack(force = false) {
       if (!projectPanel.isConnected || !target || !onStack) return
@@ -815,6 +850,7 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
           state.partial = result.partial
         }).catch(() => { state.error = true }).finally(() => { state.loading = false })
       }
+      loadEvidence(force)
       drawProjectSkills()
       if (state.loading) state.pending.then(() => {
         if (projectPanel.isConnected && stacks.get(target.key) === state) drawProjectSkills()
@@ -1289,6 +1325,12 @@ export function mountProfiles(host, { domain, roles = [], skills = [], integrati
     }
   }
 
+  // Uma mudança em Fontes vale na hora, sem desmontar o editor nem perder edições.
+  const refreshEvidence = () => {
+    evidences.clear()
+    if (area === 'profiles' && selected && editorTab === 'skills') render()
+  }
+  host.addEventListener('legion-sources', refreshEvidence)
   render()
-  return () => { railWatch?.disconnect(); listingGeneration++; httpListings.clear(); if (shell.parentNode === host) shell.remove() }
+  return () => { host.removeEventListener('legion-sources', refreshEvidence); railWatch?.disconnect(); listingGeneration++; httpListings.clear(); if (shell.parentNode === host) shell.remove() }
 }
