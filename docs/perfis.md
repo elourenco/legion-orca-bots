@@ -28,6 +28,8 @@ Para chamados do Jira, o caminho mais curto é conectar o Jira nas integrações
 
 ## Sugestões de skills por projeto
 
+Em **Equipe → Fontes**, você pode trocar as sugestões por papel pelas sugestões com evidência do projeto e consultar uma biblioteca externa. [Fontes de skills](fontes.md)
+
 Em **Equipe → Perfis e acessos**, abra um especialista e abra a aba **Skills**. Escolha **Projeto das skills**. O editor identifica a stack no checkout registrado e combina esses sinais com o papel e a biblioteca do domínio. O seletor de projeto também atualiza as sugestões de MCPs do mesmo perfil.
 
 - **Sugestões de skills** mostra primeiro as tecnologias relevantes. A indicação **Papel** identifica uma recomendação geral. A análise não edita o perfil nem instala dependências.

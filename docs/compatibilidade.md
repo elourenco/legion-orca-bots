@@ -48,6 +48,16 @@ Cada revisão nova guarda a ordem, o principal, o host, o projeto, a chave está
 3. Em v2, a versão antiga recusa a abertura. Gatilhos impedem gravações por conexões antigas ainda abertas. O formato das novas revisões impede que leitores antigos interpretem aliases como subpastas do principal. A integridade usa o hash do domínio. Corpos anteriores continuam intactos.
 4. Restaurar uma revisão cria outra e mantém v2. Para recuar a interface, mantenha um leitor e coordenador compatíveis com v2. Não reduza o pragma manualmente. Para retornar ao binário v1, interrompa despachos, preserve a base atual, restaure o backup v1 em uma cópia separada e reconcilie recibos, entregas e efeitos externos posteriores antes de trocar as bases. Não repita aprovações ou despachos já consumidos. A reversão do plugin não restaura código dos projetos.
 
+## Conteúdo fixado e banco v3
+
+O banco passa à versão 3 só quando alguém confirma **Equipe → Fontes → Na equipe → Ativar nesta equipe** pela primeira vez no computador. Consultar uma fonte, comparar itens e ligar as sugestões não muda o esquema. O índice da fonte fica em `sources.sqlite`, separado e descartável.
+
+A ativação espera reservas, tentativas, mensagens e publicações sem confirmação. Antes da troca, o Legion grava uma cópia em `~/.orca/legion/backups`, confere a integridade e compara as contagens. Se outro processo gravar nesse intervalo, a ativação é cancelada e nada muda.
+
+Depois da troca, versões anteriores do Legion recusam o banco. Um coordenador antigo que já estava aberto é impedido de reservar e, portanto, de iniciar uma sessão. A mudança vale para todas as equipes do computador. As equipes que não ativaram o recurso continuam com o briefing de antes.
+
+Para voltar a uma versão anterior, conclua as entregas, feche o Orca e guarde uma cópia do `state.sqlite` atual. Só então restaure o backup. Tudo o que foi gravado depois dele, incluindo aprovações e entregas, fica apenas na cópia guardada. Reconcilie commits e PRs feitos nesse período antes de repetir uma etapa. Não reduza `user_version` manualmente.
+
 ## Capacidade da equipe e reversão
 
 O campo `settings.parallel` continua inteiro e passa a aceitar de 1 a 10 sessões por equipe, com padrão 3. O limite do computador vale para todas as equipes e permanece entre 1 e 16. As rotas continuam limitadas por nível a 1, 2, 2, 3 e 3 etapas. Elevar o teto da equipe permite distribuir vagas entre entregas independentes. Reduzir o teto preserva as reservas existentes e impede novas admissões enquanto não houver vaga. Após uma queda, confirme o encerramento das sessões antes de liberar reservas.

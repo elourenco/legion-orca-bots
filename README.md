@@ -180,6 +180,7 @@ python3 scripts/testar-plugin.py
 | [Plugin no Orca](docs/plugin.md) | Instalação, navegação, permissões e recuperação |
 | [Orquestração de entregas](docs/orquestracao.md) | Estratégias, aprovação e aceite |
 | [Equipe e perfis](docs/equipe.md) | Especialistas, skills e migração |
+| [Fontes de skills](docs/fontes.md) | Consulta, aprovação e vínculo de skills externas |
 | [Rotas](docs/rotas.md) | Editor, condições e simulação |
 | [Provedores](docs/provedores.md) | Como cada agente é iniciado |
 | [Cartões no chat](docs/mcp-app.md) | Documentos e andamento dentro da conversa |

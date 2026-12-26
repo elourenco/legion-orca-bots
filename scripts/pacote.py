@@ -47,7 +47,7 @@ def check_binaries(sha):
 def plugin_files(sha):
     files = [MANIFEST, "LICENSE", "docs/plugin.md"]
     # As versões anteriores ao README modular não têm esses guias.
-    guides = ("docs/compatibilidade.md", "docs/equipe.md", "docs/orquestracao.md", "docs/publicacao.md",
+    guides = ("docs/compatibilidade.md", "docs/equipe.md", "docs/fontes.md", "docs/orquestracao.md", "docs/publicacao.md",
               "docs/painel.html", "docs/assets/painel.svg", "docs/subagentes.md", "docs/perfis.md",
               "docs/rotas.md", "docs/provedores.md", "docs/instalacao-dominio.md", "docs/mcp-app.md",
               "docs/politica-mcp.md", "docs/orca-isolado.md")
