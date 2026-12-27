@@ -12,7 +12,8 @@ import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
 import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
 import { measureRevision, resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
-import { createCheckRunner, saveChecks } from '../plugin/checks.mjs'
+import { captureChanges, unmeasured } from '../plugin/changes.mjs'
+import { createCheckRunner, runCommand, saveChecks } from '../plugin/checks.mjs'
 import { Store } from '../plugin/store.mjs'
 import { jobSummary } from '../plugin/observability.mjs'
 import { counts } from '../plugin/status.mjs'
@@ -110,6 +111,8 @@ async function fixture(t, configure) {
       capture: async workspace => ({workspace,common:'fixture',head:host.revision,fingerprint:host.revision}),
       verify: async expected => { assert.equal(expected.fingerprint,host.revision) },
     },
+    // Os checkouts da fixture não existem. Os testes de escopo trocam esta medição pela real.
+    capture: async () => ({ head: sha, files: {} }),
     resolve: async (profile, repo, workspace) => workspace ?? '/tmp/legion-fixtures/' + repo,
     prepare: async specification => {
       host.preparations.push(specification)
@@ -1440,7 +1443,7 @@ test('os testes do projeto vêm antes dos pareceres: a falha volta uma vez sozin
 test('arquivo fora dos caminhos do perfil para na etapa, e repetir sem desfazer não passa', async t => {
   const { project } = await gitProject(t, 'project-escopo')
   const f = await fixture(t, domain => { domain.profiles.find(row => row.id === 'developer').permissions.paths = ['src'] })
-  f.options.resolve = async () => project.path
+  Object.assign(f.options, { resolve: async () => project.path, capture: captureChanges })
   const id = await f.begin({ local: true })
   await f.report(id, 'plano')
   f.approve(id)
@@ -1458,6 +1461,92 @@ test('arquivo fora dos caminhos do perfil para na etapa, e repetir sem desfazer 
   assert.equal(task(f.fresh(id), 'implementar').state, 'failed')
   assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
   assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%'").get().n, 0)
+})
+
+test('etapa que não pôde ser medida falha, e a repetição ainda enxerga o que ela deixou', async t => {
+  const { project } = await gitProject(t, 'project-medida')
+  const f = await fixture(t, domain => {
+    domain.profiles.find(row => row.id === 'developer').permissions.paths = ['src']
+    domain.settings.attempts = 5
+  })
+  let broken = false
+  const capture = async workspace => { if (broken) throw unmeasured(); return captureChanges(workspace) }
+  Object.assign(f.options, { resolve: async () => project.path, capture })
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id, { api: project.path })
+  const go = () => f.perform(id, 'start', { stepId: 'implementar', version: f.fresh(id).version, workspace: project.path })
+  const state = () => task(f.fresh(id), 'implementar')
+  const retry = () => f.action(id, 'retry', { stepId: 'implementar' })
+  await go()
+  await writeFile(join(project.path, 'fora.md'), 'x\n')
+  broken = true
+  await f.observe(id, 'implementar')
+  assert.equal(state().state, 'failed')
+  assert.match(state().result.summary, /não conseguiu medir/)
+  // O retrato da repetição já contém fora.md. Ele continua contando como mudança da etapa.
+  broken = false
+  retry()
+  await go()
+  await f.observe(id, 'implementar')
+  assert.match(state().result.summary, /fora dos caminhos do perfil: fora\.md/)
+  // Uma tentativa sem medição não apaga o que já estava registrado.
+  retry()
+  await go()
+  broken = true
+  await f.observe(id, 'implementar')
+  assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
+  broken = false
+  await rm(join(project.path, 'fora.md'))
+  retry()
+  await go()
+  await f.observe(id, 'implementar')
+  assert.equal(state().state, 'done')
+  assert.deepEqual(f.fresh(id).outside, {})
+  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%' OR key LIKE 'unmeasured:%'").get().n, 0)
+})
+
+test('sem o retrato inicial a etapa não começa, não gasta tentativa e o motivo aparece', async t => {
+  const f = await fixture(t)
+  const { capture } = f.options
+  f.options.capture = async () => captureChanges('/tmp/legion-fixtures/nao-existe')
+  const id = await f.begin()
+  for (let i = 0; i < 3; i++) assert.match((await f.perform(id, 'continue')).problems[0].error, /não conseguiu medir/)
+  assert.deepEqual([task(f.fresh(id), 'plano').state, task(f.fresh(id), 'plano').attempts, f.host.dispatches], ['ready', [], []])
+  f.options.capture = capture
+  assert.deepEqual((await f.perform(id, 'continue')).started, ['plano'])
+})
+
+test('a falha em um repositório cancela os testes do outro e só então registra o resultado', async t => {
+  const f = await fixture(t, domain => { domain.repos = ['api', 'web'] })
+  const id = await f.begin({ local: true, repos: ['api', 'web'] })
+  await f.complete(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  saveChecks(f.store, f.domain, { api: ['npm test'], web: ['npm test'] })
+  for (let step; (step = f.fresh(id).nodes.find(row => row.state === 'ready' && !row.auto)) && !f.fresh(id).nodes.some(row => row.auto && row.state === 'ready');) await f.complete(id, step.id)
+  let calls = 0, ended = null, begun
+  const running = new Promise(resolve => { begun = resolve })
+  const runner = createCheckRunner(() => f.store, { interval: 3600000,
+    capture: async () => {
+      if (calls++) return { head: 'h', files: {} }
+      await running
+      throw unmeasured()
+    },
+    run: async (cwd, command, options) => {
+      begun()
+      return ended = await runCommand(tmpdir(), 'sleep 20', { ...options, shell: '/bin/sh' })
+    },
+    measure: () => assert.fail('nada a fixar') })
+  t.after(() => runner.dispose())
+  await runner.tick()
+  assert.equal(ended?.stopped, 'cancelled')
+  const job = f.fresh(id), step = job.nodes.find(row => row.auto)
+  // O comando que o Legion interrompeu não é teste vermelho: nada volta para quem implementou.
+  assert.equal(step.result.outcome, 'failed')
+  assert.match(step.result.summary, /não conseguiu medir/)
+  assert.deepEqual([job.checkRounds, job.checks.repos], [undefined, {}])
 })
 
 test('mais de trinta pedidos no PR aparecem aos poucos, e textos longos vão em arquivo', async t => {

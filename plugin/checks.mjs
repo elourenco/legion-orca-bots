@@ -86,13 +86,16 @@ export async function runChecks(workspace, commands, { signal, run = runCommand,
   const before = await capture(workspace)
   const results = []
   for (const command of commands) {
+    signal?.throwIfAborted()
     const result = await run(workspace, command, { signal })
     results.push(result)
     // Sem instalar ou compilar, os comandos seguintes só repetiriam a mesma falha.
     if (!result.passed) break
   }
-  const after = await capture(workspace)
-  return { results, altered: changedPaths(before, after).slice(0, 20), touched: Object.keys(before?.files ?? {}).filter(path => definitions.test(path)).slice(0, 5) }
+  // Um teste vermelho já é a resposta. O verde só vale com a medição que mostra o que os comandos alteraram.
+  const passed = results.every(result => result.passed)
+  const after = await capture(workspace).catch(error => { if (passed) throw error })
+  return { results, altered: after ? changedPaths(before, after).slice(0, 20) : [], touched: Object.keys(before.files).filter(path => definitions.test(path)).slice(0, 5) }
 }
 
 const alive = pid => { try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' } }
@@ -148,10 +151,15 @@ export function createCheckRunner(getStore, { notify = async () => {}, onChange 
     let measured, failure
     try {
       const commands = checksOf(store, job)
-      await Promise.all(Object.entries(commands).map(async ([repo, list]) => {
-        rows[repo] = await runChecks(job.branchBindings?.[repo]?.workspace ?? latestWorkspace(job, repo), list, { signal, ...(run ? { run } : {}), ...(capture ? { capture } : {}) })
+      // Se um repositório não puder ser verificado, os outros são interrompidos, e nada é registrado com um comando ainda vivo.
+      // O que terminar depois disso foi cortado pelo Legion e não conta como teste vermelho.
+      await Promise.allSettled(Object.entries(commands).map(async ([repo, list]) => {
+        try {
+          const row = await runChecks(job.branchBindings?.[repo]?.workspace ?? latestWorkspace(job, repo), list, { signal, ...(run ? { run } : {}), ...(capture ? { capture } : {}) })
+          if (!failure) rows[repo] = row
+        } catch (error) { failure ??= error; stop.abort() }
       }))
-      if (!signal.aborted && !failing(rows).length) measured = await measure(store, job)
+      if (!failure && !signal.aborted && !failing(rows).length) measured = await measure(store, job)
     } catch (error) { failure = error } finally { clearInterval(watch) }
     if (disposed) return null
     return store.atomic(() => {
@@ -163,7 +171,7 @@ export function createCheckRunner(getStore, { notify = async () => {}, onChange 
       finishStep(store, live, step, step.state === 'stopping' ? { attempt: attemptId, outcome: 'cancelled', summary: 'Testes interrompidos.' }
         : measured ? { attempt: attemptId, outcome: 'passed', targets: Object.fromEntries(Object.entries(measured).map(([repo, value]) => [repo, value.head])), summary: revisionSummary(live, rows) }
         : failed.length ? { attempt: attemptId, outcome: 'rejected', summary: 'Os testes do projeto não passaram.\n\n' + failureText(rows), failedRepos: failed.map(([repo]) => repo) }
-        : { attempt: attemptId, outcome: 'failed', summary: 'Não foi possível rodar os testes ou fixar a revisão: ' + (/^[\w-]{1,40}$/.test(failure?.message ?? '') ? failure.message : 'unavailable') + '.' })
+        : { attempt: attemptId, outcome: 'failed', summary: failure?.message === 'unmeasured' ? failure.diagnosis.issues[0] : 'Não foi possível rodar os testes ou fixar a revisão: ' + (/^[\w-]{1,40}$/.test(failure?.message ?? '') ? failure.message : 'unavailable') + '.' })
       // A primeira falha volta sozinha para quem implementou, dentro do que já foi aprovado. Depois, a pessoa decide.
       if (step.result.outcome === 'rejected' && !live.checkRounds && live.state === 'blocked') {
         correctChecks(live, step)

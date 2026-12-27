@@ -7,6 +7,11 @@ import { permittedPath } from './launch-workspace.mjs'
 import { gitText } from './revisions.mjs'
 
 const maxFiles = 2000
+
+// Sem medir, o Legion não sabe se algo mudou. Isso é um erro com motivo, nunca uma lista vazia de mudanças.
+export const unmeasured = (cause, why = 'O Git ou um arquivo do checkout não respondeu à leitura.') => Object.assign(new Error('unmeasured', { cause }), {
+  diagnosis: { issues: ['O Legion não conseguiu medir o que mudou no checkout. ' + why + ' Depois, repita a etapa.'] },
+})
 const allowed = (paths, path) => paths.some(grant => grant === '.' || path === grant || path.startsWith(grant + '/'))
 
 async function fingerprint(workspace, path) {
@@ -22,15 +27,18 @@ async function fingerprint(workspace, path) {
   } finally { await file.close() }
 }
 
-// Arquivos que diferem do último commit, com o hash de cada um. null quando há arquivos demais para medir.
-export async function captureChanges(workspace) {
-  const [head, tracked, extra] = await Promise.all([
-    gitText(workspace, ['rev-parse', 'HEAD']),
-    gitText(workspace, ['diff', '--no-ext-diff', '--no-renames', '--ignore-submodules=none', '--name-only', '-z', 'HEAD', '--']),
+// Arquivos que diferem do último commit, com o hash de cada um. Falha com 'unmeasured' quando não dá para medir.
+export const captureChanges = workspace => measure(workspace).catch(error => { throw error.message === 'unmeasured' ? error : unmeasured(error) })
+
+async function measure(workspace) {
+  // O Git sai com 1 quando a branch ainda não tem commit. Nesse caso, tudo o que está no índice é novo.
+  const head = await gitText(workspace, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(error => { if (error.code === 1) return ''; throw error })
+  const [tracked, extra] = await Promise.all([
+    gitText(workspace, head ? ['diff', '--no-ext-diff', '--no-renames', '--ignore-submodules=none', '--name-only', '-z', 'HEAD', '--'] : ['ls-files', '-z']),
     gitText(workspace, ['ls-files', '--others', '--exclude-standard', '-z']),
   ])
   const names = [...new Set([...tracked.split('\0'), ...extra.split('\0')])].filter(Boolean)
-  if (names.length > maxFiles) return null
+  if (names.length > maxFiles) throw unmeasured(undefined, 'Há mais de 2.000 arquivos pendentes. Versione, remova ou ignore no Git os que não fazem parte da entrega.')
   const files = {}
   for (let i = 0; i < names.length; i += 32) {
     const part = names.slice(i, i + 32)
@@ -41,15 +49,14 @@ export async function captureChanges(workspace) {
 }
 
 export function changedPaths(before, after) {
-  if (!before || !after) return []
+  if (!before || !after) throw unmeasured()
   return [...new Set([...Object.keys(before.files), ...Object.keys(after.files)])]
     .filter(path => before.files[path] !== after.files[path]).sort()
 }
 
 // O que saiu do combinado: commit feito pelo especialista, caminho que o perfil não libera ou arquivo que
-// a publicação recusaria no fim. Vazio quando está tudo certo.
+// a publicação recusaria no fim. null quando está tudo certo.
 export function violations({ before, after, paths, write }) {
-  if (!before || !after) return null
   const changed = changedPaths(before, after)
   const outside = changed.filter(path => !write || !allowed(paths, path))
   const blocked = changed.filter(path => !outside.includes(path) && after.files[path] !== undefined && !permittedPath(path, { file: true }))
