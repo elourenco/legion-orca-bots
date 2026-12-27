@@ -484,6 +484,7 @@ export async function main() {
       'storage',
       'integrity',
       'unknown',
+      'unmeasured',
     ]
     console.error(JSON.stringify({ error: codes.includes(error.message) ? error.message : 'unavailable' }))
     process.exitCode = 1

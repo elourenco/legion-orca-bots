@@ -48,6 +48,40 @@ test('o Git diz o que a etapa mudou, sem depender do relato do agente', async t 
   assert.match(text, /criou um commit/)
 })
 
+test('sem medir o checkout não há resposta: o limite, o Git com erro e o teste que cria arquivos demais aparecem', async t => {
+  const { root } = await project(t)
+  const sh = (cwd, command) => runCommand(cwd, command, { shell: '/bin/sh' })
+  const fill = count => Promise.all(Array.from({ length: count }, (_, i) => writeFile(join(root, 'src/g' + i), 'a')))
+  await fill(1999)
+  const before = await captureChanges(root)
+  // O próprio teste chega a 2.000 e ainda é medido.
+  assert.deepEqual((await runChecks(root, ['echo x > src/novo.js'], { run: sh })).altered, ['src/novo.js'])
+  // Com 2.001 a conta não fecha: o teste verde não vale como prova.
+  await assert.rejects(runChecks(root, ['echo x > src/outro.js'], { run: sh }), /unmeasured/)
+  await assert.rejects(captureChanges(root), error => error.message === 'unmeasured' && /2\.000 arquivos/.test(error.diagnosis.issues[0]))
+  for (const pair of [[before, null], [null, before]]) {
+    assert.throws(() => changedPaths(...pair), /unmeasured/)
+    assert.throws(() => violations({ before: pair[0], after: pair[1], paths: ['.'], write: true }), /unmeasured/)
+  }
+  // O teste vermelho continua sendo a resposta, mesmo sem a medição do fim.
+  let calls = 0
+  const red = await runChecks(root, ['exit 3'], { run: sh, capture: async () => { if (calls++) throw new Error('unmeasured'); return before } })
+  assert.deepEqual([red.results[0].code, red.altered], [3, []])
+  await assert.rejects(captureChanges(join(root, 'nao-existe')), /unmeasured/)
+})
+
+test('um repositório ainda sem commit também é medido', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'legion-checks-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await exec('git', ['-C', root, 'init', '-q'])
+  await writeFile(join(root, 'a.js'), 'a')
+  await exec('git', ['-C', root, 'add', '.'])
+  const before = await captureChanges(root)
+  await writeFile(join(root, 'a.js'), 'b')
+  await writeFile(join(root, 'b.js'), 'b')
+  assert.deepEqual(changedPaths(before, await captureChanges(root)), ['a.js', 'b.js'])
+})
+
 test('comandos da pessoa rodam no shell dela, param no primeiro erro e não escondem alterações', async t => {
   const { root } = await project(t)
   const sh = { shell: '/bin/sh' }

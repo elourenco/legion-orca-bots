@@ -34,6 +34,7 @@ Em **Equipe → Rotas**, edite dependências, perfis, condições, recursos e ca
   - **Contestar** reavalia o achado na mesma revisão, sem retrabalho, com o seu argumento. Vale uma vez por parecer e revisão.
   - **Dispensar achado** aceita o risco com justificativa obrigatória. A dispensa aparece em **Evidências** ao lado do parecer original e libera a verificação final.
 - Pause para bloquear novos despachos. Em erro ou cancelamento, confira a etapa, os recibos e o estado da sessão antes de repetir. Preserve as evidências e os resultados em curso quando a resposta estiver incerta.
+- O Legion compara o checkout antes e depois de cada etapa e dos testes do projeto. Se não conseguir medir, por exemplo com mais de 2.000 arquivos pendentes no Git, a etapa não começa ou falha com o motivo. Versione, remova ou ignore os arquivos que não fazem parte da entrega e repita.
 - Confira critérios, documentação ou dispensa, pareceres e checks exigidos antes de aceitar a entrega. O painel mostra evidências e estados registrados. A decisão continua com o responsável.
 - Consulte tempos e consumo por tentativa. Separe tempo de execução, espera por aprovação e retrabalho. Compare somente métricas observadas em condições equivalentes.
 

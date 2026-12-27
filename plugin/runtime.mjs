@@ -373,12 +373,14 @@ async function specPath(job, workspace, allowed = []) {
   return ''
 }
 
+const unmeasuredKey = (id, repo) => 'unmeasured:' + id + ':' + repo
+
 export async function startWorker(
   store,
   domainId,
   id,
   input,
-  { call = native, prepare, resolve = resolveWorkspace, revisions, loadTargets } = {}
+  { call = native, prepare, resolve = resolveWorkspace, revisions, loadTargets, capture } = {}
 ) {
   const before = store.job(domainId, id)
   await ownChat(call, before)
@@ -406,6 +408,8 @@ export async function startWorker(
   }
   // A lista fixada é conferida antes da reserva: revogação ou bytes ausentes não gastam uma tentativa.
   const fixed = stepSkills(store, before, step, repo)
+  // Retrato do checkout antes da etapa: sem ele não há como conferir o resultado, e a etapa não começa nem gasta uma tentativa.
+  const baseline = await (capture ?? (await import('./changes.mjs')).captureChanges)(workspace)
   const { job, task, profile, snapshot } = claimStep(store, domainId, id, step.id, [workspace], input.version)
   const update = fn => mutateAttempt(store, domainId, id, step.id, task.id, fn)
   const check = () => {
@@ -418,13 +422,6 @@ export async function startWorker(
       'busy'
     )
     checkPolicy(store, live, node)
-  }
-  // Retrato do checkout antes da etapa. O que já estava fora do combinado continua contando como mudança dela.
-  const { captureChanges } = await import('./changes.mjs')
-  const baseline = await captureChanges(workspace).catch(() => null)
-  if (baseline) {
-    for (const [path, hash] of Object.entries(job.outside?.[repo] ?? {})) if (baseline.files[path] === hash) delete baseline.files[path]
-    store.setFlag('scope:' + task.id, baseline)
   }
   let prepared,
     ambiguous = false
@@ -440,6 +437,12 @@ export async function startWorker(
       t.workspace = workspace
       if (workspaceProof) t.workspaceProof = workspaceProof
     })
+    // O que já estava fora do combinado continua contando como mudança dela.
+    for (const [path, hash] of Object.entries(job.outside?.[repo] ?? {})) if (baseline.files[path] === hash) delete baseline.files[path]
+    // O mesmo vale para o que mudou em uma etapa que não pôde ser medida.
+    const pending = store.flag(unmeasuredKey(id, repo), null)
+    if (pending?.head === baseline.head) for (const [path, hash] of Object.entries(baseline.files)) if (pending.files[path] !== hash) delete baseline.files[path]
+    store.setFlag('scope:' + task.id, baseline)
     const documents = approvedDocuments(store, job)
     const attachments = attachmentsFor(job, documents)
     const target = repositoryTargets(domain).find(t => t.alias === repo)
@@ -635,7 +638,7 @@ export async function observeWorker(
   domainId,
   id,
   input,
-  { call = native, readResult, cleanup, revisions, loadTargets } = {}
+  { call = native, readResult, cleanup, revisions, loadTargets, capture } = {}
 ) {
   const job = store.job(domainId, id)
   await ownChat(call, job)
@@ -721,16 +724,23 @@ export async function observeWorker(
   }
   let repositoryRevisions
   // O checkout é a prova: uma mudança fora do combinado para aqui, antes de chegar à publicação.
-  let strayed = null, stray = {}
-  const baseline = !cancel && passed ? store.flag('scope:' + task.id) : null
-  if (baseline) {
+  let strayed = null, stray = {}, measured = false
+  const baseline = !cancel && passed && !retired ? store.flag('scope:' + task.id, null) : null
+  if (!cancel && passed && !retired) {
     const { captureChanges, violations, violationText } = await import('./changes.mjs')
-    const after = await captureChanges(task.workspace).catch(() => null)
-    const found = violations({ before: baseline, after, write: step.access === 'write',
-      paths: store.domain(domainId, job.domainRevision).profiles.find(p => p.id === step.profileId)?.permissions.paths ?? [] })
-    if (found) {
-      strayed = violationText(found)
-      stray = Object.fromEntries([...found.outside, ...found.blocked].slice(0, 200).map(path => [path, after.files[path]]))
+    try {
+      const after = await (capture ?? captureChanges)(task.workspace)
+      const found = violations({ before: baseline, after, write: step.access === 'write',
+        paths: store.domain(domainId, job.domainRevision).profiles.find(p => p.id === step.profileId)?.permissions.paths ?? [] })
+      measured = true
+      if (found) {
+        strayed = violationText(found)
+        stray = Object.fromEntries([...found.outside, ...found.blocked].slice(0, 200).map(path => [path, after.files[path]]))
+      }
+    } catch (error) {
+      if (error.message !== 'unmeasured') throw error
+      // Sem medição não há prova: a etapa para aqui com o motivo.
+      strayed = [error.diagnosis.issues[0], report.outcome === 'failed' && report.summary].filter(Boolean).join(' ')
     }
   }
   if (!cancel && passed && input.outcome === 'passed' && !strayed) {
@@ -768,8 +778,12 @@ export async function observeWorker(
     const missingSpec = !cancel && passed && report.outcome !== 'failed' && live.versionedPlanning &&
       live.request.stage === 'entrega' && planningStep(live, node) && !report.documents?.spec
     // O prazo vencido é falha da tentativa, não cancelamento: a etapa pode ser repetida.
-    if (strayed) (live.outside ??= {})[task.repo] = stray
-    else if (live.outside) delete live.outside[task.repo]
+    // Só uma medição muda o registro do que saiu do combinado. Sem ela, a próxima etapa parte do retrato desta.
+    if (measured) {
+      if (strayed) (live.outside ??= {})[task.repo] = stray
+      else if (live.outside) delete live.outside[task.repo]
+      store.clearFlag(unmeasuredKey(id, task.repo))
+    } else if (baseline) store.setFlag(unmeasuredKey(id, task.repo), baseline)
     const timedOut = cancel && task.stop?.expired && node.state === 'stopping' && live.state !== 'cancelling'
     if (timedOut) node.state = 'running'
     finishStep(store, live, node, {

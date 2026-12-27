@@ -1,5 +1,6 @@
 // I4 a I6 de ponta a ponta com um Orca simulado. O briefing é o real, lido do contexto do worker.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,7 +21,10 @@ import { notes, notesFiles, repository, skill } from './fixtures/fonte.mjs'
 async function fixture(t, { references } = {}) {
   const folder = await realpath(await mkdtemp(join(tmpdir(), 'legion-entrega-')))
   const workspace = join(folder, 'projetos')
-  for (const name of ['app', 'api']) await mkdir(join(workspace, name), { recursive: true })
+  for (const name of ['app', 'api']) {
+    await mkdir(join(workspace, name), { recursive: true })
+    execFileSync('git', ['-C', join(workspace, name), 'init', '-q'])
+  }
   const state = join(folder, 'estado')
   const origin = await repository(t)
   const other = await repository(t, notesFiles)
