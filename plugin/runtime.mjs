@@ -14,6 +14,7 @@ import { assertDelivery, procedureNotes, stepSkills } from './delivery-skills.mj
 import { learnedFor } from './learning.mjs'
 import { observedCapabilities } from './capabilities.mjs'
 import {
+  afterFailure,
   activeStep,
   approvedDocuments,
   advance,
@@ -45,6 +46,7 @@ import { setting } from './team-options.mjs'
 import { applyUsage, spentBy } from './consumption.mjs'
 import { measureJob } from './measure.mjs'
 import { busyElsewhere, readPorts } from './ports.mjs'
+import { classify } from './failures.mjs'
 import { graphOf } from './projects.mjs'
 
 const run = promisify(execFile)
@@ -643,6 +645,8 @@ export async function startWorker(
       if (!ambiguous) {
         store.release(t.id)
         t.end = Date.now()
+        // Nada rodou: ou o Orca recusou o agente com este modelo, ou a preparação da sessão falhou antes.
+        t.cause = classify({ refused: Boolean(error.refused), prepared: Boolean(error.refused) })
       }
       const why = error.diagnosis?.issues?.slice(0, 4).join(' ')
       event(
@@ -653,6 +657,7 @@ export async function startWorker(
           ? mark('Conferir recibo e processo no Orca.')
           : why || mark('Preparação interrompida. Confira o diagnóstico do perfil.')
       )
+      if (!ambiguous) afterFailure(store, j, n)
       advance(j)
     })
     throw error
@@ -876,6 +881,8 @@ export async function observeWorker(
       // O que uma tentativa interrompida deixou fora do combinado entra no motivo, para ser desfeito antes de repetir.
       summary: strayed && !judged ? why + ' ' + strayed : why,
       outcome: timedOut ? 'failed' : cancel ? 'cancelled' : missingSpec || strayed || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
+      cause: classify({ budget: Boolean(task.stop?.budget), timedOut: Boolean(timedOut), cancelled: Boolean(cancel), strayed: Boolean(strayed),
+        missingSpec, passed, reported: report.outcome === 'failed', summary: report.summary }) ?? undefined,
       usage: report.usage,
       documents: cancel || missingSpec ? undefined : report.documents,
       criteria: report.criteria,

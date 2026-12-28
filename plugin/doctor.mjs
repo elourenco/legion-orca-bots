@@ -359,6 +359,59 @@ export function projectFindings(domain) {
 }
 const describeGraph = graph => Object.entries(graph).map(([project, needs]) => project + ' ← ' + needs.join(', ')).join('; ') || '—'
 
+// Escolhas de modelo que não fazem o que parecem: troca automática sem alternativa, rota simples apontando para
+// um modelo que saiu do perfil, esforço que o Orca ignora por falta de modelo.
+export function modelFindings(domain) {
+  const { found, add } = collector(domain)
+  const active = domain.profiles.filter(profile => profile.enabled && profile.id !== 'orchestrator')
+  const auto = setting(domain, 'modelRetry') === 'auto', light = setting(domain, 'lightLevel') >= 0
+  if ((auto || light) && domain.settings.modelFallback !== 'ask') {
+    add('models.blocked', 'warning', 'models', [mark('A troca de modelo está configurada, mas a equipe bloqueia alternativas')], {
+      evidence: [auto && [mark('Troca automática quando o modelo falha')], light && [mark('Modelo mais leve nas rotas simples')]].filter(Boolean),
+      impact: [mark('Nada disso acontece enquanto “Quando o provedor falhar” estiver em bloquear: as etapas seguem só com o modelo principal.')],
+      fixes: [{
+        id: 'allow', label: [mark('Permitir as alternativas autorizadas')],
+        changes: [{ what: [mark('Quando o provedor falhar')], from: 'never', to: 'ask' }],
+        patch: { settings: { ...domain.settings, modelFallback: 'ask' } },
+      }],
+    })
+  }
+  if (auto) {
+    const bare = active.filter(profile => !profile.alternativas?.length)
+    if (bare.length) {
+      add('models.noAlternative', 'info', 'models', [mark('Perfis sem alternativa para a troca automática: {perfis}'), { perfis: bare.map(nameOf).join(', ') }], {
+        impact: [mark('Quando o modelo desses perfis ficar indisponível ou sem cota, a etapa para e espera a pessoa.')], acceptable: true,
+      })
+    }
+  }
+  if (light) {
+    const chosen = setting(domain, 'lightModels')
+    const stale = Object.entries(chosen).filter(([id, item]) => !domain.profiles.find(profile => profile.id === id)?.alternativas
+      ?.some(row => row.agente === item.agente && row.modelo === item.modelo && row.esforco === item.esforco))
+    if (stale.length) {
+      const next = Object.fromEntries(Object.entries(chosen).filter(([id]) => !stale.some(([gone]) => gone === id)))
+      add('models.lightStale', 'warning', 'models', [mark('O modelo das rotas simples não é mais uma alternativa do perfil: {perfis}'),
+        { perfis: stale.map(([id]) => nameOf(domain.profiles.find(profile => profile.id === id) ?? { id })).join(', ') }], {
+        evidence: stale.map(([id, item]) => id + ' · ' + item.agente + ' · ' + item.modelo),
+        impact: [mark('Nessas rotas o perfil sai com o modelo principal, e a economia esperada não acontece.')],
+        fixes: [{
+          id: 'clear', label: [mark('Retirar essas escolhas')],
+          changes: [{ what: [mark('Modelo nas rotas simples')], from: stale.map(([id]) => id).join(', '), to: '—' }],
+          patch: withSettings(domain, { lightModels: next }),
+        }],
+      })
+    }
+  }
+  const loose = active.filter(profile => profile.esforco && profile.esforco !== 'default' && !profile.modelo)
+  if (loose.length) {
+    add('models.effort', 'info', 'models', [mark('Perfis com esforço definido e sem modelo: {perfis}'), { perfis: loose.map(nameOf).join(', ') }], {
+      impact: [mark('O Orca só aceita o esforço junto de um modelo. Sem modelo no perfil, a sessão sobe com o padrão do agente e o esforço não é enviado.')],
+      acceptable: true,
+    })
+  }
+  return found
+}
+
 // O que o Legion garante sozinho e o que só vale se o agente obedecer. Dito uma vez, com os perfis desta equipe.
 export function enforcementFindings(domain) {
   const { found, add } = collector(domain)
@@ -491,7 +544,7 @@ export async function diagnose(domain, sources = {}) {
     }
   }
   await run('team', async () => [...teamFindings(domain, { machine: sources.machine ? await sources.machine() : null }),
-    ...projectFindings(domain), ...enforcementFindings(domain)])
+    ...projectFindings(domain), ...modelFindings(domain), ...enforcementFindings(domain)])
   if (sources.repositories) await run('repositories', async () => repositoryFindings(domain, await sources.repositories()))
   if (sources.profiles) await run('integrations', async () => {
     const checks = await sources.profiles()

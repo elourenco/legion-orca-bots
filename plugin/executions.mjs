@@ -12,6 +12,7 @@ import { applyUsage, budget, budgetErrors, periodSpent, periodStart } from './co
 import { setting } from './team-options.mjs'
 import { injectionSignals } from './guard.mjs'
 import { restrict } from './projects.mjs'
+import { looping, modelCauses, nextAlternative, recentThrottles } from './failures.mjs'
 import { followState } from './follow.mjs'
 import { manifestReference, pinDelivery, prepareDelivery } from './delivery-skills.mjs'
 import { answerParts, readAnswer } from './answer.mjs'
@@ -177,6 +178,9 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const graph = sequence.length || repos.length < 2 ? null : restrict(setting(domain, 'projectDependencies'), repos)
   if (graph && Object.keys(graph).length) request.dependencies = graph
   const covered = expandCoverage(plan, repos, route.corrections || [], primary, sequence, request.dependencies ?? null)
+  // Nas rotas que a equipe chamou de simples, cada perfil parte da alternativa mais leve escolhida para elas.
+  const light = lightSelections(domain, plan.level)
+  if (light) covered.nodes = covered.nodes.map(node => light[node.profileId] ? { ...node, selection: light[node.profileId], routed: true } : node)
   return {
     request,
     level: plan.level,
@@ -194,6 +198,20 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
     warnings: [...handovers,
       ...verifierIndependence(domain.profiles.filter(p => covered.nodes.some(n => n.profileId === p.id)))],
   }
+}
+
+const sameChoice = (a, b) => a.agente === b.agente && a.modelo === b.modelo && a.esforco === b.esforco
+// Só entra o que ainda é alternativa autorizada do perfil. O modelo principal continua valendo para o resto.
+export function lightSelections(domain, level) {
+  const max = setting(domain, 'lightLevel')
+  if (max < 0 || level > max || domain.settings.modelFallback !== 'ask') return null
+  const chosen = setting(domain, 'lightModels'), out = {}
+  for (const profile of domain.profiles) {
+    const choice = chosen[profile.id]
+    const allowed = choice && profile.enabled && profile.id !== 'orchestrator' && profile.alternativas?.find(item => sameChoice(item, choice))
+    if (allowed) out[profile.id] = { agente: allowed.agente, modelo: allowed.modelo, esforco: allowed.esforco }
+  }
+  return Object.keys(out).length ? out : null
 }
 
 export function event(job, kind, step = null, message = '') {
@@ -685,6 +703,33 @@ export function budgetSignals(store, job, step = null) {
   return rows
 }
 
+const loopNote = mark('A mesma falha se repetiu com o mesmo agente e modelo. Repetir de novo tende a gastar o mesmo e terminar igual: mude o modelo, a orientação ou o escopo antes.')
+const coolingNote = mark('O provedor limitou o uso há pouco. O Legion reduziu as sessões simultâneas da equipe por alguns minutos.')
+
+// Depois de uma falha com causa conhecida. Quando a causa é do modelo e a equipe autorizou, a etapa volta à fila
+// com a próxima alternativa que ainda não foi tentada nesta revisão. Quando a mesma falha se repete, fica o aviso.
+export function afterFailure(store, job, step) {
+  const attempt = latest(step)
+  if (!attempt?.cause) return false
+  const current = store.domain(job.domainId)
+  const failed = step.attempts.filter(row => row.state === 'failed' && row.revision === job.revision)
+  if (modelCauses.has(attempt.cause) && current.settings.modelFallback === 'ask' && setting(current, 'modelRetry') === 'auto' &&
+    step.profileId !== 'orchestrator' && failed.length < current.settings.attempts) {
+    const profile = current.profiles.find(row => row.id === step.profileId && row.enabled)
+    const index = nextAlternative(step, job.revision, profile)
+    if (index !== null) {
+      const choice = profile.alternativas[index]
+      step.selection = choice
+      invalidate(job, step)
+      event(job, 'fallback', step, choice.agente + ' · ' + choice.modelo)
+      store.audit(job.domainId, 'fallback', { step: step.id, cause: attempt.cause, agent: choice.agente, model: choice.modelo }, job.id)
+      return true
+    }
+  }
+  if (looping(step, job.revision)?.times === 2) event(job, 'loop', step, loopNote)
+  return false
+}
+
 export function claimStep(store, domainId, jobId, stepId, workspaces, version, options) {
   const claimed = claim(store, domainId, jobId, stepId, workspaces, version, options)
   // A recusa por limite já ficou gravada na entrega: o erro sai depois de confirmada.
@@ -707,6 +752,12 @@ function claim(store, domainId, jobId, stepId, workspaces, version, { usage } = 
     const snapshot = store.domain(domainId, job.domainRevision)
     const current = store.domain(domainId)
     const base = snapshot.profiles.find(p => p.id === step.profileId)
+    // A escolha que veio do roteamento não trava a etapa: se deixou de ser autorizada, ela sai com o modelo principal.
+    if (step.selection && step.routed && !(current.settings.modelFallback === 'ask' &&
+      current.profiles.find(p => p.id === step.profileId)?.alternativas?.some(item => digest(item) === digest(step.selection)))) {
+      delete step.selection
+      delete step.routed
+    }
     const profile = step.selection ? { ...base, ...step.selection } : base
     if (step.selection) {
       requireState(
@@ -764,7 +815,19 @@ function claim(store, domainId, jobId, stepId, workspaces, version, { usage } = 
       provider: profile.agente,
       profileId: profile.id,
     }
-    requireState(store.reserve(job, task.id, locks, current.settings.parallel), 'busySessions')
+    // Cota batendo no provedor: menos sessões ao mesmo tempo por alguns minutos, em vez de várias falhando juntas.
+    const cooling = current.settings.parallel > 1 && setting(current, 'throttleBackoff') && recentThrottles(store.jobs(domainId)) >= 2
+    if (!store.reserve(job, task.id, locks, cooling ? Math.max(1, Math.floor(current.settings.parallel / 2)) : current.settings.parallel)) {
+      requireState(cooling && store.reserve(job, task.id, locks, current.settings.parallel), 'busySessions')
+      // A vaga existe no limite normal e foi negada só pela redução: solte-a e deixe o motivo gravado na entrega.
+      store.release(task.id)
+      if (!(job.coolingAt > Date.now() - 10 * 60 * 1000)) {
+        job.coolingAt = Date.now()
+        event(job, 'cooling', step, coolingNote)
+        store.put(job)
+      }
+      return { refused: 'busySessions' }
+    }
     step.state = 'starting'
     step.attempts.push(task)
     event(job, 'starting', step)
@@ -990,9 +1053,10 @@ export function finishStep(store, job, step, report) {
   }
   step.state = cancelled ? 'cancelled' : accepted ? 'done' : outcome === 'failed' ? 'failed' : 'blocked'
   step.result = result
-  Object.assign(attempt, { state: step.state, end: Date.now(), result, metrics })
+  Object.assign(attempt, { state: step.state, end: Date.now(), result, metrics, ...(report.cause && step.state === 'failed' ? { cause: report.cause } : {}) })
   store.release(attempt.id)
   event(job, step.state === 'done' ? 'completed' : step.state, step, summary)
+  if (step.state === 'failed') afterFailure(store, job, step)
   advance(job)
   if (!terminal.includes(job.state)) budgetSignals(store, job, step)
   store.put(job)

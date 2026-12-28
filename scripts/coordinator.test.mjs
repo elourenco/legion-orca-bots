@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
-import { newDomain } from '../plugin/domains.mjs'
+import { newDomain, updateDomain } from '../plugin/domains.mjs'
 import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
 import { measureRevision, resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
 import { captureChanges, unmeasured } from '../plugin/changes.mjs'
@@ -61,7 +61,8 @@ async function fixture(t, configure) {
   }
   const typed = prefix => prefix + '-' + host.calls.length
   const item = () => ({
-    number: 41, uid: 'item-fixture', owner: { botId: host.botId }, status: 'in_progress',
+    // Uma segunda entrega no mesmo fixture troca host.item antes de operar nela.
+    number: host.item ?? 41, uid: 'item-fixture' + (host.item ? '-' + host.item : ''), owner: { botId: host.botId }, status: 'in_progress',
     chat: { id: 'chat:' + host.chatId, gone: false },
   })
   const call = async args => {
@@ -567,6 +568,111 @@ test('quem vai escrever recebe as portas ocupadas por outros workspaces, e a lei
   await f.start(id, 'aceite')
   assert.deepEqual([asked.length, data().busyPorts], [2, undefined])
   await f.observe(id, 'aceite', { input: { revision } })
+})
+
+const spare = { agente: 'claude', modelo: 'claude-sonnet-5-6', esforco: 'medium' }
+const withSpare = extra => domain => {
+  for (const profile of domain.profiles) if (profile.id !== 'orchestrator') profile.alternativas = [{ ...spare }]
+  Object.assign(domain.settings, extra)
+}
+const started = f => f.host.calls.filter(args => args[1] === 'worker-start').map(args => [option(args, '--agent'), option(args, '--model')])
+
+test('modelo recusado pelo Orca: a etapa segue sozinha com a alternativa autorizada, uma vez cada', async t => {
+  const f = await fixture(t, withSpare({ modelRetry: 'auto' }))
+  const id = await f.begin({ gap: true })
+  const base = f.domain.profiles.find(profile => profile.id === task(f.fresh(id), 'esclarecer').profileId)
+  f.host.refuseStart = true
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  let step = task(f.fresh(id), 'esclarecer')
+  assert.deepEqual([step.state, step.attempts.at(-1).cause, step.selection], ['ready', 'unavailable', spare])
+  assert.ok(f.fresh(id).events.some(row => row.kind === 'fallback' && row.message === 'claude · claude-sonnet-5-6'))
+  assert.deepEqual(f.store.auditTrail(f.domain.id, { job: id }).find(row => row.action === 'fallback').detail,
+    { step: 'esclarecer', cause: 'unavailable', agent: 'claude', model: 'claude-sonnet-5-6' })
+  // A alternativa também é recusada: não há outra, a etapa para e espera a pessoa.
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  step = task(f.fresh(id), 'esclarecer')
+  assert.deepEqual([step.state, step.attempts.length, step.attempts.at(-1).cause], ['failed', 2, 'unavailable'])
+  assert.deepEqual(started(f), [[base.agente, base.modelo], ['claude', 'claude-sonnet-5-6']])
+  assert.equal(f.fresh(id).events.filter(row => row.kind === 'fallback').length, 1)
+})
+
+test('sem a troca automática a falha fica com a causa gravada, e a mesma falha repetida vira aviso', async t => {
+  const f = await fixture(t, withSpare({ attempts: 4 }))
+  const id = await f.begin({ gap: true })
+  f.host.refuseStart = true
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  assert.deepEqual([task(f.fresh(id), 'esclarecer').state, attempt(f.fresh(id), 'esclarecer').cause, task(f.fresh(id), 'esclarecer').selection], ['failed', 'unavailable', undefined])
+  assert.equal(f.fresh(id).events.some(row => ['fallback', 'loop'].includes(row.kind)), false)
+  f.action(id, 'retry', { stepId: 'esclarecer' })
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  assert.equal(f.fresh(id).events.filter(row => row.kind === 'loop').length, 1)
+  // A terceira repetição não empilha outro aviso.
+  f.action(id, 'retry', { stepId: 'esclarecer' })
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  assert.equal(f.fresh(id).events.filter(row => row.kind === 'loop').length, 1)
+})
+
+test('rota simples parte do modelo mais leve, e volta ao principal se a alternativa sair do perfil', async t => {
+  const f = await fixture(t, domain => {
+    withSpare({ lightLevel: 4 })(domain)
+    domain.settings.lightModels = Object.fromEntries(domain.profiles.filter(profile => profile.id !== 'orchestrator').map(profile => [profile.id, { ...spare }]))
+  })
+  const id = await f.begin({ gap: true })
+  const step = task(f.fresh(id), 'esclarecer')
+  assert.deepEqual([step.selection, step.routed], [spare, true])
+  assert.equal(task(f.fresh(id), 'plano')?.selection, undefined)
+  await f.start(id, 'esclarecer')
+  assert.deepEqual(started(f), [['claude', 'claude-sonnet-5-6']])
+  await f.observe(id, 'esclarecer')
+  // Outra entrega, e a equipe tira a alternativa do perfil antes do despacho: sai com o modelo principal, sem travar.
+  f.host.item = 42
+  const other = await f.begin({ gap: true })
+  const profileId = task(f.fresh(other), 'esclarecer').profileId
+  const current = f.store.domain(f.domain.id)
+  const base = current.profiles.find(profile => profile.id === profileId)
+  f.store.saveDomain(updateDomain(current, { profiles: current.profiles.map(profile => profile.id === profileId ? { ...profile, alternativas: [] } : profile) }), randomUUID())
+  await f.start(other, 'esclarecer')
+  assert.deepEqual(started(f).at(-1), [base.agente, base.modelo])
+  assert.deepEqual([task(f.fresh(other), 'esclarecer').selection, task(f.fresh(other), 'esclarecer').routed], [undefined, undefined])
+})
+
+test('cota batendo no provedor reduz as sessões da equipe por alguns minutos e deixa o motivo na entrega', async t => {
+  const f = await fixture(t, domain => { domain.settings.parallel = 2 })
+  const first = await f.begin({ gap: true })
+  f.host.item = 42
+  const second = await f.begin({ gap: true })
+  const on = id => { f.host.item = id === first ? undefined : 42; return id }
+  // Duas falhas recentes por cota, gravadas como o coletor grava.
+  for (const id of [first, second]) {
+    on(id)
+    await f.start(id, 'esclarecer')
+    await f.observe(id, 'esclarecer', { status: 'failed', report: { outcome: 'failed', summary: 'Usage limit reached for this model.' } })
+    assert.equal(attempt(f.fresh(id), 'esclarecer').cause, 'throttled')
+    f.action(id, 'retry', { stepId: 'esclarecer' })
+  }
+  await f.start(on(first), 'esclarecer')
+  // O limite da equipe é 2, mas com a cota batendo só uma sessão sobe por vez.
+  await assert.rejects(f.start(on(second), 'esclarecer'), /busySessions/)
+  assert.equal(f.fresh(second).events.filter(row => row.kind === 'cooling').length, 1)
+  await assert.rejects(f.start(second, 'esclarecer'), /busySessions/)
+  assert.equal(f.fresh(second).events.filter(row => row.kind === 'cooling').length, 1)
+  assert.equal(task(f.fresh(second), 'esclarecer').state, 'ready')
+  // Com a redução desligada, o limite da equipe volta a valer.
+  const current = f.store.domain(f.domain.id)
+  f.store.saveDomain(updateDomain(current, { settings: { ...current.settings, throttleBackoff: false } }), randomUUID())
+  await f.start(second, 'esclarecer')
+  assert.equal(task(f.fresh(second), 'esclarecer').state, 'running')
+})
+
+test('reserva cuja tentativa já terminou não segura a fila: é solta quando a vaga faz falta', async t => {
+  const f = await fixture(t, domain => { domain.settings.parallel = 1 })
+  const id = await f.begin({ gap: true })
+  // Uma reserva sobrou de uma tentativa que não existe mais.
+  f.store.atomic(() => f.store.reserve(f.fresh(id), 'tentativa-que-sumiu', [], 1))
+  assert.equal(f.store.orphanClaims(f.domain.id).length, 1)
+  await f.start(id, 'esclarecer')
+  assert.equal(task(f.fresh(id), 'esclarecer').state, 'running')
+  assert.equal(f.store.orphanClaims(f.domain.id).length, 0)
 })
 
 test('com o ambiente limpo, os testes do projeto rodam sem as variáveis com nome de segredo', async t => {

@@ -557,14 +557,21 @@ export class Store {
   reserve(job, attempt, locks, limit) {
     requireState(this.db.isTransaction !== false, 'storage')
     requireState(validTeamLimit(limit), 'setup')
-    const slots = this.db.prepare('SELECT job, domain, locks FROM claims').all()
-    if (
+    let slots = this.db.prepare('SELECT id, job, domain, locks FROM claims').all()
+    const full = () =>
       slots.length >= this.hostLimit() ||
       slots.filter(s => s.domain === job.domainId).length >= limit ||
       slots.filter(s => s.job === job.id).length >= job.limit ||
       slots.some(s => JSON.parse(s.locks).some(existing => locks.some(next => collision(existing, next))))
-    )
-      return false
+    if (full()) {
+      // Antes de recusar, solte as reservas cuja tentativa já terminou: elas seguram a fila sem ninguém trabalhando.
+      const live = this.liveAttempts()
+      const stale = slots.filter(s => !live.has(s.id))
+      if (!stale.length) return false
+      for (const s of stale) this.release(s.id)
+      slots = slots.filter(s => live.has(s.id))
+      if (full()) return false
+    }
     this.db.prepare('INSERT INTO claims VALUES(?,?,?,?)').run(attempt, job.id, job.domainId, JSON.stringify(locks))
     return true
   }

@@ -82,6 +82,7 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
     finishStep(store, live, step, {
       attempt: t.id,
       outcome: step.state === 'stopping' ? 'cancelled' : 'failed',
+      ...(step.state === 'stopping' ? {} : { cause: 'setup' }),
       summary: 'Tentativa revogada antes de iniciar o modelo.',
     })
   })

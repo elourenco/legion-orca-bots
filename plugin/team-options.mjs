@@ -31,6 +31,16 @@ export const optionalSettings = {
     value.every(name => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) },
   // Commit, push e PR num pedido só, ou cada um com o próprio pedido da pessoa.
   publicationSteps: { default: 'together', valid: oneOf('together', 'separate') },
+  // Rotas até este nível (0 consulta, 1 simples…) partem da alternativa escolhida em lightModels. -1 desliga.
+  lightLevel: { default: -1, valid: value => Number.isInteger(value) && value >= -1 && value <= 4 },
+  // { perfil: { agente, modelo, esforco } }. Só vale se ainda for uma alternativa autorizada do perfil.
+  lightModels: { default: {}, valid: value => Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length <= 32 &&
+    Object.entries(value).every(([id, item]) => id.length <= 100 && item && typeof item === 'object' && !Array.isArray(item) &&
+      ['agente', 'modelo', 'esforco'].every(key => typeof item[key] === 'string' && item[key].length <= 100) && Object.keys(item).length === 3) },
+  // Falha por modelo indisponível ou cota: 'ask' espera a pessoa escolher a alternativa, 'auto' segue com a próxima autorizada.
+  modelRetry: { default: 'ask', valid: value => ['ask', 'auto'].includes(value) },
+  // Cota batendo no provedor reduz por alguns minutos quantas sessões da equipe sobem juntas.
+  throttleBackoff: { default: true, valid: value => typeof value === 'boolean' },
   // Quem precisa estar pronto antes de quem, entre os projetos da equipe: { projeto: [dependências] }, sem ciclos.
   projectDependencies: { default: {}, valid: validDependencies },
   // Achados do diagnóstico que a pessoa leu e decidiu manter como estão.

@@ -156,6 +156,22 @@ export function mountSettings(
           ],
           s.modelFallback
         )}
+        ${select('modelRetry', t('Quando o modelo ficar indisponível ou sem cota'), [
+          ['ask', t('Esperar a pessoa escolher a alternativa')],
+          ['auto', t('Seguir com a próxima alternativa autorizada')],
+        ], setting(d, 'modelRetry'))}
+        ${toggle('throttleBackoff', t('Reduzir as sessões simultâneas quando o provedor limitar o uso'), setting(d, 'throttleBackoff'))}
+        ${select('lightLevel', t('Usar um modelo mais leve nas rotas até o nível'), [
+          ['-1', t('Nunca')], ['0', t('Consulta')], ['1', t('Simples')], ['2', t('Média')], ['3', t('Complexa')], ['4', t('Crítica')],
+        ], String(setting(d, 'lightLevel')))}
+        ${d.profiles.some(profile => profile.id !== 'orchestrator' && profile.alternativas?.length) ? `<details><summary>${esc(t('Modelo de cada perfil nessas rotas'))}</summary>
+          <p class="hint">${esc(t('Só as alternativas já autorizadas no perfil aparecem aqui. Sem escolha, o perfil usa o modelo principal.'))}</p>
+          ${d.profiles.filter(profile => profile.id !== 'orchestrator' && profile.alternativas?.length).map(profile => select('light-' + profile.id, profile.nome || profile.id, [
+            ['', t('Modelo principal')],
+            ...profile.alternativas.map((item, index) => [String(index), item.agente + ' · ' + item.modelo + ' · ' + item.esforco]),
+          ], String(profile.alternativas.findIndex(item => { const chosen = setting(d, 'lightModels')[profile.id]
+            return chosen && chosen.agente === item.agente && chosen.modelo === item.modelo && chosen.esforco === item.esforco })).replace('-1', ''))).join('')}
+        </details>` : ''}
         ${input('tokenLimit', t('Limite por entrega em tokens observados'), s.tokenLimit, 'type="number" min="0" required')}
         <p class="hint">${esc(t('Zero desativa o limite. Conta entrada, saída e gravação de cache medidas nos registros do Claude Code e do Codex. Para outros agentes, só o tamanho do briefing.'))}</p>
         ${input('tokenLimitStep', t('Limite por etapa em tokens'), setting(d, 'tokenLimitStep'), 'type="number" min="0" required')}
@@ -388,6 +404,15 @@ export function mountSettings(
       const kept = [...new Set(String(data.checksEnvKeep ?? '').split(',').map(name => name.trim()).filter(Boolean))]
       if (!optionalSettings.checksEnvKeep.valid(kept)) return t('Confira os nomes das variáveis mantidas nos testes.')
       settings.checksEnvKeep = kept
+      if (optionalSettings.modelRetry.valid(data.modelRetry)) settings.modelRetry = data.modelRetry
+      settings.throttleBackoff = Boolean(data.throttleBackoff)
+      if (optionalSettings.lightLevel.valid(Number(data.lightLevel))) settings.lightLevel = Number(data.lightLevel)
+      // Guarda a alternativa escolhida, não a posição: reordenar o perfil não troca o modelo das rotas simples.
+      const lightModels = Object.fromEntries(d.profiles.flatMap(profile => {
+        const item = data['light-' + profile.id] === '' || data['light-' + profile.id] === undefined ? null : profile.alternativas?.[Number(data['light-' + profile.id])]
+        return item ? [[profile.id, { agente: item.agente, modelo: item.modelo, esforco: item.esforco }]] : []
+      }))
+      if (optionalSettings.lightModels.valid(lightModels)) settings.lightModels = lightModels
       for (const key of ['tokenLimitStep', 'tokenLimitPeriod', 'tokenAlert']) {
         if (optionalSettings[key].valid(Number(data[key]))) settings[key] = Number(data[key])
       }

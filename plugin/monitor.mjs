@@ -1,5 +1,5 @@
 import { esc, stamp } from './ui.mjs'
-import { executionProjection, kilobytes, labels, metrics } from './observability.mjs'
+import { causeLabels, executionProjection, kilobytes, labels, metrics } from './observability.mjs'
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
 import { avatarMarkup } from './team-list.mjs'
@@ -183,7 +183,8 @@ function sessionsDetail(perf) {
   const longest = Math.max(1, ...sessions.map(step => step.duration ?? 0))
   return `<h3>${esc(t('Sessões abertas'))}</h3>${sessions.length ? `<ul class="lg-sessions">${sessions.map(step =>
     `<li data-key="session-${esc(step.id)}"><b>${esc(roleName(step.agent))}</b><span>${esc(clock(step.duration))}</span>
-      <small>${esc([stepTitle(step.step), step.model || step.provider, step.instructions && kilobytes(step.instructions)].filter(Boolean).join(' · '))}</small>
+      <small>${esc([stepTitle(step.step), step.model || step.provider, step.instructions && kilobytes(step.instructions),
+        causeLabels[step.cause] && t('falhou: {causa}', { causa: t(causeLabels[step.cause]) })].filter(Boolean).join(' · '))}</small>
       <i style="--share:${Math.round((step.duration ?? 0) / longest * 100)}%" aria-hidden="true"></i></li>`).join('')}</ul>` : `<p>${esc(t('Nenhuma sessão aberta ainda.'))}</p>`}
     ${perf.instructions == null ? '' : `<p>${esc(t('Instruções enviadas'))} · ${kilobytes(perf.instructions)}</p>`}
     <small>${esc(t('Os tokens aparecem quando a sessão grava o próprio registro. O Legion lê os do Claude Code e do Codex.'))}</small>`
