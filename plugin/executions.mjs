@@ -710,7 +710,8 @@ const coolingNote = mark('O provedor limitou o uso há pouco. O Legion reduziu a
 // com a próxima alternativa que ainda não foi tentada nesta revisão. Quando a mesma falha se repete, fica o aviso.
 export function afterFailure(store, job, step) {
   const attempt = latest(step)
-  if (!attempt?.cause) return false
+  // Entrega pausada, em cancelamento ou encerrada não volta sozinha para a fila.
+  if (!attempt?.cause || ['paused', 'cancelling', ...terminal].includes(job.state)) return false
   const current = store.domain(job.domainId)
   const failed = step.attempts.filter(row => row.state === 'failed' && row.revision === job.revision)
   if (modelCauses.has(attempt.cause) && current.settings.modelFallback === 'ask' && setting(current, 'modelRetry') === 'auto' &&
