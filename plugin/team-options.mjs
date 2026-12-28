@@ -8,6 +8,11 @@ export const optionalSettings = {
   branchNaming: { default: 'legion', valid: oneOf('legion', 'orca') },
   // Setup do projeto na worktree nova: pular, seguir a política do repositório no Orca ou rodar sempre.
   setup: { default: 'skip', valid: oneOf('skip', 'inherit', 'run') },
+  // Com true, a etapa não inicia enquanto um MCP vinculado ao perfil estiver indisponível. O padrão segue sem ele.
+  strictIntegrations: { default: false, valid: value => typeof value === 'boolean' },
+  // Achados do diagnóstico que a pessoa leu e decidiu manter como estão.
+  accepted: { default: [], valid: value => Array.isArray(value) && value.length <= 64 &&
+    value.every(id => typeof id === 'string' && /^[\w.:-]{1,200}$/.test(id)) && new Set(value).size === value.length },
 }
 
 export const setting = (domain, key) => domain?.settings?.[key] ?? structuredClone(optionalSettings[key].default)

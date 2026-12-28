@@ -294,3 +294,22 @@ test('os relatórios seguem o idioma do Orca e a SOUL antiga deixa de fixar o po
   const own = 'Em pt-BR, escreva os commits. Use pt-BR nas docs.'
   assert.equal(currentSoul(own), own)
 })
+
+test('MCP vinculado que sumiu do Orca só segura a etapa quando a equipe pede o bloqueio', async t => {
+  const workspace = await fixture(t)
+  const target = { key: 'k1', alias: 'api' }
+  const profile = { ...basicProfile, mcp: ['Sentry'], github_leitura: false,
+    mcpBindings: [{ name: 'Sentry', id: 'sentry-1', source: 'orca', host: 'local', transport: 'stdio' }] }
+  // O catálogo do Orca responde sem o servidor vinculado.
+  const read = async () => ({ servers: [] })
+  const lenient = await prepareWorker({ profile, workspace, target, read, task: 'synthetic', runId: 'run_test' })
+  t.after(lenient.cleanup)
+  assert.deepEqual(lenient.diagnosis.evidence.integrations.issues, ['Sentry · integração Orca indisponível para este agente.'])
+  await assert.rejects(prepareWorker({ profile, workspace, target, read, task: 'synthetic', runId: 'run_test', strictIntegrations: true }),
+    error => error.diagnosis?.ready === false && /MCP indisponível: Sentry/.test(error.diagnosis.issues.join(' ')))
+  // Com a integração presente, o bloqueio não tem o que segurar.
+  const present = async () => ({ servers: [{ id: 'sentry-1', name: 'Sentry', transport: 'stdio' }] })
+  const strict = await prepareWorker({ profile, workspace, target, read: present, task: 'synthetic', runId: 'run_test', strictIntegrations: true })
+  t.after(strict.cleanup)
+  assert.deepEqual(strict.diagnosis.evidence.integrations.authorized, ['Sentry'])
+})

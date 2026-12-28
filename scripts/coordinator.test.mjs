@@ -586,6 +586,18 @@ test('Home recebe consulta, plano e entrega sem duplicar item, execução ou Run
   }
 })
 
+test('o diagnóstico pelo chat só lê: aponta o que a equipe decidiu sem perceber e não toca no Orca', async t => {
+  const f = await fixture(t)
+  const report = await f.perform('-', 'doctor')
+  assert.deepEqual(Object.keys(report), ['summary', 'skipped', 'text'])
+  assert.equal(report.summary.error, 0)
+  assert.deepEqual(report.skipped, [])
+  assert.match(report.text, /ATENÇÃO · .+ pede escrita e .+ não tem/)
+  assert.match(report.text, /correção: Manter como está/)
+  assert.deepEqual(f.host.calls, [])
+  assert.equal(f.store.domain(f.domain.id).revision, f.domain.revision)
+})
+
 test('Ajuda Legion funciona em aba paralela sem consultar o Orca ou criar trabalho', async t => {
   const f = await fixture(t)
   f.host.home = false

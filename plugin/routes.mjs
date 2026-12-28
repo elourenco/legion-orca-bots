@@ -19,7 +19,7 @@ export const conditionFields = {
   tests: mark('Automação de testes pelo QA'),
 }
 const conditions = Object.keys(conditionFields)
-const roles = {
+export const typeRoles = {
   'architecture-review': 'reviewer',
   'freeze-revision': 'developer',
   qa: 'qa-engineer',
@@ -27,6 +27,7 @@ const roles = {
   'design-review': 'product-designer',
   verify: 'orchestrator',
 }
+const roles = typeRoles
 const revisionTypes = new Set(['qa', 'review', 'design-review', 'verify'])
 const structuralTypes = new Set(['start', 'approval', 'finish'])
 const accessModes = new Set(['read', 'write', 'none'])

@@ -202,6 +202,7 @@ export function chatHelp() {
       '- `Plano: <objetivo>` para planejar até a publicação do plano.',
       '- `Entrega: <objetivo>` para iniciar o fluxo de entrega com as aprovações no painel.',
       '- `status` para consultar o andamento das demandas desta conversa.',
+      '- `diagnóstico` para conferir rotas, permissões e o estado guardado da equipe.',
       '',
       'Acompanhe o andamento nesta conversa e em Fluxo no painel Legion. O painel também permite abrir uma nova entrega.',
     ].join('\n'),

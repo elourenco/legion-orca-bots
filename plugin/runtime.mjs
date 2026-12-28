@@ -40,6 +40,7 @@ import {
 } from './revisions.mjs'
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark } from './i18n.mjs'
+import { setting } from './team-options.mjs'
 
 const run = promisify(execFile)
 const handle = value => typeof value === 'string' && /^[a-z0-9][a-z0-9:._-]{0,255}$/i.test(value)
@@ -494,6 +495,7 @@ export async function startWorker(
       frozen: step.revisionFrom ? job.repositoryRevisions[repo] : undefined,
       skillOverrides: fixed ? fixed.texts : snapshot.skillOverrides,
       timeoutMs: snapshot.settings.timeout * 60000,
+      strictIntegrations: setting(snapshot, 'strictIntegrations'),
       planningDocument: planningStep(job, step),
       ...(attachments.length ? { attachments } : {}),
       ...(verifierTypes.has(step.type) ? { verdict: true } : {}),

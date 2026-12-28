@@ -5,7 +5,7 @@ import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { openDocuments, openReview, readLocal, root, selectionInventory } from './orca.mjs'
-import { home, Store, requireState, digest } from './store.mjs'
+import { backupState, home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
 import { EFFORTS, containsCredential, contextualProfile, defaultProfiles, profileMcpNotice, validateProfiles } from './profiles.mjs'
@@ -637,6 +637,41 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         ? t('Perfil pronto. O especialista usa a conta do Orca para este agente.')
         : result.issues.join(' '),
     }
+  })
+  // Diagnóstico completo da equipe. Cada fonte é lida por conta própria: a que falha aparece como não conferida.
+  handle('doctor', async ({ domainId, revision }, signal) => {
+    const d = owner(get(domainId), revision)
+    const { diagnose } = await import('./doctor.mjs')
+    const { environmentFindings } = await import('./doctor-host.mjs')
+    const targets = repositoryTargets(d)
+    return diagnose(d, {
+      signal, store: store(),
+      machine: () => machine(d.profiles.filter(profile => profile.enabled), signal, { fresh: true }),
+      repositories: async () => {
+        const { repositoryFacts } = await import('./branches.mjs')
+        return Promise.all(targets.map(target => repositoryFacts(target, { call: agent, signal })))
+      },
+      profiles: async () => {
+        const { diagnoseProfile } = await import('./providers.mjs')
+        const primary = targets.find(target => target.primary) ?? targets[0]
+        const rows = []
+        // O orquestrador é o bot da equipe e tem verificação própria. Aqui entram os especialistas, no projeto principal.
+        for (const profile of d.profiles.filter(item => item.enabled && item.id !== 'orchestrator')) {
+          const diagnosis = await diagnoseProfile(profile, { workspace: primary.root, read, target: primary, signal, skillOverrides: d.skillOverrides })
+          rows.push({ profile, repo: primary.alias, diagnosis })
+        }
+        return rows
+      },
+      extra: { environment: () => environmentFindings() },
+    })
+  })
+  handle('doctorRepair', async ({ domainId, revision, repair: kind }) => {
+    const d = owner(get(domainId), revision)
+    const { repair } = await import('./doctor.mjs')
+    const db = store()
+    // Uma cópia conferida do banco antes de apagar qualquer coisa.
+    const backup = db.folder ? backupState(db.folder)(db.db) : null
+    return { ...repair(db, d, kind), backup }
   })
   handle('probeMcp', async ({ domainId, revision, profileId, name, repo }, signal) => {
     const d = owner(get(domainId), revision)

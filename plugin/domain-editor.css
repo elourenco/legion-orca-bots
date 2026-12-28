@@ -260,3 +260,22 @@
   .legion-domains .de-tabs button, .legion-domains [data-de-pane], .legion-domains .de-dialog[open],
   .legion-domains .de-danger-icon, .legion-domains button.de-remove svg { animation: none !important; }
 }
+
+/* Diagnóstico da equipe: um cartão por achado, com a severidade na borda. */
+.legion-domains .de-doctor { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.legion-domains .de-doctor > li {
+  border: 1px solid var(--border); border-inline-start-width: 3px; border-radius: var(--r-md); padding: 10px 12px; display: grid; gap: 6px;
+}
+.legion-domains .de-doctor > li > ul { margin: 0; padding-left: 18px; color: var(--muted); }
+.legion-domains .de-doctor > li > p { margin: 0; }
+.legion-domains .de-doctor small { color: var(--muted); }
+.legion-domains .de-doctor-error { border-inline-start-color: var(--de-danger); }
+.legion-domains .de-doctor-warning { border-inline-start-color: var(--amber); }
+.legion-domains .de-doctor-info { border-inline-start-color: var(--muted); }
+.legion-domains .de-doctor-badge { font-weight: var(--w-semi); }
+.legion-domains .de-doctor-preview { flex-basis: 100%; display: grid; gap: 6px; }
+.legion-domains .de-doctor-preview table { width: 100%; border-collapse: collapse; }
+.legion-domains .de-doctor-preview th, .legion-domains .de-doctor-preview td {
+  text-align: start; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top;
+}
+.legion-domains .de-doctor .de-actions { flex-wrap: wrap; }

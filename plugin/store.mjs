@@ -527,6 +527,25 @@ export class Store {
   release(attempt) {
     this.db.prepare('DELETE FROM claims WHERE id=?').run(attempt)
   }
+  // Tentativas que ainda podem ter um worker: as únicas que justificam uma reserva ou um retrato do checkout.
+  liveAttempts() {
+    return new Set(this.db.prepare(`
+      SELECT json_extract(attempt.value, '$.id') AS id FROM jobs, json_each(jobs.body, '$.nodes') AS node,
+        json_each(node.value, '$.attempts') AS attempt
+      WHERE json_extract(attempt.value, '$.state') IN ('starting', 'running', 'stopping', 'unknown')
+        OR coalesce(json_extract(attempt.value, '$.end'), 0) <= 0
+    `).all().map(row => row.id))
+  }
+  // Reserva cuja tentativa já terminou, ou cuja entrega não existe mais: ocupa vaga sem ninguém trabalhando.
+  orphanClaims(domain) {
+    const live = this.liveAttempts()
+    return this.db.prepare('SELECT id, job FROM claims WHERE domain=?').all(domain).filter(row => !live.has(row.id))
+  }
+  orphanFlags() {
+    const live = this.liveAttempts()
+    return this.db.prepare("SELECT key FROM flags WHERE key LIKE 'scope:%'").all().map(row => row.key)
+      .filter(key => !live.has(key.slice('scope:'.length)))
+  }
   memories(domain) {
     return this.db.prepare('SELECT * FROM memories WHERE domain=? ORDER BY created DESC').all(domain)
   }

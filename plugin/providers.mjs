@@ -293,6 +293,10 @@ async function inspect(profile, options) {
     ? await nativeMcpSelection(profile, options) : { selected: [], issues: [] }
   context.mcp = integrations.selected
   const provider = isAgentId(profile?.agente) ? profile.agente : null
+  // Por padrão a etapa segue sem a integração que faltou. A equipe pode pedir que ela pare antes de gastar a sessão.
+  if (options.strictIntegrations && integrations.issues.length) {
+    context.issues.push(...integrations.issues.map(issue => [mark('MCP indisponível: {issue}'), { issue }]))
+  }
   return { diagnosis: { provider, ready: context.issues.length === 0, issues: context.issues.map(sourceText),
     evidence: { authentication: 'orca_account', runtime: 'orca_worker',
       integrations: { issues: integrations.issues, authorized: integrations.selected.map(entry => entry.name) } } }, context, shown: context.issues.map(shownText) }
@@ -304,13 +308,13 @@ export async function diagnoseProfile(profile, options = {}) {
   return { ...diagnosis, issues: shown, warnings: profile?.mcp?.length ? [profileMcpNotice(profile)] : [] }
 }
 
-export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false, docsClaim = false, attachments = [] } = {}) {
+export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, strictIntegrations = false, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false, docsClaim = false, attachments = [] } = {}) {
   if (typeof task !== 'string' || !task.trim() || Buffer.byteLength(task) > maxFile || task.includes('\0') || containsCredential(task) ||
       typeof runId !== 'string' || !validId.test(runId) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000) {
     throw new Error('Briefing, Run ou tempo máximo inválido.')
   }
   await checkWorkspaceProof(workspace, workspaceProof)
-  const { diagnosis, context } = await inspect(profile, { workspace, target, read, packageRoot, env, signal, skillOverrides })
+  const { diagnosis, context } = await inspect(profile, { workspace, target, read, packageRoot, env, signal, skillOverrides, strictIntegrations })
   if (!diagnosis.ready) throw Object.assign(new Error('O perfil não pode ser iniciado com as garantias pedidas.'), { diagnosis })
   const prompt = JSON.stringify({ task, soul: profile.soul, skills: context.skills, documents: context.documents })
   if (Buffer.byteLength(prompt) > maxPrompt) {

@@ -143,6 +143,25 @@ export function orcaDivergence(domain, repo, { base = '', baseSource = '' } = {}
   return found
 }
 
+// O que o diagnóstico da equipe precisa saber de cada projeto, lido de uma vez: cadastro e política no Orca,
+// base sugerida e se há remoto para o PR.
+export async function repositoryFacts(target, { call = native, signal } = {}) {
+  const [inspected, remotes] = await Promise.all([
+    inspect(target, call, signal, { repository: true }).catch(error => {
+      if (signal?.aborted) throw error
+      return null
+    }),
+    git(target.root, ['remote'], signal).catch(() => null),
+  ])
+  if (!inspected) return { alias: target.alias, root: target.root, readable: false }
+  const { refs, remoteDefault, orcaRepo } = inspected
+  return {
+    alias: target.alias, root: target.root, readable: true, orcaRepo,
+    hasOrigin: remotes === null ? null : remotes.split('\n').includes('origin'),
+    orcaBase: orcaBaseOf(orcaRepo), ...suggestBase(refs, { orcaBase: orcaBaseOf(orcaRepo), remoteDefault }),
+  }
+}
+
 export async function listDeliveryBranches(job, domain, { call = native, load, signal } = {}) {
   const targets = await targetsFor(job, domain, load, signal)
   const naming = setting(domain, 'branchNaming'), policy = setting(domain, 'setup')
