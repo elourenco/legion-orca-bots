@@ -81,6 +81,24 @@ export async function native(args, signal) {
   return response.result
 }
 
+// O diagnóstico de ambiente responde fora do envelope { ok, result } e sai com 1 quando alguma checagem falha.
+// Com setup, roda o script do projeto até o fim e devolve o código de saída: é o único jeito de saber que terminou.
+export async function environmentDoctor(path, { setup = false, signal, timeout = 15 * 60 * 1000, env, command = cli } = {}) {
+  let stdout
+  try {
+    ;({ stdout } = await run(command, ['vm', 'env', 'doctor', '--path', path, ...(setup ? ['--run-setup'] : []),
+      '--environment', 'local', '--json'], { encoding: 'utf8', windowsHide: true, signal, timeout, maxBuffer: 8 * 1024 * 1024, ...(env ? { env } : {}) }))
+  } catch (error) {
+    stdout = error.stdout
+  }
+  try {
+    const reply = JSON.parse(stdout)
+    const checks = reply?.checks ?? reply?.result?.checks
+    if (Array.isArray(checks)) return checks.filter(row => row && typeof row.id === 'string')
+  } catch {}
+  throw new Error('unknown')
+}
+
 const local = value => value && (value.hostId == null || value.hostId === 'local')
 
 export const ownerHome = chat => chat?.home === true && (chat.homeOf ?? 'owner') === 'owner'

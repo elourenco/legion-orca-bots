@@ -245,11 +245,17 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
           job.branchIntents = {...job.branchIntents,[repo]:intent}
           save()
         },
+        // O painel mostra por que o setup do projeto parou. O texto some quando a worktree fica pronta.
+        report(repo,note) {
+          job.branchNotes = {...job.branchNotes,[repo]:note}
+          save()
+        },
         persist(repo,receipt) {
           db.atomic(() => {
             const j = read()
             requireState(j.publicationLock?.id === id && j.version === job.version && !occupied(repo,receipt.workspace),'busy')
             if (job.branchIntents) delete job.branchIntents[repo]
+            if (job.branchNotes && receipt.setup !== 'pending') delete job.branchNotes[repo]
             job.branchBindings = {...job.branchBindings,[repo]:receipt}
             db.put(job)
           })

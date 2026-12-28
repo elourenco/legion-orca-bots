@@ -1,5 +1,6 @@
 import { esc, request, errorMessage, stamp } from './ui.mjs'
 import { mark, t, tn } from './i18n.mjs'
+import { compactSettings, optionalSettings, setting } from './team-options.mjs'
 
 const options = (values, selected) =>
   values
@@ -96,6 +97,15 @@ export function mountSettings(
         ${input('organization', t('Organização'), s.organization)}
         ${input('operator', t('Responsável pela aprovação'), s.operator, 'required')}
         ${input('prefix', t('Prefixo de branch'), s.prefix, 'required')}
+        ${select('branchNaming', t('Nome das branches novas'), [
+          ['legion', t('Prefixo da equipe')],
+          ['orca', t('Prefixo configurado no Orca')],
+        ], setting(d, 'branchNaming'))}
+        ${select('setup', t('Setup do projeto na worktree nova'), [
+          ['skip', t('Pular')],
+          ['inherit', t('Seguir a política do repositório no Orca')],
+          ['run', t('Sempre rodar')],
+        ], setting(d, 'setup'))}
         ${select(
           'strategy',
           t('Estratégia de escrita'),
@@ -336,10 +346,11 @@ export function mountSettings(
       }
       for (const key of ['operator', 'organization', 'prefix', 'strategy', 'retention', 'modelFallback'])
         settings[key] = data[key].trim()
+      for (const key of ['branchNaming', 'setup']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
       for (const key of ['parallel', 'timeout', 'attempts', 'tokenLimit']) settings[key] = Number(data[key])
       for (const key of ['communication', 'write', 'network']) settings[key] = Boolean(data[key])
       const patch = {
-        settings,
+        settings: compactSettings(settings),
         name: data.name.trim(),
         ...(!d.targets ? { workspace: data.workspace.trim(), repos: split(data.repos) } : {}),
       }

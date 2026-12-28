@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { listDeliveryBranches, prepareDeliveryBranches } from '../plugin/branches.mjs'
+import { environmentDoctor } from '../plugin/runtime.mjs'
 
 const exec = promisify(execFile)
 const orca = process.argv[2] || 'orca'
@@ -81,7 +82,46 @@ try {
   assert.deepEqual(updated.existing.map(row => row.branch), [result.branch])
   const reused = await prepareDeliveryBranches(job, domain, [{ ...choice, mode: 'existing' }], { call })
   assert.equal(reused.repo.worktreeId, result.worktreeId)
-  console.log(JSON.stringify({ isolated: true, branch: result.branch, worktreeId: result.worktreeId }))
+
+  // A base fixada no Orca para o repositório vale quando a entrega não pede outra.
+  await exec('git', ['branch', 'develop'], { env, cwd: repository })
+  assert.equal((await call(['repo', 'set-base-ref', '--repo', 'path:' + repository, '--ref', 'develop'])).repo.worktreeBaseRef, 'develop')
+  const [configured] = await listDeliveryBranches(job, domain, { call })
+  assert.equal(configured.suggestedBase, 'refs/heads/develop')
+  assert.equal(configured.baseSource, 'orca')
+
+  // Seguindo o Orca, o Legion não manda --branch: o nome vem do recibo, com o prefixo que o Orca tiver.
+  const following = { ...domain, settings: { ...domain.settings, branchNaming: 'orca' } }
+  const [named] = await listDeliveryBranches({ ...job, item: { number: 12 } }, following, { call })
+  assert.equal(named.suggestedBranch, '12-fixture-nativa')
+  const { repo: byOrca } = await prepareDeliveryBranches({ ...job, item: { number: 12 } }, following,
+    [{ repo: 'repo', mode: 'new', base: named.suggestedBase, branch: named.suggestedBranch }], { call })
+  assert.ok(byOrca.branch === '12-fixture-nativa' || byOrca.branch.endsWith('/12-fixture-nativa'), byOrca.branch)
+  assert.equal(byOrca.requested, '12-fixture-nativa')
+  assert.equal(byOrca.base, 'develop')
+
+  // O setup do orca.yaml roda até o fim, pelo próprio Orca, antes de a worktree ser dada como pronta.
+  await exec('git', ['checkout', '-q', 'main', '--', '.'], { env, cwd: repository }).catch(() => {})
+  await writeFile(join(repository, 'orca.yaml'), 'scripts:\n  setup: |\n    sleep 1\n    echo "$ORCA_WORKTREE_PATH" > .legion-setup\n')
+  await writeFile(join(repository, '.git', 'info', 'exclude'), '.legion-setup\n')
+  await exec('git', ['add', 'orca.yaml'], { env, cwd: repository })
+  await exec('git', ['-c', 'user.email=lab@example.test', '-c', 'user.name=Lab', 'commit', '-qm', 'setup'], { env, cwd: repository })
+  const running = { ...domain, settings: { ...domain.settings, setup: 'run' } }
+  const doctor = (path, options) => environmentDoctor(path, { ...options, env, command: orca })
+  const { repo: installed } = await prepareDeliveryBranches({ ...job, item: { number: 13 } }, running,
+    [{ repo: 'repo', mode: 'new', base: 'refs/heads/main', branch: 'feature/13-setup' }], { call, doctor })
+  assert.equal(installed.setup, 'orca')
+  assert.equal((await readFile(join(installed.workspace, '.legion-setup'), 'utf8')).trim(), installed.workspace)
+  // Um setup que falha para a preparação com o motivo, sem deixar a worktree dada como pronta.
+  await writeFile(join(repository, 'orca.yaml'), 'scripts:\n  setup: |\n    echo sem-dependencias >&2\n    exit 3\n')
+  await exec('git', ['-c', 'user.email=lab@example.test', '-c', 'user.name=Lab', 'commit', '-qam', 'setup quebrado'], { env, cwd: repository })
+  const notes = []
+  await assert.rejects(prepareDeliveryBranches({ ...job, item: { number: 14 } }, running,
+    [{ repo: 'repo', mode: 'new', base: 'refs/heads/main', branch: 'feature/14-setup' }],
+    { call, doctor, report: async (repo, note) => { notes.push(note) } }), /projectSetup/)
+  assert.equal(notes[0].setup, 'failed')
+  assert.match(notes[0].detail, /code 3/)
+  console.log(JSON.stringify({ isolated: true, branch: result.branch, worktreeId: result.worktreeId, orcaBranch: byOrca.branch, setup: installed.setup, failure: notes[0].detail }))
 } finally {
   if (listener.listening) listener.close()
   if (runtime && runtime.exitCode == null && runtime.signalCode == null) {

@@ -43,6 +43,8 @@ export function duration(ms) {
 }
 const messages = {
   branch: 'Confira a base e a branch de cada projeto.',
+  projectSetup: 'O setup do projeto não terminou bem na worktree nova. Veja o motivo no repositório, corrija e confirme de novo, ou configure a equipe para pular o setup.',
+  setupChanged: 'O setup do projeto deixou arquivos na worktree. Limpe a worktree ou ajuste o script e confirme de novo.',
   provider: 'Não reconheci o endereço do remoto deste projeto. Confira o “origin” no Git.',
   'publication-commit-hooks': 'Há hooks Git ativos. A publicação automática não pode ignorá-los.',
   'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',

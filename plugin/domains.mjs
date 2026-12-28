@@ -15,6 +15,7 @@ import {
 } from './profiles.mjs'
 import { defaultRoutes, maintenanceRoutes, validateRoute } from './routes.mjs'
 import { defaultTeamLimit, routeLimits, validTeamLimit } from './capacity.mjs'
+import { optionalSettings } from './team-options.mjs'
 import { t } from './i18n.mjs'
 
 const safeName = s => typeof s === 'string' && /^[\p{L}\d][\p{L}\d._ -]{0,127}$/u.test(s) && s.trim() === s
@@ -41,7 +42,8 @@ export function validSettings(value) {
   const number = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
   return (
     value &&
-    Object.keys(value).every(k => Object.hasOwn(defaults, k)) &&
+    Object.keys(value).every(k => Object.hasOwn(defaults, k) || Object.hasOwn(optionalSettings, k)) &&
+    Object.entries(optionalSettings).every(([k, rule]) => value[k] === undefined || rule.valid(value[k])) &&
     typeof value.prefix === 'string' &&
     /^[\w/-]{1,80}$/.test(value.prefix) &&
     !value.prefix.startsWith('-') &&

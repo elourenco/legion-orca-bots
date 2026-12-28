@@ -19,23 +19,35 @@ async function fixture(t) {
   git(root, 'update-ref', 'refs/remotes/backup/release', head)
   const worktrees = [{ path: root, hostId: 'local', id: 'repo::' + root }]
   let launches = 0
+  // O que o Orca responde sobre o repositório. repo: undefined simula uma versão que não sabe responder.
+  const orca = { repo: { id: 'repo', path: root }, prefix: 'pessoa/' }
+  const created = []
   const call = async args => {
-    assert.equal(args[0], 'worktree')
     assert.equal(args[args.indexOf('--repo') + 1], 'path:' + root)
+    if (args[0] === 'repo') {
+      assert.equal(args[1], 'show')
+      if (!orca.repo) throw new Error('unknown')
+      return { repo: orca.repo }
+    }
+    assert.equal(args[0], 'worktree')
     if (args[1] === 'list') return { worktrees, truncated: false }
     launches++
+    // O setup nunca roda dentro da criação: o Orca não avisaria quando ele termina.
     assert.equal(args[args.indexOf('--setup') + 1], 'skip')
-    const branch = args[args.indexOf('--branch') + 1]
+    const name = args[args.indexOf('--name') + 1]
+    // Sem --branch, quem dá o nome é o Orca, com o prefixo configurado nele.
+    const branch = args.includes('--branch') ? args[args.indexOf('--branch') + 1] : orca.prefix + name
     const base = args[args.indexOf('--base-branch') + 1]
     const workspace = join(directory, 'checkout-' + launches)
     git(root, 'worktree', 'add', '-b', branch, workspace, base)
-    const row = { path: workspace, hostId: 'local', id: 'repo::' + workspace }
+    const row = { path: workspace, hostId: 'local', id: 'repo::' + workspace, branch: 'refs/heads/' + branch }
     worktrees.push(row)
+    created.push(args)
     return { worktree: row }
   }
   const domain = { workspace: directory, repos: ['repo'], settings: { write: true, strategy: 'isolated', prefix: 'feature/' } }
   const job = { request: { repos: ['repo'], title: 'Revisão de pagamento', base: 'main' }, id: 'abcdefgh', item: { number: 48 } }
-  return { root, domain, job, call, worktrees, head, launches: () => launches }
+  return { root, domain, job, call, worktrees, head, orca, created, launches: () => launches }
 }
 
 test('proposes a native worktree and persists the verified branch, origin base and identity', async t => {
@@ -169,4 +181,126 @@ test('never picks an arbitrary base: asks when the request is unknown or nothing
   const [usual] = await list({ base: undefined })
   assert.deepEqual([usual.suggestedBase, usual.baseSource], ['refs/remotes/origin/main', 'convention'])
   assert.deepEqual(suggestBase({ 'refs/heads/alpha': head, 'refs/heads/zeta': head }), { suggestedBase: '', baseSource: 'none' })
+})
+
+test('a base que a pessoa fixou no Orca vale quando o pedido não traz outra, e a diferença aparece na prévia', async t => {
+  const { root, domain, job, call, orca } = await fixture(t)
+  git(root, 'branch', 'develop')
+  orca.repo.worktreeBaseRef = 'develop'
+  const [fromOrca] = await listDeliveryBranches({ ...job, request: { ...job.request, base: '' } }, domain, { call })
+  assert.equal(fromOrca.suggestedBase, 'refs/heads/develop')
+  assert.equal(fromOrca.baseSource, 'orca')
+  assert.deepEqual(fromOrca.divergences, [])
+  // O pedido da entrega fala mais perto que a configuração do repositório, e o Legion mostra que divergem.
+  const [asked] = await listDeliveryBranches(job, domain, { call })
+  assert.equal(asked.suggestedBase, 'refs/heads/main')
+  assert.equal(asked.baseSource, 'request')
+  assert.deepEqual(asked.divergences, [{ kind: 'base', orca: 'develop', legion: 'main' }])
+  // 'origin/main' é como o Orca grava uma base remota. Uma base que sumiu do repositório não é seguida.
+  orca.repo.worktreeBaseRef = 'origin/main'
+  assert.equal((await listDeliveryBranches({ ...job, request: { ...job.request, base: '' } }, domain, { call }))[0].suggestedBase, 'refs/remotes/origin/main')
+  orca.repo.worktreeBaseRef = 'origin/apagada'
+  const [gone] = await listDeliveryBranches({ ...job, request: { ...job.request, base: '' } }, domain, { call })
+  assert.equal(gone.baseSource, 'convention')
+  // Sem resposta do Orca, nada muda em relação ao que já era.
+  orca.repo = undefined
+  assert.equal((await listDeliveryBranches(job, domain, { call }))[0].baseSource, 'request')
+})
+
+test('seguindo o Orca, o Legion pede só o nome e grava a branch que o Orca criou', async t => {
+  const { root, domain, job, call, created, launches } = await fixture(t)
+  domain.settings.branchNaming = 'orca'
+  const [choice] = await listDeliveryBranches(job, domain, { call })
+  assert.equal(choice.suggestedBranch, '48-revisao-de-pagamento')
+  assert.equal(choice.naming, 'orca')
+  const choices = [{ repo: 'repo', mode: 'new', base: 'refs/heads/main', branch: choice.suggestedBranch }]
+  const persisted = {}
+  const result = await prepareDeliveryBranches(job, domain, choices, { call, persist: async (repo, item) => { persisted[repo] = item } })
+  assert.equal(created[0].includes('--branch'), false)
+  assert.equal(created[0][created[0].indexOf('--name') + 1], '48-revisao-de-pagamento')
+  assert.equal(result.repo.branch, 'pessoa/48-revisao-de-pagamento')
+  assert.equal(result.repo.requested, '48-revisao-de-pagamento')
+  assert.equal(git(result.repo.workspace, 'symbolic-ref', '--short', 'HEAD'), 'pessoa/48-revisao-de-pagamento')
+  // A retomada reencontra a branch pelo recibo, mesmo que a equipe tenha voltado ao prefixo próprio.
+  domain.settings.branchNaming = 'legion'
+  assert.deepEqual(await prepareDeliveryBranches({ ...job, branchBindings: persisted }, domain, choices, { call }), result)
+  assert.equal(launches(), 1)
+  // Uma criação sem confirmação que deixou a branch prefixada não é repetida às cegas.
+  domain.settings.branchNaming = 'orca'
+  const pending = { ...job, branchIntents: { repo: { baseRef: 'refs/heads/main', baseCommit: git(root, 'rev-parse', 'main'), branch: '48-revisao-de-pagamento' } } }
+  await assert.rejects(prepareDeliveryBranches(pending, domain, choices, { call }), /unknown/)
+  assert.equal(launches(), 1)
+})
+
+test('o setup do projeto roda até o fim antes da implementação, e a falha não cria outra worktree', async t => {
+  const { domain, job, call, orca, launches } = await fixture(t)
+  domain.settings.setup = 'run'
+  const choices = [{ repo: 'repo', mode: 'new', base: 'refs/heads/main', branch: 'feature/setup' }]
+  const persisted = [], notes = []
+  const options = { call, persist: async (repo, item) => { persisted.push(item) }, report: async (repo, note) => { notes.push(note) } }
+  const failing = async () => [{ id: 'setup.run', status: 'fail', message: 'Setup script exited with code 3.', remediation: 'quebrou' }]
+  await assert.rejects(prepareDeliveryBranches(job, domain, choices, { ...options, doctor: failing }), /projectSetup/)
+  assert.deepEqual(notes, [{ setup: 'failed', detail: 'Setup script exited with code 3. quebrou' }])
+  assert.equal(persisted.length, 1)
+  assert.equal(persisted[0].setup, 'pending')
+  // A nova tentativa parte do recibo: mesma worktree, setup de novo, sem criar outra.
+  const asked = []
+  const passing = async (workspace, { setup }) => { asked.push([workspace, setup]); return [{ id: 'setup.run', status: 'pass' }] }
+  const result = await prepareDeliveryBranches({ ...job, branchBindings: { repo: persisted[0] } }, domain, choices, { ...options, doctor: passing })
+  assert.equal(result.repo.setup, 'orca')
+  assert.deepEqual(asked, [[persisted[0].workspace, true]])
+  assert.equal(persisted.at(-1).setup, 'orca')
+  assert.equal(launches(), 1)
+  // Pronta, a worktree não roda o setup outra vez.
+  await prepareDeliveryBranches({ ...job, branchBindings: { repo: persisted.at(-1) } }, domain, choices, { ...options, doctor: async () => assert.fail('setup repetido') })
+  // Sem script no orca.yaml, vale o script local do repositório, com as variáveis que o Orca entrega.
+  orca.repo.hookSettings = { setupRunPolicy: 'run-by-default', scripts: { setup: 'test "$ORCA_WORKTREE_PATH" = "$PWD" && test -d "$ORCA_ROOT_PATH/.git"' } }
+  const local = await prepareDeliveryBranches(job, domain, [{ ...choices[0], branch: 'feature/local' }], {
+    call, doctor: async () => [{ id: 'setup.script', status: 'pass' }],
+  })
+  assert.equal(local.repo.setup, 'local')
+  orca.repo.hookSettings.scripts.setup = 'echo sem dependencias >&2; exit 7'
+  notes.length = 0
+  await assert.rejects(prepareDeliveryBranches(job, domain, [{ ...choices[0], branch: 'feature/quebra' }], {
+    ...options, doctor: async () => [{ id: 'setup.script', status: 'pass' }],
+  }), /projectSetup/)
+  assert.match(notes[0].detail, /código 7 sem dependencias/)
+  // Setup que deixa arquivo versionável na worktree para a preparação e diz qual.
+  orca.repo.hookSettings.scripts.setup = 'echo x > sobra.txt'
+  notes.length = 0
+  await assert.rejects(prepareDeliveryBranches(job, domain, [{ ...choices[0], branch: 'feature/sobra' }], {
+    ...options, doctor: async () => [{ id: 'setup.script', status: 'pass' }],
+  }), /setupChanged/)
+  assert.deepEqual(notes, [{ setup: 'changed', detail: 'sobra.txt' }])
+  await assert.rejects(prepareDeliveryBranches({ ...job, branchBindings: { repo: persisted.at(-1) } }, domain,
+    [{ ...choices[0], branch: 'feature/sobra' }], options), /setupChanged/)
+})
+
+test('herdar o setup segue a política do repositório no Orca e para quando ela não pôde ser lida', async t => {
+  const { domain, job, call, orca, launches } = await fixture(t)
+  domain.settings.setup = 'inherit'
+  const choice = branch => [{ repo: 'repo', mode: 'new', base: 'refs/heads/main', branch }]
+  const never = async () => assert.fail('o setup não devia rodar')
+  // O repositório não roda setup por padrão: a worktree nasce como antes, sem campo novo no recibo.
+  orca.repo.hookSettings = { setupRunPolicy: 'ask', scripts: { setup: 'exit 1' } }
+  assert.equal((await listDeliveryBranches(job, domain, { call }))[0].setupRuns, false)
+  assert.equal((await prepareDeliveryBranches(job, domain, choice('feature/a'), { call, doctor: never })).repo.setup, undefined)
+  orca.repo.hookSettings.setupRunPolicy = 'run-by-default'
+  assert.equal((await listDeliveryBranches(job, domain, { call }))[0].setupRuns, true)
+  const ran = await prepareDeliveryBranches(job, domain, choice('feature/b'), { call, doctor: async () => [{ id: 'setup.run', status: 'pass' }] })
+  assert.equal(ran.repo.setup, 'orca')
+  // Uma branch que já existia fica como a pessoa deixou.
+  const reused = await prepareDeliveryBranches(job, domain, [{ repo: 'repo', mode: 'existing', base: 'refs/heads/main', branch: 'feature/a' }], { call, doctor: never })
+  assert.equal(reused.repo.setup, undefined)
+  // Sem a política, herdar seria adivinhar. Nada é criado.
+  orca.repo = undefined
+  const before = launches(), notes = []
+  assert.equal((await listDeliveryBranches(job, domain, { call }))[0].setupRuns, null)
+  await assert.rejects(prepareDeliveryBranches(job, domain, choice('feature/c'), { call, doctor: never, report: async (repo, note) => { notes.push(note) } }), /projectSetup/)
+  assert.deepEqual(notes, [{ setup: 'unread' }])
+  assert.equal(launches(), before)
+  // A equipe que pula o setup enquanto o Orca o roda por padrão vê a diferença, sem ser bloqueada.
+  domain.settings.setup = 'skip'
+  orca.repo = { hookSettings: { setupRunPolicy: 'run-by-default', scripts: { setup: 'yarn install' } } }
+  assert.deepEqual((await listDeliveryBranches(job, domain, { call }))[0].divergences, [{ kind: 'setup' }])
 })
