@@ -642,7 +642,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('doctor', async ({ domainId, revision }, signal) => {
     const d = owner(get(domainId), revision)
     const { diagnose } = await import('./doctor.mjs')
-    const { environmentFindings } = await import('./doctor-host.mjs')
+    const { environmentFindings, usageFindings } = await import('./doctor-host.mjs')
     const targets = repositoryTargets(d)
     return diagnose(d, {
       signal, store: store(),
@@ -662,7 +662,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         }
         return rows
       },
-      extra: { environment: () => environmentFindings() },
+      extra: { environment: () => environmentFindings(), consumption: () => usageFindings(d) },
     })
   })
   handle('doctorRepair', async ({ domainId, revision, repair: kind }) => {

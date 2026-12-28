@@ -477,6 +477,36 @@ test('worker nativo: início recusado falha sem travar, prazo vencido para o wor
   assert.match(JSON.stringify(task(f.fresh(id), 'esclarecer').result ?? f.fresh(id).events.at(-1)), /Tempo máximo/)
 })
 
+test('a sessão em curso mostra o consumo medido, e a que passa do limite da etapa é parada sem repetir', async t => {
+  const f = await fixture(t, domain => { domain.settings.tokenLimitStep = 1000 })
+  const id = await f.begin({ gap: true })
+  await f.start(id, 'esclarecer')
+  const running = attempt(f.fresh(id), 'esclarecer')
+  let tokens = 400
+  f.options.measure = async job => ({ at: Date.now(), shared: {}, usage: new Map([[attempt(job, 'esclarecer').id,
+    { inputTokens: tokens, outputTokens: 50, cacheReadTokens: 9000, cacheWriteTokens: 0, reasoningTokens: 0, sessions: 1, source: 'log' }]]) })
+  await f.observe(id, 'esclarecer', { status: 'working' })
+  assert.equal(attempt(f.fresh(id), 'esclarecer').usage.inputTokens, 400)
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-stop').length, 0)
+  // Sem número novo, nada é regravado.
+  const version = f.fresh(id).version
+  await f.observe(id, 'esclarecer', { status: 'working' })
+  assert.equal(f.fresh(id).version, version)
+  tokens = 1200
+  await f.observe(id, 'esclarecer', { status: 'working' })
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-stop').length, 1)
+  assert.ok(f.fresh(id).events.some(row => row.kind === 'stopping' && /Limite de consumo da etapa/.test(row.message)))
+  assert.ok(f.fresh(id).events.some(row => row.kind === 'budget' && /etapa/.test(row.message)))
+  await f.observe(id, 'esclarecer', { status: 'completed' })
+  const settled = attempt(f.fresh(id), 'esclarecer')
+  assert.equal(settled.id, running.id)
+  assert.equal(settled.state, 'failed')
+  assert.match(JSON.stringify(task(f.fresh(id), 'esclarecer').result ?? f.fresh(id).events.at(-1)), /Limite de consumo da etapa excedido/)
+  // Repetir gastaria de novo: a etapa só volta com um limite maior.
+  f.action(id, 'retry', { stepId: 'esclarecer' })
+  await assert.rejects(f.start(id, 'esclarecer'), /budgetStep/)
+})
+
 test('cartão de execução exige o chat confirmado e entrega só projeção da consulta', async t => {
   const f = await fixture(t)
   const { id } = await f.create({ stage: 'consulta', description: 'descrição particular' })

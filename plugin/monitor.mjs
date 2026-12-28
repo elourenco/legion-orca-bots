@@ -159,11 +159,22 @@ export function tokenDetail(values = {}) {
   })
 }
 
+// De onde veio o número de cada sessão. Estimativa nunca aparece como medição.
+const usageSources = {
+  log: mark('medido nos registros do agente'), orca: mark('somado pelo Orca'),
+  agent: mark('informado pelo agente'), estimate: mark('estimado pelo briefing'),
+}
 function consumption(perf) {
+  const c = perf.consumption
   return `<h3>${esc(t('Consumo observado'))}</h3>${Object.entries(metrics).map(([key, label]) => {
     const { value, count, expected } = perf.totals[key]
     return `<p>${esc(t(label))} · ${number(value)} · ${esc(t('{count}/{expected} tentativas', { count, expected }))}</p>`
-  }).join('')}<small>${esc(t('Chat do orquestrador excluído. — indica medição indisponível.'))}</small>`
+  }).join('')}${c ? `${c.cacheWriteTokens ? `<p>${esc(t('Gravação de cache'))} · ${number(c.cacheWriteTokens)}</p>` : ''}
+    <p data-key="usage-spent">${esc(t('Conta para os limites'))} · ${number(c.spent)}</p>
+    <p data-key="usage-coverage">${esc(t('Sessões medidas: {measured} · estimadas pelo briefing: {estimated} · sem medição: {unmeasured}', {
+      measured: c.measured, estimated: c.estimated, unmeasured: c.unmeasured }))}</p>
+    ${c.shared ? `<p>${esc(tn(c.shared, '{n} sessão medida sem etapa certa: conta só no total', '{n} sessões medidas sem etapa certa: contam só no total'))}</p>` : ''}` : ''}
+    <small>${esc(t('Chat do orquestrador excluído. — indica medição indisponível.'))}</small>`
 }
 
 // Uma linha por sessão: quem trabalhou, por quanto tempo e quanto texto recebeu. A barra compara os tempos.
@@ -175,7 +186,7 @@ function sessionsDetail(perf) {
       <small>${esc([stepTitle(step.step), step.model || step.provider, step.instructions && kilobytes(step.instructions)].filter(Boolean).join(' · '))}</small>
       <i style="--share:${Math.round((step.duration ?? 0) / longest * 100)}%" aria-hidden="true"></i></li>`).join('')}</ul>` : `<p>${esc(t('Nenhuma sessão aberta ainda.'))}</p>`}
     ${perf.instructions == null ? '' : `<p>${esc(t('Instruções enviadas'))} · ${kilobytes(perf.instructions)}</p>`}
-    <small>${esc(t('O Orca ainda não informa os tokens de cada sessão.'))}</small>`
+    <small>${esc(t('Os tokens aparecem quando a sessão grava o próprio registro. O Legion lê os do Claude Code e do Codex.'))}</small>`
 }
 
 // Medidas da execução: ficam no Resumo, com o detalhe de cada uma a um toque.
@@ -202,8 +213,8 @@ export function readingsView(job, card) {
     <p>${esc([tn(progress.attempts, '{n} tentativa', '{n} tentativas'), tn(progress.retries, '{n} repetição', '{n} repetições'),
       tn(progress.reopens, '{n} reabertura', '{n} reaberturas')].join(' · '))}</p>`
   if (card === 'sessions') extra = sessionsDetail(perf)
-  if (card === 'tokens' && measured) extra = consumption(perf) + perf.steps.filter(t => t.agent !== 'orchestrator').map(t =>
-    `<p data-key="usage-${esc(t.id)}">${esc(t.step)} · ${esc(t.provider)} · ${tokenDetail(t.metrics)}</p>`).join('')
+  if (card === 'tokens' && measured) extra = consumption(perf) + perf.steps.filter(row => row.agent !== 'orchestrator').map(row =>
+    `<p data-key="usage-${esc(row.id)}">${esc(row.step)} · ${esc(row.provider)} · ${tokenDetail(row.metrics)}${usageSources[row.source] ? ' · ' + esc(t(usageSources[row.source])) : ''}</p>`).join('')
   if (card === 'decisions') extra = job.decisions.map(d =>
     `<p>${stamp(d.at)} · ${esc(d.question)} · ${esc(Object.hasOwn(decisionStates, d.state) ? t(decisionStates[d.state]) : d.state)}</p>
     ${d.state === 'approved' ? decisionDetails(d) : ''}`).join('') || esc(t('Nenhuma decisão registrada.'))

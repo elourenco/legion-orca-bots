@@ -1,6 +1,7 @@
 import { localeTag, mark, t } from './i18n.mjs'
 import { coverageOf, openQuestions } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
+import { jobUsage, metricsOf, reading } from './consumption.mjs'
 
 export const labels = {
   queued: mark('A iniciar'),
@@ -43,6 +44,7 @@ export const labels = {
   read: mark('Lida pelo especialista'),
   unavailable: mark('Indisponível'),
   budget: mark('Limite de consumo atingido'),
+  budgetNear: mark('Consumo perto do limite'),
   checks: mark('Testes do projeto'),
 }
 export const metrics = {
@@ -198,7 +200,9 @@ export function performanceOf(job, now = Date.now()) {
       duration,
       queue,
       ...(count(attempt.instructions) ? { instructions: attempt.instructions } : {}),
-      metrics: specialist ? normalizeMetrics(attempt.metrics) : {},
+      metrics: specialist ? normalizeMetrics(metricsOf(attempt)) : {},
+      // De onde veio o número: registro do agente, soma do Orca, relato do agente ou estimativa pelo briefing.
+      ...(specialist && reading(attempt) ? { source: reading(attempt).source, ...(attempt.usage?.cacheWriteTokens ? { cacheWriteTokens: attempt.usage.cacheWriteTokens } : {}) } : {}),
     }
     const provider = observation.provider || 'Legion'
     if (specialist) {
@@ -232,6 +236,7 @@ export function performanceOf(job, now = Date.now()) {
     instructions: sized.length ? sized.reduce((sum, step) => sum + step.instructions, 0) : null,
     first: first ? Math.max(0, first.at - start) : null,
     steps,
+    consumption: jobUsage(job),
     totals: metricTotals(sessions),
     providers: Object.fromEntries([...providers].map(([id, attempts]) => [id, metricTotals(attempts)])),
     // The current dispatcher records specialist attempts and no chat usage.

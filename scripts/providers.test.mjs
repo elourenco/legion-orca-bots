@@ -313,3 +313,26 @@ test('MCP vinculado que sumiu do Orca só segura a etapa quando a equipe pede o 
   t.after(strict.cleanup)
   assert.deepEqual(strict.diagnosis.evidence.integrations.authorized, ['Sentry'])
 })
+
+test('o contexto enxuto entrega skills e arquivos por referência e mede o texto fixo do perfil', async t => {
+  const workspace = await fixture(t)
+  const profile = { ...basicProfile, skills: ['legion-communication'],
+    permissions: { paths: ['docs/guide.md'], write: false, commands: [], network: false } }
+  const full = await prepareWorker({ profile, workspace, task: 'synthetic', runId: 'run_test' })
+  t.after(full.cleanup)
+  const before = await readFile(full.specFile, 'utf8')
+  assert.match(before, /## Skill legion-communication/)
+  assert.match(before, /## Arquivo autorizado: docs\/guide\.md[\s\S]*authorized text/)
+  const lean = await prepareWorker({ profile, workspace, task: 'synthetic', runId: 'run_test', lean: true })
+  t.after(lean.cleanup)
+  const after = await readFile(lean.specFile, 'utf8')
+  assert.doesNotMatch(after, /## Skill legion-communication|authorized text/)
+  assert.match(after, /## Skills sob demanda[\s\S]*- legion-communication: .+ Arquivo: .+skill-legion-communication\.md/)
+  assert.ok(after.includes('## Arquivos autorizados') && after.includes('- ' + join(workspace, 'docs/guide.md') + ' (1 KB)'))
+  // O texto integral continua ao alcance da sessão, fora do briefing.
+  assert.match(await readFile(join(lean.contextDir, 'skill-legion-communication.md'), 'utf8'), /^---\nname: legion-communication/)
+  assert.ok(Buffer.byteLength(after) < Buffer.byteLength(before) / 2)
+  const { weight } = lean.diagnosis.evidence
+  assert.ok(weight.full > weight.lean && weight.lean > Buffer.byteLength(profile.soul))
+  assert.ok(Math.abs((Buffer.byteLength(before) - Buffer.byteLength(after)) - (weight.full - weight.lean)) < 400)
+})

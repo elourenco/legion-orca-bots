@@ -90,7 +90,7 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
   return result
 }
 
-export async function stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input }) {
+export async function stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, overBudget, input }) {
   // Persist intent before asking the host. A previous receipt is replayed only
   // if the same host still confirms it, never by generating a new request.
   if (task.stop?.state === 'accepted') return job
@@ -107,9 +107,11 @@ export async function stopAttempt({ job, step, task, dispatch, update, call, rev
   }
   const intent = update((j, n, t) => {
     requireState(j.version === job.version, 'conflict')
-    t.stop = { state: 'requested', at: Date.now(), dispatch, receipt: previous?.receipt, ...(expired || previous?.expired ? { expired: true } : {}) }
+    t.stop = { state: 'requested', at: Date.now(), dispatch, receipt: previous?.receipt, ...(expired || previous?.expired ? { expired: true } : {}),
+      ...(overBudget || previous?.budget ? { budget: true } : {}) }
     n.state = 'stopping'
-    event(j, 'stopping', n, revoked ? mark('Permissão revogada.') : expired ? mark('Tempo máximo da etapa excedido.') : '')
+    event(j, 'stopping', n, revoked ? mark('Permissão revogada.') : expired ? mark('Tempo máximo da etapa excedido.')
+      : overBudget ? mark('Limite de consumo da etapa excedido.') : '')
   })
   try {
     const receipt = await call(['orchestration', 'worker-stop', '--dispatch', dispatch, ...replay])

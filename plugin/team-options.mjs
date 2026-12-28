@@ -2,6 +2,7 @@
 // salvo: a equipe que não as usa segue idêntica ao que era e continua legível por uma versão anterior do plugin.
 // Módulo sem dependências, usado pelo painel e pelo coordenador.
 const oneOf = (...values) => value => values.includes(value)
+const tokens = value => Number.isSafeInteger(value) && value >= 0
 
 export const optionalSettings = {
   // Quem dá nome à branch nova: o prefixo da equipe ou o que estiver configurado no Orca.
@@ -10,6 +11,18 @@ export const optionalSettings = {
   setup: { default: 'skip', valid: oneOf('skip', 'inherit', 'run') },
   // Com true, a etapa não inicia enquanto um MCP vinculado ao perfil estiver indisponível. O padrão segue sem ele.
   strictIntegrations: { default: false, valid: value => typeof value === 'boolean' },
+  // Limites de consumo além do da entrega. 0 é sem limite. O da etapa também para a sessão que o ultrapassa.
+  tokenLimitStep: { default: 0, valid: tokens },
+  // Por perfil, dentro de cada entrega: { idDoPerfil: tokens }.
+  tokenLimitProfiles: { default: {}, valid: value => Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length <= 64 && Object.entries(value).every(([id, limit]) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) && tokens(limit) && limit > 0) },
+  // Soma de todas as entregas da equipe na janela móvel escolhida.
+  tokenLimitPeriod: { default: 0, valid: tokens },
+  tokenPeriod: { default: 'week', valid: oneOf('day', 'week', 'month') },
+  // Percentual de qualquer limite a partir do qual a entrega avisa. 0 desliga o aviso.
+  tokenAlert: { default: 80, valid: value => Number.isSafeInteger(value) && value >= 0 && value <= 99 },
+  // Texto fixo do briefing: 'full' embute skills e arquivos autorizados, 'lean' entrega o resumo e o caminho.
+  context: { default: 'full', valid: oneOf('full', 'lean') },
   // Achados do diagnóstico que a pessoa leu e decidiu manter como estão.
   accepted: { default: [], valid: value => Array.isArray(value) && value.length <= 64 &&
     value.every(id => typeof id === 'string' && /^[\w.:-]{1,200}$/.test(id)) && new Set(value).size === value.length },

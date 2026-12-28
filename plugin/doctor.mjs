@@ -214,6 +214,14 @@ export function teamFindings(domain, { machine = null } = {}) {
       impact: [mark('Uma entrega em repetição só para pelo número de tentativas.')],
     })
   }
+  // O Legion só sabe ler o consumo de dois agentes. Para os outros, o limite conta apenas o texto enviado.
+  const blind = domain.profiles.filter(profile => profile.enabled && profile.id !== 'orchestrator' && !/^(claude|codex)/i.test(profile.agente ?? ''))
+  if (blind.length) {
+    add('tokens.unmeasured', 'info', 'tokens', [mark('O consumo de parte da equipe não é medido')], {
+      evidence: blind.map(profile => nameOf(profile) + ' · ' + profile.agente),
+      impact: [mark('Os limites contam só o tamanho do briefing desses perfis. O gasto real da sessão fica de fora.')],
+    })
+  }
   return found
 }
 
@@ -320,6 +328,29 @@ export function profileFindings(domain, checks) {
   return found
 }
 
+// Texto fixo que cada sessão recebe antes da tarefa. Acima de ~6 mil tokens por sessão, vale oferecer o contexto enxuto.
+const heavy = 24 * 1024
+const kb = bytes => Math.max(1, Math.round(bytes / 1024)) + ' KB'
+export function contextFindings(domain, checks) {
+  const { found, add } = collector(domain)
+  if (setting(domain, 'context') === 'lean') return found
+  const rows = checks.map(({ profile, diagnosis }) => ({ profile, weight: diagnosis.evidence?.weight }))
+    .filter(row => row.weight && row.weight.full >= heavy && row.weight.lean <= row.weight.full * 0.6)
+  if (!rows.length) return found
+  add('context.weight', 'info', 'tokens', [mark('Parte da equipe recebe um briefing fixo pesado em toda sessão')], {
+    evidence: rows.map(row => [mark('{perfil}: {atual} por sessão, {enxuto} com o contexto enxuto'),
+      { perfil: nameOf(row.profile), atual: kb(row.weight.full), enxuto: kb(row.weight.lean) }]),
+    impact: [mark('Skills e arquivos autorizados entram inteiros no briefing, usados ou não. O custo se repete a cada tentativa.')],
+    acceptable: true,
+    fixes: [{
+      id: 'lean', label: [mark('Usar o contexto enxuto')],
+      changes: [{ what: [mark('Skills e arquivos no briefing')], from: [mark('texto integral')], to: [mark('resumo e caminho do arquivo')] }],
+      patch: withSettings(domain, { context: 'lean' }),
+    }],
+  })
+  return found
+}
+
 // Estado guardado pelo Legion: integridade, reservas e retratos sem dono, entregas sem desfecho confirmado.
 export function storageFindings(domain, store) {
   const { found, add } = collector(domain)
@@ -387,7 +418,10 @@ export async function diagnose(domain, sources = {}) {
   }
   await run('team', async () => teamFindings(domain, { machine: sources.machine ? await sources.machine() : null }))
   if (sources.repositories) await run('repositories', async () => repositoryFindings(domain, await sources.repositories()))
-  if (sources.profiles) await run('integrations', async () => profileFindings(domain, await sources.profiles()))
+  if (sources.profiles) await run('integrations', async () => {
+    const checks = await sources.profiles()
+    return [...profileFindings(domain, checks), ...contextFindings(domain, checks)]
+  })
   if (sources.store) await run('storage', async () => storageFindings(domain, sources.store))
   for (const [area, read] of Object.entries(sources.extra ?? {})) await run(area, read)
   const sorted = sortFindings(findings)

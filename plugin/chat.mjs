@@ -1,3 +1,4 @@
+import { metricsOf } from './consumption.mjs'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { once } from 'node:events'
@@ -113,10 +114,11 @@ function collectUsage(nodes) {
   for (const step of nodes) {
     for (const attempt of step.attempts ?? []) {
       usage.attempts++
-      if (!metricKeys.some(key => safeCount(attempt.metrics?.[key]))) continue
+      const metrics = metricsOf(attempt)
+      if (!metricKeys.some(key => safeCount(metrics[key]))) continue
       usage.observedAttempts++
       for (const key of metricKeys) {
-        const n = attempt.metrics?.[key]
+        const n = metrics[key]
         if (!safeCount(n) || overflow.has(key)) continue
         const total = (usage[key] ?? 0) + n
         if (safeCount(total)) usage[key] = total

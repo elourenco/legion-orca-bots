@@ -19,6 +19,7 @@ import {
   advance,
   blindTypes,
   verifierTypes,
+  budgetSignals,
   claimStep,
   checkWrite,
   dependencies,
@@ -41,6 +42,8 @@ import {
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark } from './i18n.mjs'
 import { setting } from './team-options.mjs'
+import { applyUsage, spentBy } from './consumption.mjs'
+import { measureJob } from './measure.mjs'
 
 const run = promisify(execFile)
 const handle = value => typeof value === 'string' && /^[a-z0-9][a-z0-9:._-]{0,255}$/i.test(value)
@@ -394,12 +397,17 @@ async function specPath(job, workspace, allowed = []) {
 
 const unmeasuredKey = (id, repo) => 'unmeasured:' + id + ':' + repo
 
+// Com o Orca de verdade, o consumo vem dos registros dos agentes. Um Orca simulado não tem o que medir.
+const defaultMeasure = call => call === native ? measureJob : null
+// Medir nunca derruba a etapa: sem leitura, a entrega segue com o que já sabia.
+const usageOf = (measure, job) => measure ? Promise.resolve().then(() => measure(job)).catch(() => null) : null
+
 export async function startWorker(
   store,
   domainId,
   id,
   input,
-  { call = native, prepare, resolve = resolveWorkspace, revisions, loadTargets, capture } = {}
+  { call = native, prepare, resolve = resolveWorkspace, revisions, loadTargets, capture, measure = defaultMeasure(call) } = {}
 ) {
   const before = store.job(domainId, id)
   await ownChat(call, before)
@@ -429,7 +437,9 @@ export async function startWorker(
   const fixed = stepSkills(store, before, step, repo)
   // Retrato do checkout antes da etapa: sem ele não há como conferir o resultado, e a etapa não começa nem gasta uma tentativa.
   const baseline = await (capture ?? (await import('./changes.mjs')).captureChanges)(workspace)
-  const { job, task, profile, snapshot } = claimStep(store, domainId, id, step.id, [workspace], input.version)
+  // O consumo das tentativas anteriores é medido antes da reserva: é ele que decide se ainda cabe outra.
+  const usage = await usageOf(measure, before)
+  const { job, task, profile, snapshot } = claimStep(store, domainId, id, step.id, [workspace], input.version, { usage })
   const update = fn => mutateAttempt(store, domainId, id, step.id, task.id, fn)
   const check = () => {
     const live = store.job(domainId, id)
@@ -496,6 +506,7 @@ export async function startWorker(
       skillOverrides: fixed ? fixed.texts : snapshot.skillOverrides,
       timeoutMs: snapshot.settings.timeout * 60000,
       strictIntegrations: setting(snapshot, 'strictIntegrations'),
+      lean: setting(snapshot, 'context') === 'lean',
       planningDocument: planningStep(job, step),
       ...(attachments.length ? { attachments } : {}),
       ...(verifierTypes.has(step.type) ? { verdict: true } : {}),
@@ -660,9 +671,9 @@ export async function observeWorker(
   domainId,
   id,
   input,
-  { call = native, readResult, cleanup, revisions, loadTargets, capture } = {}
+  { call = native, readResult, cleanup, revisions, loadTargets, capture, measure = defaultMeasure(call) } = {}
 ) {
-  const job = store.job(domainId, id)
+  let job = store.job(domainId, id)
   await ownChat(call, job)
   const step = job.nodes.find(n => n.id === input.stepId)
   requireState(step && activeStep(step), 'conflict')
@@ -699,9 +710,23 @@ export async function observeWorker(
   // Sem supervisor próprio, o tempo máximo da etapa é aplicado aqui: o Legion
   // pede ao Orca que pare o worker que passou do prazo.
   const expired = !settled && Number.isSafeInteger(task.deadline) && Date.now() > task.deadline
+  const usage = await usageOf(measure, job)
   if (!settled) {
-    if (step.state === 'stopping' || revoked || expired) {
-      return stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, input })
+    // A sessão em curso mostra o consumo enquanto trabalha. Só grava quando o número muda.
+    let overStep = false
+    if (usage && applyUsage(structuredClone(job), usage)) {
+      const asked = job.version
+      job = update((j, n) => {
+        applyUsage(j, usage)
+        budgetSignals(store, j, n)
+      })
+      // O coordenador ainda fala da versão que leu: a medição não invalida o pedido dele.
+      if (input.version === asked) input = { ...input, version: job.version }
+    }
+    const stepLimit = setting(store.domain(domainId), 'tokenLimitStep')
+    if (stepLimit) overStep = spentBy(job.nodes.find(n => n.id === step.id).attempts) >= stepLimit
+    if (step.state === 'stopping' || revoked || expired || overStep) {
+      return stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, overBudget: overStep && !revoked && !expired, input })
     }
     if (info.observation?.agentWait && !task.attention)
       return update((j, n, t) => {
@@ -810,10 +835,11 @@ export async function observeWorker(
       else if (live.outside) delete live.outside[task.repo]
       store.clearFlag(unmeasuredKey(id, task.repo))
     } else if (baseline) store.setFlag(unmeasuredKey(id, task.repo), baseline)
-    const timedOut = cancel && task.stop?.expired && node.state === 'stopping' && live.state !== 'cancelling'
+    const timedOut = cancel && (task.stop?.expired || task.stop?.budget) && node.state === 'stopping' && live.state !== 'cancelling'
     if (timedOut) node.state = 'running'
+    applyUsage(live, usage)
     const why = timedOut
-      ? 'Tempo máximo da etapa excedido. O Orca parou o worker.'
+      ? task.stop.budget ? 'Limite de consumo da etapa excedido. O Orca parou o worker.' : 'Tempo máximo da etapa excedido. O Orca parou o worker.'
       : cancel
         ? 'Cancelada pelo coordenador.'
         : missingSpec

@@ -153,7 +153,24 @@ export function mountSettings(
           s.modelFallback
         )}
         ${input('tokenLimit', t('Limite por entrega em tokens observados'), s.tokenLimit, 'type="number" min="0" required')}
-        <p class="hint">${esc(t('Zero desativa o limite. Só conta os tokens que o agente informar, e o Orca ainda não informa esse dado.'))}</p>
+        <p class="hint">${esc(t('Zero desativa o limite. Conta entrada, saída e gravação de cache medidas nos registros do Claude Code e do Codex. Para outros agentes, só o tamanho do briefing.'))}</p>
+        ${input('tokenLimitStep', t('Limite por etapa em tokens'), setting(d, 'tokenLimitStep'), 'type="number" min="0" required')}
+        <p class="hint">${esc(t('Soma as tentativas da etapa. A sessão que ultrapassa o limite é parada, e a etapa não repete sem um limite maior.'))}</p>
+        ${input('tokenLimitPeriod', t('Limite da equipe por período em tokens'), setting(d, 'tokenLimitPeriod'), 'type="number" min="0" required')}
+        ${select('tokenPeriod', t('Período do limite da equipe'), [
+          ['day', t('Últimas 24 horas')],
+          ['week', t('Últimos 7 dias')],
+          ['month', t('Últimos 30 dias')],
+        ], setting(d, 'tokenPeriod'))}
+        ${input('tokenAlert', t('Avisar ao chegar a este percentual de um limite'), setting(d, 'tokenAlert'), 'type="number" min="0" max="99" required')}
+        <details><summary>${esc(t('Limite por perfil em cada entrega'))}</summary>
+          ${d.profiles.filter(profile => profile.enabled && profile.id !== 'orchestrator').map(profile =>
+            input('profileLimit-' + profile.id, profile.nome || profile.id, setting(d, 'tokenLimitProfiles')[profile.id] ?? 0, 'type="number" min="0" required')).join('')}
+        </details>
+        ${select('context', t('Texto fixo do briefing'), [
+          ['full', t('Skills e arquivos autorizados inteiros')],
+          ['lean', t('Enxuto: resumo e caminho, lidos sob demanda')],
+        ], setting(d, 'context'))}
         <button type="button" class="link" data-control="profiles">${esc(t('Revisar modelos por perfil'))} →</button>
       </details>
       <details><summary>${esc(t('Permissões'))}</summary>
@@ -346,7 +363,14 @@ export function mountSettings(
       }
       for (const key of ['operator', 'organization', 'prefix', 'strategy', 'retention', 'modelFallback'])
         settings[key] = data[key].trim()
-      for (const key of ['branchNaming', 'setup']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
+      for (const key of ['branchNaming', 'setup', 'tokenPeriod', 'context']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
+      for (const key of ['tokenLimitStep', 'tokenLimitPeriod', 'tokenAlert']) {
+        if (optionalSettings[key].valid(Number(data[key]))) settings[key] = Number(data[key])
+      }
+      // Só perfis com limite entram: zero é sem limite.
+      const perProfile = Object.fromEntries(d.profiles.map(profile => [profile.id, Number(data['profileLimit-' + profile.id])])
+        .filter(([, limit]) => Number.isSafeInteger(limit) && limit > 0))
+      if (optionalSettings.tokenLimitProfiles.valid(perProfile)) settings.tokenLimitProfiles = perProfile
       for (const key of ['parallel', 'timeout', 'attempts', 'tokenLimit']) settings[key] = Number(data[key])
       for (const key of ['communication', 'write', 'network']) settings[key] = Boolean(data[key])
       const patch = {

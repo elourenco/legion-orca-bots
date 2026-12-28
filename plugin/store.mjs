@@ -479,6 +479,11 @@ export class Store {
       .all(domain, +closed, before?.at ?? null, before?.at ?? null, before?.id ?? '', since, since, state, state)
       .map(readValue)
   }
+  // Todas as entregas da equipe mexidas desde um instante, abertas ou não: base do consumo por período e do painel geral.
+  jobsSince(domain, since, limit = 2000) {
+    return this.db.prepare('SELECT body,hash FROM jobs WHERE domain=? AND updated>=? ORDER BY updated DESC,id DESC LIMIT ?')
+      .all(domain, since, limit).map(readValue)
+  }
   deliveryChanges(after) {
     const rows = this.deliveryChangeRows.all(after)
     return {

@@ -8,6 +8,8 @@ import { defaultHostLimit, executionCapacity } from './capacity.mjs'
 import { documentBody, documentPublication, planningStep, publishDocuments } from './documents.mjs'
 // Mensagens de evento ficam gravadas em português; mark() só as expõe à tradução na Atividade.
 import { mark, t } from './i18n.mjs'
+import { applyUsage, budget, budgetErrors, periodSpent, periodStart } from './consumption.mjs'
+import { setting } from './team-options.mjs'
 import { followState } from './follow.mjs'
 import { manifestReference, pinDelivery, prepareDelivery } from './delivery-skills.mjs'
 import { answerParts, readAnswer } from './answer.mjs'
@@ -624,7 +626,56 @@ export function userAction(store, action) {
   })
 }
 
-export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
+// Posição da entrega em cada limite da equipe. O do período só é somado quando a equipe o usa.
+export function budgetRows(store, domain, job, step) {
+  const periodic = setting(domain, 'tokenLimitPeriod')
+    ? periodSpent(store.jobsSince(domain.id, periodStart(domain)).map(row => row.id === job.id ? job : row), periodStart(domain)) : null
+  return budget(domain, job, { step, profileId: step?.profileId, periodSpent: periodic })
+}
+
+const budgetNotes = {
+  delivery: mark('Limite de tokens observados atingido. Revise o limite antes de novos despachos.'),
+  step: mark('Limite de consumo da etapa atingido. Revise o limite antes de repetir a etapa.'),
+  profile: mark('Limite de consumo do perfil nesta entrega atingido. Revise o limite antes de novos despachos.'),
+  period: mark('Limite de consumo da equipe no período atingido. Novos despachos aguardam o período ou um limite maior.'),
+}
+
+const nearNotes = {
+  delivery: mark('O consumo da entrega está perto do limite.'),
+  step: mark('O consumo da etapa está perto do limite.'),
+  profile: mark('O consumo do perfil nesta entrega está perto do limite.'),
+  period: mark('O consumo da equipe está perto do limite do período.'),
+}
+
+// Avisa uma vez ao passar do percentual combinado e uma vez ao bater em cada limite. Quem decide é a pessoa.
+export function budgetSignals(store, job, step = null) {
+  const domain = store.domain(job.domainId)
+  const rows = budgetRows(store, domain, job, step)
+  const alert = setting(domain, 'tokenAlert')
+  for (const row of rows) {
+    const seen = (job.budgetSeen ??= {})
+    const key = row.scope === 'step' ? 'step:' + step.id : row.scope === 'profile' ? 'profile:' + step.profileId : row.scope
+    if (row.over) {
+      if (seen[key] === 'over') continue
+      seen[key] = 'over'
+      if (row.scope === 'delivery') job.budgetAt ??= Date.now()
+      event(job, 'budget', step, budgetNotes[row.scope])
+    } else if (alert && row.ratio * 100 >= alert && !seen[key]) {
+      seen[key] = 'near'
+      event(job, 'budgetNear', step, nearNotes[row.scope])
+    }
+  }
+  return rows
+}
+
+export function claimStep(store, domainId, jobId, stepId, workspaces, version, options) {
+  const claimed = claim(store, domainId, jobId, stepId, workspaces, version, options)
+  // A recusa por limite já ficou gravada na entrega: o erro sai depois de confirmada.
+  requireState(!claimed.refused, claimed.refused)
+  return claimed
+}
+
+function claim(store, domainId, jobId, stepId, workspaces, version, { usage } = {}) {
   return store.atomic(() => {
     const job = store.job(domainId, jobId)
     const step = job.nodes.find(s => s.id === stepId)
@@ -658,10 +709,13 @@ export function claimStep(store, domainId, jobId, stepId, workspaces, version) {
     )
     checkWrite(store, job, step)
     requireState(!step.revisionFrom || job.revision, 'changed')
-    const used = job.nodes
-      .flatMap(n => n.attempts)
-      .reduce((sum, t) => sum + (t.metrics?.inputTokens || 0) + (t.metrics?.outputTokens || 0), 0)
-    requireState(!current.settings.tokenLimit || used < current.settings.tokenLimit, 'budget')
+    // A medição mais recente entra antes da conta. Um limite batido recusa o despacho e fica registrado na entrega.
+    applyUsage(job, usage)
+    const over = budgetSignals(store, job, step).find(row => row.over)
+    if (over) {
+      store.put(job)
+      return { refused: budgetErrors[over.scope] }
+    }
     const recent = step.attempts.filter(t => t.state === 'failed' && t.revision === job.revision)
     requireState(recent.length < snapshot.settings.attempts, 'limit')
     const locks = [...current.settings.resources.map(r => 'w:asset:' + r)]
@@ -919,17 +973,6 @@ export function finishStep(store, job, step, report) {
   store.release(attempt.id)
   event(job, step.state === 'done' ? 'completed' : step.state, step, summary)
   advance(job)
-  const limit = store.domain(job.domainId).settings.tokenLimit
-  if (
-    limit &&
-    !terminal.includes(job.state) &&
-    !job.budgetAt &&
-    job.nodes
-      .flatMap(n => n.attempts)
-      .reduce((sum, t) => sum + (t.metrics?.inputTokens || 0) + (t.metrics?.outputTokens || 0), 0) >= limit
-  ) {
-    job.budgetAt = Date.now()
-    event(job, 'budget', step, mark('Limite de tokens observados atingido. Revise o limite antes de novos despachos.'))
-  }
+  if (!terminal.includes(job.state)) budgetSignals(store, job, step)
   store.put(job)
 }

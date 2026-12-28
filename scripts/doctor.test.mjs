@@ -6,6 +6,7 @@ import { newDomain, updateDomain } from '../plugin/domains.mjs'
 import { setting } from '../plugin/team-options.mjs'
 import { Store } from '../plugin/store.mjs'
 import { doctorView } from '../plugin/doctor-ui.mjs'
+import { contextFindings } from '../plugin/doctor.mjs'
 import { environmentFindings } from '../plugin/doctor-host.mjs'
 
 const team = async () => ({ ...await newDomain({ name: 'Atlas', workspace: '/srv/atlas', repos: ['api'] }), id: 'atlas' })
@@ -140,7 +141,7 @@ test('uma fonte que falha fica como não conferida, sem esconder o resto nem vir
   })
   assert.deepEqual(report.skipped, ['repositories'])
   assert.equal(report.findings[0].id, 'env.gh')
-  assert.deepEqual(report.summary, { error: 1, warning: 1, info: 1 })
+  assert.deepEqual(report.summary, { error: 1, warning: 1, info: 2 })
   const text = reportText(report)
   assert.match(text, /^ERRO · GitHub CLI ausente/)
   assert.match(text, /ATENÇÃO · .*automatizar testes pede escrita e .+ não tem\n {2}evidência: Automação de testes pelo QA\n {2}evidência: Rotas: Simples, /)
@@ -168,4 +169,28 @@ test('ferramentas ausentes no computador viram achado, com o que deixa de funcio
   const run = async command => { if (command === 'gh') throw new Error('ENOENT') }
   assert.deepEqual((await environmentFindings({ run })).map(row => [row.id, row.severity]), [['env.gh', 'warning']])
   assert.deepEqual(await environmentFindings({ run: async () => {} }), [])
+})
+
+test('briefing fixo pesado vira achado com a economia do contexto enxuto, e agente sem medição é dito', async () => {
+  const domain = await team()
+  const [heavy, light] = domain.profiles.filter(profile => profile.enabled && profile.id !== 'orchestrator')
+  const checks = [
+    { profile: heavy, repo: 'api', diagnosis: { ready: true, evidence: { weight: { full: 40 * 1024, lean: 9 * 1024 } } } },
+    { profile: light, repo: 'api', diagnosis: { ready: true, evidence: { weight: { full: 6 * 1024, lean: 3 * 1024 } } } },
+  ]
+  const [finding, ...rest] = contextFindings(domain, checks)
+  assert.deepEqual([finding.id, finding.severity, rest.length], ['context.weight', 'info', 0])
+  assert.deepEqual(finding.evidence.map(row => row[1]), [{ perfil: heavy.nome, atual: '40 KB', enxuto: '9 KB' }])
+  assert.deepEqual(finding.fixes.map(fix => fix.id), ['lean', 'accept'])
+  assert.equal(finding.fixes[0].patch.settings.context, 'lean')
+  const lean = { ...domain, settings: { ...domain.settings, context: 'lean' } }
+  assert.deepEqual(contextFindings(lean, checks), [])
+  const report = await diagnose(domain, { profiles: async () => checks })
+  assert.ok(report.findings.some(row => row.id === 'context.weight'))
+  // A equipe padrão usa um agente cujos registros o Legion não sabe ler: isso é dito, não escondido.
+  const unread = domain.profiles.filter(profile => profile.id !== 'orchestrator' && !/^(claude|codex)/.test(profile.agente))
+  assert.ok(unread.length)
+  assert.deepEqual(pick(report.findings, 'tokens.unmeasured').evidence, unread.map(profile => profile.nome + ' · ' + profile.agente))
+  for (const profile of unread) profile.agente = 'claude'
+  assert.equal(pick((await diagnose(domain)).findings, 'tokens.unmeasured'), undefined)
 })
