@@ -1463,6 +1463,48 @@ test('arquivo fora dos caminhos do perfil para na etapa, e repetir sem desfazer 
   assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%'").get().n, 0)
 })
 
+test('tentativa que falha ou é cancelada também é medida: o que ela deixou fora do combinado não some na repetição', async t => {
+  const { project } = await gitProject(t, 'project-falha')
+  const f = await fixture(t, domain => {
+    domain.profiles.find(row => row.id === 'developer').permissions.paths = ['src']
+    domain.settings.attempts = 5
+  })
+  Object.assign(f.options, { resolve: async () => project.path, capture: captureChanges })
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id, { api: project.path })
+  const go = () => f.perform(id, 'start', { stepId: 'implementar', version: f.fresh(id).version, workspace: project.path })
+  const state = () => task(f.fresh(id), 'implementar')
+  const retry = () => f.action(id, 'retry', { stepId: 'implementar' })
+  await go()
+  await mkdir(join(project.path, 'src'))
+  await writeFile(join(project.path, 'src', 'dentro.txt'), 'x\n')
+  await writeFile(join(project.path, 'fora.md'), 'x\n')
+  // O worker falhou no Orca. Antes desta correção, o retrato da repetição já nascia com fora.md dentro.
+  await f.observe(id, 'implementar', { status: 'failed', report: { outcome: 'failed', summary: 'O build quebrou.' } })
+  assert.equal(state().state, 'failed')
+  assert.match(state().result.summary, /O build quebrou\. Arquivos alterados fora dos caminhos do perfil: fora\.md/)
+  assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
+  retry()
+  await go()
+  await f.observe(id, 'implementar')
+  assert.equal(state().state, 'failed')
+  assert.match(state().result.summary, /fora dos caminhos do perfil: fora\.md/)
+  // Desfeito o que saiu do combinado, o trabalho dentro dos caminhos continua valendo.
+  await rm(join(project.path, 'fora.md'))
+  retry()
+  await go()
+  await f.observe(id, 'implementar', { status: 'failed', report: { outcome: 'failed', summary: 'Outro erro.' } })
+  assert.equal(state().result.summary, 'Outro erro.')
+  assert.deepEqual(f.fresh(id).outside, {})
+  retry()
+  await go()
+  await f.observe(id, 'implementar')
+  assert.equal(state().state, 'done')
+  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%' OR key LIKE 'unmeasured:%'").get().n, 0)
+})
+
 test('etapa que não pôde ser medida falha, e a repetição ainda enxerga o que ela deixou', async t => {
   const { project } = await gitProject(t, 'project-medida')
   const f = await fixture(t, domain => {

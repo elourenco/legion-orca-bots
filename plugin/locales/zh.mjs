@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': '版本已批准。请选择在新交付中由谁使用。',
   'Vínculos': '关联',
   'Reescreva o trecho com impedimento para poder aprovar.': '请重写有问题的部分，以便批准。',
+  'Escolha a base': '选择基准分支',
+  'A referência {base} não existe neste repositório. Escolha a base.': '此仓库中不存在引用 {base}。请选择基准分支。',
+  'Este repositório não declara uma branch padrão. Escolha a base.': '此仓库未声明默认分支。请选择基准分支。',
 }

@@ -22,14 +22,21 @@ export function branchPlanView(job, inventory) {
     ${branchFields(job, inventory)}</details>`
 }
 
+// Sem base sugerida, o Legion diz por quê e espera a escolha: nunca pega a primeira branch da lista.
+const baseHint = row => row.baseSource === 'missing'
+  ? t('A referência {base} não existe neste repositório. Escolha a base.', { base: row.requestedBase })
+  : t('Este repositório não declara uma branch padrão. Escolha a base.')
+
 function branchFields(job, inventory) {
   return inventory.map(row => {
       const binding = job.branchBindings?.[row.repo]
       const intent = job.branchIntents?.[row.repo]
       const pinned = binding || intent
+      const chosen = pinned?.baseRef || row.suggestedBase
       return `<fieldset class="lg-revision" data-branch-repo="${esc(row.repo)}"${pinned ? ' disabled' : ''}>
         <legend>${esc(row.repo)}</legend>
-        <label>${esc(t('Base'))}<select name="base" required>${row.bases.map(ref => option(ref, ref.replace(/^refs\/(heads|remotes)\//, ''), ref === (pinned?.baseRef || row.suggestedBase))).join('')}</select></label>
+        <label>${esc(t('Base'))}<select name="base" required>${chosen ? '' : `<option value="" disabled selected>${esc(t('Escolha a base'))}</option>`}${row.bases.map(ref => option(ref, ref.replace(/^refs\/(heads|remotes)\//, ''), ref === chosen)).join('')}</select></label>
+        ${chosen ? '' : `<p class="hint">${esc(baseHint(row))}</p>`}
         <label>${esc(t('Estratégia'))}<select name="mode">
           ${option('new', t('Nova branch'), binding?.mode !== 'existing')}
           <option value="existing"${binding?.mode === 'existing' ? ' selected' : ''}${row.existing.length ? '' : ' disabled'}>${esc(t('Branch existente'))}</option>

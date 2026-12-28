@@ -85,6 +85,7 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
       summary: 'Tentativa revogada antes de iniciar o modelo.',
     })
   })
+  store.clearFlag('scope:' + t.id)
   if (t.contextDir) await api.cleanupWorker(t.contextDir).catch(() => {})
   return result
 }

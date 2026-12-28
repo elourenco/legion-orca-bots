@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': 'Sürüm onaylandı. Yeni teslimatlarda kimin kullanacağını seçin.',
   'Vínculos': 'Bağlantılar',
   'Reescreva o trecho com impedimento para poder aprovar.': 'Onaylayabilmek için engelli bölümü yeniden yazın.',
+  'Escolha a base': 'Temel dalı seçin',
+  'A referência {base} não existe neste repositório. Escolha a base.': '{base} başvurusu bu depoda yok. Temel dalı seçin.',
+  'Este repositório não declara uma branch padrão. Escolha a base.': 'Bu depo varsayılan bir dal bildirmiyor. Temel dalı seçin.',
 }

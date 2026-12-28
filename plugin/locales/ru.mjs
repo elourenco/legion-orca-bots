@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': 'Версия одобрена. Выберите, кто будет использовать её в новых поставках.',
   'Vínculos': 'Привязки',
   'Reescreva o trecho com impedimento para poder aprovar.': 'Перепишите проблемный фрагмент, чтобы можно было одобрить.',
+  'Escolha a base': 'Выберите базовую ветку',
+  'A referência {base} não existe neste repositório. Escolha a base.': 'Ссылки {base} нет в этом репозитории. Выберите базовую ветку.',
+  'Este repositório não declara uma branch padrão. Escolha a base.': 'В этом репозитории не объявлена ветка по умолчанию. Выберите базовую ветку.',
 }

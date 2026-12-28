@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': 'Versión aprobada. Elige quién la usará en entregas nuevas.',
   'Vínculos': 'Vínculos',
   'Reescreva o trecho com impedimento para poder aprovar.': 'Reescribe el fragmento con impedimento para poder aprobarla.',
+  'Escolha a base': 'Elige la base',
+  'A referência {base} não existe neste repositório. Escolha a base.': 'La referencia {base} no existe en este repositorio. Elige la base.',
+  'Este repositório não declara uma branch padrão. Escolha a base.': 'Este repositorio no declara una rama predeterminada. Elige la base.',
 }

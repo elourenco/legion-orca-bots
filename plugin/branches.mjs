@@ -53,8 +53,11 @@ async function inspect(target, call, signal) {
     call(['worktree', 'list', '--repo', selector, '--limit', '200'], signal),
     git(target.root, ['worktree', 'list', '--porcelain', '-z'], signal),
   ])
-  const refs = Object.fromEntries(output.trimEnd().split('\n').map(line => line.split('\0'))
-    .filter(([ref, , symref]) => fullRef(ref) && !symref).map(([ref, hash]) => [ref, hash]))
+  const rows = output.trimEnd().split('\n').map(line => line.split('\0'))
+  const refs = Object.fromEntries(rows.filter(([ref, , symref]) => fullRef(ref) && !symref).map(([ref, hash]) => [ref, hash]))
+  // origin/HEAD aponta para a branch padrão que o remoto declarou. É a única escolha que não é palpite.
+  const head = rows.find(([ref]) => ref === 'refs/remotes/origin/HEAD')?.[2]
+  const remoteDefault = head && Object.hasOwn(refs, head) ? head : ''
   const orca = new Map(orcaPaths(inventory))
   const existing = worktrees.split('\0\0').flatMap(block => {
     const [path, , ref] = block.split('\0')
@@ -62,7 +65,20 @@ async function inspect(target, call, signal) {
     if (!path.startsWith('worktree ') || !ref?.startsWith('branch refs/heads/') || !orca.has(workspace)) return []
     return [{ workspace, worktreeId: orca.get(workspace), branch: ref.slice('branch refs/heads/'.length) }]
   })
-  return { selector, refs, existing }
+  return { selector, refs, existing, remoteDefault }
+}
+
+// De onde veio a base sugerida. Sem pedido e sem padrão declarado, o Legion não escolhe: quem decide é a pessoa.
+// Um pedido que não existe no repositório também para aqui, em vez de cair calado em outra branch.
+export function suggestBase(refs, { requested = '', remoteDefault = '' } = {}) {
+  const has = ref => Object.hasOwn(refs, ref)
+  if (requested) {
+    const found = [requested, 'refs/heads/' + requested, 'refs/remotes/origin/' + requested].find(has)
+    return found ? { suggestedBase: found, baseSource: 'request' } : { suggestedBase: '', baseSource: 'missing', requestedBase: requested }
+  }
+  if (remoteDefault && has(remoteDefault)) return { suggestedBase: remoteDefault, baseSource: 'remote' }
+  const usual = ['refs/remotes/origin/main', 'refs/heads/main', 'refs/remotes/origin/master', 'refs/heads/master'].find(has)
+  return usual ? { suggestedBase: usual, baseSource: 'convention' } : { suggestedBase: '', baseSource: 'none' }
 }
 
 async function targetsFor(job, domain, load, signal) {
@@ -88,16 +104,13 @@ function suggestion(job, domain) {
 export async function listDeliveryBranches(job, domain, { call = native, load, signal } = {}) {
   const targets = await targetsFor(job, domain, load, signal)
   return mapRepositories(targets, async target => {
-    const { refs, existing } = await inspect(target, call, signal)
+    const { refs, existing, remoteDefault } = await inspect(target, call, signal)
     const bases = Object.keys(refs)
-    const requested = String(job.request.base || '')
-    const suggestedBase = [requested, 'refs/heads/' + requested, 'refs/remotes/origin/' + requested,
-      'refs/remotes/origin/main', 'refs/heads/main', 'refs/heads/master', bases[0]]
-      .find(ref => Object.hasOwn(refs, ref)) || ''
     return {
       repo: target.alias, bases, existing: existing.filter(row =>
         domain.settings.strategy !== 'isolated' || row.workspace !== target.root),
-      suggestedBranch: suggestion(job, domain), suggestedBase,
+      suggestedBranch: suggestion(job, domain),
+      ...suggestBase(refs, { requested: String(job.request.base || '').trim(), remoteDefault }),
     }
   })
 }

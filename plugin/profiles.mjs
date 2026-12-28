@@ -50,7 +50,8 @@ const idPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/
 const namePattern = /^[\p{L}\p{N}][\p{L}\p{N}_.:/() +@-]*$/u
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype'])
-const credentials = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{18,}|gh[pousr]_[A-Za-z0-9_]{18,}|github_pat_[A-Za-z0-9_]{18,}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b|(?:^|[^\w])authorization\s*:\s*bearer\s+[A-Za-z0-9_+./-]{8,}|(?:^|[^\w-])(?:[\w-]*(?:api[_-]?key|secret|password|[-_]token)|token)["']?\s*[:=]\s*["']?[A-Za-z0-9_+./-]{8,}|(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^:/\s@]+:[^/\s@]+@/im
+// Formatos com prefixo próprio de cada serviço. Um token sem prefixo conhecido só é pego pelo nome do campo, mais abaixo.
+const credentials = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{18,}|gh[pousr]_[A-Za-z0-9_]{18,}|github_pat_[A-Za-z0-9_]{18,}|gl(?:pat|dt|rt|cbt|ptt|soat)-[A-Za-z0-9_-]{20,}|(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{12,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-AgE[A-Za-z0-9_-]{30,}|dop_v1_[a-f0-9]{40,}|shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}|lin_api_[A-Za-z0-9]{30,}|sntry[su]_[A-Za-z0-9_-]{30,}|ya29\.[A-Za-z0-9_-]{30,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b|(?:^|[^\w])authorization\s*:\s*bearer\s+[A-Za-z0-9_+./-]{8,}|(?:^|[^\w-])(?:[\w-]*(?:api[_-]?key|secret|password|[-_]token)|token)["']?\s*[:=]\s*["']?[A-Za-z0-9_+./-]{8,}|(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^:/\s@]+:[^/\s@]+@/im
 
 export function containsCredential(value) {
   return typeof value === 'string' && credentials.test(value)

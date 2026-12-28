@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': 'Version approuvée. Choisissez qui l’utilisera dans les nouvelles livraisons.',
   'Vínculos': 'Liens',
   'Reescreva o trecho com impedimento para poder aprovar.': 'Réécrivez le passage bloquant pour pouvoir l’approuver.',
+  'Escolha a base': 'Choisissez la base',
+  'A referência {base} não existe neste repositório. Escolha a base.': 'La référence {base} n\'existe pas dans ce dépôt. Choisissez la base.',
+  'Este repositório não declara uma branch padrão. Escolha a base.': 'Ce dépôt ne déclare pas de branche par défaut. Choisissez la base.',
 }

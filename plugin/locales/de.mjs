@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': 'Version freigegeben. Wähle, wer sie in neuen Lieferungen nutzt.',
   'Vínculos': 'Verknüpfungen',
   'Reescreva o trecho com impedimento para poder aprovar.': 'Schreibe die blockierte Stelle um, damit du freigeben kannst.',
+  'Escolha a base': 'Basis wählen',
+  'A referência {base} não existe neste repositório. Escolha a base.': 'Die Referenz {base} gibt es in diesem Repository nicht. Wähle die Basis.',
+  'Este repositório não declara uma branch padrão. Escolha a base.': 'Dieses Repository legt keinen Standard-Branch fest. Wähle die Basis.',
 }

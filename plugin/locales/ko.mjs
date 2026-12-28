@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': '버전을 승인했습니다. 새 딜리버리에서 누가 사용할지 고르세요.',
   'Vínculos': '연결',
   'Reescreva o trecho com impedimento para poder aprovar.': '승인할 수 있도록 문제가 있는 부분을 다시 작성하세요.',
+  'Escolha a base': '기준 브랜치 선택',
+  'A referência {base} não existe neste repositório. Escolha a base.': '이 저장소에 {base} 참조가 없습니다. 기준 브랜치를 선택하세요.',
+  'Este repositório não declara uma branch padrão. Escolha a base.': '이 저장소에는 기본 브랜치가 지정되어 있지 않습니다. 기준 브랜치를 선택하세요.',
 }

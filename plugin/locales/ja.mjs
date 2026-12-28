@@ -2094,4 +2094,7 @@ export default {
   'Versão aprovada. Escolha quem vai usar em entregas novas.': 'バージョンを承認しました。新しいデリバリーで使う人を選んでください。',
   'Vínculos': '紐付け',
   'Reescreva o trecho com impedimento para poder aprovar.': '承認できるように、問題のある箇所を書き直してください。',
+  'Escolha a base': 'ベースを選択',
+  'A referência {base} não existe neste repositório. Escolha a base.': 'このリポジトリに参照 {base} はありません。ベースを選択してください。',
+  'Este repositório não declara uma branch padrão. Escolha a base.': 'このリポジトリにはデフォルトブランチが宣言されていません。ベースを選択してください。',
 }

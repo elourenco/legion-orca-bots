@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { overlaps } from './routes.mjs'
 import { targetDomainFields } from './targets.mjs'
 import { defaultHostLimit, validTeamLimit } from './capacity.mjs'
@@ -11,6 +11,31 @@ export const home = join(homedir(), '.orca', 'legion')
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export function requireState(condition, message = 'context') {
   if (!condition) throw new Error(message)
+}
+
+/** Cópia consistente do banco, com WAL incluído, conferida antes de ser aceita. */
+export function backupState(folder = home) {
+  return db => {
+    const target = join(folder, 'backups')
+    mkdirSync(target, { recursive: true, mode: 0o700 })
+    const path = join(target, `state-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.sqlite`)
+    const picture = source => ['domains', 'versions', 'jobs', 'claims', 'memories', 'flags', 'receipts', 'document_publications', 'document_bodies']
+      .map(table => source.prepare(`SELECT count(*) AS n FROM ${table}`).get().n)
+      .concat(source.prepare('PRAGMA user_version').get().user_version)
+    try {
+      db.prepare('VACUUM INTO ?').run(path)
+      chmodSync(path, 0o600)
+      const copy = new DatabaseSync(path, { readOnly: true })
+      try {
+        requireState(copy.prepare('PRAGMA integrity_check').get().integrity_check === 'ok' &&
+          !copy.prepare('PRAGMA foreign_key_check').get() && digest(picture(copy)) === digest(picture(db)), 'storage')
+      } finally { copy.close() }
+    } catch {
+      rmSync(path, { force: true })
+      throw new Error('storage')
+    }
+    return path
+  }
 }
 
 const skillDomainFormat = 'legion-project-skills-v1'
@@ -149,7 +174,8 @@ export class Store {
         meta.isDirectory() && (!process.getuid || (meta.uid === process.getuid() && (meta.mode & 0o077) === 0)),
         'storage'
       )
-      folder = join(realpathSync(folder), 'state.sqlite')
+      this.folder = realpathSync(folder)
+      folder = join(this.folder, 'state.sqlite')
       try {
         const file = lstatSync(folder)
         requireState(file.isFile() && file.nlink === 1, 'storage')
@@ -386,6 +412,13 @@ export class Store {
   }
   saveDomain(value, requestId, submitted = value) {
     requireState(validTeamLimit(value.settings?.parallel), 'setup')
+    // A primeira gravação com alvos fecha o banco para as versões antigas e não tem volta.
+    // Antes dela fica uma cópia conferida do estado anterior, para quem precisar restaurar.
+    if (value.targets !== undefined && this.folder && !this.db.isTransaction && schemaVersion(this.db) < targetSchema) {
+      requireSettled(this.db)
+      const path = backupState(this.folder)(this.db)
+      this.setFlag('backup:schema-' + targetSchema, { path, at: Date.now(), from: schemaVersion(this.db) })
+    }
     const { id, revision } = this.once({ requestId, type: 'domain', value: submitted }, () => {
       const id = value.id || randomUUID()
       const prev = this.db.prepare('SELECT revision,bot FROM domains WHERE id=?').get(id)

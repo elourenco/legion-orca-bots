@@ -583,6 +583,8 @@ export async function startWorker(
     })
   } catch (error) {
     if (!ambiguous) await prepared?.cleanup().catch(() => {})
+    // Nenhum modelo rodou: o retrato desta tentativa não tem o que comparar.
+    if (!ambiguous) store.clearFlag('scope:' + task.id)
     update((j, n, t) => {
       t.state = ambiguous ? 'unknown' : 'failed'
       if (n.state !== 'stopping' || !ambiguous) n.state = t.state
@@ -724,9 +726,12 @@ export async function observeWorker(
   }
   let repositoryRevisions
   // O checkout é a prova: uma mudança fora do combinado para aqui, antes de chegar à publicação.
+  // A medição vale para qualquer desfecho. Uma tentativa que falhou, foi cancelada ou passou do prazo também
+  // escreve, e sem medir aqui a seguinte tiraria o retrato com esses arquivos dentro, como se já estivessem lá.
   let strayed = null, stray = {}, measured = false
-  const baseline = !cancel && passed && !retired ? store.flag('scope:' + task.id, null) : null
-  if (!cancel && passed && !retired) {
+  const judged = !cancel && passed && !retired
+  const baseline = retired ? null : store.flag('scope:' + task.id, null)
+  if (judged || baseline) {
     const { captureChanges, violations, violationText } = await import('./changes.mjs')
     try {
       const after = await (capture ?? captureChanges)(task.workspace)
@@ -739,11 +744,12 @@ export async function observeWorker(
       }
     } catch (error) {
       if (error.message !== 'unmeasured') throw error
-      // Sem medição não há prova: a etapa para aqui com o motivo.
-      strayed = [error.diagnosis.issues[0], report.outcome === 'failed' && report.summary].filter(Boolean).join(' ')
+      // Sem medição não há prova: a etapa concluída para aqui com o motivo. A que já tinha falhado deixa
+      // o retrato guardado, e a próxima tentativa continua enxergando o que ela escreveu.
+      if (judged) strayed = [error.diagnosis.issues[0], report.outcome === 'failed' && report.summary].filter(Boolean).join(' ')
     }
   }
-  if (!cancel && passed && input.outcome === 'passed' && !strayed) {
+  if (judged && input.outcome === 'passed' && !strayed) {
     if (step.type === 'freeze-revision') {
       repositoryRevisions = await freezeRepositories(
         job,
@@ -786,21 +792,23 @@ export async function observeWorker(
     } else if (baseline) store.setFlag(unmeasuredKey(id, task.repo), baseline)
     const timedOut = cancel && task.stop?.expired && node.state === 'stopping' && live.state !== 'cancelling'
     if (timedOut) node.state = 'running'
+    const why = timedOut
+      ? 'Tempo máximo da etapa excedido. O Orca parou o worker.'
+      : cancel
+        ? 'Cancelada pelo coordenador.'
+        : missingSpec
+          ? 'O planejamento não produziu a especificação integral.'
+          : judged && strayed
+            ? strayed
+            : passed
+              ? input.summary || report.summary
+              : report.summary || 'Falha confirmada no Orca.'
     finishStep(store, live, node, {
       ...input,
       ...extra,
       attempt: task.id,
-      summary: timedOut
-        ? 'Tempo máximo da etapa excedido. O Orca parou o worker.'
-        : cancel
-        ? 'Cancelada pelo coordenador.'
-        : missingSpec
-          ? 'O planejamento não produziu a especificação integral.'
-          : strayed
-            ? strayed
-          : passed
-            ? input.summary || report.summary
-            : report.summary || 'Falha confirmada no Orca.',
+      // O que uma tentativa interrompida deixou fora do combinado entra no motivo, para ser desfeito antes de repetir.
+      summary: strayed && !judged ? why + ' ' + strayed : why,
       outcome: timedOut ? 'failed' : cancel ? 'cancelled' : missingSpec || strayed || !passed || report.outcome === 'failed' ? 'failed' : input.outcome,
       usage: report.usage,
       documents: cancel || missingSpec ? undefined : report.documents,
