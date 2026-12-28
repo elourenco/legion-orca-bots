@@ -6,7 +6,7 @@ No editor, cada etapa tem tipo, perfil, acesso, dependências, condições, entr
 
 ## Etapas condicionais
 
-As condições **Decisão de experiência**, **Revisão de design**, **Impacto documental**, **Lacuna de evidência** e **Automação de testes pelo QA** ligam ou desligam etapas sem editar o grafo. Com a automação ligada, o QA escreve os testes que faltam depois da implementação e antes do congelamento. A etapa exige escrita do perfil QA Engineer nos caminhos de teste, autorizada em **Equipe → Perfis e acessos**. Sem essa permissão, a prévia aponta o bloqueio.
+As condições **Decisão de experiência**, **Revisão de design**, **Impacto documental**, **Lacuna de evidência** e **Automação de testes pelo QA** ligam ou desligam etapas sem editar o grafo. Com a automação ligada, o QA escreve os testes que faltam depois da implementação e antes do congelamento. A etapa exige escrita do perfil QA Engineer nos caminhos de teste, autorizada em **Equipe → Perfis e acessos**. Sem essa permissão, a etapa é recusada quando chega a vez dela. **Equipe → Diagnóstico** aponta o perfil antes disso e oferece a correção.
 
 Nas rotas originais, duas etapas não abrem sessão de agente. Sem documentação a escrever, a conferência de impacto documental sai da rota: quem implementa responde se a mudança pede documentação, e o Reviewer confere no diff. A revisão é fixada pelo próprio Legion assim que os projetos terminam. Uma etapa que você mudou no editor continua com o especialista definido.
 

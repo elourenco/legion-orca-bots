@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
-import { newDomain } from '../plugin/domains.mjs'
+import { newDomain, updateDomain } from '../plugin/domains.mjs'
 import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
 import { measureRevision, resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
 import { captureChanges, unmeasured } from '../plugin/changes.mjs'
@@ -61,7 +61,8 @@ async function fixture(t, configure) {
   }
   const typed = prefix => prefix + '-' + host.calls.length
   const item = () => ({
-    number: 41, uid: 'item-fixture', owner: { botId: host.botId }, status: 'in_progress',
+    // Uma segunda entrega no mesmo fixture troca host.item antes de operar nela.
+    number: host.item ?? 41, uid: 'item-fixture' + (host.item ? '-' + host.item : ''), owner: { botId: host.botId }, status: 'in_progress',
     chat: { id: 'chat:' + host.chatId, gone: false },
   })
   const call = async args => {
@@ -477,6 +478,226 @@ test('worker nativo: início recusado falha sem travar, prazo vencido para o wor
   assert.match(JSON.stringify(task(f.fresh(id), 'esclarecer').result ?? f.fresh(id).events.at(-1)), /Tempo máximo/)
 })
 
+test('a sessão em curso mostra o consumo medido, e a que passa do limite da etapa é parada sem repetir', async t => {
+  const f = await fixture(t, domain => { domain.settings.tokenLimitStep = 1000 })
+  const id = await f.begin({ gap: true })
+  await f.start(id, 'esclarecer')
+  const running = attempt(f.fresh(id), 'esclarecer')
+  let tokens = 400
+  f.options.measure = async job => ({ at: Date.now(), shared: {}, usage: new Map([[attempt(job, 'esclarecer').id,
+    { inputTokens: tokens, outputTokens: 50, cacheReadTokens: 9000, cacheWriteTokens: 0, reasoningTokens: 0, sessions: 1, source: 'log' }]]) })
+  await f.observe(id, 'esclarecer', { status: 'working' })
+  assert.equal(attempt(f.fresh(id), 'esclarecer').usage.inputTokens, 400)
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-stop').length, 0)
+  // Sem número novo, nada é regravado.
+  const version = f.fresh(id).version
+  await f.observe(id, 'esclarecer', { status: 'working' })
+  assert.equal(f.fresh(id).version, version)
+  tokens = 1200
+  await f.observe(id, 'esclarecer', { status: 'working' })
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-stop').length, 1)
+  assert.ok(f.fresh(id).events.some(row => row.kind === 'stopping' && /Limite de consumo da etapa/.test(row.message)))
+  assert.ok(f.fresh(id).events.some(row => row.kind === 'budget' && /etapa/.test(row.message)))
+  await f.observe(id, 'esclarecer', { status: 'completed' })
+  const settled = attempt(f.fresh(id), 'esclarecer')
+  assert.equal(settled.id, running.id)
+  assert.equal(settled.state, 'failed')
+  assert.match(JSON.stringify(task(f.fresh(id), 'esclarecer').result ?? f.fresh(id).events.at(-1)), /Limite de consumo da etapa excedido/)
+  // Repetir gastaria de novo: a etapa só volta com um limite maior.
+  f.action(id, 'retry', { stepId: 'esclarecer' })
+  await assert.rejects(f.start(id, 'esclarecer'), /budgetStep/)
+})
+
+test('equipe que pede passos separados não publica tudo de uma vez, e a trilha guarda cada pedido', async t => {
+  const f = await fixture(t, domain => { domain.settings.publicationSteps = 'separate' })
+  const id = await f.begin({local:true})
+  await f.report(id,'plano')
+  f.approve(id)
+  await f.prepare(id)
+  const file = {repo:'api',path:'src/app.ts'}
+  const ops = {
+    inspectRepo: async () => ({head:sha,tree:sha,files:[{path:file.path,diff:'+x'}]}),
+    branchHead: async () => sha,
+  }
+  const send = (action,payload)=>f.publication(id,action,payload,{ops,verify:async j=>assert.ok(j.revision)})
+  await f.throughFreeze(id,sha)
+  const {revision} = f.fresh(id)
+  for (const step of ['aceite','revisao']) await f.complete(id,step,{input:{revision}})
+  await f.report(id,'verificar',{revision,ci:true,documentation:true})
+  await send('inspect')
+  await send('seen',{...file,seen:true})
+  await send('approve')
+  assert.deepEqual([f.fresh(id).publication.phase, f.fresh(id).publication.separate], ['commit', true])
+  // O atalho que faz commit, push e PR juntos é recusado. O passo pedido sozinho passa da trava e esbarra só no que falta informar.
+  await assert.rejects(send('publish',{repos:[]}),/publication-separate/)
+  await assert.rejects(send('commit',{}),/setup/)
+  assert.equal(f.fresh(id).publication.phase,'commit')
+  const trail = f.store.auditTrail(f.domain.id,{job:id}).map(row => row.action)
+  for (const action of ['delivery:create','action:approve','dispatch','attempt:done','publication:approve']) assert.ok(trail.includes(action), action)
+  assert.ok(!trail.includes('publication:publish'))
+  const dispatched = f.store.auditTrail(f.domain.id,{job:id}).find(row => row.action === 'dispatch').detail
+  assert.deepEqual(Object.keys(dispatched).sort(), ['access','agent','attempt','model','policy','profile','revision','step'])
+  assert.deepEqual(f.store.auditCheck().ok, true)
+})
+
+test('quem vai escrever recebe as portas ocupadas por outros workspaces, e a leitura que falha não segura o despacho', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  const asked = []
+  let own = '/sem-checkout'
+  f.options.ports = async () => { asked.push(1); return { ports: [
+    { port: 3000, kind: 'workspace', path: '/outro/checkout', name: 'api-outra' },
+    { port: 4000, kind: 'workspace', path: own + '/web', name: 'api' },
+    { port: 5432, kind: 'external', path: '', name: '' },
+  ] } }
+  const data = () => JSON.parse(f.host.preparations.at(-1).task.split('--- DADOS ---\n')[1].split('\n--- FIM ---')[0])
+  await f.report(id, 'plano')
+  assert.equal(asked.length, 0)
+  f.approve(id)
+  await f.prepare(id)
+  // A porta do próprio checkout não entra na lista: só a que está com outro workspace.
+  own = Object.values(f.fresh(id).branchBindings)[0].workspace
+  await f.start(id, 'implementar')
+  assert.equal(f.host.preparations.at(-1).workspace, own)
+  assert.deepEqual([asked.length, data().busyPorts], [1, [{ port: 3000, workspace: 'api-outra' }]])
+  assert.match(data().portsNote, /use outra porta/)
+  await f.observe(id, 'implementar', { report: { docs: { needed: false, reason: 'Nenhum texto público mudou.' } } })
+  // A leitura que falha não segura o despacho: a etapa seguinte sai sem a lista.
+  f.options.ports = async () => { asked.push(1); throw new Error('unknown') }
+  const { revision } = f.fresh(id)
+  await f.start(id, 'aceite')
+  assert.deepEqual([asked.length, data().busyPorts], [2, undefined])
+  await f.observe(id, 'aceite', { input: { revision } })
+})
+
+const spare = { agente: 'claude', modelo: 'claude-sonnet-5-6', esforco: 'medium' }
+const withSpare = extra => domain => {
+  for (const profile of domain.profiles) if (profile.id !== 'orchestrator') profile.alternativas = [{ ...spare }]
+  Object.assign(domain.settings, extra)
+}
+const started = f => f.host.calls.filter(args => args[1] === 'worker-start').map(args => [option(args, '--agent'), option(args, '--model')])
+
+test('modelo recusado pelo Orca: a etapa segue sozinha com a alternativa autorizada, uma vez cada', async t => {
+  const f = await fixture(t, withSpare({ modelRetry: 'auto' }))
+  const id = await f.begin({ gap: true })
+  const base = f.domain.profiles.find(profile => profile.id === task(f.fresh(id), 'esclarecer').profileId)
+  f.host.refuseStart = true
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  let step = task(f.fresh(id), 'esclarecer')
+  assert.deepEqual([step.state, step.attempts.at(-1).cause, step.selection], ['ready', 'unavailable', spare])
+  assert.ok(f.fresh(id).events.some(row => row.kind === 'fallback' && row.message === 'claude · claude-sonnet-5-6'))
+  assert.deepEqual(f.store.auditTrail(f.domain.id, { job: id }).find(row => row.action === 'fallback').detail,
+    { step: 'esclarecer', cause: 'unavailable', agent: 'claude', model: 'claude-sonnet-5-6' })
+  // A alternativa também é recusada: não há outra, a etapa para e espera a pessoa.
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  step = task(f.fresh(id), 'esclarecer')
+  assert.deepEqual([step.state, step.attempts.length, step.attempts.at(-1).cause], ['failed', 2, 'unavailable'])
+  assert.deepEqual(started(f), [[base.agente, base.modelo], ['claude', 'claude-sonnet-5-6']])
+  assert.equal(f.fresh(id).events.filter(row => row.kind === 'fallback').length, 1)
+})
+
+test('sem a troca automática a falha fica com a causa gravada, e a mesma falha repetida vira aviso', async t => {
+  const f = await fixture(t, withSpare({ attempts: 4 }))
+  const id = await f.begin({ gap: true })
+  f.host.refuseStart = true
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  assert.deepEqual([task(f.fresh(id), 'esclarecer').state, attempt(f.fresh(id), 'esclarecer').cause, task(f.fresh(id), 'esclarecer').selection], ['failed', 'unavailable', undefined])
+  assert.equal(f.fresh(id).events.some(row => ['fallback', 'loop'].includes(row.kind)), false)
+  f.action(id, 'retry', { stepId: 'esclarecer' })
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  assert.equal(f.fresh(id).events.filter(row => row.kind === 'loop').length, 1)
+  // A terceira repetição não empilha outro aviso.
+  f.action(id, 'retry', { stepId: 'esclarecer' })
+  await assert.rejects(f.start(id, 'esclarecer'), /unknown/)
+  assert.equal(f.fresh(id).events.filter(row => row.kind === 'loop').length, 1)
+})
+
+test('rota simples parte do modelo mais leve, e volta ao principal se a alternativa sair do perfil', async t => {
+  const f = await fixture(t, domain => {
+    withSpare({ lightLevel: 4 })(domain)
+    domain.settings.lightModels = Object.fromEntries(domain.profiles.filter(profile => profile.id !== 'orchestrator').map(profile => [profile.id, { ...spare }]))
+  })
+  const id = await f.begin({ gap: true })
+  const step = task(f.fresh(id), 'esclarecer')
+  assert.deepEqual([step.selection, step.routed], [spare, true])
+  assert.equal(task(f.fresh(id), 'plano')?.selection, undefined)
+  await f.start(id, 'esclarecer')
+  assert.deepEqual(started(f), [['claude', 'claude-sonnet-5-6']])
+  await f.observe(id, 'esclarecer')
+  // Outra entrega, e a equipe tira a alternativa do perfil antes do despacho: sai com o modelo principal, sem travar.
+  f.host.item = 42
+  const other = await f.begin({ gap: true })
+  const profileId = task(f.fresh(other), 'esclarecer').profileId
+  const current = f.store.domain(f.domain.id)
+  const base = current.profiles.find(profile => profile.id === profileId)
+  f.store.saveDomain(updateDomain(current, { profiles: current.profiles.map(profile => profile.id === profileId ? { ...profile, alternativas: [] } : profile) }), randomUUID())
+  await f.start(other, 'esclarecer')
+  assert.deepEqual(started(f).at(-1), [base.agente, base.modelo])
+  assert.deepEqual([task(f.fresh(other), 'esclarecer').selection, task(f.fresh(other), 'esclarecer').routed], [undefined, undefined])
+})
+
+test('cota batendo no provedor reduz as sessões da equipe por alguns minutos e deixa o motivo na entrega', async t => {
+  const f = await fixture(t, domain => { domain.settings.parallel = 2 })
+  const first = await f.begin({ gap: true })
+  f.host.item = 42
+  const second = await f.begin({ gap: true })
+  const on = id => { f.host.item = id === first ? undefined : 42; return id }
+  // Duas falhas recentes por cota, gravadas como o coletor grava.
+  for (const id of [first, second]) {
+    on(id)
+    await f.start(id, 'esclarecer')
+    await f.observe(id, 'esclarecer', { status: 'failed', report: { outcome: 'failed', summary: 'Usage limit reached for this model.' } })
+    assert.equal(attempt(f.fresh(id), 'esclarecer').cause, 'throttled')
+    f.action(id, 'retry', { stepId: 'esclarecer' })
+  }
+  await f.start(on(first), 'esclarecer')
+  // O limite da equipe é 2, mas com a cota batendo só uma sessão sobe por vez.
+  await assert.rejects(f.start(on(second), 'esclarecer'), /busySessions/)
+  assert.equal(f.fresh(second).events.filter(row => row.kind === 'cooling').length, 1)
+  await assert.rejects(f.start(second, 'esclarecer'), /busySessions/)
+  assert.equal(f.fresh(second).events.filter(row => row.kind === 'cooling').length, 1)
+  assert.equal(task(f.fresh(second), 'esclarecer').state, 'ready')
+  // Com a redução desligada, o limite da equipe volta a valer.
+  const current = f.store.domain(f.domain.id)
+  f.store.saveDomain(updateDomain(current, { settings: { ...current.settings, throttleBackoff: false } }), randomUUID())
+  await f.start(second, 'esclarecer')
+  assert.equal(task(f.fresh(second), 'esclarecer').state, 'running')
+})
+
+test('reserva cuja tentativa já terminou não segura a fila: é solta quando a vaga faz falta', async t => {
+  const f = await fixture(t, domain => { domain.settings.parallel = 1 })
+  const id = await f.begin({ gap: true })
+  // Uma reserva sobrou de uma tentativa que não existe mais.
+  f.store.atomic(() => f.store.reserve(f.fresh(id), 'tentativa-que-sumiu', [], 1))
+  assert.equal(f.store.orphanClaims(f.domain.id).length, 1)
+  await f.start(id, 'esclarecer')
+  assert.equal(task(f.fresh(id), 'esclarecer').state, 'running')
+  assert.equal(f.store.orphanClaims(f.domain.id).length, 0)
+})
+
+test('com o ambiente limpo, os testes do projeto rodam sem as variáveis com nome de segredo', async t => {
+  const seen = []
+  const run = async (cwd, command, options) => { seen.push(options); return { command, passed: true, code: 0, ms: 1, tail: '' } }
+  const environment = async () => ({ PATH: '/bin', GH_TOKEN: 'x', NPM_TOKEN: 'y', NODE_ENV: 'test' })
+  for (const [mode, keep] of [['inherit', []], ['scrubbed', ['NPM_TOKEN']]]) {
+    const f = await fixture(t, domain => { Object.assign(domain.settings, mode === 'scrubbed' ? { checksEnv: mode, checksEnvKeep: keep } : {}) })
+    const id = await f.begin({ local: true })
+    await f.report(id, 'plano')
+    f.approve(id)
+    await f.prepare(id)
+    saveChecks(f.store, f.domain, { api: ['npm test'] })
+    const runner = createCheckRunner(() => f.store, { interval: 3600000, capture: async () => ({ head: 'h', files: {} }), run, environment,
+      measure: (store, job) => measureRevision(store, job, f.options) })
+    t.after(() => runner.dispose())
+    await f.start(id, 'implementar')
+    await f.observe(id, 'implementar')
+    await runner.tick()
+  }
+  const [inherited, scrubbed] = seen
+  assert.deepEqual([inherited.env, inherited.login], [undefined, undefined])
+  assert.deepEqual([scrubbed.env, scrubbed.login], [{ PATH: '/bin', NPM_TOKEN: 'y', NODE_ENV: 'test' }, false])
+})
+
 test('cartão de execução exige o chat confirmado e entrega só projeção da consulta', async t => {
   const f = await fixture(t)
   const { id } = await f.create({ stage: 'consulta', description: 'descrição particular' })
@@ -584,6 +805,18 @@ test('Home recebe consulta, plano e entrega sem duplicar item, execução ou Run
       assert.equal(f.host.runs.size, 1)
     }
   }
+})
+
+test('o diagnóstico pelo chat só lê: aponta o que a equipe decidiu sem perceber e não toca no Orca', async t => {
+  const f = await fixture(t)
+  const report = await f.perform('-', 'doctor')
+  assert.deepEqual(Object.keys(report), ['summary', 'skipped', 'text'])
+  assert.equal(report.summary.error, 0)
+  assert.deepEqual(report.skipped, [])
+  assert.match(report.text, /ATENÇÃO · .+ pede escrita e .+ não tem/)
+  assert.match(report.text, /correção: Manter como está/)
+  assert.deepEqual(f.host.calls, [])
+  assert.equal(f.store.domain(f.domain.id).revision, f.domain.revision)
 })
 
 test('Ajuda Legion funciona em aba paralela sem consultar o Orca ou criar trabalho', async t => {
@@ -1461,6 +1694,48 @@ test('arquivo fora dos caminhos do perfil para na etapa, e repetir sem desfazer 
   assert.equal(task(f.fresh(id), 'implementar').state, 'failed')
   assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
   assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%'").get().n, 0)
+})
+
+test('tentativa que falha ou é cancelada também é medida: o que ela deixou fora do combinado não some na repetição', async t => {
+  const { project } = await gitProject(t, 'project-falha')
+  const f = await fixture(t, domain => {
+    domain.profiles.find(row => row.id === 'developer').permissions.paths = ['src']
+    domain.settings.attempts = 5
+  })
+  Object.assign(f.options, { resolve: async () => project.path, capture: captureChanges })
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id, { api: project.path })
+  const go = () => f.perform(id, 'start', { stepId: 'implementar', version: f.fresh(id).version, workspace: project.path })
+  const state = () => task(f.fresh(id), 'implementar')
+  const retry = () => f.action(id, 'retry', { stepId: 'implementar' })
+  await go()
+  await mkdir(join(project.path, 'src'))
+  await writeFile(join(project.path, 'src', 'dentro.txt'), 'x\n')
+  await writeFile(join(project.path, 'fora.md'), 'x\n')
+  // O worker falhou no Orca. Antes desta correção, o retrato da repetição já nascia com fora.md dentro.
+  await f.observe(id, 'implementar', { status: 'failed', report: { outcome: 'failed', summary: 'O build quebrou.' } })
+  assert.equal(state().state, 'failed')
+  assert.match(state().result.summary, /O build quebrou\. Arquivos alterados fora dos caminhos do perfil: fora\.md/)
+  assert.deepEqual(Object.keys(f.fresh(id).outside.api), ['fora.md'])
+  retry()
+  await go()
+  await f.observe(id, 'implementar')
+  assert.equal(state().state, 'failed')
+  assert.match(state().result.summary, /fora dos caminhos do perfil: fora\.md/)
+  // Desfeito o que saiu do combinado, o trabalho dentro dos caminhos continua valendo.
+  await rm(join(project.path, 'fora.md'))
+  retry()
+  await go()
+  await f.observe(id, 'implementar', { status: 'failed', report: { outcome: 'failed', summary: 'Outro erro.' } })
+  assert.equal(state().result.summary, 'Outro erro.')
+  assert.deepEqual(f.fresh(id).outside, {})
+  retry()
+  await go()
+  await f.observe(id, 'implementar')
+  assert.equal(state().state, 'done')
+  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM flags WHERE key LIKE 'scope:%' OR key LIKE 'unmeasured:%'").get().n, 0)
 })
 
 test('etapa que não pôde ser medida falha, e a repetição ainda enxerga o que ela deixou', async t => {

@@ -293,9 +293,27 @@ async function inspect(profile, options) {
     ? await nativeMcpSelection(profile, options) : { selected: [], issues: [] }
   context.mcp = integrations.selected
   const provider = isAgentId(profile?.agente) ? profile.agente : null
+  // Por padrão a etapa segue sem a integração que faltou. A equipe pode pedir que ela pare antes de gastar a sessão.
+  if (options.strictIntegrations && integrations.issues.length) {
+    context.issues.push(...integrations.issues.map(issue => [mark('MCP indisponível: {issue}'), { issue }]))
+  }
   return { diagnosis: { provider, ready: context.issues.length === 0, issues: context.issues.map(sourceText),
     evidence: { authentication: 'orca_account', runtime: 'orca_worker',
+      ...(context.skills ? { weight: fixedWeight(profile, context) } : {}),
       integrations: { issues: integrations.issues, authorized: integrations.selected.map(entry => entry.name) } } }, context, shown: context.issues.map(shownText) }
+}
+
+// Texto que toda sessão do perfil recebe antes da tarefa, em bytes: como está hoje e no contexto enxuto.
+export function fixedWeight(profile, context) {
+  const size = text => Buffer.byteLength(text)
+  const pointer = skill => size(skill.name) + size(skillSummary(skill.text)) + 96
+  const soul = size(currentSoul(profile.soul))
+  return {
+    full: soul + context.skills.reduce((sum, skill) => sum + (onDemand(skill) ? pointer(skill) : size(skill.text)), 0) +
+      context.documents.reduce((sum, document) => sum + size(document.content), 0),
+    lean: soul + context.skills.reduce((sum, skill) => sum + pointer(skill), 0) +
+      context.documents.reduce((sum, document) => sum + size(document.path) + 64, 0),
+  }
 }
 
 // O diagnóstico é exibido na hora, no idioma do painel.
@@ -304,13 +322,13 @@ export async function diagnoseProfile(profile, options = {}) {
   return { ...diagnosis, issues: shown, warnings: profile?.mcp?.length ? [profileMcpNotice(profile)] : [] }
 }
 
-export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false, docsClaim = false, attachments = [] } = {}) {
+export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, strictIntegrations = false, lean = false, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false, docsClaim = false, attachments = [] } = {}) {
   if (typeof task !== 'string' || !task.trim() || Buffer.byteLength(task) > maxFile || task.includes('\0') || containsCredential(task) ||
       typeof runId !== 'string' || !validId.test(runId) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000) {
     throw new Error('Briefing, Run ou tempo máximo inválido.')
   }
   await checkWorkspaceProof(workspace, workspaceProof)
-  const { diagnosis, context } = await inspect(profile, { workspace, target, read, packageRoot, env, signal, skillOverrides })
+  const { diagnosis, context } = await inspect(profile, { workspace, target, read, packageRoot, env, signal, skillOverrides, strictIntegrations })
   if (!diagnosis.ready) throw Object.assign(new Error('O perfil não pode ser iniciado com as garantias pedidas.'), { diagnosis })
   const prompt = JSON.stringify({ task, soul: profile.soul, skills: context.skills, documents: context.documents })
   if (Buffer.byteLength(prompt) > maxPrompt) {
@@ -336,11 +354,11 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
       workspace: context.workspace, provider: profile.agente, modelo: profile.modelo, esforco: profile.esforco,
       timeoutMs, permissions: profile.permissions, frozen: Boolean(frozen),
       ...(planningDocument ? { planningDocument: true } : {}) })
-    for (const skill of context.skills.filter(onDemand)) await writeFile(join(contextDir, skillFile(skill)), skill.text, { flag: 'wx', mode: 0o600 })
+    for (const skill of context.skills.filter(skill => lean || onDemand(skill))) await writeFile(join(contextDir, skillFile(skill)), skill.text, { flag: 'wx', mode: 0o600 })
     for (const { name, text } of attachments) await writeFile(join(contextDir, name), text, { flag: 'wx', mode: 0o600 })
     if (specCopy) await writeFile(join(contextDir, approvedSpec), specCopy.text, { flag: 'wx', mode: 0o600 })
     const specFile = join(contextDir, 'briefing.md')
-    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments }),
+    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), lean, timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments }),
       { flag: 'wx', mode: 0o600 })
     return { transport: 'orca', contextDir, specFile, resultToken, diagnosis,
       agent: profile.agente, model: profile.modelo, effort: profile.esforco,
@@ -378,10 +396,13 @@ const verdictRules = file => [
 
 // O briefing vira a especificação da Task no Orca. O worker recebe as regras do
 // Legion, a SOUL, as skills e os arquivos autorizados, e responde com worker_done.
-function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments }) {
+function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, lean, timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments }) {
   const { permissions } = profile
   const mcp = context.mcp
-  const large = context.skills.filter(onDemand)
+  // No contexto enxuto, toda skill e todo arquivo autorizado vão por referência: a sessão lê só o que a etapa pedir.
+  const byReference = skill => lean || onDemand(skill)
+  const large = context.skills.filter(byReference)
+  const documentRoot = frozen ? join(contextDir, 'review') : context.workspace
   const paths = permissions.paths.map(path => path === '.' ? 'todo o projeto' : path)
   const access = permissions.write
     ? `Você pode alterar arquivos somente em: ${paths.join(', ')}. Não faça commit, push nem publique nada.`
@@ -410,10 +431,13 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
     '## Tarefa', task,
     ...(attachments.length ? ['## Arquivos desta etapa', attachments.map(({ name, title }) => `- ${title}: ${join(contextDir, name)}`).join('\n')] : []),
     '## SOUL do perfil', currentSoul(profile.soul).trim(),
-    ...context.skills.filter(skill => !onDemand(skill)).flatMap(skill => [`## Skill ${skill.name}`, skill.text.trim()]),
+    ...context.skills.filter(skill => !byReference(skill)).flatMap(skill => [`## Skill ${skill.name}`, skill.text.trim()]),
     ...(large.length ? ['## Skills sob demanda', 'Leia o arquivo só se esta etapa precisar do que ele descreve.\n' +
       large.map(skill => `- ${skill.name}: ${skillSummary(skill.text)} Arquivo: ${join(contextDir, skillFile(skill))}`).join('\n')] : []),
-    ...context.documents.map(document => `## Arquivo autorizado: ${document.path}\n\n\`\`\`\n${document.content}\n\`\`\``),
+    ...(lean && context.documents.length
+      ? ['## Arquivos autorizados', 'Leia o arquivo só se esta etapa precisar dele.\n' +
+        context.documents.map(document => `- ${join(documentRoot, document.path)} (${Math.max(1, Math.round(Buffer.byteLength(document.content) / 1024))} KB)`).join('\n')]
+      : context.documents.map(document => `## Arquivo autorizado: ${document.path}\n\n\`\`\`\n${document.content}\n\`\`\``)),
     '## Entrega',
     [
       '- Termine com worker_done no Orca. No corpo, escreva o resumo com evidências e bloqueios.',

@@ -931,7 +931,7 @@ try {
     // As medidas ficam no Resumo.
     await openView('summary')
     await click('[data-value=sessions]')
-    await loc('[data-key=extra]').getByText('O Orca ainda não informa os tokens de cada sessão.').waitFor()
+    await loc('[data-key=extra]').getByText('Os tokens aparecem quando a sessão grava o próprio registro. O Legion lê os do Claude Code e do Codex.').waitFor()
     await click('[data-value=sessions]')
     await openView('evidence')
     await loc('.lg-proof-empty').waitFor()

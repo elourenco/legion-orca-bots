@@ -1,5 +1,7 @@
+import { insightsView } from './insights-ui.mjs'
 import { esc, request, errorMessage, stamp } from './ui.mjs'
 import { mark, t, tn } from './i18n.mjs'
+import { compactSettings, optionalSettings, setting } from './team-options.mjs'
 
 const options = (values, selected) =>
   values
@@ -96,6 +98,15 @@ export function mountSettings(
         ${input('organization', t('Organização'), s.organization)}
         ${input('operator', t('Responsável pela aprovação'), s.operator, 'required')}
         ${input('prefix', t('Prefixo de branch'), s.prefix, 'required')}
+        ${select('branchNaming', t('Nome das branches novas'), [
+          ['legion', t('Prefixo da equipe')],
+          ['orca', t('Prefixo configurado no Orca')],
+        ], setting(d, 'branchNaming'))}
+        ${select('setup', t('Setup do projeto na worktree nova'), [
+          ['skip', t('Pular')],
+          ['inherit', t('Seguir a política do repositório no Orca')],
+          ['run', t('Sempre rodar')],
+        ], setting(d, 'setup'))}
         ${select(
           'strategy',
           t('Estratégia de escrita'),
@@ -106,6 +117,10 @@ export function mountSettings(
           s.strategy
         )}
         ${input('resources', t('Recursos exclusivos, separados por vírgula'), s.resources.join(', '))}
+        ${d.repos.length > 1 ? `<details><summary>${esc(t('Dependências entre projetos'))}</summary>
+          <p class="hint">${esc(t('Em cada projeto, os outros que precisam estar prontos antes dele, separados por vírgula. Numa entrega, a escrita no projeto espera a deles e os independentes andam juntos.'))}</p>
+          ${d.repos.map(repo => input('needs-' + repo, repo, (setting(d, 'projectDependencies')[repo] ?? []).join(', '))).join('')}
+        </details>` : ''}
       </details>
       <details><summary>${esc(t('Execução e concorrência'))}</summary>
 
@@ -142,13 +157,55 @@ export function mountSettings(
           ],
           s.modelFallback
         )}
+        ${select('modelRetry', t('Quando o modelo ficar indisponível ou sem cota'), [
+          ['ask', t('Esperar a pessoa escolher a alternativa')],
+          ['auto', t('Seguir com a próxima alternativa autorizada')],
+        ], setting(d, 'modelRetry'))}
+        ${toggle('throttleBackoff', t('Reduzir as sessões simultâneas quando o provedor limitar o uso'), setting(d, 'throttleBackoff'))}
+        ${select('lightLevel', t('Usar um modelo mais leve nas rotas até o nível'), [
+          ['-1', t('Nunca')], ['0', t('Consulta')], ['1', t('Simples')], ['2', t('Média')], ['3', t('Complexa')], ['4', t('Crítica')],
+        ], String(setting(d, 'lightLevel')))}
+        ${d.profiles.some(profile => profile.id !== 'orchestrator' && profile.alternativas?.length) ? `<details><summary>${esc(t('Modelo de cada perfil nessas rotas'))}</summary>
+          <p class="hint">${esc(t('Só as alternativas já autorizadas no perfil aparecem aqui. Sem escolha, o perfil usa o modelo principal.'))}</p>
+          ${d.profiles.filter(profile => profile.id !== 'orchestrator' && profile.alternativas?.length).map(profile => select('light-' + profile.id, profile.nome || profile.id, [
+            ['', t('Modelo principal')],
+            ...profile.alternativas.map((item, index) => [String(index), item.agente + ' · ' + item.modelo + ' · ' + item.esforco]),
+          ], String(profile.alternativas.findIndex(item => { const chosen = setting(d, 'lightModels')[profile.id]
+            return chosen && chosen.agente === item.agente && chosen.modelo === item.modelo && chosen.esforco === item.esforco })).replace('-1', ''))).join('')}
+        </details>` : ''}
         ${input('tokenLimit', t('Limite por entrega em tokens observados'), s.tokenLimit, 'type="number" min="0" required')}
-        <p class="hint">${esc(t('Zero desativa o limite. Só conta os tokens que o agente informar, e o Orca ainda não informa esse dado.'))}</p>
+        <p class="hint">${esc(t('Zero desativa o limite. Conta entrada, saída e gravação de cache medidas nos registros do Claude Code e do Codex. Para outros agentes, só o tamanho do briefing.'))}</p>
+        ${input('tokenLimitStep', t('Limite por etapa em tokens'), setting(d, 'tokenLimitStep'), 'type="number" min="0" required')}
+        <p class="hint">${esc(t('Soma as tentativas da etapa. A sessão que ultrapassa o limite é parada, e a etapa não repete sem um limite maior.'))}</p>
+        ${input('tokenLimitPeriod', t('Limite da equipe por período em tokens'), setting(d, 'tokenLimitPeriod'), 'type="number" min="0" required')}
+        ${select('tokenPeriod', t('Período do limite da equipe'), [
+          ['day', t('Últimas 24 horas')],
+          ['week', t('Últimos 7 dias')],
+          ['month', t('Últimos 30 dias')],
+        ], setting(d, 'tokenPeriod'))}
+        ${input('tokenAlert', t('Avisar ao chegar a este percentual de um limite'), setting(d, 'tokenAlert'), 'type="number" min="0" max="99" required')}
+        <details><summary>${esc(t('Limite por perfil em cada entrega'))}</summary>
+          ${d.profiles.filter(profile => profile.enabled && profile.id !== 'orchestrator').map(profile =>
+            input('profileLimit-' + profile.id, profile.nome || profile.id, setting(d, 'tokenLimitProfiles')[profile.id] ?? 0, 'type="number" min="0" required')).join('')}
+        </details>
+        ${select('context', t('Texto fixo do briefing'), [
+          ['full', t('Skills e arquivos autorizados inteiros')],
+          ['lean', t('Enxuto: resumo e caminho, lidos sob demanda')],
+        ], setting(d, 'context'))}
         <button type="button" class="link" data-control="profiles">${esc(t('Revisar modelos por perfil'))} →</button>
       </details>
       <details><summary>${esc(t('Permissões'))}</summary>
         ${toggle('write', t('Permitir etapas de escrita após aprovação'), s.write)}
         ${toggle('network', t('Permitir rede nos perfis que a exigem'), s.network)}
+        ${select('publicationSteps', t('Passos da publicação'), [
+          ['together', t('Commit, push e PR com um pedido')],
+          ['separate', t('Um pedido da pessoa para cada passo')],
+        ], setting(d, 'publicationSteps'))}
+        ${select('checksEnv', t('Ambiente dos testes do projeto'), [
+          ['inherit', t('O mesmo do Orca')],
+          ['scrubbed', t('Sem variáveis com nome de segredo')],
+        ], setting(d, 'checksEnv'))}
+        ${input('checksEnvKeep', t('Variáveis mantidas nos testes, separadas por vírgula'), setting(d, 'checksEnvKeep').join(', '))}
         <p class="hint">${esc(t('Os limites do domínio e do provedor se somam às restrições do perfil. Publicação e ações externas exigem autorização específica.'))}</p>
         <button type="button" class="link" data-control="profiles">${esc(t('Revisar permissões por perfil'))} →</button>
       </details>
@@ -177,6 +234,12 @@ export function mountSettings(
         <button class="lg-secondary">${esc(t('Salvar para revisão'))}</button>
       </form>
     </details>
+    ${d ? `<details id="insightsPanel"><summary>${esc(t('Indicadores da equipe'))}</summary>
+      <p class="hint">${esc(t('Consumo, tempo, falhas e espera das entregas criadas no período. Só leitura.'))}</p>
+      <div class="capacityRow">${select('insightsDays', t('Período'), [['7', t('7 dias')], ['30', t('30 dias')], ['90', t('90 dias')]], '30')}
+        <button type="button" class="link" data-control="insights">${esc(t('Calcular'))}</button></div>
+      <div id="insightsResult" aria-live="polite"></div>
+    </details>` : ''}
     <details><summary>${esc(t('Diagnóstico e recuperação'))}</summary>
       <button class="link" data-control="integrity">${esc(t('Verificar integridade local'))}</button>
       <button class="link" data-control="profiles">${esc(t('Testar perfis e integrações'))}</button>
@@ -336,10 +399,38 @@ export function mountSettings(
       }
       for (const key of ['operator', 'organization', 'prefix', 'strategy', 'retention', 'modelFallback'])
         settings[key] = data[key].trim()
+      for (const key of ['branchNaming', 'setup', 'tokenPeriod', 'context', 'publicationSteps', 'checksEnv']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
+      if (d.repos.length > 1) {
+        const needs = Object.fromEntries(d.repos.map(repo => [repo, [...new Set(String(data['needs-' + repo] ?? '').split(',').map(name => name.trim()).filter(Boolean))]])
+          .filter(([, list]) => list.length))
+        const unknown = Object.values(needs).flat().find(name => !d.repos.includes(name))
+        if (unknown) return t('O projeto {repo} não está nesta equipe. Confira as dependências entre projetos.', { repo: unknown })
+        if (!optionalSettings.projectDependencies.valid(needs)) return t('As dependências entre projetos não podem formar um ciclo nem apontar para o próprio projeto.')
+        settings.projectDependencies = needs
+      }
+      const kept = [...new Set(String(data.checksEnvKeep ?? '').split(',').map(name => name.trim()).filter(Boolean))]
+      if (!optionalSettings.checksEnvKeep.valid(kept)) return t('Confira os nomes das variáveis mantidas nos testes.')
+      settings.checksEnvKeep = kept
+      if (optionalSettings.modelRetry.valid(data.modelRetry)) settings.modelRetry = data.modelRetry
+      settings.throttleBackoff = Boolean(data.throttleBackoff)
+      if (optionalSettings.lightLevel.valid(Number(data.lightLevel))) settings.lightLevel = Number(data.lightLevel)
+      // Guarda a alternativa escolhida, não a posição: reordenar o perfil não troca o modelo das rotas simples.
+      const lightModels = Object.fromEntries(d.profiles.flatMap(profile => {
+        const item = data['light-' + profile.id] === '' || data['light-' + profile.id] === undefined ? null : profile.alternativas?.[Number(data['light-' + profile.id])]
+        return item ? [[profile.id, { agente: item.agente, modelo: item.modelo, esforco: item.esforco }]] : []
+      }))
+      if (optionalSettings.lightModels.valid(lightModels)) settings.lightModels = lightModels
+      for (const key of ['tokenLimitStep', 'tokenLimitPeriod', 'tokenAlert']) {
+        if (optionalSettings[key].valid(Number(data[key]))) settings[key] = Number(data[key])
+      }
+      // Só perfis com limite entram: zero é sem limite.
+      const perProfile = Object.fromEntries(d.profiles.map(profile => [profile.id, Number(data['profileLimit-' + profile.id])])
+        .filter(([, limit]) => Number.isSafeInteger(limit) && limit > 0))
+      if (optionalSettings.tokenLimitProfiles.valid(perProfile)) settings.tokenLimitProfiles = perProfile
       for (const key of ['parallel', 'timeout', 'attempts', 'tokenLimit']) settings[key] = Number(data[key])
       for (const key of ['communication', 'write', 'network']) settings[key] = Boolean(data[key])
       const patch = {
-        settings,
+        settings: compactSettings(settings),
         name: data.name.trim(),
         ...(!d.targets ? { workspace: data.workspace.trim(), repos: split(data.repos) } : {}),
       }
@@ -400,6 +491,11 @@ export function mountSettings(
         if (!found.length) return t('Não encontrei testes declarados em {repo}. Escreva o comando que você usa.', { repo })
         checks.elements[repo].value = found.join('\n')
         return t('Confira os comandos de {repo} antes de salvar.', { repo })
+      }
+      if (control === 'insights') {
+        const days = Number(host.querySelector('[name="insightsDays"]').value)
+        $('insightsResult').innerHTML = insightsView(await request('insights', { domainId, days }))
+        return t('Indicadores calculados.')
       }
       if (control === 'coverage') {
         const data = new FormData($('domainSettings'))

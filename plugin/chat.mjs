@@ -1,3 +1,4 @@
+import { metricsOf } from './consumption.mjs'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { once } from 'node:events'
@@ -113,10 +114,11 @@ function collectUsage(nodes) {
   for (const step of nodes) {
     for (const attempt of step.attempts ?? []) {
       usage.attempts++
-      if (!metricKeys.some(key => safeCount(attempt.metrics?.[key]))) continue
+      const metrics = metricsOf(attempt)
+      if (!metricKeys.some(key => safeCount(metrics[key]))) continue
       usage.observedAttempts++
       for (const key of metricKeys) {
-        const n = attempt.metrics?.[key]
+        const n = metrics[key]
         if (!safeCount(n) || overflow.has(key)) continue
         const total = (usage[key] ?? 0) + n
         if (safeCount(total)) usage[key] = total
@@ -202,6 +204,7 @@ export function chatHelp() {
       '- `Plano: <objetivo>` para planejar até a publicação do plano.',
       '- `Entrega: <objetivo>` para iniciar o fluxo de entrega com as aprovações no painel.',
       '- `status` para consultar o andamento das demandas desta conversa.',
+      '- `diagnóstico` para conferir rotas, permissões e o estado guardado da equipe.',
       '',
       'Acompanhe o andamento nesta conversa e em Fluxo no painel Legion. O painel também permite abrir uma nova entrega.',
     ].join('\n'),

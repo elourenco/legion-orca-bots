@@ -1,6 +1,8 @@
 // Os testes do projeto rodados pelo Legion. Os comandos são da pessoa, nunca do agente, e o resultado é o
 // código de saída: ninguém precisa acreditar no relato de quem implementou.
-import { spawn } from 'node:child_process'
+import { scrubEnv } from './guard.mjs'
+import { setting } from './team-options.mjs'
+import { execFile, spawn } from 'node:child_process'
 import { readFile, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { containsCredential } from './profiles.mjs'
@@ -49,10 +51,24 @@ export async function suggestChecks(root) {
 }
 
 // O shell de login da pessoa encontra node, pnpm e companhia como no terminal dela.
-export function runCommand(cwd, command, { signal, limitMs = timeout, shell = process.env.SHELL || '/bin/sh' } = {}) {
+// O ambiente que o shell de login da pessoa monta, lido uma vez: é dele que saem PATH e companhia quando o
+// comando roda sem reler o perfil. Sem resposta, vale o ambiente do Orca.
+export function loginEnvironment(shell = process.env.SHELL || '/bin/sh', base = process.env) {
+  return new Promise(resolve => {
+    execFile(shell, ['-lc', 'env -0'], { env: base, timeout: 10000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+      const rows = error ? [] : String(stdout).split('\0').map(row => [row.slice(0, row.indexOf('=')), row.slice(row.indexOf('=') + 1)])
+        .filter(([name]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+      resolve(rows.length ? Object.fromEntries(rows) : { ...base })
+    })
+  })
+}
+
+// `env` troca o ambiente herdado. Com a limpeza ligada, o shell também não relê o perfil de login da pessoa,
+// que traria de volta o que acabou de sair.
+export function runCommand(cwd, command, { signal, limitMs = timeout, shell = process.env.SHELL || '/bin/sh', env = process.env, login = true } = {}) {
   return new Promise(resolve => {
     const started = Date.now()
-    const child = spawn(shell, ['-lc', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' } })
+    const child = spawn(shell, [login ? '-lc' : '-c', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' } })
     let output = '', stopped = ''
     const add = chunk => { output = (output + chunk).slice(-16000) }
     child.stdout.on('data', add)
@@ -110,7 +126,7 @@ export function failureText(rows) {
 }
 
 // Roda no processo do plugin, que continua vivo entre os turnos do orquestrador. Um teste demorado não prende o chat.
-export function createCheckRunner(getStore, { notify = async () => {}, onChange = () => {}, run, capture, measure = measureRevision, interval = 5000 } = {}) {
+export function createCheckRunner(getStore, { notify = async () => {}, onChange = () => {}, run, capture, measure = measureRevision, interval = 5000, environment = loginEnvironment } = {}) {
   let busy = null, disposed = false
   const controller = new AbortController()
   const pending = store => store.db.prepare(`SELECT domain,id FROM jobs WHERE state IN ('running','cancelling')`).all()
@@ -149,13 +165,17 @@ export function createCheckRunner(getStore, { notify = async () => {}, onChange 
     }, 1500)
     const rows = {}
     let measured, failure
+    // Os testes rodam código que um agente acabou de escrever: a equipe pode tirar do ambiente o que tem nome de segredo.
+    const domain = store.domain(job.domainId)
+    const scrubbed = setting(domain, 'checksEnv') === 'scrubbed' ? scrubEnv(await environment(), setting(domain, 'checksEnvKeep')) : null
+    const isolated = (cwd, command, options) => (run ?? runCommand)(cwd, command, scrubbed ? { ...options, env: scrubbed.env, login: false } : options)
     try {
       const commands = checksOf(store, job)
       // Se um repositório não puder ser verificado, os outros são interrompidos, e nada é registrado com um comando ainda vivo.
       // O que terminar depois disso foi cortado pelo Legion e não conta como teste vermelho.
       await Promise.allSettled(Object.entries(commands).map(async ([repo, list]) => {
         try {
-          const row = await runChecks(job.branchBindings?.[repo]?.workspace ?? latestWorkspace(job, repo), list, { signal, ...(run ? { run } : {}), ...(capture ? { capture } : {}) })
+          const row = await runChecks(job.branchBindings?.[repo]?.workspace ?? latestWorkspace(job, repo), list, { signal, run: isolated, ...(capture ? { capture } : {}) })
           if (!failure) rows[repo] = row
         } catch (error) { failure ??= error; stop.abort() }
       }))

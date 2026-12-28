@@ -1,12 +1,9 @@
 // Aprovações, vínculos e conteúdo fixado das fontes externas, no banco das equipes (esquema 3).
 // Sincronizar não aprova, aprovar não vincula e nada disto concede ferramentas ou permissões.
 import { randomUUID } from 'node:crypto'
-import { chmodSync, mkdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { LIMITS, skillsForTarget } from './profiles.mjs'
 import { contentReasons, relativeLinks } from './sources.mjs'
-import { digest, home, requireState } from './store.mjs'
+import { backupState, digest, home, requireState } from './store.mjs'
 import { repositoryTargets } from './targets.mjs'
 
 const preferenceKey = domainId => 'sources:' + domainId
@@ -18,30 +15,8 @@ export const writePreferences = (store, domainId, change) => {
   return next
 }
 
-/** Cópia consistente do banco, com WAL incluído, conferida antes de ser aceita. */
-export function backupState(folder = home) {
-  return db => {
-    const target = join(folder, 'backups')
-    mkdirSync(target, { recursive: true, mode: 0o700 })
-    const path = join(target, `state-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.sqlite`)
-    const picture = source => ['domains', 'versions', 'jobs', 'claims', 'memories', 'flags', 'receipts', 'document_publications', 'document_bodies']
-      .map(table => source.prepare(`SELECT count(*) AS n FROM ${table}`).get().n)
-      .concat(source.prepare('PRAGMA user_version').get().user_version)
-    try {
-      db.prepare('VACUUM INTO ?').run(path)
-      chmodSync(path, 0o600)
-      const copy = new DatabaseSync(path, { readOnly: true })
-      try {
-        requireState(copy.prepare('PRAGMA integrity_check').get().integrity_check === 'ok' &&
-          !copy.prepare('PRAGMA foreign_key_check').get() && digest(picture(copy)) === digest(picture(db)), 'storage')
-      } finally { copy.close() }
-    } catch {
-      rmSync(path, { force: true })
-      throw new Error('storage')
-    }
-    return path
-  }
-}
+// O backup conferido do banco mora no registro. Quem ativa as fontes continua importando daqui.
+export { backupState }
 
 const parse = row => {
   requireState(row)

@@ -54,6 +54,7 @@ const titles = {
   done: mark('Entrega concluída'),
   budget: mark('Limite de consumo atingido'),
 }
+const nearLimit = mark('Consumo perto do limite')
 export function registerStatus(orca, getStore, read = readLocal, pluginId = 'legion', reading = () => 0) {
   let pending,
     generation = 0,
@@ -179,7 +180,7 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       const kind =
         e.kind === 'completed' && ['qa-engineer', 'reviewer', 'product-designer'].includes(e.profileId)
           ? 'review'
-          : e.kind
+          : e.kind === 'budgetNear' ? 'budget' : e.kind
       if (!titles[kind] || sent.has(row.domain + kind)) continue
       const domain = store.domain(row.domain)
       if (!domain.settings.notifications.includes(kind)) continue
@@ -188,7 +189,7 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       store.setFlag(key, e.seq)
       sent.add(row.domain + kind)
       await host
-        .call('notifications.show', { title: 'Legion · ' + domain.name, body: t(titles[kind]) })
+        .call('notifications.show', { title: 'Legion · ' + domain.name, body: t(e.kind === 'budgetNear' ? nearLimit : titles[kind]) })
         .catch(() => {})
     }
   }

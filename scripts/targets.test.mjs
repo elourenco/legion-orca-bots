@@ -205,7 +205,21 @@ test('a ativação espera reservas e efeitos incertos mesmo quando a fila parece
   assertPending()
   job.nodes[0].attempts[0].applying = false
   coordinator.put(job)
+  // Enquanto a troca esperava, nenhuma cópia foi gravada. A que fica é o estado de antes, ainda no formato antigo.
+  assert.equal(application.flag('backup:schema-2', null), null)
   assert.equal(application.saveDomain(selected, request).revision, 1)
+  const backup = application.flag('backup:schema-2', null)
+  assert.equal(backup.from, 1)
+  assert.equal(dirname(backup.path), join(await realpath(folder), 'backups'))
+  const copy = new DatabaseSync(backup.path, { readOnly: true })
+  t.after(() => copy.close())
+  assert.equal(copy.prepare('PRAGMA user_version').get().user_version, 1)
+  assert.deepEqual(copy.prepare('SELECT name FROM domains').all().map(row => row.name), ['Legado'])
+  assert.equal(application.db.prepare('PRAGMA user_version').get().user_version, 2)
+  // Uma segunda gravação com alvos não copia de novo.
+  const again = application.saveDomain({ ...application.domain(application.list().find(row => row.name === 'Seleção').id), settings: { ...selected.settings, timeout: 20 } }, randomUUID())
+  assert.equal(again.revision, 2)
+  assert.equal(application.flag('backup:schema-2', null).path, backup.path)
 })
 
 test('templates e exportação privada preservam contexto de equipes distribuídas', async t => {

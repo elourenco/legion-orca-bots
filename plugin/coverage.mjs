@@ -11,7 +11,8 @@ export const validSequence = (value, repos) => Array.isArray(value) && value.len
 // Cada projeto tem o próprio checkout: a escrita em um não disputa com a escrita no outro.
 const scoped = (names, repo) => names?.map(name => name === 'workspace' ? 'workspace:' + repo : name)
 
-export function expandCoverage(plan, repos, corrections, primary = repos.at(-1), sequence = []) {
+// `graph` diz de quais projetos cada um depende. Sem ele vale a ordem linear de `sequence`.
+export function expandCoverage(plan, repos, corrections, primary = repos.at(-1), sequence = [], graph = null) {
   if (repos.length === 1) return { ...plan, corrections }
   const shared = n => controls.has(n.type) || n.outputs?.includes('plano') || n.profileId === 'orchestrator'
   const copies = new Map(
@@ -28,10 +29,10 @@ export function expandCoverage(plan, repos, corrections, primary = repos.at(-1),
   // A espera fica na primeira escrita de cada projeto; o resto da linha dele já depende dela.
   const origins = new Map(plan.nodes.map(n => [n.id, n]))
   const writesBefore = node => node.deps.some(id => origins.get(id)?.access === 'write' || writesBefore(origins.get(id)))
+  const before = repo => graph ? graph[repo] ?? [] : sequence.indexOf(repo) < 1 ? [] : [sequence[sequence.indexOf(repo) - 1]]
   const previous = (node, repo) => {
-    const index = sequence.indexOf(repo)
-    if (index < 1 || node.access !== 'write' || writesBefore(node)) return []
-    return [copies.get(node.id)[repos.indexOf(sequence[index - 1])]]
+    if (node.access !== 'write' || writesBefore(node)) return []
+    return before(repo).filter(other => repos.includes(other)).map(other => copies.get(node.id)[repos.indexOf(other)])
   }
   const nodes = plan.nodes.flatMap(node => {
     if (shared(node)) return [{ ...node, deps: deps(node, null) }]

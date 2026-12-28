@@ -354,6 +354,14 @@ details.lg-box:not([open]) { gap:0; }
 #slots use { filter:drop-shadow(0 0 7px var(--sea)); }
 @keyframes slot-in { from { transform:translateY(4px); opacity:0; } }
 @media (prefers-reduced-motion:reduce) { #slots g { animation:none; } }
+/* Indicadores entre entregas: uma grade de números e as tabelas de comparação. */
+.lg-insights { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin:10px 0; }
+.lg-insight { display:grid; gap:2px; padding:10px; border:1px solid var(--border); border-radius:var(--r); background:var(--panel); min-width:0; }
+.lg-insight small, .lg-insight span { color:var(--muted); overflow-wrap:anywhere; }
+.lg-insight b { font-weight:var(--w-semi); font-variant-numeric:tabular-nums; }
+.lg-insight-table { width:100%; border-collapse:collapse; margin:6px 0 12px; font-variant-numeric:tabular-nums; }
+.lg-insight-table th, .lg-insight-table td { text-align:left; padding:4px 8px 4px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.lg-insight-table th { color:var(--muted); font-weight:var(--w-regular); }
 .capacityRow, .stepper { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
 .stepper { border:1px solid var(--border); border-radius:var(--r); gap:0; }
 .stepper button { min-width:32px; min-height:34px; color:var(--sea); font-size:var(--t-xl); }

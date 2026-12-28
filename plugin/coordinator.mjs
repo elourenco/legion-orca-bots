@@ -347,6 +347,12 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     const { chatHelp } = await import('./chat.mjs')
     return chatHelp()
   }
+  // Leitura pura: o que a equipe e o banco mostram sem consultar o Orca. O painel confere o resto.
+  if (id === '-' && operation === 'doctor') {
+    const { diagnose, reportText } = await import('./doctor.mjs')
+    const report = await diagnose(domain, { store })
+    return { summary: report.summary, skipped: report.skipped, text: reportText(report) }
+  }
   const job = id === '-' ? null : store.job(domainId, id)
   requireState(!job || domain.botId === job.botId, 'binding')
   let promptId
@@ -451,7 +457,7 @@ export async function main() {
   try {
     requireState(domain && id && operation)
     let raw = ''
-    if (!['help', 'queue', 'show', 'card', 'status', 'begin', 'continue'].includes(operation)) {
+    if (!['help', 'doctor', 'queue', 'show', 'card', 'status', 'begin', 'continue'].includes(operation)) {
       const parts = []
       const limit = ['report','review'].includes(operation) ? maxPlanReportBytes : 64000
       let bytes = 0
@@ -478,6 +484,9 @@ export async function main() {
       'route',
       'limit',
       'budget',
+      'budgetStep',
+      'budgetProfile',
+      'budgetPeriod',
       'secret',
       'setup',
       'revoked',

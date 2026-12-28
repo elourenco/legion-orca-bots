@@ -86,6 +86,16 @@ test('recusa credenciais reconhecíveis em Markdown, nomes, modelos e estrutura 
   assert.equal(containsCredential(token), true)
   assert.equal(containsCredential('TOKEN=' + 'a'.repeat(20)), true)
   assert.equal(containsCredential('Confira as variáveis de ambiente no provedor.'), false)
+  // Tokens de outros provedores, montados aqui para não parecerem segredos reais ao leitor do repositório.
+  for (const sample of ['glpat-' + 'a1B2'.repeat(5), 'sk_' + 'live_' + 'a1B2'.repeat(6), 'rk_' + 'test_' + 'a1B2'.repeat(6),
+    'npm_' + 'a1B2'.repeat(9), 'hf_' + 'a1B2'.repeat(8), 'xapp-' + '1-A1B2C3D4E5F6', 'xoxe-' + '1-A1B2C3D4E5F6',
+    'SG.' + 'a1B2'.repeat(5) + '.' + 'c3D4'.repeat(8), 'lin_api_' + 'a1B2'.repeat(10), 'ya29.' + 'a1B2'.repeat(10),
+    'dop_v1_' + 'a1b2'.repeat(16), 'shpat_' + 'a1b2'.repeat(8)]) {
+    assert.equal(containsCredential('veja ' + sample + ' no log'), true, sample)
+  }
+  for (const text of ['glpat-curto', 'a branch sk_live_test falhou', 'npm_config_registry aponta para o espelho', 'hf_hub']) {
+    assert.equal(containsCredential(text), false, text)
+  }
   assert.match(validateSkillMarkdown('Authorization: Bearer ' + token), /credenciais/)
   assert.match(validateSkillMarkdown('x'.repeat(65537)), /caracteres/)
   assert.equal(validateSkillMarkdown('# Skill\n\nInstruções Markdown.'), '')

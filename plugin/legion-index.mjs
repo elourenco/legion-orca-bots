@@ -2060,8 +2060,8 @@ export default {
     },
     {
      "path": "subagentes.md",
-     "bytes": 19747,
-     "sha256": "f4c194c9fbb6d36ea4f185852a09add60fbe0f1afe153618d17adc040dc2d7fb"
+     "bytes": 20223,
+     "sha256": "0f5f15fe50deee4a4a386c1bfd1ffbb3ce5f23758c3516ecefce517c69e70b99"
     }
    ]
   },

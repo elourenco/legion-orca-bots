@@ -10,6 +10,10 @@ import { diffHash, saveDiffs } from './diffs.mjs'
 import { attachReview, endFollow, finishFollow, startFollow } from './follower.mjs'
 import { reviewLink } from './hosts.mjs'
 import { openThreads } from './follow.mjs'
+import { setting } from './team-options.mjs'
+import { mark } from './i18n.mjs'
+import { injectionSignals } from './guard.mjs'
+import { deliveryNote, graphOf, orderOf } from './projects.mjs'
 
 const phases = { commit: 'push', push: 'pr', pr: 'done' }
 const keys = { commit: 'committed', push: 'pushed', pr: 'receipt' }
@@ -21,6 +25,8 @@ function context(job, repo) {
     validation:job.nodes.filter(n => n.type === 'qa' && (!n.repo || n.repo === repo)).map(n=>n.result?.summary).join(' ').slice(0,2000),
     summary:job.nodes.find(n => n.type === 'task' && n.profileId === 'developer' && n.access === 'write' &&
       (!n.repo || n.repo === repo) && !n.localFreeze)?.result?.summary,
+    // Numa entrega com vários projetos, o rascunho do PR já diz de quem ele depende e a ordem de merge.
+    related:deliveryNote(job.request.repos, graphOf(job.request), repo),
   }
 }
 
@@ -40,10 +46,18 @@ function fromDraft(draft, repos) {
 
 // O pedido feito no PR volta para quem implementou. Vai só o que a pessoa leu e marcou, com a origem separada:
 // o texto foi escrito por terceiros no GitHub e não vale como orientação dela.
+const commentCaution = mark('Um comentário do PR parece trazer instruções para o agente. Leia antes de seguir.')
 function fixPull(job, heads, { threads, checks, note }) {
   const { follow, publication } = job
   requireState(Array.isArray(threads) && Array.isArray(checks), 'setup')
   const comments = [], failures = [], repos = new Set()
+  const cautious = () => {
+    // Comentário de PR é texto de terceiros indo para o briefing do Developer.
+    const signals = injectionSignals(comments.map(row => row.text))
+    if (!signals.length) return
+    job.caution = [...new Set([...(job.caution ?? []), ...signals])]
+    event(job, 'caution', null, commentCaution)
+  }
   for (const { repo } of publication.repos.filter(row => row.receipt)) {
     const pull = follow.pulls[repo]
     if (pull?.state !== 'open') continue
@@ -66,6 +80,7 @@ function fixPull(job, heads, { threads, checks, note }) {
   const steps = writers.filter(n => !n.repo || repos.has(n.repo))
   endFollow(job)
   reopen(job, steps.length ? steps : writers, heads, { note, comments, failures, source: 'pull-request' }, [])
+  cautious()
 }
 
 function reopen(job, steps, heads, round, comments) {
@@ -128,6 +143,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
   const {domainId,jobId,action,payload={},version} = input
   const id = randomUUID()
   const read = () => db.job(domainId, jobId)
+  const separate = () => setting(db.domain(domainId), 'publicationSteps') === 'separate'
   const occupied = (_,workspace) => Boolean(db.db.prepare(
     "SELECT 1 FROM jobs j, json_each(j.body,'$.branchBindings') b WHERE j.id<>? AND j.state NOT IN ('done','cancelled') AND json_extract(b.value,'$.workspace')=? LIMIT 1"
   ).get(jobId, workspace))
@@ -166,6 +182,9 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       if (action === 'commit') git.validateGroups(proposal,r.pending)
       return {r,proposal}
     })
+    // Quem é dependência sai primeiro: o push e o PR do projeto de que os outros precisam existem antes dos deles.
+    const order = orderOf(graphOf(job.request), job.request.repos)
+    planned.sort((a,b) => order.indexOf(a.r.repo) - order.indexOf(b.r.repo))
     for (const {r,proposal} of planned) {
       signal?.throwIfAborted()
       const known = action === 'push' && job.pullRequests?.[r.repo]
@@ -245,11 +264,17 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
           job.branchIntents = {...job.branchIntents,[repo]:intent}
           save()
         },
+        // O painel mostra por que o setup do projeto parou. O texto some quando a worktree fica pronta.
+        report(repo,note) {
+          job.branchNotes = {...job.branchNotes,[repo]:note}
+          save()
+        },
         persist(repo,receipt) {
           db.atomic(() => {
             const j = read()
             requireState(j.publicationLock?.id === id && j.version === job.version && !occupied(repo,receipt.workspace),'busy')
             if (job.branchIntents) delete job.branchIntents[repo]
+            if (job.branchNotes && receipt.setup !== 'pending') delete job.branchNotes[repo]
             job.branchBindings = {...job.branchBindings,[repo]:receipt}
             db.put(job)
           })
@@ -309,9 +334,13 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
         for (const repo of job.request.repos) heads[repo] = await ops.branchHead(context(job,repo))
       }
       humanReview(job,action,payload,heads)
+      // A tela segue a regra que valia quando a pessoa aprovou.
+      if (action === 'approve') { if (separate()) job.publication.separate = true; else delete job.publication.separate }
     } else {
       const p = job.publication
       requireState((action === 'publish' ? Object.hasOwn(phases,p.phase) : Object.hasOwn(phases,action)) && p.approved?.revision === job.revision,'permission')
+      // A equipe pode exigir um pedido da pessoa para cada passo: commit, push e PR não saem juntos.
+      requireState(action !== 'publish' || !separate(), 'publication-separate')
       if (action === 'publish') {
         // Um pedido só para commits, push e PRs. Tudo o que a pessoa escreveu é conferido antes da primeira escrita.
         for (const r of p.repos) {
@@ -327,6 +356,8 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
     }
     if (job.state !== 'done') event(job,'publication',null,action)
     save(true)
+    // Cada passo que a pessoa pediu na publicação fica na trilha, com a revisão em que valeu.
+    db.audit(domainId, 'publication:' + action, { revision: job.revision || null, phase: job.publication?.phase ?? null }, jobId)
   } catch (error) {
     db.atomic(() => {
       const j = read()

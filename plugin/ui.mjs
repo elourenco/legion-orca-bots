@@ -43,8 +43,11 @@ export function duration(ms) {
 }
 const messages = {
   branch: 'Confira a base e a branch de cada projeto.',
+  projectSetup: 'O setup do projeto não terminou bem na worktree nova. Veja o motivo no repositório, corrija e confirme de novo, ou configure a equipe para pular o setup.',
+  setupChanged: 'O setup do projeto deixou arquivos na worktree. Limpe a worktree ou ajuste o script e confirme de novo.',
   provider: 'Não reconheci o endereço do remoto deste projeto. Confira o “origin” no Git.',
   'publication-commit-hooks': 'Há hooks Git ativos. A publicação automática não pode ignorá-los.',
+  'publication-separate': 'Esta equipe pede commit, push e PR um de cada vez. Use o passo a passo.',
   'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',
   'publication-pr-failed': 'O GitHub CLI não criou o PR. Confira `gh auth status` e a conexão, depois autorize novamente.',
   'publication-remote': 'O projeto não tem o remoto “origin”, que a revisão final usa para preparar o PR. Adicione o remoto no Git e tente de novo. O trabalho da entrega está salvo na branch.',
@@ -66,6 +69,9 @@ const messages = {
   target: 'Confira a identidade, os nomes e as raízes dos projetos selecionados.',
   partial: 'Inventário incompleto. Atualize os projetos antes de confirmar.',
   budget: 'Limite de consumo observado atingido. Confira a execução.',
+  budgetStep: 'Limite de consumo da etapa atingido. Aumente o limite da etapa ou siga por outro caminho.',
+  budgetProfile: 'Limite de consumo do perfil nesta entrega atingido. Aumente o limite do perfil ou passe a etapa a outro.',
+  budgetPeriod: 'Limite de consumo da equipe no período atingido. Aguarde o período ou aumente o limite.',
   limit: 'Limite de tentativas atingido. Revise o bloqueio com o Legion.',
   revoked: 'As permissões mudaram. Confira a revisão e planeje uma nova execução.',
   storage: 'Não foi possível acessar o armazenamento privado do Legion.',

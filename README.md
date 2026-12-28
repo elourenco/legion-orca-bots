@@ -100,6 +100,8 @@ O orquestrador conversa com você, mas não guarda o estado da entrega: ele cham
 | Teste é código de saída | O Legion roda os comandos que você definiu ou aceitou para o projeto, fora da sessão do agente. |
 | Mudança fora do combinado aparece | O Git mede os arquivos antes e depois de cada etapa. Um arquivo fora dos caminhos autorizados faz a etapa falhar, com a lista. |
 | Repetir não duplica | Cada ação tem um identificador e um recibo. Uma resposta perdida é reconciliada antes de tentar de novo. |
+| O consumo tem teto | Limites por entrega, etapa, perfil e período. A sessão que passa do limite da etapa é parada, e novas sessões são recusadas. |
+| O que foi decidido fica registrado | Aprovações, sessões, recusas e passos de publicação ficam numa trilha só de acréscimo, com cada registro preso ao anterior. |
 
 ### Rotas por risco
 
@@ -149,13 +151,17 @@ Cada perfil tem agente, modelo, esforço, instruções, skills, MCPs e caminhos 
 - **Segredos:** textos com formato de credencial são recusados nos briefings, relatórios e documentos.
 - **Texto de fora:** comentários de PR chegam ao Developer marcados como conteúdo de terceiros, depois da sua leitura.
 - **MCPs:** cada especialista recebe só os que você marcou, em leitura. [Política de MCPs](docs/politica-mcp.md)
+- **Auditoria:** a trilha de decisões é conferida pelo diagnóstico. Um registro alterado aparece como erro.
+- **Testes do projeto:** opcionalmente rodam sem as variáveis de ambiente com nome de segredo.
+- **Diagnóstico:** diz o que o Legion aplica, o que confere depois e o que é só instrução para o agente. [Diagnóstico, consumo e segurança](docs/diagnostico.md)
 
 ## Limites
 
 - As regras de arquivo, rede e MCP chegam ao agente como instrução. O Legion detecta arquivos fora do combinado, mas não isola o processo. O isolamento depende do agente e das permissões do Orca.
 - O uso e os testes são no macOS. No Linux a ativação é aceita, mas o trabalho dos especialistas ainda não foi validado.
 - O ciclo completo foi testado com dados simulados. A correção de um PR aberto e os provedores além do GitHub ainda não passaram por uma entrega real.
-- O Orca não informa tokens por sessão. O painel mostra sessões, tempo e tamanho das instruções.
+- O Orca não informa tokens por sessão. O Legion lê os registros locais do Claude Code e do Codex. Para os outros agentes, o consumo é estimado pelo tamanho do briefing.
+- A leitura do consumo e as portas ocupadas foram conferidas neste computador, com o Orca 1.4.324. Outra versão ou outro diretório de configuração do agente podem deixar a medição sem dados, e o diagnóstico avisa.
 
 [Limites e recuperação](docs/plugin.md#limites-e-recuperação)
 
@@ -182,6 +188,7 @@ python3 scripts/testar-plugin.py
 | [Equipe e perfis](docs/equipe.md) | Especialistas, skills e migração |
 | [Fontes de skills](docs/fontes.md) | Consulta, aprovação e vínculo de skills externas |
 | [Rotas](docs/rotas.md) | Editor, condições e simulação |
+| [Diagnóstico, consumo e segurança](docs/diagnostico.md) | Correção assistida, limites de tokens, trilha de auditoria, vários projetos e modelos |
 | [Provedores](docs/provedores.md) | Como cada agente é iniciado |
 | [Cartões no chat](docs/mcp-app.md) | Documentos e andamento dentro da conversa |
 | [Subagentes](docs/subagentes.md) | Contratos do coordenador |
