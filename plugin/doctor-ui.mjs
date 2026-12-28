@@ -64,7 +64,7 @@ export function auditView(data) {
   const state = check.ok
     ? `<p class="de-hint">${esc(tn(check.count, '{n} registro, cadeia íntegra', '{n} registros, cadeia íntegra'))}</p>`
     : `<p class="de-inline-warning">${esc(t('A cadeia quebra no registro {seq}. O que vem depois dele não prova mais o que aconteceu.', { seq: check.brokenAt }))}</p>`
-  return `${state}${entries.length ? `<table class="de-doctor-preview"><thead><tr><th>${esc(t('Quando'))}</th><th>${esc(t('O que'))}</th><th>${esc(t('Detalhe'))}</th></tr></thead><tbody>${
+  return `${state}${entries.length ? `<div class="de-doctor-preview"><table><thead><tr><th>${esc(t('Quando'))}</th><th>${esc(t('O que'))}</th><th>${esc(t('Detalhe'))}</th></tr></thead><tbody>${
     entries.map(row => `<tr><td>${esc(moment(row.at))}</td><td>${esc(actionNames[row.action] ? t(actionNames[row.action]) : row.action)}</td><td>${esc(brief(row.detail))}</td></tr>`).join('')
-  }</tbody></table>` : `<p class="de-hint">${esc(t('Nenhum registro desta equipe ainda.'))}</p>`}`
+  }</tbody></table></div>` : `<p class="de-hint">${esc(t('Nenhum registro desta equipe ainda.'))}</p>`}`
 }

@@ -693,6 +693,13 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const db = store()
     return { entries: db.auditTrail(d.id, { limit: 100, job: typeof jobId === 'string' ? jobId : null }), check: db.auditCheck() }
   })
+  // Indicadores das entregas criadas no período. Só leitura: nada aqui muda a equipe ou as entregas.
+  handle('insights', async ({ domainId, days }) => {
+    const d = get(domainId)
+    const { insights } = await import('./insights.mjs')
+    const span = [7, 30, 90].includes(days) ? days : 30, now = Date.now(), since = now - span * 24 * 60 * 60 * 1000
+    return { days: span, ...insights(store().jobsSince(d.id, since), { since, now }) }
+  })
   handle('probeMcp', async ({ domainId, revision, profileId, name, repo }, signal) => {
     const d = owner(get(domainId), revision)
     const profile = d.profiles.find(p => p.id === profileId)

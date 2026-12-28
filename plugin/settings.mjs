@@ -1,3 +1,4 @@
+import { insightsView } from './insights-ui.mjs'
 import { esc, request, errorMessage, stamp } from './ui.mjs'
 import { mark, t, tn } from './i18n.mjs'
 import { compactSettings, optionalSettings, setting } from './team-options.mjs'
@@ -233,6 +234,12 @@ export function mountSettings(
         <button class="lg-secondary">${esc(t('Salvar para revisão'))}</button>
       </form>
     </details>
+    ${d ? `<details id="insightsPanel"><summary>${esc(t('Indicadores da equipe'))}</summary>
+      <p class="hint">${esc(t('Consumo, tempo, falhas e espera das entregas criadas no período. Só leitura.'))}</p>
+      <div class="capacityRow">${select('insightsDays', t('Período'), [['7', t('7 dias')], ['30', t('30 dias')], ['90', t('90 dias')]], '30')}
+        <button type="button" class="link" data-control="insights">${esc(t('Calcular'))}</button></div>
+      <div id="insightsResult" aria-live="polite"></div>
+    </details>` : ''}
     <details><summary>${esc(t('Diagnóstico e recuperação'))}</summary>
       <button class="link" data-control="integrity">${esc(t('Verificar integridade local'))}</button>
       <button class="link" data-control="profiles">${esc(t('Testar perfis e integrações'))}</button>
@@ -484,6 +491,11 @@ export function mountSettings(
         if (!found.length) return t('Não encontrei testes declarados em {repo}. Escreva o comando que você usa.', { repo })
         checks.elements[repo].value = found.join('\n')
         return t('Confira os comandos de {repo} antes de salvar.', { repo })
+      }
+      if (control === 'insights') {
+        const days = Number(host.querySelector('[name="insightsDays"]').value)
+        $('insightsResult').innerHTML = insightsView(await request('insights', { domainId, days }))
+        return t('Indicadores calculados.')
       }
       if (control === 'coverage') {
         const data = new FormData($('domainSettings'))
