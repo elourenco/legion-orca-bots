@@ -13,6 +13,7 @@ import { openThreads } from './follow.mjs'
 import { setting } from './team-options.mjs'
 import { mark } from './i18n.mjs'
 import { injectionSignals } from './guard.mjs'
+import { deliveryNote, graphOf, orderOf } from './projects.mjs'
 
 const phases = { commit: 'push', push: 'pr', pr: 'done' }
 const keys = { commit: 'committed', push: 'pushed', pr: 'receipt' }
@@ -24,6 +25,8 @@ function context(job, repo) {
     validation:job.nodes.filter(n => n.type === 'qa' && (!n.repo || n.repo === repo)).map(n=>n.result?.summary).join(' ').slice(0,2000),
     summary:job.nodes.find(n => n.type === 'task' && n.profileId === 'developer' && n.access === 'write' &&
       (!n.repo || n.repo === repo) && !n.localFreeze)?.result?.summary,
+    // Numa entrega com vários projetos, o rascunho do PR já diz de quem ele depende e a ordem de merge.
+    related:deliveryNote(job.request.repos, graphOf(job.request), repo),
   }
 }
 
@@ -179,6 +182,9 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       if (action === 'commit') git.validateGroups(proposal,r.pending)
       return {r,proposal}
     })
+    // Quem é dependência sai primeiro: o push e o PR do projeto de que os outros precisam existem antes dos deles.
+    const order = orderOf(graphOf(job.request), job.request.repos)
+    planned.sort((a,b) => order.indexOf(a.r.repo) - order.indexOf(b.r.repo))
     for (const {r,proposal} of planned) {
       signal?.throwIfAborted()
       const known = action === 'push' && job.pullRequests?.[r.repo]

@@ -1,3 +1,4 @@
+import { graphOf } from './projects.mjs'
 import { execFile } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -175,6 +176,8 @@ export async function listDeliveryBranches(job, domain, { call = native, load, s
       suggestedBranch: suggestion(job, domain),
       ...base,
       naming, setup: policy, setupRuns: setupRuns(policy, orcaRepo),
+      // Projetos de que este depende nesta entrega: a escrita nele espera a deles.
+      after: graphOf(job.request)[target.alias] ?? [],
       divergences: orcaDivergence(domain, orcaRepo, { base: base.suggestedBase, baseSource: base.baseSource }),
     }
   })

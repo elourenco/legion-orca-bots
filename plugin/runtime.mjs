@@ -44,6 +44,8 @@ import { mark } from './i18n.mjs'
 import { setting } from './team-options.mjs'
 import { applyUsage, spentBy } from './consumption.mjs'
 import { measureJob } from './measure.mjs'
+import { busyElsewhere, readPorts } from './ports.mjs'
+import { graphOf } from './projects.mjs'
 
 const run = promisify(execFile)
 const handle = value => typeof value === 'string' && /^[a-z0-9][a-z0-9:._-]{0,255}$/i.test(value)
@@ -297,7 +299,7 @@ export function attachmentsFor(job, documents) {
   return files
 }
 
-export function brief(job, step, snapshot, memories, repo = step.repo, documents, attachments = [], { procedures, learned } = {}) {
+export function brief(job, step, snapshot, memories, repo = step.repo, documents, attachments = [], { procedures, learned, ports } = {}) {
   const beside = key => attachments.find(file => file.key === key)?.name
   const memo = memories.filter(
     m =>
@@ -337,6 +339,13 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
       ...(contest ? { contest: { finding: contest.finding, argument: contest.note,
         instruction: 'Reavalie o achado na mesma revisão. Mantenha o veto se a evidência o sustentar.' } } : {}),
       ...(repo ? { checkout: repo } : {}),
+      // Quem escreve depois recebe o caminho do que os projetos anteriores fizeram, não uma cópia: lê só o que precisar.
+      ...(repo && step.access === 'write' && graphOf(job.request)[repo]?.length ? { upstream: graphOf(job.request)[repo].map(alias => ({
+        repo: alias, ...(job.branchBindings?.[alias] ? { workspace: job.branchBindings[alias].workspace, branch: job.branchBindings[alias].branch, base: job.branchBindings[alias].base } : {}),
+        note: 'Este projeto foi alterado antes nesta entrega e o seu depende dele. Leia lá o contrato que mudou (git diff da base até o HEAD). Não escreva fora do seu checkout.',
+      })) } : {}),
+      ...(ports?.length ? { busyPorts: ports,
+        portsNote: 'Portas em uso por outros workspaces nesta máquina. Não encerre esses processos. Se precisar subir um servidor, use outra porta.' } : {}),
       ...(job.repositoryBindings
         ? { repositories: job.repositoryBindings.map(({ alias, name, primary }) => ({ alias, name, primary })) }
         : {}),
@@ -402,6 +411,12 @@ const unmeasuredKey = (id, repo) => 'unmeasured:' + id + ':' + repo
 
 // Com o Orca de verdade, o consumo vem dos registros dos agentes. Um Orca simulado não tem o que medir.
 const defaultMeasure = call => call === native ? measureJob : null
+// O mesmo cuidado vale para as portas: só o Orca de verdade é consultado, e uma falha na leitura não segura o despacho.
+const defaultPorts = call => call === native ? readPorts : null
+async function portsFor(ports, call, step, own) {
+  if (!ports || (step.access !== 'write' && step.type !== 'qa')) return []
+  try { return busyElsewhere((await ports(call, AbortSignal.timeout(8000))).ports, own) } catch { return [] }
+}
 // Medir nunca derruba a etapa: sem leitura, a entrega segue com o que já sabia.
 const usageOf = (measure, job) => measure ? Promise.resolve().then(() => measure(job)).catch(() => null) : null
 
@@ -410,7 +425,7 @@ export async function startWorker(
   domainId,
   id,
   input,
-  { call = native, prepare, resolve = resolveWorkspace, revisions, loadTargets, capture, measure = defaultMeasure(call) } = {}
+  { call = native, prepare, resolve = resolveWorkspace, revisions, loadTargets, capture, measure = defaultMeasure(call), ports = defaultPorts(call) } = {}
 ) {
   const before = store.job(domainId, id)
   await ownChat(call, before)
@@ -478,7 +493,9 @@ export async function startWorker(
     const documents = approvedDocuments(store, job)
     const attachments = attachmentsFor(job, documents)
     const target = repositoryTargets(domain).find(t => t.alias === repo)
+    const busy = await portsFor(ports, call, step, [workspace, ...Object.values(job.branchBindings ?? {}).map(row => row.workspace).filter(Boolean)])
     const instructions = brief(job, step, snapshot, store.memories(domainId), repo, documents, attachments, {
+      ports: busy,
       procedures: fixed ? procedureNotes(fixed) : undefined,
       // Quem dá parecer, inclusive o de arquitetura, não recebe o aprendizado de quem produziu.
       learned: verifierTypes.has(step.type) ? [] : learnedFor(store, domainId, { targetKey: target?.key, profileId: step.profileId }),

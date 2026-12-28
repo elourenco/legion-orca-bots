@@ -116,6 +116,10 @@ export function mountSettings(
           s.strategy
         )}
         ${input('resources', t('Recursos exclusivos, separados por vírgula'), s.resources.join(', '))}
+        ${d.repos.length > 1 ? `<details><summary>${esc(t('Dependências entre projetos'))}</summary>
+          <p class="hint">${esc(t('Em cada projeto, os outros que precisam estar prontos antes dele, separados por vírgula. Numa entrega, a escrita no projeto espera a deles e os independentes andam juntos.'))}</p>
+          ${d.repos.map(repo => input('needs-' + repo, repo, (setting(d, 'projectDependencies')[repo] ?? []).join(', '))).join('')}
+        </details>` : ''}
       </details>
       <details><summary>${esc(t('Execução e concorrência'))}</summary>
 
@@ -373,6 +377,14 @@ export function mountSettings(
       for (const key of ['operator', 'organization', 'prefix', 'strategy', 'retention', 'modelFallback'])
         settings[key] = data[key].trim()
       for (const key of ['branchNaming', 'setup', 'tokenPeriod', 'context', 'publicationSteps', 'checksEnv']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
+      if (d.repos.length > 1) {
+        const needs = Object.fromEntries(d.repos.map(repo => [repo, [...new Set(String(data['needs-' + repo] ?? '').split(',').map(name => name.trim()).filter(Boolean))]])
+          .filter(([, list]) => list.length))
+        const unknown = Object.values(needs).flat().find(name => !d.repos.includes(name))
+        if (unknown) return t('O projeto {repo} não está nesta equipe. Confira as dependências entre projetos.', { repo: unknown })
+        if (!optionalSettings.projectDependencies.valid(needs)) return t('As dependências entre projetos não podem formar um ciclo nem apontar para o próprio projeto.')
+        settings.projectDependencies = needs
+      }
       const kept = [...new Set(String(data.checksEnvKeep ?? '').split(',').map(name => name.trim()).filter(Boolean))]
       if (!optionalSettings.checksEnvKeep.valid(kept)) return t('Confira os nomes das variáveis mantidas nos testes.')
       settings.checksEnvKeep = kept

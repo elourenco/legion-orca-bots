@@ -1,6 +1,8 @@
 // Opções da equipe que nasceram depois do formato original. Enquanto valem o padrão ficam fora do documento
 // salvo: a equipe que não as usa segue idêntica ao que era e continua legível por uma versão anterior do plugin.
-// Módulo sem dependências, usado pelo painel e pelo coordenador.
+// Módulo usado pelo painel e pelo coordenador: só depende de outros módulos puros.
+import { validDependencies } from './projects.mjs'
+
 const oneOf = (...values) => value => values.includes(value)
 const tokens = value => Number.isSafeInteger(value) && value >= 0
 
@@ -29,6 +31,8 @@ export const optionalSettings = {
     value.every(name => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) },
   // Commit, push e PR num pedido só, ou cada um com o próprio pedido da pessoa.
   publicationSteps: { default: 'together', valid: oneOf('together', 'separate') },
+  // Quem precisa estar pronto antes de quem, entre os projetos da equipe: { projeto: [dependências] }, sem ciclos.
+  projectDependencies: { default: {}, valid: validDependencies },
   // Achados do diagnóstico que a pessoa leu e decidiu manter como estão.
   accepted: { default: [], valid: value => Array.isArray(value) && value.length <= 64 &&
     value.every(id => typeof id === 'string' && /^[\w.:-]{1,200}$/.test(id)) && new Set(value).size === value.length },

@@ -539,6 +539,36 @@ test('equipe que pede passos separados não publica tudo de uma vez, e a trilha 
   assert.deepEqual(f.store.auditCheck().ok, true)
 })
 
+test('quem vai escrever recebe as portas ocupadas por outros workspaces, e a leitura que falha não segura o despacho', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  const asked = []
+  let own = '/sem-checkout'
+  f.options.ports = async () => { asked.push(1); return { ports: [
+    { port: 3000, kind: 'workspace', path: '/outro/checkout', name: 'api-outra' },
+    { port: 4000, kind: 'workspace', path: own + '/web', name: 'api' },
+    { port: 5432, kind: 'external', path: '', name: '' },
+  ] } }
+  const data = () => JSON.parse(f.host.preparations.at(-1).task.split('--- DADOS ---\n')[1].split('\n--- FIM ---')[0])
+  await f.report(id, 'plano')
+  assert.equal(asked.length, 0)
+  f.approve(id)
+  await f.prepare(id)
+  // A porta do próprio checkout não entra na lista: só a que está com outro workspace.
+  own = Object.values(f.fresh(id).branchBindings)[0].workspace
+  await f.start(id, 'implementar')
+  assert.equal(f.host.preparations.at(-1).workspace, own)
+  assert.deepEqual([asked.length, data().busyPorts], [1, [{ port: 3000, workspace: 'api-outra' }]])
+  assert.match(data().portsNote, /use outra porta/)
+  await f.observe(id, 'implementar', { report: { docs: { needed: false, reason: 'Nenhum texto público mudou.' } } })
+  // A leitura que falha não segura o despacho: a etapa seguinte sai sem a lista.
+  f.options.ports = async () => { asked.push(1); throw new Error('unknown') }
+  const { revision } = f.fresh(id)
+  await f.start(id, 'aceite')
+  assert.deepEqual([asked.length, data().busyPorts], [2, undefined])
+  await f.observe(id, 'aceite', { input: { revision } })
+})
+
 test('com o ambiente limpo, os testes do projeto rodam sem as variáveis com nome de segredo', async t => {
   const seen = []
   const run = async (cwd, command, options) => { seen.push(options); return { command, passed: true, code: 0, ms: 1, tail: '' } }

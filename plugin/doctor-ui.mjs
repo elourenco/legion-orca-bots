@@ -11,7 +11,7 @@ const areas = {
 }
 const sources = {
   team: mark('equipe'), repositories: mark('projetos'), integrations: mark('integrações'), storage: mark('armazenamento'),
-  environment: mark('ambiente'), tokens: mark('consumo'),
+  environment: mark('ambiente'), consumption: mark('consumo'), security: mark('segurança'), ports: mark('portas'),
 }
 // Achados chegam como [texto, valores] para serem traduzidos aqui. Texto solto é dado do projeto e sai como veio.
 export const say = value => typeof value === 'string' ? value : t(value[0], value[1])

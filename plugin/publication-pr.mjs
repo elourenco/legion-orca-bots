@@ -26,7 +26,7 @@ export async function draftPR(ctx, { git, head, files, remote }) {
     .sort((a, b) => Number(nested.test(a)) - Number(nested.test(b)) || a.localeCompare(b))
   const subject = (await git(['show', '-s', '--format=%s', head])).trim()
   const clean = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]+/g, ' ').trim() : ''
-  const summary = clean(ctx.summary).slice(0, 4000)
+  const summary = [clean(ctx.summary), clean(ctx.related)].filter(Boolean).join(' ').slice(0, 4000)
   const title = (clean(ctx.title) || (head !== ctx.initialHead && clean(subject)) || 'Atualizar ' + ctx.repo).slice(0, 240)
   const correcting = /^(?:fix(?:\([^)]*\))?!?:|corrig\w+|correç\w+)/iu.test(title)
   const fallback = correcting ? 'correcao.md' : 'alteracao.md'

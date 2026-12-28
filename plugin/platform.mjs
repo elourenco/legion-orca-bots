@@ -642,7 +642,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('doctor', async ({ domainId, revision }, signal) => {
     const d = owner(get(domainId), revision)
     const { diagnose } = await import('./doctor.mjs')
-    const { checksEnvFindings, environmentFindings, inheritedMcpFindings, usageFindings } = await import('./doctor-host.mjs')
+    const { checksEnvFindings, environmentFindings, inheritedMcpFindings, portFindings, usageFindings } = await import('./doctor-host.mjs')
     const targets = repositoryTargets(d)
     return diagnose(d, {
       signal, store: store(),
@@ -668,6 +668,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
           ...checksEnvFindings(d, { configured: Object.values(readChecks(store(), d.id) ?? {}).some(list => list?.length) }),
           ...await inheritedMcpFindings(d, targets.map(target => target.root)),
         ],
+        ports: async () => {
+          const { readPorts } = await import('./ports.mjs')
+          const deliveries = store().jobs(d.id).map(job => ({ title: job.request.title,
+            workspaces: Object.fromEntries(Object.entries(job.branchBindings ?? {}).map(([repo, row]) => [repo, row.workspace])) }))
+          return deliveries.length ? portFindings(d, { reading: await readPorts(agent, signal), deliveries }) : []
+        },
       },
     })
   })

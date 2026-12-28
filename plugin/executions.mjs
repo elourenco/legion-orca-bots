@@ -11,6 +11,7 @@ import { mark, t } from './i18n.mjs'
 import { applyUsage, budget, budgetErrors, periodSpent, periodStart } from './consumption.mjs'
 import { setting } from './team-options.mjs'
 import { injectionSignals } from './guard.mjs'
+import { restrict } from './projects.mjs'
 import { followState } from './follow.mjs'
 import { manifestReference, pinDelivery, prepareDelivery } from './delivery-skills.mjs'
 import { answerParts, readAnswer } from './answer.mjs'
@@ -172,7 +173,10 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const sequence = input.sequence ?? []
   requireState(validSequence(sequence, repos), 'setup')
   if (sequence.length) request.sequence = [...sequence]
-  const covered = expandCoverage(plan, repos, route.corrections || [], primary, sequence)
+  // Sem ordem pedida para esta entrega, vale o que a equipe declarou entre os projetos. Os independentes andam juntos.
+  const graph = sequence.length || repos.length < 2 ? null : restrict(setting(domain, 'projectDependencies'), repos)
+  if (graph && Object.keys(graph).length) request.dependencies = graph
+  const covered = expandCoverage(plan, repos, route.corrections || [], primary, sequence, request.dependencies ?? null)
   return {
     request,
     level: plan.level,
@@ -766,7 +770,7 @@ function claim(store, domainId, jobId, stepId, workspaces, version, { usage } = 
     event(job, 'starting', step)
     store.put(job)
     // O que cada sessão recebeu ao nascer: perfil, agente, modelo, acesso e a política em vigor.
-    store.audit(domainId, 'dispatch', { step: step.id, attempt: task.id, profile: profile.id, agent: profile.agente, model: profile.modelo || null,
+    store.audit(domainId, 'dispatch', { step: step.id, ...(repositoryOf(step) ? { repo: repositoryOf(step) } : {}), attempt: task.id, profile: profile.id, agent: profile.agente, model: profile.modelo || null,
       access: step.access, policy: policyHash(profile, snapshot), revision: job.revision || null }, job.id)
     return { job, step, task, profile, snapshot }
   })

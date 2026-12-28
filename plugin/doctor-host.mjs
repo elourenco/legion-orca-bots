@@ -1,5 +1,6 @@
 // Parte do diagnóstico que olha para este computador: as ferramentas de que a publicação depende.
 // Fica separada de doctor.mjs, que só raciocina sobre dados e roda igual no teste e no painel.
+import { heldByDeliveries } from './ports.mjs'
 import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -94,6 +95,21 @@ export async function inheritedMcpFindings(domain, roots, options) {
   add('mcp.inherited', 'info', 'integrations', [mark('Há MCPs na configuração local dos agentes que a equipe não escolheu')], {
     evidence: rows.map(([source, names]) => source + ': ' + names.slice(0, 12).join(', ') + (names.length > 12 ? ' …' : '')),
     impact: [mark('Se a sessão os carregar, o Legion não consegue desligá-los. O briefing manda não usar, e isso é só instrução.')],
+    acceptable: true,
+  })
+  return found
+}
+
+// Portas presas às worktrees das entregas em andamento da equipe. Duas entregas do mesmo projeto disputam a mesma
+// porta fixa: a segunda não sobe o servidor, ou o agente derruba o da primeira.
+export function portFindings(domain, { reading, deliveries }) {
+  const { found, add } = collector(domain)
+  if (!reading || reading.unavailable) return found
+  const held = heldByDeliveries(reading.ports, deliveries)
+  if (!held.length) return found
+  add('ports.held', 'info', 'orca', [mark('Portas em uso por worktrees de entregas desta equipe: {n}'), { n: held.length }], {
+    evidence: held.slice(0, 12).map(row => [mark('{porta} · {entrega} · {projeto}'), { porta: row.port, entrega: row.title, projeto: row.repo }]),
+    impact: [mark('Outra entrega do mesmo projeto que precise da mesma porta não sobe o servidor. Cada sessão de escrita ou de testes é avisada das portas ocupadas e orientada a usar outra, mas nada a impede de tentar.')],
     acceptable: true,
   })
   return found

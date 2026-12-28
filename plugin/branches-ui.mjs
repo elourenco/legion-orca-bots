@@ -35,6 +35,7 @@ function orcaHints(row) {
     lines.push(item.kind === 'base' ? t('O Orca usa {base} como base deste repositório.', { base: item.orca })
       : t('O Orca roda o setup deste repositório por padrão. A equipe está configurada para pular.'))
   }
+  if (row.after?.length) lines.push(t('A escrita neste projeto espera: {projetos}.', { projetos: row.after.join(', ') }))
   if (row.setupRuns === true) lines.push(t('O setup do projeto roda na worktree nova antes da implementação.'))
   if (row.setupRuns === null) lines.push(t('Não foi possível ler a política de setup deste repositório no Orca.'))
   return lines.map(line => `<p class="hint">${esc(line)}</p>`).join('')
