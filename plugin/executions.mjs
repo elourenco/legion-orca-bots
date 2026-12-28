@@ -10,6 +10,7 @@ import { documentBody, documentPublication, planningStep, publishDocuments } fro
 import { mark, t } from './i18n.mjs'
 import { applyUsage, budget, budgetErrors, periodSpent, periodStart } from './consumption.mjs'
 import { setting } from './team-options.mjs'
+import { injectionSignals } from './guard.mjs'
 import { followState } from './follow.mjs'
 import { manifestReference, pinDelivery, prepareDelivery } from './delivery-skills.mjs'
 import { answerParts, readAnswer } from './answer.mjs'
@@ -404,8 +405,15 @@ export function createExecution(store, input, { versionedPlanning = false, manag
       ...(pinned ? { skillManifest: manifestReference(pinned) } : {}),
     }
     event(job, 'requested', null, job.request.title)
+    // Texto de fora que fala com o agente em vez de descrever a demanda: a pessoa vê o aviso antes de aprovar.
+    const signals = injectionSignals(job.request)
+    if (signals.length) {
+      job.caution = signals
+      event(job, 'caution', null, cautionNote)
+    }
     advance(job)
     store.put(job)
+    store.audit(domain.id, 'delivery:create', { source: input.source ?? null, route: plan.route ?? null, ...(signals.length ? { caution: signals } : {}) }, job.id)
     if (pinned) pinDelivery(store, job, pinned)
     if (job.source === 'chat' && job.intake) {
       store.setFlag('latest-intake:' + domain.id, { id: job.id, at: job.createdAt })
@@ -622,9 +630,14 @@ export function userAction(store, action) {
     event(job, action.type, step, note)
     advance(job)
     store.put(job)
+    // Toda decisão da pessoa fica na trilha: o que foi pedido, sobre qual etapa e em qual revisão.
+    store.audit(job.domainId, 'action:' + action.type, { step: action.stepId ?? null, decision: action.decisionId ?? null,
+      scope: action.scope ?? null, source: action.source ?? null, revision: job.revision || null }, job.id)
     return { id: job.id, version: job.version, state: job.state }
   })
 }
+
+export const cautionNote = mark('O texto da demanda parece trazer instruções para o agente. Leia com atenção antes de aprovar.')
 
 // Posição da entrega em cada limite da equipe. O do período só é somado quando a equipe o usa.
 export function budgetRows(store, domain, job, step) {
@@ -714,6 +727,7 @@ function claim(store, domainId, jobId, stepId, workspaces, version, { usage } = 
     const over = budgetSignals(store, job, step).find(row => row.over)
     if (over) {
       store.put(job)
+      store.audit(domainId, 'refused:' + budgetErrors[over.scope], { step: step.id, used: over.used, limit: over.limit }, job.id)
       return { refused: budgetErrors[over.scope] }
     }
     const recent = step.attempts.filter(t => t.state === 'failed' && t.revision === job.revision)
@@ -751,6 +765,9 @@ function claim(store, domainId, jobId, stepId, workspaces, version, { usage } = 
     step.attempts.push(task)
     event(job, 'starting', step)
     store.put(job)
+    // O que cada sessão recebeu ao nascer: perfil, agente, modelo, acesso e a política em vigor.
+    store.audit(domainId, 'dispatch', { step: step.id, attempt: task.id, profile: profile.id, agent: profile.agente, model: profile.modelo || null,
+      access: step.access, policy: policyHash(profile, snapshot), revision: job.revision || null }, job.id)
     return { job, step, task, profile, snapshot }
   })
 }
@@ -975,4 +992,5 @@ export function finishStep(store, job, step, report) {
   advance(job)
   if (!terminal.includes(job.state)) budgetSignals(store, job, step)
   store.put(job)
+  store.audit(job.domainId, 'attempt:' + step.state, { step: step.id, attempt: attempt.id, revision: job.revision || null }, job.id)
 }

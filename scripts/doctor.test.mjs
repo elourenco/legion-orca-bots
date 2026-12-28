@@ -7,7 +7,11 @@ import { setting } from '../plugin/team-options.mjs'
 import { Store } from '../plugin/store.mjs'
 import { doctorView } from '../plugin/doctor-ui.mjs'
 import { contextFindings } from '../plugin/doctor.mjs'
-import { environmentFindings } from '../plugin/doctor-host.mjs'
+import { checksEnvFindings, environmentFindings, inheritedMcp, inheritedMcpFindings } from '../plugin/doctor-host.mjs'
+import { enforcementFindings } from '../plugin/doctor.mjs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const team = async () => ({ ...await newDomain({ name: 'Atlas', workspace: '/srv/atlas', repos: ['api'] }), id: 'atlas' })
 const ids = list => list.map(row => row.id)
@@ -141,7 +145,9 @@ test('uma fonte que falha fica como não conferida, sem esconder o resto nem vir
   })
   assert.deepEqual(report.skipped, ['repositories'])
   assert.equal(report.findings[0].id, 'env.gh')
-  assert.deepEqual(report.summary, { error: 1, warning: 1, info: 2 })
+  assert.deepEqual(report.summary, { error: 1, warning: 1, info: 4 })
+  assert.deepEqual(report.findings.filter(row => row.severity === 'info').map(row => row.id),
+    ['enforcement.matrix', 'security.publication', 'budget.none', 'tokens.unmeasured'])
   const text = reportText(report)
   assert.match(text, /^ERRO · GitHub CLI ausente/)
   assert.match(text, /ATENÇÃO · .*automatizar testes pede escrita e .+ não tem\n {2}evidência: Automação de testes pelo QA\n {2}evidência: Rotas: Simples, /)
@@ -193,4 +199,60 @@ test('briefing fixo pesado vira achado com a economia do contexto enxuto, e agen
   assert.deepEqual(pick(report.findings, 'tokens.unmeasured').evidence, unread.map(profile => profile.nome + ' · ' + profile.agente))
   for (const profile of unread) profile.agente = 'claude'
   assert.equal(pick((await diagnose(domain)).findings, 'tokens.unmeasured'), undefined)
+})
+
+test('o diagnóstico diz o que é aplicado e o que é só instrução, com os perfis da equipe', async () => {
+  const domain = await team()
+  const [matrix, publication] = enforcementFindings(domain)
+  assert.deepEqual([matrix.id, matrix.severity, matrix.area, matrix.fixes.length], ['enforcement.matrix', 'info', 'enforcement', 0])
+  const lines = matrix.evidence.map(row => row[0])
+  assert.ok(lines.some(line => /^Aplicado: commit, push e PR/.test(line)))
+  assert.ok(lines.some(line => /^Conferido depois da sessão/.test(line)))
+  const offline = matrix.evidence.find(row => /^Só instrução: sem rede/.test(row[0]))
+  // Quem está sem rede é dito pelo nome: a restrição existe, mas quem a cumpre é o agente.
+  assert.ok(offline[1].perfis.split(', ').length >= 1)
+  assert.equal(publication.id, 'security.publication')
+  const separate = apply(domain, pick(publication.fixes, 'separate'))
+  assert.equal(separate.settings.publicationSteps, 'separate')
+  assert.deepEqual(ids(enforcementFindings(separate)), ['enforcement.matrix'])
+})
+
+test('variáveis com nome de segredo e MCPs herdados aparecem só pelo nome', async t => {
+  const domain = await team()
+  const env = { PATH: '/usr/bin', HOME: '/home/x', GH_TOKEN: 'valor-que-nao-pode-sair', STRIPE_API_KEY: 'outro-valor', AWS_REGION: 'us-east-1', NPM_TOKEN: 'npm-valor', EDITOR: 'vi' }
+  const [finding] = checksEnvFindings(domain, { env })
+  assert.deepEqual([finding.id, finding.severity], ['security.checksEnv', 'warning'])
+  assert.deepEqual(finding.evidence, ['GH_TOKEN, NPM_TOKEN, STRIPE_API_KEY'])
+  assert.doesNotMatch(JSON.stringify(finding), /valor/)
+  const scrubbed = apply(domain, pick(finding.fixes, 'scrub'))
+  assert.deepEqual(checksEnvFindings(scrubbed, { env }), [])
+  // O que a equipe mantém pelo nome sai da lista, e sem testes configurados não há o que avisar.
+  const kept = { ...domain, settings: { ...domain.settings, checksEnvKeep: ['NPM_TOKEN'] } }
+  assert.deepEqual(checksEnvFindings(kept, { env })[0].evidence, ['GH_TOKEN, STRIPE_API_KEY'])
+  assert.deepEqual(checksEnvFindings(domain, { env, configured: false }), [])
+  assert.deepEqual(checksEnvFindings(domain, { env: { PATH: '/usr/bin' } }), [])
+
+  const home = await mkdtemp(join(tmpdir(), 'legion-mcp-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const root = join(home, 'projeto')
+  await mkdir(join(home, '.codex'), { recursive: true })
+  await mkdir(root)
+  await writeFile(join(home, '.claude.json'), JSON.stringify({ mcpServers: { linear: { env: { LINEAR_API_KEY: 'segredo' } } }, projects: { [root]: { mcpServers: { figma: {} } } } }))
+  await writeFile(join(root, '.mcp.json'), JSON.stringify({ mcpServers: { postgres: { command: 'pg' }, Sentry: {} } }))
+  await writeFile(join(home, '.codex', 'config.toml'), 'model = "x"\n[mcp_servers.playwright]\ncommand = "npx"\n[mcp_servers."docs-search"]\n')
+  const options = { env: { HOME: home, CODEX_HOME: join(home, '.codex') } }
+  assert.deepEqual([...await inheritedMcp([root], options)], [
+    ['~/.claude.json', ['linear']], ['~/.claude.json · ' + root, ['figma']], [join(root, '.mcp.json'), ['Sentry', 'postgres']],
+    ['~/.codex/config.toml', ['docs-search', 'playwright']],
+  ])
+  // O que a equipe já escolheu para um perfil não é herança.
+  domain.profiles[1].mcp = ['Sentry']
+  const [inherited] = await inheritedMcpFindings(domain, [root], options)
+  assert.equal(inherited.id, 'mcp.inherited')
+  assert.ok(inherited.evidence.includes(join(root, '.mcp.json') + ': postgres'))
+  assert.doesNotMatch(JSON.stringify(inherited), /segredo|npx/)
+  // Sem configuração local do agente, sobra só o que o próprio projeto declara.
+  const bare = { env: { HOME: join(home, 'vazio'), CODEX_HOME: join(home, 'vazio') } }
+  assert.deepEqual((await inheritedMcpFindings(domain, [root], bare))[0].evidence, [join(root, '.mcp.json') + ': postgres'])
+  assert.deepEqual(await inheritedMcpFindings(domain, [join(home, 'outro')], bare), [])
 })

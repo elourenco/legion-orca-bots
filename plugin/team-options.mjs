@@ -23,6 +23,12 @@ export const optionalSettings = {
   tokenAlert: { default: 80, valid: value => Number.isSafeInteger(value) && value >= 0 && value <= 99 },
   // Texto fixo do briefing: 'full' embute skills e arquivos autorizados, 'lean' entrega o resumo e o caminho.
   context: { default: 'full', valid: oneOf('full', 'lean') },
+  // Ambiente dos testes do projeto: o do Orca inteiro ou sem as variáveis com nome de segredo, exceto as mantidas.
+  checksEnv: { default: 'inherit', valid: oneOf('inherit', 'scrubbed') },
+  checksEnvKeep: { default: [], valid: value => Array.isArray(value) && value.length <= 64 && new Set(value).size === value.length &&
+    value.every(name => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) },
+  // Commit, push e PR num pedido só, ou cada um com o próprio pedido da pessoa.
+  publicationSteps: { default: 'together', valid: oneOf('together', 'separate') },
   // Achados do diagnóstico que a pessoa leu e decidiu manter como estão.
   accepted: { default: [], valid: value => Array.isArray(value) && value.length <= 64 &&
     value.every(id => typeof id === 'string' && /^[\w.:-]{1,200}$/.test(id)) && new Set(value).size === value.length },

@@ -6,7 +6,7 @@ import { errorMessage, esc, icon, patchView, request } from './ui.mjs'
 import { teamCard } from './team-cards.mjs'
 import { agentLabel, isAgentId } from './agents.mjs'
 import { compare as byName, localeTag, mark, t, tn } from './i18n.mjs'
-import { doctorView } from './doctor-ui.mjs'
+import { auditView, doctorView } from './doctor-ui.mjs'
 
 const panes = [
   ['profiles', 'Perfis e acessos'],
@@ -229,7 +229,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   let coverage
   let diagnosticId = 'orchestrator'
   // Último diagnóstico completo, a correção em prévia e a revisão para onde "Desfazer" volta.
-  let doctor = null, doctorPending = null, doctorUndo = null
+  let doctor = null, doctorPending = null, doctorUndo = null, audit = null
   // A aba abre na lista de equipes; um cartão leva à configuração daquela equipe.
   let listing = true
   const inFlight = new Map()
@@ -495,6 +495,10 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       help(t('Confere rotas, permissões, modelos, integrações, projetos e o banco de uma vez. Cada achado traz a evidência, o impacto e, quando existe, a correção com a prévia do que muda.')) +
       '<div class="de-actions">' + action('doctor', esc(t('Rodar diagnóstico')), true) + '</div>' +
       '<div data-de-doctor aria-live="polite">' + doctorView(doctor, { pending: doctorPending, undo: doctorUndo }) + '</div>' +
+      '<h3>' + esc(t('Trilha de auditoria')) + '</h3>' +
+      help(t('Aprovações, sessões iniciadas, passos de publicação e mudanças na equipe, cada registro preso ao anterior. Nada aqui pode ser editado.')) +
+      '<div class="de-actions">' + action('audit', esc(t('Ver a trilha')), false) + '</div>' +
+      '<div data-de-audit aria-live="polite">' + auditView(audit) + '</div>' +
       '<h2>' + esc(t('Verificar configuração')) + '</h2>' +
       help(t('Confira a prontidão do perfil salvo e o vínculo dos repositórios com o inventário do Orca.')) +
       '<h3>' + esc(t('Independência dos pareceres')) + '</h3>' + (independence.length
@@ -849,6 +853,9 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   const runDoctor = signal => request('doctor', envelope(), signal).then(report => { doctor = report; doctorPending = null })
   function handleAction(name, control) {
     switch (name) {
+      case 'audit':
+        void scoped(async signal => { audit = await request('audit', envelope(), signal) }, control, t('Lendo a trilha…'), () => { feedback(); drawDiagnosis() })
+        return
       case 'doctor':
         doctorUndo = null
         void scoped(runDoctor, control, t('Conferindo a equipe…'), () => { feedback(); drawDiagnosis() })

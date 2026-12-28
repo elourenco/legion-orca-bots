@@ -265,6 +265,8 @@ export function mountPublication(element, { getJob, command, nativeDiff = false,
     initialize(publication)
     const files = reviewFiles()
     const state = readerState(files)
+    // Equipe que pede um pedido por passo não vê o atalho que faz os três de uma vez.
+    if (publication.separate) quick = false
     const together = quick && publishing(publication.phase)
     const panel = together ? () => publish(job, commitDrafts, cards, busy) : {
       review: () => review(job, files, state, roundIndex),

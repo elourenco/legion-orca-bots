@@ -507,6 +507,61 @@ test('a sessão em curso mostra o consumo medido, e a que passa do limite da eta
   await assert.rejects(f.start(id, 'esclarecer'), /budgetStep/)
 })
 
+test('equipe que pede passos separados não publica tudo de uma vez, e a trilha guarda cada pedido', async t => {
+  const f = await fixture(t, domain => { domain.settings.publicationSteps = 'separate' })
+  const id = await f.begin({local:true})
+  await f.report(id,'plano')
+  f.approve(id)
+  await f.prepare(id)
+  const file = {repo:'api',path:'src/app.ts'}
+  const ops = {
+    inspectRepo: async () => ({head:sha,tree:sha,files:[{path:file.path,diff:'+x'}]}),
+    branchHead: async () => sha,
+  }
+  const send = (action,payload)=>f.publication(id,action,payload,{ops,verify:async j=>assert.ok(j.revision)})
+  await f.throughFreeze(id,sha)
+  const {revision} = f.fresh(id)
+  for (const step of ['aceite','revisao']) await f.complete(id,step,{input:{revision}})
+  await f.report(id,'verificar',{revision,ci:true,documentation:true})
+  await send('inspect')
+  await send('seen',{...file,seen:true})
+  await send('approve')
+  assert.deepEqual([f.fresh(id).publication.phase, f.fresh(id).publication.separate], ['commit', true])
+  // O atalho que faz commit, push e PR juntos é recusado. O passo pedido sozinho passa da trava e esbarra só no que falta informar.
+  await assert.rejects(send('publish',{repos:[]}),/publication-separate/)
+  await assert.rejects(send('commit',{}),/setup/)
+  assert.equal(f.fresh(id).publication.phase,'commit')
+  const trail = f.store.auditTrail(f.domain.id,{job:id}).map(row => row.action)
+  for (const action of ['delivery:create','action:approve','dispatch','attempt:done','publication:approve']) assert.ok(trail.includes(action), action)
+  assert.ok(!trail.includes('publication:publish'))
+  const dispatched = f.store.auditTrail(f.domain.id,{job:id}).find(row => row.action === 'dispatch').detail
+  assert.deepEqual(Object.keys(dispatched).sort(), ['access','agent','attempt','model','policy','profile','revision','step'])
+  assert.deepEqual(f.store.auditCheck().ok, true)
+})
+
+test('com o ambiente limpo, os testes do projeto rodam sem as variáveis com nome de segredo', async t => {
+  const seen = []
+  const run = async (cwd, command, options) => { seen.push(options); return { command, passed: true, code: 0, ms: 1, tail: '' } }
+  const environment = async () => ({ PATH: '/bin', GH_TOKEN: 'x', NPM_TOKEN: 'y', NODE_ENV: 'test' })
+  for (const [mode, keep] of [['inherit', []], ['scrubbed', ['NPM_TOKEN']]]) {
+    const f = await fixture(t, domain => { Object.assign(domain.settings, mode === 'scrubbed' ? { checksEnv: mode, checksEnvKeep: keep } : {}) })
+    const id = await f.begin({ local: true })
+    await f.report(id, 'plano')
+    f.approve(id)
+    await f.prepare(id)
+    saveChecks(f.store, f.domain, { api: ['npm test'] })
+    const runner = createCheckRunner(() => f.store, { interval: 3600000, capture: async () => ({ head: 'h', files: {} }), run, environment,
+      measure: (store, job) => measureRevision(store, job, f.options) })
+    t.after(() => runner.dispose())
+    await f.start(id, 'implementar')
+    await f.observe(id, 'implementar')
+    await runner.tick()
+  }
+  const [inherited, scrubbed] = seen
+  assert.deepEqual([inherited.env, inherited.login], [undefined, undefined])
+  assert.deepEqual([scrubbed.env, scrubbed.login], [{ PATH: '/bin', NPM_TOKEN: 'y', NODE_ENV: 'test' }, false])
+})
+
 test('cartão de execução exige o chat confirmado e entrega só projeção da consulta', async t => {
   const f = await fixture(t)
   const { id } = await f.create({ stage: 'consulta', description: 'descrição particular' })

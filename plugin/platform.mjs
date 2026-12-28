@@ -642,7 +642,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('doctor', async ({ domainId, revision }, signal) => {
     const d = owner(get(domainId), revision)
     const { diagnose } = await import('./doctor.mjs')
-    const { environmentFindings, usageFindings } = await import('./doctor-host.mjs')
+    const { checksEnvFindings, environmentFindings, inheritedMcpFindings, usageFindings } = await import('./doctor-host.mjs')
     const targets = repositoryTargets(d)
     return diagnose(d, {
       signal, store: store(),
@@ -662,7 +662,13 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         }
         return rows
       },
-      extra: { environment: () => environmentFindings(), consumption: () => usageFindings(d) },
+      extra: {
+        environment: () => environmentFindings(), consumption: () => usageFindings(d),
+        security: async () => [
+          ...checksEnvFindings(d, { configured: Object.values(readChecks(store(), d.id) ?? {}).some(list => list?.length) }),
+          ...await inheritedMcpFindings(d, targets.map(target => target.root)),
+        ],
+      },
     })
   })
   handle('doctorRepair', async ({ domainId, revision, repair: kind }) => {
@@ -671,7 +677,15 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const db = store()
     // Uma cópia conferida do banco antes de apagar qualquer coisa.
     const backup = db.folder ? backupState(db.folder)(db.db) : null
-    return { ...repair(db, d, kind), backup }
+    const result = repair(db, d, kind)
+    db.audit(d.id, 'repair:' + kind, { repaired: result.repaired })
+    return { ...result, backup }
+  })
+  // A trilha é só de leitura para o painel: os últimos registros e a conferência da cadeia inteira.
+  handle('audit', async ({ domainId, revision, jobId }) => {
+    const d = owner(get(domainId), revision)
+    const db = store()
+    return { entries: db.auditTrail(d.id, { limit: 100, job: typeof jobId === 'string' ? jobId : null }), check: db.auditCheck() }
   })
   handle('probeMcp', async ({ domainId, revision, profileId, name, repo }, signal) => {
     const d = owner(get(domainId), revision)

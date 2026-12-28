@@ -23,7 +23,7 @@ const symbols = {
 function tone(kind) {
   if (['completed','done','approve','applied','bound'].includes(kind)) return 'success'
   if (['failed','cancelled'].includes(kind)) return 'error'
-  if (['decision','adjust','blocked','permission','unknown','budget'].includes(kind)) return 'action'
+  if (['decision','adjust','blocked','permission','unknown','budget','budgetNear','caution'].includes(kind)) return 'action'
   if (['running','starting','retry'].includes(kind)) return 'running'
   return 'neutral'
 }

@@ -9,6 +9,7 @@ import { defaultHostLimit, validTeamLimit } from './capacity.mjs'
 
 export const home = join(homedir(), '.orca', 'legion')
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const auditHash = (prev, at, domain, job, action, detail) => createHash('sha256').update([prev, at, domain, job ?? '', action, detail].join('\n')).digest('hex')
 export function requireState(condition, message = 'context') {
   if (!condition) throw new Error(message)
 }
@@ -279,6 +280,43 @@ export class Store {
     this.deliveryChangeRows = db.prepare(`SELECT domain, sequence, stamp.latestJob
       FROM (SELECT (SELECT value FROM flags WHERE key='latestJob') AS latestJob) AS stamp
       LEFT JOIN delivery_changes ON sequence > ? ORDER BY sequence`)
+    // Trilha de auditoria: tabela à parte, só de acréscimo, com cada registro preso ao anterior pelo hash.
+    // Não muda a versão do formato: uma versão anterior do plugin abre o banco e simplesmente não a lê.
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='audit'").get()) this.atomic(() => db.exec(`
+      CREATE TABLE IF NOT EXISTS audit (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, domain TEXT NOT NULL, job TEXT,
+        action TEXT NOT NULL, detail TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS audit_list ON audit(domain, seq DESC);
+      CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT raise(ABORT, 'immutable audit'); END;
+      CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT raise(ABORT, 'immutable audit'); END;
+    `))
+  }
+  // Registra quem pediu o quê. Só identificadores, revisões e nomes entram: nunca texto livre nem conteúdo.
+  audit(domain, action, detail = {}, job = null) {
+    const write = () => {
+      const prev = this.db.prepare('SELECT hash FROM audit ORDER BY seq DESC LIMIT 1').get()?.hash ?? ''
+      const at = Date.now(), body = JSON.stringify(detail)
+      this.db.prepare('INSERT INTO audit(at,domain,job,action,detail,prev,hash) VALUES(?,?,?,?,?,?,?)')
+        .run(at, domain, job, action, body, prev, auditHash(prev, at, domain, job, action, body))
+    }
+    // O hash anterior e a gravação precisam da mesma transação, senão dois processos encadeiam no mesmo registro.
+    if (this.db.isTransaction) write()
+    else this.atomic(write)
+  }
+  auditTrail(domain, { limit = 100, job = null } = {}) {
+    return this.db.prepare('SELECT seq,at,job,action,detail FROM audit WHERE domain=? AND (? IS NULL OR job=?) ORDER BY seq DESC LIMIT ?')
+      .all(domain, job, job, Math.min(Math.max(1, limit), 1000)).map(row => ({ ...row, detail: JSON.parse(row.detail) }))
+  }
+  // Refaz a cadeia inteira. Um registro alterado, removido ou inserido no meio quebra o hash a partir dali.
+  auditCheck() {
+    let prev = '', count = 0
+    for (const row of this.db.prepare('SELECT seq,at,domain,job,action,detail,prev,hash FROM audit ORDER BY seq').iterate()) {
+      if (row.prev !== prev || row.hash !== auditHash(row.prev, row.at, row.domain, row.job, row.action, row.detail)) return { ok: false, count, brokenAt: row.seq }
+      prev = row.hash
+      count++
+    }
+    return { ok: true, count }
   }
   close() {
     this.db.close()
@@ -456,6 +494,7 @@ export class Store {
       this.db
         .prepare('INSERT INTO versions VALUES(?,?,?,?,?)')
         .run(id, revision, JSON.stringify(body), digest(saved), saved.updatedAt)
+      this.audit(id, 'team:save', { revision, hash: digest(saved) })
       return { id, revision }
     })
     return this.domain(id, revision)

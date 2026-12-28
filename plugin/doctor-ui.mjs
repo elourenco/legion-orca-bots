@@ -1,7 +1,7 @@
 // Tela do diagnóstico da equipe: achados com severidade, evidência e impacto, e a prévia de cada correção.
 // Só monta HTML. Quem roda o diagnóstico e aplica o patch é o editor da equipe.
 import { esc } from './ui.mjs'
-import { mark, t, tn } from './i18n.mjs'
+import { localeTag, mark, t, tn } from './i18n.mjs'
 
 const severities = { error: mark('Erro'), warning: mark('Atenção'), info: mark('Informativo') }
 const areas = {
@@ -47,4 +47,24 @@ export function doctorView(report, { pending = null, undo = null } = {}) {
       ${row.impact ? `<p>${esc(say(row.impact))}</p>` : ''}
       ${row.fixes.length ? `<div class="de-actions">${row.fixes.map(fix => fixView(row, fix, pending)).join('')}</div>` : ''}
     </li>`).join('')}</ul>`
+}
+
+// Últimos registros da trilha, do mais novo para o mais antigo, e o resultado da conferência da cadeia.
+const actionNames = {
+  'team:save': mark('Equipe salva'), 'delivery:create': mark('Entrega criada'), dispatch: mark('Sessão iniciada'),
+  'publication:approve': mark('Revisão final aprovada'), 'publication:commit': mark('Commit pedido'), 'publication:push': mark('Push pedido'),
+  'publication:pr': mark('PR pedido'), 'publication:publish': mark('Publicação pedida'), 'action:approve': mark('Aprovação'),
+}
+const moment = at => new Date(at).toLocaleString(localeTag(), { dateStyle: 'short', timeStyle: 'medium' })
+const brief = detail => Object.entries(detail).filter(([, value]) => value !== null && value !== '' && typeof value !== 'object')
+  .map(([key, value]) => key + ' ' + (typeof value === 'string' && value.length > 16 ? value.slice(0, 12) + '…' : value)).join(' · ')
+export function auditView(data) {
+  if (!data) return ''
+  const { check, entries } = data
+  const state = check.ok
+    ? `<p class="de-hint">${esc(tn(check.count, '{n} registro, cadeia íntegra', '{n} registros, cadeia íntegra'))}</p>`
+    : `<p class="de-inline-warning">${esc(t('A cadeia quebra no registro {seq}. O que vem depois dele não prova mais o que aconteceu.', { seq: check.brokenAt }))}</p>`
+  return `${state}${entries.length ? `<table class="de-doctor-preview"><thead><tr><th>${esc(t('Quando'))}</th><th>${esc(t('O que'))}</th><th>${esc(t('Detalhe'))}</th></tr></thead><tbody>${
+    entries.map(row => `<tr><td>${esc(moment(row.at))}</td><td>${esc(actionNames[row.action] ? t(actionNames[row.action]) : row.action)}</td><td>${esc(brief(row.detail))}</td></tr>`).join('')
+  }</tbody></table>` : `<p class="de-hint">${esc(t('Nenhum registro desta equipe ainda.'))}</p>`}`
 }

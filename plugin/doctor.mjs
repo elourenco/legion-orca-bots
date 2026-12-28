@@ -18,13 +18,13 @@ const yes = [mark('sim')], no = [mark('não')]
 
 // Correções são dados: o painel mostra `changes` como prévia e envia `patch` pelo mesmo caminho de salvar a equipe.
 const withProfile = (domain, id, change) => ({ profiles: domain.profiles.map(profile => profile.id === id ? change(profile) : profile) })
-const withSettings = (domain, change) => ({ settings: compactSettings({ ...domain.settings, ...change }) })
+export const withSettings = (domain, change) => ({ settings: compactSettings({ ...domain.settings, ...change }) })
 const withNode = (domain, routeId, nodeId, change) => ({
   routes: domain.routes.map(route => route.id !== routeId ? route
     : { ...route, nodes: route.nodes.map(node => node.id === nodeId ? { ...node, ...change } : node) }),
 })
 
-function collector(domain) {
+export function collector(domain) {
   const accepted = new Set(setting(domain, 'accepted'))
   const found = []
   const add = (id, severity, area, title, { evidence = [], impact = null, fixes = [], acceptable = false } = {}) => {
@@ -328,6 +328,42 @@ export function profileFindings(domain, checks) {
   return found
 }
 
+// O que o Legion garante sozinho e o que só vale se o agente obedecer. Dito uma vez, com os perfis desta equipe.
+export function enforcementFindings(domain) {
+  const { found, add } = collector(domain)
+  const specialists = domain.profiles.filter(profile => profile.enabled && profile.id !== 'orchestrator')
+  const names = list => list.map(nameOf).join(', ')
+  const offline = specialists.filter(profile => !profile.permissions?.network || !domain.settings.network)
+  const limited = specialists.filter(profile => profile.permissions?.commands?.length)
+  const scoped = specialists.filter(profile => profile.permissions?.write && !profile.permissions.paths?.includes('.'))
+  const readers = specialists.filter(profile => !profile.permissions?.write)
+  add('enforcement.matrix', 'info', 'enforcement', [mark('O que o Legion aplica e o que depende de o agente obedecer')], {
+    evidence: [
+      [mark('Aplicado: commit, push e PR só saem com a aprovação da pessoa na revisão exata. Merge e deploy o Legion nunca executa.')],
+      [mark('Aplicado: prazo da etapa, limites de consumo, número de tentativas e vagas de paralelismo.')],
+      [mark('Aplicado: SOUL, skill e tarefa com credencial são recusadas, e a saída de teste com credencial é retida.')],
+      ...(scoped.length || readers.length ? [[mark('Conferido depois da sessão: escrita fora do combinado reprova a etapa e fica listada, mas o agente não é impedido de escrever. Vale para {perfis}.'),
+        { perfis: names([...scoped, ...readers]) }]] : []),
+      ...(offline.length ? [[mark('Só instrução: sem rede para {perfis}. O Orca não oferece isolamento de rede para a sessão.'), { perfis: names(offline) }]] : []),
+      ...(limited.length ? [[mark('Só instrução: lista de comandos de {perfis}.'), { perfis: names(limited) }]] : []),
+      [mark('Só instrução: MCPs e ferramentas que a sessão herda da configuração local do agente.')],
+    ],
+    impact: [mark('Onde só há instrução, um agente desobediente ou enganado pelo conteúdo que lê não é barrado: quem segura é a revisão antes de publicar.')],
+  })
+  if (setting(domain, 'publicationSteps') !== 'separate' && specialists.some(profile => profile.permissions?.write)) {
+    add('security.publication', 'info', 'security', [mark('Commit, push e PR saem com um pedido só')], {
+      impact: [mark('Depois da aprovação, os três passos seguem juntos. Um erro percebido entre eles já está no remoto.')],
+      acceptable: true,
+      fixes: [{
+        id: 'separate', label: [mark('Pedir cada passo em separado')],
+        changes: [{ what: [mark('Passos da publicação')], from: [mark('um pedido para os três')], to: [mark('um pedido para cada')] }],
+        patch: withSettings(domain, { publicationSteps: 'separate' }),
+      }],
+    })
+  }
+  return found
+}
+
 // Texto fixo que cada sessão recebe antes da tarefa. Acima de ~6 mil tokens por sessão, vale oferecer o contexto enxuto.
 const heavy = 24 * 1024
 const kb = bytes => Math.max(1, Math.round(bytes / 1024)) + ' KB'
@@ -359,6 +395,13 @@ export function storageFindings(domain, store) {
       impact: [mark('Preserve a pasta de dados e restaure a partir de um backup antes de continuar.')],
     })
     return found
+  }
+  const trail = store.auditCheck()
+  if (!trail.ok) {
+    add('audit.chain', 'error', 'security', [mark('A trilha de auditoria foi alterada depois de gravada')], {
+      evidence: [[mark('O registro {seq} não confere com o anterior. Registros íntegros antes dele: {n}'), { seq: trail.brokenAt, n: trail.count }]],
+      impact: [mark('A partir desse ponto a trilha não prova mais o que aconteceu. Preserve a pasta de dados antes de continuar.')],
+    })
   }
   const claims = store.orphanClaims(domain.id)
   if (claims.length) {
@@ -416,7 +459,7 @@ export async function diagnose(domain, sources = {}) {
       skipped.push(area)
     }
   }
-  await run('team', async () => teamFindings(domain, { machine: sources.machine ? await sources.machine() : null }))
+  await run('team', async () => [...teamFindings(domain, { machine: sources.machine ? await sources.machine() : null }), ...enforcementFindings(domain)])
   if (sources.repositories) await run('repositories', async () => repositoryFindings(domain, await sources.repositories()))
   if (sources.profiles) await run('integrations', async () => {
     const checks = await sources.profiles()

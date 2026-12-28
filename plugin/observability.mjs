@@ -45,6 +45,7 @@ export const labels = {
   unavailable: mark('Indisponível'),
   budget: mark('Limite de consumo atingido'),
   budgetNear: mark('Consumo perto do limite'),
+  caution: mark('Texto suspeito na demanda'),
   checks: mark('Testes do projeto'),
 }
 export const metrics = {

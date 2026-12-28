@@ -176,6 +176,15 @@ export function mountSettings(
       <details><summary>${esc(t('Permissões'))}</summary>
         ${toggle('write', t('Permitir etapas de escrita após aprovação'), s.write)}
         ${toggle('network', t('Permitir rede nos perfis que a exigem'), s.network)}
+        ${select('publicationSteps', t('Passos da publicação'), [
+          ['together', t('Commit, push e PR com um pedido')],
+          ['separate', t('Um pedido da pessoa para cada passo')],
+        ], setting(d, 'publicationSteps'))}
+        ${select('checksEnv', t('Ambiente dos testes do projeto'), [
+          ['inherit', t('O mesmo do Orca')],
+          ['scrubbed', t('Sem variáveis com nome de segredo')],
+        ], setting(d, 'checksEnv'))}
+        ${input('checksEnvKeep', t('Variáveis mantidas nos testes, separadas por vírgula'), setting(d, 'checksEnvKeep').join(', '))}
         <p class="hint">${esc(t('Os limites do domínio e do provedor se somam às restrições do perfil. Publicação e ações externas exigem autorização específica.'))}</p>
         <button type="button" class="link" data-control="profiles">${esc(t('Revisar permissões por perfil'))} →</button>
       </details>
@@ -363,7 +372,10 @@ export function mountSettings(
       }
       for (const key of ['operator', 'organization', 'prefix', 'strategy', 'retention', 'modelFallback'])
         settings[key] = data[key].trim()
-      for (const key of ['branchNaming', 'setup', 'tokenPeriod', 'context']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
+      for (const key of ['branchNaming', 'setup', 'tokenPeriod', 'context', 'publicationSteps', 'checksEnv']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
+      const kept = [...new Set(String(data.checksEnvKeep ?? '').split(',').map(name => name.trim()).filter(Boolean))]
+      if (!optionalSettings.checksEnvKeep.valid(kept)) return t('Confira os nomes das variáveis mantidas nos testes.')
+      settings.checksEnvKeep = kept
       for (const key of ['tokenLimitStep', 'tokenLimitPeriod', 'tokenAlert']) {
         if (optionalSettings[key].valid(Number(data[key]))) settings[key] = Number(data[key])
       }

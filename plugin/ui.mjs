@@ -47,6 +47,7 @@ const messages = {
   setupChanged: 'O setup do projeto deixou arquivos na worktree. Limpe a worktree ou ajuste o script e confirme de novo.',
   provider: 'Não reconheci o endereço do remoto deste projeto. Confira o “origin” no Git.',
   'publication-commit-hooks': 'Há hooks Git ativos. A publicação automática não pode ignorá-los.',
+  'publication-separate': 'Esta equipe pede commit, push e PR um de cada vez. Use o passo a passo.',
   'publication-uncertain': 'Operação sem confirmação. Confira o remoto antes de retomar.',
   'publication-pr-failed': 'O GitHub CLI não criou o PR. Confira `gh auth status` e a conexão, depois autorize novamente.',
   'publication-remote': 'O projeto não tem o remoto “origin”, que a revisão final usa para preparar o PR. Adicione o remoto no Git e tente de novo. O trabalho da entrega está salvo na branch.',
