@@ -47,7 +47,7 @@ def previous_tag(ref):
 def next_versions(base):
     current = previous_tag(base) or "v0.0.0"
     major, minor, patch = map(int, current[1:].split("."))
-    return f"v{major}.{minor}.{patch + 1}", f"v{major + 1}.0.0"
+    return f"v{major}.{minor}.{patch + 1}", f"v{major}.{minor + 1}.0", f"v{major + 1}.0.0"
 
 
 def main():
@@ -56,15 +56,17 @@ def main():
     commands.add_argument("--preparar", nargs="?", const="origin/main", metavar="BASE")
     commands.add_argument("--conferir", metavar="BASE")
     commands.add_argument("--anterior", nargs="?", const="HEAD^1", metavar="BASE")
-    cli.add_argument("--major", action="store_true", help="prepara a próxima versão principal")
+    size = cli.add_mutually_exclusive_group()
+    size.add_argument("--minor", action="store_true", help="prepara a próxima versão secundária")
+    size.add_argument("--major", action="store_true", help="prepara a próxima versão principal")
     args = cli.parse_args()
-    if args.major and not args.preparar:
-        cli.error("--major requer --preparar")
+    if (args.minor or args.major) and not args.preparar:
+        cli.error("--minor e --major requerem --preparar")
 
     try:
         if args.preparar:
-            patch, major = next_versions(args.preparar)
-            version = major if args.major else patch
+            patch, minor, major = next_versions(args.preparar)
+            version = major if args.major else minor if args.minor else patch
             path = ROOT / MANIFEST
             manifest = read_manifest(path.read_text(encoding="utf-8"))
             if manifest["version"] != version[1:]:
@@ -77,9 +79,9 @@ def main():
         else:
             version = manifest_tag("HEAD")
             if args.conferir:
-                patch, major = next_versions(args.conferir)
-                if version not in (patch, major):
-                    cli.error(f"{MANIFEST} em HEAD deve declarar {patch[1:]} ou {major[1:]}. "
+                patch, minor, major = next_versions(args.conferir)
+                if version not in (patch, minor, major):
+                    cli.error(f"{MANIFEST} em HEAD deve declarar {patch[1:]}, {minor[1:]} ou {major[1:]}. "
                               f"Valor encontrado: {version or 'manifesto ausente'}. "
                               "Atualize a branch e execute bash scripts/versao.sh --preparar.")
                 if (git("tag", "--list", version)
