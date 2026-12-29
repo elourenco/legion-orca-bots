@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1216" height="464" viewBox="0 0 1216 464" role="img" aria-labelledby="gm-title gm-desc">
+<title id="gm-title">O grafo do código junto da memória da equipe</title>
+<desc id="gm-desc">Uma pergunta feita no chat do bot é cruzada com o grafo do código, que mostra como está hoje, e com a memória da equipe, que diz por que é assim. O bot responde com os dois, e os especialistas recebem as memórias aprovadas e consultam o grafo ao planejar e escrever.</desc>
+<defs><marker id="gm-g" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#37736f"/></marker><marker id="gm-y" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#b4731c"/></marker><marker id="gm-s" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#37736f"/></marker></defs>
+<rect width="1216" height="464" rx="18" fill="#f2f7f5"/>
+<rect x="24" y="138" width="280" height="152" rx="12" fill="#ffffff" stroke="#a9c4bd" stroke-width="1.6"/>
+<text x="44" y="172" fill="#102f3c" font-size="20" font-weight="650" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Você pergunta ou pede</text>
+<text x="44" y="206" fill="#102f3c" font-size="17" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">“Posso mudar o opt-out</text>
+<text x="44" y="230" fill="#102f3c" font-size="17" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">das notificações?”</text>
+<text x="44" y="266" fill="#385861" font-size="15" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">no chat do bot, no Orca</text>
+<rect x="396" y="28" width="400" height="168" rx="12" fill="#d7f3ea" stroke="#1f8a74" stroke-width="1.6"/>
+<text x="418" y="62" fill="#102f3c" font-size="20" font-weight="650" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Grafo do código</text>
+<text x="774" y="62" fill="#126958" font-size="16" font-weight="600" text-anchor="end" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">como está hoje</text>
+<text x="418" y="98" fill="#102f3c" font-size="16.5" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">salvarOptOut</text>
+<text x="418" y="122" fill="#385861" font-size="15" font-weight="400" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">atlas-api/src/avisos/optOut.ts:42</text>
+<text x="418" y="150" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">3 rotas e 2 telas usam</text>
+<text x="418" y="174" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">atlas-api · atlas-app</text>
+<rect x="396" y="232" width="400" height="168" rx="12" fill="#fff1da" stroke="#bc7a26" stroke-width="1.8"/>
+<text x="418" y="266" fill="#102f3c" font-size="20" font-weight="650" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Memória da equipe</text>
+<text x="774" y="266" fill="#8a5310" font-size="16" font-weight="600" text-anchor="end" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">por que é assim</text>
+<text x="418" y="302" fill="#102f3c" font-size="17" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">“O opt-out vale por canal,</text>
+<text x="418" y="326" fill="#102f3c" font-size="17" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">nunca para a conta inteira.”</text>
+<text x="418" y="364" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Aprovada por você em 12 de dezembro</text>
+<rect x="912" y="28" width="280" height="168" rx="12" fill="#ffffff" stroke="#a9c4bd" stroke-width="1.6"/>
+<text x="932" y="62" fill="#102f3c" font-size="20" font-weight="650" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">O bot responde</text>
+<text x="932" y="96" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">com arquivo, linha e a</text>
+<text x="932" y="118" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">decisão que vale.</text>
+<text x="932" y="150" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Se os dois divergirem,</text>
+<text x="932" y="172" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">ele mostra os dois.</text>
+<rect x="912" y="232" width="280" height="168" rx="12" fill="#ffffff" stroke="#a9c4bd" stroke-width="1.6"/>
+<text x="932" y="266" fill="#102f3c" font-size="20" font-weight="650" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">A equipe trabalha</text>
+<text x="932" y="300" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Cada etapa recebe as</text>
+<text x="932" y="322" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">memórias aprovadas.</text>
+<text x="932" y="354" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Quem planeja e escreve</text>
+<text x="932" y="376" fill="#385861" font-size="16" font-weight="400" text-anchor="start" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">também consulta o grafo.</text>
+<path d="M304 196H338Q350 196 350 184V124Q350 112 362 112H390" fill="none" stroke="#37736f" stroke-width="2" marker-end="url(#gm-g)"/>
+<path d="M304 232H338Q350 232 350 244V304Q350 316 362 316H390" fill="none" stroke="#37736f" stroke-width="2" marker-end="url(#gm-g)"/>
+<path d="M796 112H906" fill="none" stroke="#37736f" stroke-width="2" marker-end="url(#gm-g)"/>
+<path d="M796 316H906" fill="none" stroke="#37736f" stroke-width="2" marker-end="url(#gm-g)"/>
+<path d="M848 112V316" fill="none" stroke="#37736f" stroke-width="2"/>
+<text x="608" y="440" fill="#385861" font-size="16" font-weight="400" text-anchor="middle" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif">Exemplo fictício. QA e Reviewer não recebem o grafo: eles avaliam a revisão fixada da entrega.</text>
+</svg>
