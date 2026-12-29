@@ -7,6 +7,7 @@ import { mountDeliveries } from './deliveries.mjs'
 import { panelSync } from './panel-sync.mjs'
 import { teamCard } from './team-cards.mjs'
 import { idleView } from './idle.mjs'
+import { mountGraph } from './graph.mjs'
 import { localeTag, t } from './i18n.mjs'
 
 const key = 'navigation-v1'
@@ -31,6 +32,7 @@ export function shell({ view, preferences }) {
     selection,
     intent,
     initialized = false
+  let graph
   const state = $('platformFeedback')
   const fresh = document.createElement('p')
   fresh.className = 'hint'
@@ -409,6 +411,15 @@ export function shell({ view, preferences }) {
         onSelect: id => select(id, null, true),
       })
   }
+  // Aba Graph: o índice do código da equipe em foco. Um ponto na aba avisa da novidade até a primeira visita.
+  const graphDot = () => $('graphTab').toggleAttribute('data-new', overview.graphNew === true)
+  function showGraph() {
+    graph ??= mountGraph($('graph'), {
+      domains: () => overview.domains, focused: () => domain?.id ?? overview.active ?? '',
+      onSeen: () => { overview.graphNew = false; graphDot() },
+    })
+    void ready.then(() => { if (!$('graph').hidden) graph.show() })
+  }
   // Equipe excluída no editor: sai do overview, das preferências e do foco.
   function removed(team_) {
     overview = { ...overview, domains: overview.domains.filter(d => d.id !== team_.id) }
@@ -434,7 +445,10 @@ export function shell({ view, preferences }) {
     const token = seq
     const data = await readOverview()
     if (token !== seq) return
-    if (!$('team').hidden) {
+    if (!$('graph').hidden) {
+      overview = data
+      graph?.update()
+    } else if (!$('team').hidden) {
       overview = data
       if (domain) await select(domain.id)
       else team?.update({ bots, domains: overview.domains })
@@ -471,6 +485,7 @@ export function shell({ view, preferences }) {
     const [data, persisted] = await Promise.all([readOverview(), orca.storage.get(key).catch(() => null)])
     if (token !== seq) return
     overview = data
+    graphDot()
     if (persisted && modes.includes(persisted.landing)) options = persisted
     if (data.navigation) await navigate(data.navigation)
     else {
@@ -526,6 +541,7 @@ export function shell({ view, preferences }) {
     orca.plugin.on('navigate', target => void navigate(target).catch(error))
     orca.plugin.on('changed', invalidate)
     orca.plugin.on('focus', follow)
+    orca.plugin.on('graph', () => graph?.update())
     // Radar: um pedido escrito em qualquer conversa do orquestrador.
     orca.plugin.on('radar', frame => { if (frame?.domainId === domain?.id) flow?.radar(frame.entries) })
   }
@@ -553,6 +569,8 @@ export function shell({ view, preferences }) {
     ready,
     navigate,
     showTeam,
+    showGraph,
+    hideGraph: () => graph?.hide(),
     // A aba Equipe abre pela lista de equipes; um cartão leva à configuração.
     listTeams: () => team?.showList(),
     followFocus: followPending,

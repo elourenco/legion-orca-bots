@@ -56,6 +56,8 @@ const orca = {
   } },
 }
 const app = registerHandlers(orca, {
+  // O setup de uma equipe nova pede a instalação do CodeGraph: aqui ela nunca chega ao npm.
+  graph: { tool: { installed: async () => false, install: async () => {} } },
   folder,
   base,
   read: async args => {
@@ -1137,13 +1139,14 @@ try {
     for (const width of [260, 291, 320, 366, 390, 410, 480, 720, 1024]) {
       await page.setViewportSize({ width, height: 720 })
       await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), width === 410)
-      for (const selector of ['#settingsTab', '#flowTab', '#teamTab']) {
+      for (const selector of ['#settingsTab', '#flowTab', '#teamTab', '#graphTab']) {
         await click(selector)
         assert.equal(await loc('.bar [aria-pressed=true]:not(#expanded)').getAttribute('id'), selector.slice(1))
         const nav = await loc('.bar nav').boundingBox()
         const brand = await loc('.bar .brand').boundingBox()
         const actions = await loc('.barActions').boundingBox()
-        assert.ok(Math.abs(nav.x + nav.width / 2 - width / 2) <= 1, 'centralização ' + width)
+        // Abaixo disto, três abas centralizadas encostariam nos botões.
+        if (width > 365) assert.ok(Math.abs(nav.x + nav.width / 2 - width / 2) <= 1, 'centralização ' + width)
         assert.ok(brand.x + brand.width <= nav.x && nav.x + nav.width <= actions.x, 'sobreposição ' + width)
         if (output && width === 410) {
           await page.mouse.move(0, 0)

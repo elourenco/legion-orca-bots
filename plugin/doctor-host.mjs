@@ -114,3 +114,20 @@ export function portFindings(domain, { reading, deliveries }) {
   })
   return found
 }
+
+// O índice do código é opcional: sem projeto ligado na aba Graph não há o que conferir.
+export function codeIndexFindings(domain, { snapshot, installed, now = Date.now() }) {
+  const { found, add } = collector(domain)
+  const on = snapshot.projects.filter(row => row.on)
+  if (!on.length) return found
+  const impact = [mark('Os agentes continuam trabalhando, só que com a busca comum nos arquivos.')]
+  if (!installed) {
+    add('graph.missing', 'warning', 'environment', [mark('O Graph tem projetos ligados, mas o CodeGraph não está instalado')], { evidence: on.map(row => row.name).slice(0, 12), impact })
+    return found
+  }
+  const failed = on.filter(row => row.state === 'error')
+  if (failed.length) add('graph.failed', 'warning', 'environment', [mark('Projetos que o Graph não conseguiu indexar: {n}'), { n: failed.length }], { evidence: failed.map(row => row.name).slice(0, 12), impact })
+  if (snapshot.index && !snapshot.running && now - snapshot.index.at > 3 * snapshot.interval * 60000)
+    add('graph.stale', 'info', 'environment', [mark('O índice do código está atrasado')], { evidence: [new Date(snapshot.index.at).toISOString().slice(0, 16).replace('T', ' ')], impact })
+  return found
+}

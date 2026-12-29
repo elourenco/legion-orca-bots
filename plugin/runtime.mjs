@@ -12,6 +12,7 @@ import { buildsCriteria, criteriaOf, provesCriteria } from './requirements.mjs'
 import { LOCALES } from './i18n.mjs'
 import { assertDelivery, procedureNotes, stepSkills } from './delivery-skills.mjs'
 import { learnedFor } from './learning.mjs'
+import { codeIndexFor } from './code-index.mjs'
 import { observedCapabilities } from './capabilities.mjs'
 import {
   afterFailure,
@@ -502,6 +503,9 @@ export async function startWorker(
       // Quem dá parecer, inclusive o de arquitetura, não recebe o aprendizado de quem produziu.
       learned: verifierTypes.has(step.type) ? [] : learnedFor(store, domainId, { targetKey: target?.key, profileId: step.profileId }),
     })
+    // Quem verifica avalia uma revisão congelada, que o índice não representa. O índice nunca impede a etapa.
+    let codeIndex = null
+    if (!verifierTypes.has(step.type)) try { codeIndex = codeIndexFor(store, store.domain(domainId)) } catch {}
     const role = buildsCriteria(job, step) ? 'build' : provesCriteria(job, step) ? 'prove' : ''
     const path = role === 'build' && documents?.spec && repo === specRepo(before) ? await specPath(job, workspace, profile.permissions.paths) : ''
     const specCopy = path ? { path, text: documents.spec } : null
@@ -531,6 +535,7 @@ export async function startWorker(
       lean: setting(snapshot, 'context') === 'lean',
       planningDocument: planningStep(job, step),
       ...(attachments.length ? { attachments } : {}),
+      ...(codeIndex ? { codeIndex: { ...codeIndex, own: target?.root ?? '', base: job.branchBindings?.[repo]?.base ?? '' } } : {}),
       ...(verifierTypes.has(step.type) ? { verdict: true } : {}),
       ...(write && step.profileId === 'developer' && !job.request.docs && job.nodes.some(n => n.auto) ? { docsClaim: true } : {}),
       ...(role ? { criteria: { role, ids: criteriaOf(job.contract).map(row => row.id) } } : {}),

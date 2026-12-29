@@ -1,7 +1,7 @@
 /**
  * Grava as imagens do catálogo do Orca e do README a partir do painel real, com uma equipe fictícia.
  * Uso: PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=… node scripts/capturar-catalogo.mjs [pasta]
- * Sem pasta, a capa e as seis telas vão para plugin/ e a do README, para docs/assets/. Nada real é usado.
+ * Sem pasta, a capa e as seis telas vão para plugin/ e as duas do README, para docs/assets/. Nada real é usado.
  */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -162,6 +162,7 @@ try {
   await writeFile(join(base, 'atlas', 'bot.json'), JSON.stringify(bot))
   await call('overview', {})
   await call('welcomeSeen', {})
+  await call('graphSeen', {})
 
   // Em densidade 2, o texto do painel continua nítido dentro da composição.
   const context = await browser.newContext({ viewport: { width: 420, height: 860 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
@@ -397,6 +398,22 @@ try {
   await profiles.locator('.lp-editor').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 76))
   const editor = await grab(profiles, 'perfil')
 
+  // 7. A aba Graph com a fila andando e depois de pronta. O estado é fictício: nada é indexado aqui.
+  const mapped = [['atlas-app', ['react-native', 'typescript'], 2964], ['atlas-api', ['elysia', 'backend', 'typescript', 'bun'], 3058], ['atlas-admin', ['react', 'frontend', 'typescript'], 532],
+    ['atlas-pagamentos', ['dotnet'], 508], ['atlas-convites', ['nextjs', 'react', 'frontend'], 933], ['atlas-design', ['react', 'frontend'], 210]]
+  const graphScreen = async (states, running) => {
+    const projects = mapped.map(([name, tags, files], i) => ({ key: name, name, folder: name, root: '/' + name, member: i < 5, tags, on: states[i] !== 'off', state: states[i],
+      files: states[i] === 'ready' ? files : 0, at: Date.now() - 3 * minute, position: states.slice(0, i + 1).filter(state => state === 'queued').length, error: null }))
+    handlers.set('graph', async () => ({ ok: true, data: { decided: true, interval: 15, running, index: { at: Date.now(), bytes: 289 * 1048576, files: 8205 }, error: null, bot: 'connected',
+      program: { installed: true, installing: false, error: null, version: '1.6.7', command: '' }, projects } }))
+    const view = await open({ height: 800 })
+    await view.locator('#graphTab').click()
+    await view.locator('.gr-row').first().waitFor()
+    return grab(view, 'graph')
+  }
+  const mapping = await graphScreen(['ready', 'ready', 'running', 'queued', 'queued', 'off'], { key: 'atlas-admin', step: 'indexing' })
+  const mappedAll = await graphScreen(['ready', 'ready', 'ready', 'ready', 'ready', 'ready'], null)
+
   const brand = (await readFile(resolve('plugin/index.html'), 'utf8')).match(/<symbol id="legion-mark"[\s\S]*?<\/symbol>/)[0]
   const waves = Array.from({ length: 9 }, (_, i) =>
     `<path d="M${1270 + i * 30} -10C${1200 + i * 34} 90 ${1500 + i * 14} 70 1620 ${236 - i * 22}"/>`).join('')
@@ -428,6 +445,7 @@ try {
   await feature(screen('tela-pr'), 'Siga o PR até o merge', 'Comentários, verificações e conflitos no mesmo lugar. Escolha o que corrigir e o mesmo PR é atualizado.', pullView, fix)
   await feature(screen('tela-equipe'), 'Monte a equipe do seu jeito', 'Agente, modelo, esforço, skills e MCPs por especialista, com as contas que você já usa no Orca.', people, editor)
   await feature(join(extra, 'legion-consulta.png'), 'Pergunte antes de mudar', 'A resposta vem em partes, com o que vale atenção. Um achado vira entrega com o pedido preenchido.', answer, create)
+  await feature(join(extra, 'legion-graph.png'), 'O mapa do código da equipe', 'Escolha os projetos por chave. A fila indexa um por vez, e os agentes passam a consultar todos em um índice só.', mapping, mappedAll)
   await compose(screen('capa-legion'), `<style>
       header{position:absolute;left:72px;top:54px;display:flex;align-items:center}
       header svg{width:116px;height:132px}

@@ -418,6 +418,7 @@ export class Store {
       // As propostas de aprendizado saem com a equipe. Aprovações e manifestos ficam para o histórico das entregas.
       if (this.sourcesReady()) this.db.prepare('DELETE FROM learning_proposals WHERE domain=?').run(id)
       this.clearFlag('sources:' + id)
+      this.clearFlag('codeIndex:' + id)
       this.setFlag('deletedDomains', [...deleted, id])
       const navigation = this.flag('navigation', null)
       if (navigation?.domainId === id) this.db.prepare("DELETE FROM flags WHERE key='navigation'").run()
