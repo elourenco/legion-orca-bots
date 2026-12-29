@@ -1,27 +1,75 @@
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/legion-subagentes.svg#static">
-  <img src="docs/assets/legion-subagentes.svg" width="100%" alt="Legion para Orca · Pedido, plano, sua aprovação, implementação, provas e merge">
+  <img src="docs/assets/legion-subagentes.svg" width="100%" alt="Legion, plugin para o Orca. Uma equipe de agentes que conhece o seu código e lembra das decisões. No desenho, o bot liga os sete especialistas ao grafo do código e à memória.">
 </picture>
 
 # Legion para Orca
 
-**Uma equipe de agentes de IA que combina o resultado com você, prova o que entregou e acompanha o PR até o merge.**
+**Uma equipe de agentes de IA que conhece o seu código, lembra do que você decidiu e prova o que entregou.**
 
-Você descreve a mudança no chat. O Legion escreve a especificação, coordena especialistas em um ou vários repositórios, roda os testes do projeto e traz o código para a sua revisão. O plano e a publicação só andam com a sua aprovação.
+Você descreve a mudança no chat do bot. O Legion consulta o grafo do código e a memória da equipe, escreve a especificação, coordena os especialistas em um ou vários projetos, roda os testes e traz o diff para a sua revisão. O plano e a publicação só andam com a sua aprovação.
 
 [![Versão](https://img.shields.io/github/v/release/elourenco/legion-orca-bots?label=vers%C3%A3o&color=0f766e)](https://github.com/elourenco/legion-orca-bots/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/elourenco/legion-orca-bots/orca.yml?branch=main&label=CI&color=0f766e)](https://github.com/elourenco/legion-orca-bots/actions/workflows/orca.yml)
 ![Orca 1.4.313+](https://img.shields.io/badge/Orca-1.4.313%2B-0f766e)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-0f766e)](LICENSE)
 
-**[Instalar pelo catálogo do Orca](https://orca.dev/plugins/elourenco/legion-orca-bots)** · [Primeiro pedido](#primeiro-pedido) · [Como funciona por dentro](#como-funciona-por-dentro) · [Limites](#limites)
+**[Instalar pelo catálogo do Orca](https://orca.dev/plugins/elourenco/legion-orca-bots)** · [Equipe](#uma-equipe-com-papéis-separados) · [Grafo e memória](#o-grafo-do-código-com-a-memória) · [No Orca](#o-que-o-legion-usa-do-orca) · [Primeiro pedido](#primeiro-pedido) · [Limites](#limites)
 
 ![QA e revisão trabalhando em paralelo em uma entrega, com dois de três critérios comprovados](plugin/tela-fluxo.png)
+
+## Uma equipe com papéis separados
+
+Quem planeja não implementa, e quem implementa não aprova o próprio trabalho. A equipe já vem montada com oito perfis:
+
+| Especialista | Papel | Altera arquivos |
+| --- | --- | :---: |
+| **Orchestrator** | Recebe o pedido, coordena e confere o aceite | |
+| **Researcher** | Investiga código, tickets e PRs | |
+| **Product Designer** | Propõe a experiência e revisa a interface | |
+| **Planner** | Escreve a especificação e o plano | |
+| **Developer** | Implementa o plano aprovado | ✓ |
+| **Technical Writer** | Mantém a documentação | ✓ |
+| **QA Engineer** | Prova os critérios e, se você pedir, automatiza testes | opcional |
+| **Reviewer** | Revisa o diff e aponta riscos | |
+
+Cada perfil tem agente, modelo, esforço, instruções, skills, MCPs e caminhos autorizados. Dá para planejar com um modelo e revisar com outro. O pacote traz 40 skills, e você pode criar perfis próprios. [Equipe e perfis](docs/equipe.md)
+
+## O grafo do código, com a memória
+
+O grafo mostra **como o código está hoje**: símbolos, chamadas, rotas e o que uma mudança afeta, com todos os projetos da equipe em um índice só. A memória guarda **por que ele é assim**: as decisões que você registrou e aprovou. O bot consulta os dois juntos.
+
+[![Uma pergunta no chat do bot é cruzada com o grafo do código e com a memória da equipe; o bot responde com os dois, e os especialistas recebem as memórias aprovadas](docs/assets/grafo-memoria.svg)](docs/assets/grafo-memoria.svg)
+
+- **Pergunte sem abrir uma entrega.** "Quem chama isto?" é respondido na conversa, com arquivo e linha.
+- **Decida uma vez.** A memória entra em **Configuração → Memória** e só vale depois da sua aprovação. Cada etapa recebe até dez, começando pelas mais recentes.
+- **Transforme correção em aprendizado.** Um aprendizado aprovado vale para o projeto e o perfil que você escolher. É opcional.
+- **Veja o raio-x de cada projeto.** A aba **Graph** mostra rotas, funções, os símbolos mais usados e as memórias que citam o projeto.
+
+[![Aba Graph com o grafo da equipe e a fila de sincronização, ao lado do raio-x de um projeto com os símbolos mais usados e a memória da equipe](docs/assets/legion-graph.png)](docs/assets/legion-graph.png)
+
+O bot mantém a memória própria que já tem no Orca. O Legion não lê nem altera esse arquivo: ele acrescenta a memória da equipe. O Graph é opcional, usa o [CodeGraph](https://github.com/colbymchenry/codegraph) no seu computador e sincroniza sozinho com o Orca aberto. [Como funciona](docs/codegraph.md)
+
+## O que o Legion usa do Orca
+
+O Legion não traz outro chat, outro terminal nem outra conta. Ele organiza o que o Orca já oferece:
+
+| No Orca | Com o Legion |
+| --- | --- |
+| **Bots e chat** | O orquestrador é um bot seu. O pedido no chat vira um item e uma entrega acompanhada. |
+| **Workers** | Cada etapa é uma tarefa do Orca, em uma sessão própria, com o agente, o modelo e o esforço do perfil. |
+| **Contas e agentes** | Claude, Codex, Antigravity, Grok, OpenCode ou outro que o Orca saiba iniciar. O Legion não pede chave de API. |
+| **Worktrees** | Uma por projeto. Se o pedido não disser a base, vale a que o repositório tem no Orca. O prefixo das branches e o setup do projeto também podem seguir o Orca. |
+| **Ferramentas do bot** | O grafo do código entra como ferramenta MCP do bot. Um [cartão no chat](docs/mcp-app.md) com o andamento é opcional. |
+| **Abas e editor** | Especificação e revisão abrem em abas centrais. **Editar no Orca** abre o arquivo na linha do comentário. |
+| **Portas** | Quem escreve ou testa é avisado das portas ocupadas por outros workspaces. |
+| **Painel, barra de status e comandos** | Fluxo, Equipe e Graph ao lado da conversa, no idioma do Orca, em 11 idiomas. |
 
 ## O que muda no seu dia
 
 | Com um agente solto | Com o Legion |
 | --- | --- |
+| Cada conversa começa do zero. | A equipe parte do grafo do código e das decisões aprovadas. |
 | Você descobre o que foi entendido lendo o diff. | Você aprova requisitos numerados antes de existir código. |
 | "Pronto, testei" é uma frase do agente. | O Legion roda os comandos de teste do projeto e guarda o código de saída. |
 | Quem escreveu avalia o próprio trabalho. | QA e Reviewer avaliam a mesma revisão, em sessões separadas. |
@@ -44,7 +92,7 @@ Você descreve a mudança no chat. O Legion escreve a especificação, coordena 
 
 Você entra em quatro momentos: faz o pedido, aprova o plano, revisa o código e publica. Entre um e outro, o Legion trabalha e avisa em **Precisa de você** quando depende de uma decisão.
 
-[![Uma entrega em nove passos: você faz o pedido, o Legion escolhe a rota, os especialistas escrevem a especificação e o plano, você aprova, eles implementam, QA e revisão avaliam em paralelo, você revisa o diff e publica, e o Legion segue o PR até o merge](docs/assets/dia-a-dia.svg)](docs/assets/dia-a-dia.svg)
+[![Uma entrega em nove passos: você faz o pedido, o Legion escolhe a rota, os especialistas escrevem a especificação e o plano com o grafo e a memória, você aprova, eles implementam, QA e revisão avaliam em paralelo, você revisa o diff e publica, e o Legion segue o PR até o merge](docs/assets/dia-a-dia.svg)](docs/assets/dia-a-dia.svg)
 
 Uma **Consulta** termina com a resposta e um **Plano** termina com os documentos. [Versão HTML offline](docs/dia-a-dia.html)
 
@@ -56,15 +104,14 @@ Uma **Consulta** termina com a resposta e um **Plano** termina com os documentos
 | **Node.js** com `node:sqlite` | Coordenador e registro local das entregas |
 | **Python 3.9+** | Ativação do orquestrador |
 | **Git** | Branches, revisão e publicação |
+| **npm** (opcional) | Instalar o CodeGraph, usado pelo Graph. Cerca de 300 MB na pasta do Legion |
 | **`gh` autenticada** (opcional) | Criar e ler PRs no GitHub.com |
 
 1. No Orca, abra **Plugins → Buscar plugins**, instale **Legion**, de **elourenco**, e confira os acessos pedidos. Também dá para [instalar por pasta ou URL Git](docs/plugin.md#instalação).
-2. Siga o setup: **Orquestrador → Projetos → Equipe → Resumo**. Ele encontra os bots e os projetos do computador e já traz uma equipe de oito perfis. Para mudar agente, modelo, esforço, skills ou MCPs, toque em um perfil.
+2. Siga o setup: **Orquestrador → Projetos → Equipe → Resumo**. Ele encontra os bots e os projetos do computador e já traz a equipe de oito perfis. Toque em um perfil para mudar agente, modelo, esforço, skills ou MCPs. No Resumo de uma equipe nova, o Graph vem ligado, e você pode desligar.
 3. Escolha **Configurar tudo**. O Legion faz backup do bot, instala as instruções do orquestrador e confere projetos e agentes. **Começar** abre o Fluxo.
 
-O Legion não pede chave de API. Cada especialista usa a conta que o Orca já tem para aquele agente: Claude, Codex, Antigravity, Grok, OpenCode ou qualquer outro que o Orca saiba iniciar. O painel segue o idioma do Orca, em 11 idiomas.
-
-Depois de atualizar o plugin, toque em **Atualizar o orquestrador** no Fluxo se o aviso aparecer.
+Depois de atualizar o plugin, toque em **Atualizar o orquestrador** no Fluxo se o aviso aparecer. Nas equipes que já existem, o Graph vem desligado: ligue os projetos na aba **Graph**.
 
 <details>
 <summary>Atualizando da série 0.x</summary>
@@ -85,7 +132,7 @@ Se quiser escolher até onde o Legion vai, comece com **Consulta:**, **Plano:** 
 
 ## Como funciona por dentro
 
-[![Arquitetura: painel, chat e workers no Orca; registro, coordenador e provas no Legion; worktree e provedor Git](docs/assets/arquitetura.svg)](docs/assets/arquitetura.svg)
+[![Arquitetura: painel, bot, workers e worktree no Orca; registro com memória, coordenador, grafo do código e provas no Legion; provedor Git depois da sua aprovação](docs/assets/arquitetura.svg)](docs/assets/arquitetura.svg)
 
 O orquestrador conversa com você, mas não guarda o estado da entrega: ele chama o coordenador, que decide a próxima etapa pelo registro. O chat e o painel leem o mesmo banco local.
 
@@ -115,28 +162,7 @@ O risco do pedido define quem participa. Estas são as rotas originais para um p
 | **Complexa** | Integração, dados ou migração | Planner → **você** → Developer com QA preparando cenários → QA e Reviewer | 5 |
 | **Crítica** | Risco alto | Planner → Reviewer na arquitetura → **você** → Developer com QA → QA e Reviewer | 6 |
 
-UX, documentação e testes automatizados pelo QA entram quando o pedido precisa. As rotas são grafos editáveis, com versão, simulação e limite de paralelismo. [Rotas e dependências](docs/rotas.md)
-
-### A equipe
-
-| Especialista | Papel | Altera arquivos |
-| --- | --- | :---: |
-| **Orchestrator** | Recebe o pedido, coordena e confere o aceite | |
-| **Researcher** | Investiga código, tickets e PRs | |
-| **Product Designer** | Propõe a experiência e revisa a interface | |
-| **Planner** | Escreve a especificação e o plano | |
-| **Developer** | Implementa o plano aprovado | ✓ |
-| **Technical Writer** | Mantém a documentação | ✓ |
-| **QA Engineer** | Prova os critérios e, se você pedir, automatiza testes | opcional |
-| **Reviewer** | Revisa o diff e aponta riscos | |
-
-Cada perfil tem agente, modelo, esforço, instruções, skills, MCPs e caminhos autorizados. O pacote traz 40 skills, e você pode criar perfis próprios. [Equipe e perfis](docs/equipe.md)
-
-### Graph: o mapa do código
-
-A aba **Graph** reúne os projetos da equipe em um índice só. O bot e os especialistas consultam símbolos, chamadas e rotas antes de varrer arquivos. Você escolhe os projetos por chave, e o Legion sincroniza sozinho. É opcional e vem desligado nas equipes que já existem. [Como funciona](docs/codegraph.md)
-
-[![Aba Graph com o grafo da equipe, a fila de sincronização e as chaves por projeto](docs/assets/legion-graph.png)](docs/assets/legion-graph.png)
+UX, documentação e testes automatizados pelo QA entram quando o pedido precisa. Você pode editar as rotas, com versão, simulação e limite de paralelismo. [Rotas e dependências](docs/rotas.md)
 
 ### Publicação em qualquer provedor
 
@@ -153,7 +179,7 @@ A aba **Graph** reúne os projetos da equipe em um índice só. O bot e os espec
 
 ## Dados e segurança
 
-- **Local:** entregas, documentos e recibos ficam em `~/.orca/legion/state.sqlite`. O Legion não tem servidor nem telemetria.
+- **Local:** entregas, documentos, memória da equipe e recibos ficam em `~/.orca/legion/state.sqlite`, e o grafo, em `~/.orca/legion/codegraph`. O Legion não tem servidor nem telemetria e desliga a do CodeGraph.
 - **Segredos:** textos com formato de credencial são recusados nos briefings, relatórios e documentos.
 - **Texto de fora:** comentários de PR chegam ao Developer marcados como conteúdo de terceiros, depois da sua leitura.
 - **MCPs:** cada especialista recebe só os que você marcou, em leitura. [Política de MCPs](docs/politica-mcp.md)
@@ -164,6 +190,8 @@ A aba **Graph** reúne os projetos da equipe em um índice só. O bot e os espec
 ## Limites
 
 - As regras de arquivo, rede e MCP chegam ao agente como instrução. O Legion detecta arquivos fora do combinado, mas não isola o processo. O isolamento depende do agente e das permissões do Orca.
+- O grafo mostra a branch aberta em cada pasta e associa nomes por aproximação. Use para saber onde olhar e confirme no código. Não há garantia de ganho em tokens ou tempo.
+- QA e Reviewer não recebem o grafo, porque avaliam a revisão fixada da entrega.
 - O uso e os testes são no macOS. No Linux a ativação é aceita, mas o trabalho dos especialistas ainda não foi validado.
 - O ciclo completo foi testado com dados simulados. A correção de um PR aberto e os provedores além do GitHub ainda não passaram por uma entrega real.
 - O Orca não informa tokens por sessão. O Legion lê os registros locais do Claude Code e do Codex. Para os outros agentes, o consumo é estimado pelo tamanho do briefing.
@@ -194,7 +222,7 @@ python3 scripts/testar-plugin.py
 | [Equipe e perfis](docs/equipe.md) | Especialistas, skills e migração |
 | [Fontes de skills](docs/fontes.md) | Consulta, aprovação e vínculo de skills externas |
 | [Rotas](docs/rotas.md) | Editor, condições e simulação |
-| [Graph](docs/codegraph.md) | Índice do código da equipe, fila, consulta e memória |
+| [Graph](docs/codegraph.md) | Grafo do código, fila, raio-x e busca junto da memória |
 | [Diagnóstico, consumo e segurança](docs/diagnostico.md) | Correção assistida, limites de tokens, trilha de auditoria, vários projetos e modelos |
 | [Provedores](docs/provedores.md) | Como cada agente é iniciado |
 | [Cartões no chat](docs/mcp-app.md) | Documentos e andamento dentro da conversa |

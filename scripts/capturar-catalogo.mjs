@@ -398,10 +398,10 @@ try {
   await profiles.locator('.lp-editor').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 76))
   const editor = await grab(profiles, 'perfil')
 
-  // 7. A aba Graph com a fila andando e depois de pronta. O estado é fictício: nada é indexado aqui.
+  // 7. A aba Graph com a fila andando e o raio-x de um projeto com a memória. O estado é fictício: nada é indexado aqui.
   const mapped = [['atlas-app', ['react-native', 'typescript'], 2964], ['atlas-api', ['elysia', 'backend', 'typescript', 'bun'], 3058], ['atlas-admin', ['react', 'frontend', 'typescript'], 532],
     ['atlas-pagamentos', ['dotnet'], 508], ['atlas-convites', ['nextjs', 'react', 'frontend'], 933], ['atlas-design', ['react', 'frontend'], 210]]
-  const graphScreen = async (states, running) => {
+  const graphScreen = async (states, running, inspect) => {
     const projects = mapped.map(([name, tags, files], i) => ({ key: name, name, folder: name, root: '/' + name, member: i < 5, tags, on: states[i] !== 'off', state: states[i],
       files: states[i] === 'ready' ? files : 0, at: Date.now() - 3 * minute, position: states.slice(0, i + 1).filter(state => state === 'queued').length, error: null }))
     handlers.set('graph', async () => ({ ok: true, data: { decided: true, interval: 15, running, index: { at: Date.now(), bytes: 289 * 1048576, files: 8205 }, error: null, bot: 'connected',
@@ -409,10 +409,20 @@ try {
     const view = await open({ height: 800 })
     await view.locator('#graphTab').click()
     await view.locator('.gr-row').first().waitFor()
+    if (inspect) {
+      handlers.set('graphProject', async ({ key }) => ({ ok: true, data: { key, ...inspect.data } }))
+      await view.getByRole('button', { name: 'Ver o raio-x de ' + inspect.name }).click()
+      await view.locator('.gr-notes li').first().waitFor()
+    }
     return grab(view, 'graph')
   }
   const mapping = await graphScreen(['ready', 'ready', 'running', 'queued', 'queued', 'off'], { key: 'atlas-admin', step: 'indexing' })
-  const mappedAll = await graphScreen(['ready', 'ready', 'ready', 'ready', 'ready', 'ready'], null)
+  const decided = Date.parse('2026-12-12T12:00:00Z')
+  const inspected = await graphScreen(mapped.map(() => 'ready'), null, { name: 'atlas-api', data: { branch: 'main',
+    facts: { functions: 4120, classes: 312, interfaces: 548, routes: 236, screens: 0, methods: [['GET', 128], ['POST', 71], ['PUT', 24], ['DELETE', 13]].map(([method, n]) => ({ method, n })),
+      used: [['ErroDeDominio', 'class', 'src/nucleo/erros.ts', 142], ['autorizar', 'function', 'src/nucleo/acesso.ts', 97], ['salvarOptOut', 'function', 'src/avisos/optOut.ts', 5]].map(([name, kind, file, n], i) => ({ name, kind, file, line: [8, 21, 42][i], n })) },
+    notes: { total: 2, rows: [{ kind: 'memory', text: 'No atlas-api, o opt-out vale por canal, nunca para a conta inteira.', at: decided },
+      { kind: 'learned', text: 'Rodar o teste de contrato depois de mudar uma rota.', at: decided }] } } })
 
   const brand = (await readFile(resolve('plugin/index.html'), 'utf8')).match(/<symbol id="legion-mark"[\s\S]*?<\/symbol>/)[0]
   const waves = Array.from({ length: 9 }, (_, i) =>
@@ -445,7 +455,7 @@ try {
   await feature(screen('tela-pr'), 'Siga o PR até o merge', 'Comentários, verificações e conflitos no mesmo lugar. Escolha o que corrigir e o mesmo PR é atualizado.', pullView, fix)
   await feature(screen('tela-equipe'), 'Monte a equipe do seu jeito', 'Agente, modelo, esforço, skills e MCPs por especialista, com as contas que você já usa no Orca.', people, editor)
   await feature(join(extra, 'legion-consulta.png'), 'Pergunte antes de mudar', 'A resposta vem em partes, com o que vale atenção. Um achado vira entrega com o pedido preenchido.', answer, create)
-  await feature(join(extra, 'legion-graph.png'), 'O mapa do código da equipe', 'Escolha os projetos por chave. A fila indexa um por vez, e os agentes passam a consultar todos em um índice só.', mapping, mappedAll)
+  await feature(join(extra, 'legion-graph.png'), 'O grafo do código, com a memória', 'Todos os projetos em um índice só. O raio-x mostra o que uma mudança afeta e o que a equipe já decidiu.', mapping, inspected)
   await compose(screen('capa-legion'), `<style>
       header{position:absolute;left:72px;top:54px;display:flex;align-items:center}
       header svg{width:116px;height:132px}
