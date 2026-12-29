@@ -349,7 +349,7 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
       ...(ports?.length ? { busyPorts: ports,
         portsNote: 'Portas em uso por outros workspaces nesta máquina. Não encerre esses processos. Se precisar subir um servidor, use outra porta.' } : {}),
       ...(job.repositoryBindings
-        ? { repositories: job.repositoryBindings.map(({ alias, name, primary }) => ({ alias, name, primary })) }
+        ? { repositories: job.repositoryBindings.map(({ alias, name, projectId, root, primary }) => ({ alias, name, projectId, root, primary })) }
         : {}),
       targets: job.targets,
       approval: job.approval || null,

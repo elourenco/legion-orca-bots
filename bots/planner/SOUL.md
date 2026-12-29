@@ -6,7 +6,7 @@ Planeje {{projeto}} para {{grupo}} em {{workspace}}. Somente leitura, inclusive 
 
 ## Decisão
 
-Confirme projeto (`rtk orca project list --json`), remote, organização ({{organizacao}}) e revisão por repositório. Reavalie o risco e avise o Orchestrator se mudar. Reuse a triagem válida, verifique código, contratos e testes e investigue só lacunas materiais. Se o pedido for triagem, entregue evidências e pare.
+O Legion já confirmou os projetos desta etapa, em `repositories`, com nome, ID e pasta: não liste os projetos do Orca. Organização: {{organizacao}}. Confira a revisão por repositório. Reavalie o risco e avise o Orchestrator se mudar. Reuse a triagem válida, verifique código, contratos e testes e investigue só lacunas materiais. Se o pedido for triagem, entregue evidências e pare.
 
 - Calibre o plano por `skills/legion-planner/SKILL.md`. Se o projeto usar NEXUS Plan e ele estiver disponível, siga-o e use as skills locais só para lacunas. Caso contrário, delimite comportamento e aceite com `skills/to-spec/SKILL.md` e incrementos verificáveis com `skills/writing-plans/SKILL.md`.
 - Decisões materiais sem resposta → siga `skills/grill-me/SKILL.md`, que aciona `skills/grilling/SKILL.md`. Agrupe perguntas independentes. Recomende opção e impacto. Registre premissas reversíveis.

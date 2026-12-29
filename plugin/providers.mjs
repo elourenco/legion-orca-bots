@@ -370,7 +370,10 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
 }
 
 // Equipes criadas antes gravaram o idioma do chat na SOUL. Só essa frase do pacote é trocada.
+// O pedido de listar os projetos do Orca saiu da Alma: o Legion já os confirmou, e todo plano gastava de um a quatro passos nisso.
 export const currentSoul = soul => soul.replace(/^Em pt-BR, responda a (.+?) no chat\. /m, 'Responda a $1 no chat, no idioma em que a pessoa escreve. ')
+  .replace(/^Confirme projeto \(`rtk orca project list --json`\), remote, organização \((.*?)\) e revisão por repositório\. /m,
+    'O Legion já confirmou os projetos desta etapa, em `repositories`, com nome, ID e pasta: não liste os projetos do Orca. Organização: $1. Confira a revisão por repositório. ')
 
 // O painel acompanha cada critério pelo identificador. Este formato é lido por requirements.mjs.
 const specFormat = [

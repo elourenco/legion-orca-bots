@@ -9,7 +9,7 @@ description: Fazer triagem de issues, PRs e incidentes do Legion e mapear depend
 
 Use o pedido, a issue, o PR ou o incidente como ponto de partida. Confirme o provedor do remote e a organização. Consulte GitHub Issues ou Azure Boards conforme o projeto. Capture objetivo, aceite, dependências e comentários que mudem o requisito. Se o ticket estiver inacessível, use o texto fornecido e indique o que falta confirmar.
 
-Em `rtk orca project list --json`, confirme `displayName` e `id` do projeto. Caso existam dois alvos plausíveis, mostre a evidência que distingue os candidatos e peça apenas a decisão necessária.
+Use o nome e o ID do projeto que a etapa traz em `repositories`, já confirmados. Só sem eles, confirme `displayName` e `id` em `rtk orca project list --json`. Caso existam dois alvos plausíveis, mostre a evidência que distingue os candidatos e peça apenas a decisão necessária.
 
 ## Siga as dependências
 
