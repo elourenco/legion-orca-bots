@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, mkdir, rm, rename, writeFile, symlink, realpath } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, rm, rename, writeFile, symlink, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -12,8 +12,10 @@ import {
   verifyRepositories,
 } from '../plugin/revisions.mjs'
 import { createHash } from 'node:crypto'
+import { newDomain } from '../plugin/domains.mjs'
 import { materializeReview } from '../plugin/immutable.mjs'
 import { readProjectText } from '../plugin/launch-workspace.mjs'
+import { prepareWorker } from '../plugin/providers.mjs'
 import { selectedRepositoryTargets, targetDomainFields } from '../plugin/targets.mjs'
 
 const execute = promisify(execFile)
@@ -125,6 +127,50 @@ test('reviewers only see the approved bytes, including dirty and untracked files
   await assert.rejects(materializeReview(frozen, policy, join(folder, 'other')), /changed/)
   await writeFile(join(workspace, 'code.txt'), 'approved')
   await verifyRevision(frozen)
+})
+
+test('quem verifica com a permissão padrão recebe a revisão inteira, sem arquivos sensíveis', async t => {
+  const { workspace, folder } = await repository(t)
+  await mkdir(join(workspace, 'src'))
+  await writeFile(join(workspace, 'src/new.txt'), 'draft')
+  await writeFile(join(workspace, 'code.txt'), 'approved')
+  await writeFile(join(workspace, '.env'), 'NAO_COPIAR=1')
+  const frozen = await captureRevision(workspace)
+  // É o que QA e Reviewer têm em toda equipe que não mexeu nos caminhos, inclusive nas já gravadas.
+  const { profiles } = await newDomain({ name: 'Equipe', workspace: folder, repos: ['repo'] }, { id: 'lead', name: 'Lead', agent: 'claude' })
+  const { permissions } = profiles.find(profile => profile.id === 'reviewer')
+  assert.deepEqual([permissions.paths, permissions.write], [[], false])
+  const snapshot = await materializeReview(frozen, permissions, join(folder, 'inteira'))
+  assert.equal(await readFile(join(snapshot, 'code.txt'), 'utf8'), 'approved')
+  assert.equal(await readFile(join(snapshot, 'src/new.txt'), 'utf8'), 'draft')
+  await assert.rejects(readFile(join(snapshot, '.env')), /ENOENT/)
+  // Um caminho escolhido pela pessoa continua valendo sozinho.
+  const only = await materializeReview(frozen, { ...permissions, paths: ['src'] }, join(folder, 'restrita'))
+  assert.deepEqual(await readdir(only), ['src'])
+})
+
+test('o briefing do verificador aponta para uma cópia com arquivos e avisa do que ela não traz', async t => {
+  const { workspace } = await repository(t)
+  await writeFile(join(workspace, 'code.txt'), 'approved')
+  await writeFile(join(workspace, 'login.ts'), `const api_${'key'} = "${'a1b2c3d4'.repeat(5)}"\n`)
+  const frozen = await captureRevision(workspace)
+  const launch = async paths => {
+    const plan = await prepareWorker({ workspace, frozen, task: 'Revise.', runId: 'run_review', profile: {
+      id: 'reviewer', agente: 'codex', modelo: 'gpt-6.2-sol', esforco: 'medium', mcp: [], herdar_mcp: false, github_leitura: false,
+      github_toolsets: '', skills: [], tools: [], soul: 'Revise.', permissions: { paths, write: false, commands: [], network: false } } })
+    t.after(plan.cleanup)
+    return { files: (await readdir(join(plan.contextDir, 'review'))).sort(), spec: await readFile(plan.specFile, 'utf8') }
+  }
+  const whole = await launch([])
+  // O arquivo com cara de credencial continua fora da cópia. O verificador é avisado.
+  assert.deepEqual(whole.files, ['code.txt'])
+  assert.match(whole.spec, /Revise a cópia congelada em .*review\. Ela não traz arquivos retidos/)
+  const only = await launch(['code.txt'])
+  assert.deepEqual(only.files, ['code.txt'])
+  assert.doesNotMatch(only.spec, /Ela não traz arquivos retidos/)
+  // Retido na cópia, mas coberto pela revisão: mudar depois do congelamento é recusado.
+  await writeFile(join(workspace, 'login.ts'), 'outra coisa')
+  await assert.rejects(verifyRevision(frozen), /changed/)
 })
 
 test('every repository must still match before accepting a cross-repository review', async t => {

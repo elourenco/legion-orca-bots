@@ -404,6 +404,9 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
   const large = context.skills.filter(byReference)
   const documentRoot = frozen ? join(contextDir, 'review') : context.workspace
   const paths = permissions.paths.map(path => path === '.' ? 'todo o projeto' : path)
+  // O filtro de credenciais retém também código comum que fala de token ou senha: a falta precisa ser dita.
+  const whole = !permissions.paths.length || permissions.paths.includes('.')
+  const missing = whole ? ' Ela não traz arquivos retidos pelo filtro de segurança, grandes ou que não são código. Se um arquivo do diff faltar nela, leia-o no worktree e cite isso no parecer: não conclua que ele não existe.' : ''
   const access = permissions.write
     ? `Você pode alterar arquivos somente em: ${paths.join(', ')}. Não faça commit, push nem publique nada.`
     : 'Somente leitura: não altere, crie nem apague arquivos do projeto.'
@@ -412,7 +415,7 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
     'Você é um especialista de uma equipe Legion coordenada pelo orquestrador no Orca. Execute somente esta etapa.',
     '## Regras',
     [
-      `- Trabalhe no worktree ${context.workspace}.${frozen ? ` Revise a cópia congelada em ${join(contextDir, 'review')}.` : ''}`,
+      `- Trabalhe no worktree ${context.workspace}.${frozen ? ` Revise a cópia congelada em ${join(contextDir, 'review')}.${missing}` : ''}`,
       `- Você tem até ${Math.round(timeoutMs / 60000)} minutos. Depois disso o Legion pede ao Orca que pare o worker.`,
       `- ${access}`,
       permissions.commands.length
