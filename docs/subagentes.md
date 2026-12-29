@@ -63,6 +63,7 @@ orca plugin check . --json
 node scripts/testar-interface.mjs
 node scripts/testar-setup.mjs
 node scripts/testar-tempo-real.mjs
+node scripts/testar-graph.mjs
 ```
 
 `testar-tempo-real.mjs` mantém o painel aberto enquanto outro processo grava pelo coordenador, como o bot faz. Ele mede quanto tempo o pedido, a pergunta e o plano levam para aparecer e se aprovar, pausar e cancelar avisam o chat.

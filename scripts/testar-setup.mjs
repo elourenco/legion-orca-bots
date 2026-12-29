@@ -62,6 +62,8 @@ async function situation(name, { repos = [], focus = null, bots = [], remote = [
     } },
   }, {
     folder: join(root, 'db'), base,
+    // O CodeGraph nunca é baixado no teste: só o pedido fica anotado.
+    graph: { tool: { installed: async () => false, install: async () => { state.graphInstalls = (state.graphInstalls ?? 0) + 1 } } },
     read: async args => {
       if (args[0] === 'list') return { bots: listed() }
       if (args[0] === 'item') return { botId: args[3], items: [] }
@@ -412,7 +414,11 @@ try {
     })
     await page.getByRole('button', { name: 'Configurar tudo' }).click()
     await page.getByRole('heading', { name: 'A equipe Dona está pronta' }).waitFor({ timeout: 30000 })
-    assert.match(await page.locator('.sr-run header').textContent(), /Orquestrador e 7 especialistas · 3 projetos/)
+    assert.match(await page.locator('.sr-run header').textContent(), /Orquestrador e 7 especialistas · 3 projetos · Graph em preparo/)
+    // A equipe nova leva ao Graph exatamente os projetos escolhidos, e a instalação é pedida uma vez.
+    const mapped = await f.handlers.get('graph')({ domainId: saved.data.domains[0].id }, { signal: AbortSignal.timeout(5000) })
+    assert.deepEqual(mapped.data.projects.map(row => [row.name, row.on]).sort(), [['dona-admin', true], ['dona-app', true], ['dona-bff', true]])
+    assert.equal(f.state.graphInstalls, 1)
     assert.deepEqual(await page.evaluate(() => window.phases), ['2', '3', '4'])
     assert.equal(await page.locator('.sr-steps > li[data-state=done]').count(), 4)
     assert.equal(await page.locator('.sr-node').count(), 7)
@@ -545,6 +551,8 @@ try {
     await page.getByRole('button', { name: 'Ativar o orquestrador' }).click()
     await page.getByRole('heading', { name: 'Encontramos tudo' }).waitFor()
     assert.match(await page.locator('.sv-review').textContent(), /já vinculado/)
+    // A equipe que já existia não recebe a chave aqui: ela decide na aba Graph.
+    assert.equal(await page.locator('[data-sv-row=graph]').count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Trocar' }).count(), 0)
     await page.setViewportSize({ width: 320, height: 820 })
     await shot(page, 'resumo-escuro-320')
@@ -614,9 +622,14 @@ try {
     // Outro painel, com o setup aberto sozinho, sai dele quando a primeira equipe fica pronta aqui.
     const other = await open(f)
     await other.locator('.sv-setup').waitFor()
+    // Desligar a chave no Resumo: a equipe nasce sem Graph e nada é instalado.
+    await page.getByRole('switch', { name: 'Usar o Graph nesta equipe' }).uncheck()
     await page.getByRole('button', { name: 'Configurar tudo' }).click()
     await page.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor({ timeout: 30000 })
-    assert.match(await page.locator('.sr-run header').textContent(), /Orquestrador e 7 especialistas · 1 projeto/)
+    assert.match(await page.locator('.sr-run header').textContent(), /Orquestrador e 7 especialistas · 1 projeto$/m)
+    const [unmapped] = (await f.handlers.get('overview')({}, { signal: AbortSignal.timeout(5000) })).data.domains
+    assert.deepEqual((await f.handlers.get('graph')({ domainId: unmapped.id }, { signal: AbortSignal.timeout(5000) })).data.projects.map(row => row.on), [false])
+    assert.equal(f.state.graphInstalls, undefined)
     await other.evaluate(() => window.events.changed({}))
     await other.getByRole('heading', { name: 'A equipe loja está pronta' }).waitFor()
     // Começar fecha o setup e abre o Fluxo da equipe; a conclusão não volta, nem no outro painel.

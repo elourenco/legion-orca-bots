@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain, updateDomain } from '../plugin/domains.mjs'
+import { changeGraph, graphList, saveGraphState } from '../plugin/code-index.mjs'
 import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
 import { measureRevision, resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
 import { captureChanges, unmeasured } from '../plugin/changes.mjs'
@@ -1895,4 +1896,30 @@ test('uma etapa aberta até a v1.0.4 falha com o motivo e pode ser repetida', as
   assert.equal(f.store.db.prepare('SELECT count(*) n FROM claims').get().n, 0)
   userAction(f.store, { domainId: job.domainId, jobId: id, version: job.version, type: 'retry', stepId: 'implementar', source: 'panel', confirmed: true, requestId: randomUUID(), note: 'De novo' })
   assert.equal(f.fresh(id).nodes.find(node => node.id === 'implementar').state, 'ready')
+})
+
+test('o índice do código chega a quem lê e escreve, nunca a quem verifica nem a equipe sem Graph', async t => {
+  const f = await fixture(t)
+  const stage = async (stepId, prepare) => {
+    const id = await f.begin({ stage: 'plano' })
+    await prepare?.(id)
+    await f.start(id, stepId)
+    return f.host.preparations.at(-1)
+  }
+  assert.equal((await stage('plano')).codeIndex, undefined)
+  const [project] = graphList(f.store, f.domain).projects
+  changeGraph(f.store, f.domain, { action: 'on', key: project.key })
+  saveGraphState(f.store, f.domain.id, { at: Date.now(), projects: { [project.key]: { at: 1, folder: project.folder, root: project.root, branch: 'develop', commit: sha } } })
+  f.host.item = 42
+  const reader = (await stage('plano')).codeIndex
+  assert.equal(reader.own, project.root)
+  assert.deepEqual(reader.projects.map(row => [row.folder, row.branch]), [['api', 'develop']])
+  f.host.item = 43
+  const verifier = await stage('plano', id => {
+    const job = f.store.job(f.domain.id, id)
+    job.nodes.find(step => step.id === 'plano').type = 'review'
+    f.store.put(job)
+  })
+  assert.equal(verifier.verdict, true)
+  assert.equal(verifier.codeIndex, undefined)
 })

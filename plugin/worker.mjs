@@ -11,7 +11,7 @@ const json = file => readFile(root + file, 'utf8').then(JSON.parse)
 const partSize = 384 * 1024 // base64 and JSON envelope must fit a 1 MiB reply
 const exposed = new Set(['sourceSetup', 'sourceBlocked', 'sourceNetwork', 'sourceFormat', 'sourcePath', 'sourceWait', 'branch','provider','publication-commit-hooks','publication-separate','publication-uncertain','publication-pr-failed','publication-conflict','publication-remote','pull-ahead','pull-closed','review-link','migrationBusy', 'target', 'partial', 'python', 'cli', 'timeout', 'context', 'history', 'changed', 'expired', 'busy', 'busySessions', 'setup',
   'conflict', 'capacity', 'permission', 'integrity', 'unknown', 'binding', 'profile', 'skill', 'route', 'secret',
-  'reviews', 'questions', 'budget', 'budgetStep', 'budgetProfile', 'budgetPeriod', 'limit', 'revoked', 'storage', 'bootstrap', 'confirmation'])
+  'reviews', 'questions', 'budget', 'budgetStep', 'budgetProfile', 'budgetPeriod', 'limit', 'revoked', 'storage', 'bootstrap', 'confirmation', 'codeIndex'])
 
 export function bindingsFor(roles, bots, selection) {
   const bindings = {}
@@ -33,7 +33,7 @@ export default function activate(orca) {
   return () => app.dispose()
 }
 
-export function registerHandlers(orca, { base, read, folder, local } = {}) {
+export function registerHandlers(orca, { base, read, folder, local, graph } = {}) {
   const reference = json('config.json')
   const manifest = json('orca-plugin.json')
   let preparing = false
@@ -170,6 +170,6 @@ export function registerHandlers(orca, { base, read, folder, local } = {}) {
     }
     return slice.toString('base64')
   })
-  return platform(orca, {handle,localBot,base,folder, draftSelection: drafts.selection,download:offer,read:local,
+  return platform(orca, {handle,localBot,base,folder,graph, draftSelection: drafts.selection,download:offer,read:local,
     inventory:async signal => registry((await reference).bots,{base,read,signal})})
 }

@@ -353,6 +353,11 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
     const report = await diagnose(domain, { store })
     return { summary: report.summary, skipped: report.skipped, text: reportText(report) }
   }
+  // Também só leitura: o mapa do código da equipe e a busca que o junta às memórias aprovadas.
+  if (id === '-' && ['code', 'recall'].includes(operation)) {
+    const { codeMap, recall } = await import('./recall.mjs')
+    return operation === 'code' ? codeMap(store, domain) : recall(store, domain, input, options.recall)
+  }
   const job = id === '-' ? null : store.job(domainId, id)
   requireState(!job || domain.botId === job.botId, 'binding')
   let promptId
@@ -457,7 +462,7 @@ export async function main() {
   try {
     requireState(domain && id && operation)
     let raw = ''
-    if (!['help', 'doctor', 'queue', 'show', 'card', 'status', 'begin', 'continue'].includes(operation)) {
+    if (!['help', 'doctor', 'queue', 'show', 'card', 'status', 'begin', 'continue', 'code'].includes(operation)) {
       const parts = []
       const limit = ['report','review'].includes(operation) ? maxPlanReportBytes : 64000
       let bytes = 0

@@ -132,6 +132,12 @@ UX, documentação e testes automatizados pelo QA entram quando o pedido precisa
 
 Cada perfil tem agente, modelo, esforço, instruções, skills, MCPs e caminhos autorizados. O pacote traz 40 skills, e você pode criar perfis próprios. [Equipe e perfis](docs/equipe.md)
 
+### Graph: o mapa do código
+
+A aba **Graph** reúne os projetos da equipe em um índice só. O bot e os especialistas consultam símbolos, chamadas e rotas antes de varrer arquivos. Você escolhe os projetos por chave, e o Legion sincroniza sozinho. É opcional e vem desligado nas equipes que já existem. [Como funciona](docs/codegraph.md)
+
+[![Aba Graph com o grafo da equipe, a fila de sincronização e as chaves por projeto](docs/assets/legion-graph.png)](docs/assets/legion-graph.png)
+
 ### Publicação em qualquer provedor
 
 **Publicar** cria os commits, envia as branches e abre os PRs com uma autorização. **Passo a passo** separa cada parte.
@@ -188,6 +194,7 @@ python3 scripts/testar-plugin.py
 | [Equipe e perfis](docs/equipe.md) | Especialistas, skills e migração |
 | [Fontes de skills](docs/fontes.md) | Consulta, aprovação e vínculo de skills externas |
 | [Rotas](docs/rotas.md) | Editor, condições e simulação |
+| [Graph](docs/codegraph.md) | Índice do código da equipe, fila, consulta e memória |
 | [Diagnóstico, consumo e segurança](docs/diagnostico.md) | Correção assistida, limites de tokens, trilha de auditoria, vários projetos e modelos |
 | [Provedores](docs/provedores.md) | Como cada agente é iniciado |
 | [Cartões no chat](docs/mcp-app.md) | Documentos e andamento dentro da conversa |

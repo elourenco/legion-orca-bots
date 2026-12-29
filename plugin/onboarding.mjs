@@ -24,6 +24,7 @@ const botPoll = 5000
 const projectCount = n => tn(n, '{n} projeto', '{n} projetos')
 const check = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>'
 const people = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M12.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.4a5 5 0 0 1 3 4.6v1"/></svg>'
+const graphIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9.5 10 7 7.5M14.5 10 17 7.5M12 15v2.5M15 12.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM7.5 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm13 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM14 19.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg>'
 const maxFaces = 4 // ícones por modelo no Resumo; os demais viram +n
 const warn = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7v6m0 3v.3"/></svg>'
 
@@ -132,6 +133,7 @@ export function mountSetup(host, {
   let settled = false // projetos já confirmados: trocar o bot no Resumo não passa por eles de novo
   let lost = false // a equipe dos projetos escolhidos aponta para um bot que sumiu
   let draft = null
+  let graphOn = true // a equipe nova já sai com o Graph; a pessoa pode desligar no Resumo
   let step = 'loading'
   let tab = 'groups'
   let picked = new Set()
@@ -264,7 +266,7 @@ export function mountSetup(host, {
   function remember() {
     if (resume || !choiceSteps.includes(step) || plan?.kind === 'none' || plan?.kind === 'unavailable') return
     const value = { step, tab, picked: [...picked], key: choice?.key ?? null,
-      projectIds: choice?.projects.map(p => p.id) ?? [], primaryId: choice?.primaryId ?? '', botId, settled }
+      projectIds: choice?.projects.map(p => p.id) ?? [], primaryId: choice?.primaryId ?? '', botId, settled, graph: graphOn }
     const text = JSON.stringify(value)
     if (text === remembered) return
     remembered = text
@@ -294,6 +296,7 @@ export function mountSetup(host, {
     choice = next
     team = choice ? planTeam(model, choice) : null
     draft = null
+    graphOn = saved.graph !== false
     tab = ['groups', 'projects'].includes(saved.tab) && (saved.tab === 'projects' || model.groups.size) ? saved.tab : projectTab(model, choice)
     picked = new Set((saved.picked ?? []).filter(id => model.byId.has(id)))
     settled = Boolean(choice) && saved.step !== 'projects'
@@ -782,11 +785,17 @@ export function mountSetup(host, {
           action: resume ? '' : change('to-projects', t('Trocar')) })}
         ${row({ key: 'team', face: people, label: t('Equipe'), title: nameOfTeam(), details: [teamText],
           action: change('customize', t('Personalizar')) + `<div class="sv-team" data-sv-cast>${readinessNotes()}</div>` })}
+        ${offersGraph() ? row({ key: 'graph', face: graphIcon, label: t('Graph'), title: tn(projects.length, 'Mapa do código do projeto', 'Mapa do código dos {n} projetos'),
+          details: [t('Os agentes acham mais rápido onde mexer. Instala o CodeGraph, cerca de 300 MB na pasta do Legion, e indexa em segundo plano.')],
+          action: `<label class="sv-switch"><input type="checkbox" role="switch" name="sv-graph" aria-label="${esc(t('Usar o Graph nesta equipe'))}"${graphOn ? ' checked' : ''}></label>` }) : ''}
       </ul>
       <div class="sv-actions"><button type="button" class="sv-primary" data-sv="run"${bot ? '' : ' disabled'}>${t('Configurar tudo')}</button>
         <p class="sv-hint">${t('Deixe o bot sem conversas em andamento durante a configuração.')}</p></div>
       ${statusLine()}`
   }
+
+  // Só a equipe nova decide aqui. A que já existia escolhe na aba Graph, e nada muda sozinho.
+  const offersGraph = () => run?.domain ? run.graph !== undefined : (!resume && team?.kind === 'new')
 
   // Uma linha por etapa: [concluída, em andamento, falhou, detalhe].
   function phaseLabels() {
@@ -845,7 +854,7 @@ export function mountSetup(host, {
     const title = t('A equipe {name} está pronta', { name: domain.name })
     return { title, live: title, count: t('Configuração concluída'),
       lead: [specialists ? tn(specialists, 'Orquestrador e {n} especialista', 'Orquestrador e {n} especialistas') : t('Orquestrador'),
-        projectCount(domain.repos?.length ?? 0)].join(' · '),
+        projectCount(domain.repos?.length ?? 0), run.graph && t('Graph em preparo')].filter(Boolean).join(' · '),
       end: endMarkup(notes, `<button type="button" class="sv-primary" data-sv="start">${t('Começar')} ${icon('arrow')}</button>`) }
   }
 
@@ -958,6 +967,7 @@ export function mountSetup(host, {
     if (!bot) return
     run ??= { phase: 'team', domain: null }
     if (!run.domain) run.existing = Boolean(resume) || team.kind === 'reuse'
+    run.graph = offersGraph() ? graphOn : undefined
     // Só vale a confirmação dada sobre a prévia mostrada: o hash precisa ser o mesmo.
     const confirmed = takeover && run.review ? run.preview?.hash : null
     run.error = null
@@ -1028,6 +1038,9 @@ export function mountSetup(host, {
       // Daqui em diante a equipe está pronta: sair antes de Começar volta à conclusão.
       const state = { existing: run.existing }
       await request('setupReady', { domainId: run.domain.id, ...state }, signal).then(() => onReady?.(run.domain.id, state), () => {})
+      // O índice é montado em segundo plano. Uma falha nele aparece na aba Graph e não para o setup.
+      if (run.graph !== undefined) await request('graphSet', { domainId: run.domain.id, action: 'setup', on: run.graph }, signal)
+        .then(() => run.graph && request('graphInstall', { domainId: run.domain.id }, signal)).catch(() => {})
       await phase('check')
       await verify(signal)
       signal.throwIfAborted()
@@ -1110,6 +1123,9 @@ export function mountSetup(host, {
       draft = null
       run = null
       render()
+    } else if (target.name === 'sv-graph') {
+      graphOn = target.checked
+      remember()
     } else if (target.name === 'sv-takeover') {
       const button = query('[data-sv=takeover]')
       if (button) button.disabled = !target.checked

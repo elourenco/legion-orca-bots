@@ -51,6 +51,18 @@ git add orca-plugin.json
 git commit -qm proxima-versao
 [[ "$(bash scripts/versao.sh --conferir HEAD^)" == v0.1.13 ]]
 git switch -q main
+git switch -qc versao-secundaria
+[[ "$(bash scripts/versao.sh --preparar HEAD --minor)" == v0.2.0 ]]
+git add orca-plugin.json
+git commit -qm versao-secundaria
+[[ "$(bash scripts/versao.sh --conferir HEAD^)" == v0.2.0 ]]
+# Pular uma versão secundária continua recusado, e as duas opções juntas também.
+sed -i.bak 's/"version": "0.2.0"/"version": "0.3.0"/' orca-plugin.json && rm orca-plugin.json.bak
+git add orca-plugin.json
+git commit -q --amend --no-edit
+if bash scripts/versao.sh --conferir HEAD^ 2>/dev/null; then exit 1; fi
+if bash scripts/versao.sh --preparar HEAD --minor --major 2>/dev/null; then exit 1; fi
+git switch -q main
 git switch -qc versao-principal
 [[ "$(bash scripts/versao.sh --preparar HEAD --major)" == v1.0.0 ]]
 git add orca-plugin.json

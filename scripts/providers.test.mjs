@@ -336,3 +336,12 @@ test('o contexto enxuto entrega skills e arquivos por referência e mede o texto
   assert.ok(weight.full > weight.lean && weight.lean > Buffer.byteLength(profile.soul))
   assert.ok(Math.abs((Buffer.byteLength(before) - Buffer.byteLength(after)) - (weight.full - weight.lean)) < 400)
 })
+
+test('a Alma gravada nas equipes antigas deixa de mandar listar os projetos do Orca', () => {
+  const old = '# Planner\n\nConfirme projeto (`rtk orca project list --json`), remote, organização (Atlas (Testes)) e revisão por repositório. Reavalie o risco.'
+  const now = currentSoul(old)
+  assert.doesNotMatch(now, /project list/)
+  assert.match(now, /`repositories`[\s\S]+Organização: Atlas \(Testes\)\. Confira a revisão por repositório\. Reavalie o risco\.$/)
+  // Um texto que a pessoa mudou fica como está.
+  assert.equal(currentSoul('Confirme projeto do meu jeito.'), 'Confirme projeto do meu jeito.')
+})

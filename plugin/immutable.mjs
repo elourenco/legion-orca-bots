@@ -69,7 +69,10 @@ export async function materializeReview(expected, permissions, destination) {
   await checkWorkspaceProof(expected.workspace, expected.checkout)
   await mkdir(destination, { mode: 0o700 })
   requireState((await realpath(destination)) === destination, 'changed')
-  const actual = await reviewIndex(expected.workspace, destination, permissions.paths)
+  // Para quem só lê, lista vazia é ausência de restrição, como no briefing. É o padrão de QA e Reviewer:
+  // sem isto, eles recebiam uma pasta vazia e avaliavam a worktree viva.
+  const paths = permissions.paths?.length ? permissions.paths : ['.']
+  const actual = await reviewIndex(expected.workspace, destination, paths)
   requireState(actual === expected.reviewHash, 'changed')
   await checkWorkspaceProof(expected.workspace, expected.checkout)
   return destination

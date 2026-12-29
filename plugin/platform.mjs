@@ -27,7 +27,9 @@ import { createFollower } from './follower.mjs'
 import { readDiffs } from './diffs.mjs'
 import { coverageOf, readProof } from './requirements.mjs'
 import { registerSources } from './source-panel.mjs'
-import { createCheckRunner, readChecks, saveChecks, suggestChecks } from './checks.mjs'
+import { createCheckRunner, loginEnvironment, readChecks, saveChecks, suggestChecks } from './checks.mjs'
+import { graphSnapshot } from './code-index.mjs'
+import { registerCodeIndex } from './code-index-panel.mjs'
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 const owner = (domain, revision) => {
@@ -247,7 +249,7 @@ function wakeSummary(row) {
   return { status: row.status, requestId: row.requestId ?? null, history: row.history ?? null }
 }
 
-export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder, draftSelection, pulls }) {
+export function platform(orca, { handle, localBot, inventory, download, base, read = readLocal, folder, draftSelection, pulls, graph = {} }) {
   const agent = read === readLocal ? native : read
   let database
   const store = () => (database ??= new Store(folder))
@@ -298,6 +300,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return result
   }
   const discover = discovery(read, policyCatalog)
+  const codeIndex = registerCodeIndex({ handle, host: orca.host, store, read, changed, environment: loginEnvironment, ...graph,
+    post: typeof orca.panels.post === 'function' ? (name, frame) => void Promise.resolve(orca.panels.post(name, frame)).catch(() => {}) : null })
   handle('refreshMcp', (_, signal) => discover(true, signal))
   const machine = computer(read)
   registerSelection({ handle, host: orca.host, read, store, save, draftSelection, machine, discover })
@@ -329,6 +333,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       navigation: navigation && navigation.at > Date.now() - 30000 ? navigation : null,
       // Boas-vindas: só antes da primeira equipe e uma vez por banco do Legion.
       welcome: !all.length && !db.flag('welcomeSeen', false),
+      graphNew: codeIndex.fresh(),
     }
   })
   // A conclusão do setup espera por Começar, mesmo que o painel ou o Orca fechem antes.
@@ -415,6 +420,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     requireState(typeof name === 'string' && name.trim().toLocaleLowerCase() === domain.name.toLocaleLowerCase(), 'confirmation')
     const result = store().deleteDomain({ id: domain.id, revision, requestId })
     sources.forget(domain.id)
+    void codeIndex.indexer.tick()
     changed()
     return result
   })
@@ -642,7 +648,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('doctor', async ({ domainId, revision }, signal) => {
     const d = owner(get(domainId), revision)
     const { diagnose } = await import('./doctor.mjs')
-    const { checksEnvFindings, environmentFindings, inheritedMcpFindings, portFindings, usageFindings } = await import('./doctor-host.mjs')
+    const { checksEnvFindings, codeIndexFindings, environmentFindings, inheritedMcpFindings, portFindings, usageFindings } = await import('./doctor-host.mjs')
     const targets = repositoryTargets(d)
     return diagnose(d, {
       signal, store: store(),
@@ -663,7 +669,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
         return rows
       },
       extra: {
-        environment: () => environmentFindings(), consumption: () => usageFindings(d),
+        environment: async () => [...await environmentFindings(), ...codeIndexFindings(d, { snapshot: graphSnapshot(store(), d), installed: await codeIndex.indexer.tool().installed() })], consumption: () => usageFindings(d),
         security: async () => [
           ...checksEnvFindings(d, { configured: Object.values(readChecks(store(), d.id) ?? {}).some(list => list?.length) }),
           ...await inheritedMcpFindings(d, targets.map(target => target.root)),
@@ -1139,6 +1145,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       sources.dispose()
       checker.dispose()
       follower.dispose()
+      codeIndex.dispose()
       disposeDocuments()
       invalidations?.dispose()
       radar.dispose()

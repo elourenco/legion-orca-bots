@@ -146,7 +146,7 @@ function view(tab) {
   // Opening the team before the first roster arrives must not cancel that read.
   if (tab !== 'team') cancel()
   notice()
-  for (const id of ['flow', 'team', 'settings']) {
+  for (const id of ['flow', 'team', 'graph', 'settings']) {
     $(id).hidden = id !== tab
     pressed(id + 'Tab', id === tab)
   }
@@ -154,6 +154,8 @@ function view(tab) {
     desk.showTeam()
     if (!profiles) void sync()
   }
+  if (tab === 'graph') desk.showGraph()
+  else desk.hideGraph()
   if (tab === 'settings') void $('domainSettingsRoot').refreshCapacity?.().catch(() => notice(t('Consumo sem atualização.')))
   if (tab === 'flow') {
     desk.followFocus()
@@ -165,6 +167,7 @@ function view(tab) {
 
 $('teamTab').onclick = () => { view('team'); desk.listTeams() }
 $('flowTab').onclick = () => view('flow')
+$('graphTab').onclick = () => view('graph')
 $('settingsTab').onclick = () => view('settings')
 $('autoRefresh').onchange = event => changePreferences({ ...prefs, auto: event.target.checked })
 $('interval').onchange = event => changePreferences({ ...prefs, interval: Number(event.target.value) })
@@ -199,7 +202,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     cancel()
     desk.pause()
+    desk.hideGraph()
   }
+  else if (!$('graph').hidden) desk.showGraph()
   else if ($('settings').hidden) {
     desk.observe()
     if (!profiles) void sync()

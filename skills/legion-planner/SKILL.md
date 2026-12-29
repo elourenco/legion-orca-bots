@@ -7,7 +7,7 @@ description: Dimensionar e revisar uma decisão de arquitetura no Orca, da triag
 
 ## 1. Confirme a base
 
-Reúna a demanda, o aceite, as decisões anteriores e as evidências disponíveis. Confira o ID e o nome do projeto Orca, o repositório, a base, o SHA ou o patch de cada componente. Preserve a origem da demanda. Consulte GitHub Issues e PRs ou Azure Boards, Repos e Pipelines conforme o remote. Para uma revisão local, diferencie os arquivos modificados do conteúdo do commit. Não atribua a produção um comportamento observado só no checkout.
+Reúna a demanda, o aceite, as decisões anteriores e as evidências disponíveis. O ID e o nome do projeto Orca já vêm confirmados em `repositories`, quando a etapa os traz. Confira a base, o SHA ou o patch de cada componente. Preserve a origem da demanda. Consulte GitHub Issues e PRs ou Azure Boards, Repos e Pipelines conforme o remote. Para uma revisão local, diferencie os arquivos modificados do conteúdo do commit. Não atribua a produção um comportamento observado só no checkout.
 
 Se houver índice de código autorizado, confirme o checkout e a revisão indexada. Localize entradas, chamadas e testes com as ferramentas de busca disponíveis. Confirme os resultados no SHA alvo, inclusive nas worktrees. Se o índice divergir ou faltar, use busca local na revisão correta e registre a limitação. Não atualize índices.
 

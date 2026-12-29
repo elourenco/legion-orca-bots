@@ -322,7 +322,7 @@ export async function diagnoseProfile(profile, options = {}) {
   return { ...diagnosis, issues: shown, warnings: profile?.mcp?.length ? [profileMcpNotice(profile)] : [] }
 }
 
-export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, strictIntegrations = false, lean = false, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false, docsClaim = false, attachments = [] } = {}) {
+export async function prepareWorker({ profile, workspace, target, read, workspaceProof, task, runId, packageRoot, env, signal, skillOverrides, frozen, strictIntegrations = false, lean = false, timeoutMs = 300000, planningDocument = false, language, criteria, specCopy, verdict = false, docsClaim = false, attachments = [], codeIndex } = {}) {
   if (typeof task !== 'string' || !task.trim() || Buffer.byteLength(task) > maxFile || task.includes('\0') || containsCredential(task) ||
       typeof runId !== 'string' || !validId.test(runId) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000) {
     throw new Error('Briefing, Run ou tempo máximo inválido.')
@@ -358,7 +358,7 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
     for (const { name, text } of attachments) await writeFile(join(contextDir, name), text, { flag: 'wx', mode: 0o600 })
     if (specCopy) await writeFile(join(contextDir, approvedSpec), specCopy.text, { flag: 'wx', mode: 0o600 })
     const specFile = join(contextDir, 'briefing.md')
-    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), lean, timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments }),
+    await writeFile(specFile, nativeSpec({ profile, context, task, contextDir, planningDocument, frozen: Boolean(frozen), lean, timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments, codeIndex }),
       { flag: 'wx', mode: 0o600 })
     return { transport: 'orca', contextDir, specFile, resultToken, diagnosis,
       agent: profile.agente, model: profile.modelo, effort: profile.esforco,
@@ -370,7 +370,10 @@ export async function prepareWorker({ profile, workspace, target, read, workspac
 }
 
 // Equipes criadas antes gravaram o idioma do chat na SOUL. Só essa frase do pacote é trocada.
+// O pedido de listar os projetos do Orca saiu da Alma: o Legion já os confirmou, e todo plano gastava de um a quatro passos nisso.
 export const currentSoul = soul => soul.replace(/^Em pt-BR, responda a (.+?) no chat\. /m, 'Responda a $1 no chat, no idioma em que a pessoa escreve. ')
+  .replace(/^Confirme projeto \(`rtk orca project list --json`\), remote, organização \((.*?)\) e revisão por repositório\. /m,
+    'O Legion já confirmou os projetos desta etapa, em `repositories`, com nome, ID e pasta: não liste os projetos do Orca. Organização: $1. Confira a revisão por repositório. ')
 
 // O painel acompanha cada critério pelo identificador. Este formato é lido por requirements.mjs.
 const specFormat = [
@@ -394,9 +397,28 @@ const verdictRules = file => [
   `- Grave o seu parecer em ${file}, em JSON: {"outcome":"passed"} quando a revisão pode seguir, ou {"outcome":"rejected","reason":"o que impede, em uma ou duas frases"} quando não pode. Só você decide este resultado: o Legion o lê direto do arquivo.`,
 ]
 
+// O mapa do código da equipe. Ele diz onde olhar; o que vale é sempre o arquivo aberto.
+const shortRef = ref => ref.replace(/^refs\/(?:heads|remotes\/[^/]+|remotes)\//, '')
+export function codeIndexRules({ command, at, projects, own, base }, { workspace, write }) {
+  const mine = projects.find(row => row.root === own)
+  const call = (name, value) => `\`${JSON.stringify(command)} ${name} ${value}\``
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000))
+  const differs = mine?.branch && base && shortRef(base) !== mine.branch
+  return [
+    write ? '- Há um mapa de símbolos, chamadas e rotas dos projetos da equipe. Use-o para achar quem usa o que você vai mudar e para consultar os outros projetos. Esta consulta está autorizada.'
+      : '- Há um mapa de símbolos, chamadas e rotas dos projetos da equipe. Comece por ele para achar onde algo está, quem chama e o que uma mudança afeta, antes de varrer arquivos. Esta consulta está autorizada.',
+    `- ${call('explore', '"pergunta ou nomes de símbolos"')} traz trechos do código, o caminho das chamadas e o impacto. No lugar de explore, use query "nome" para localizar um símbolo ou uma rota, ou callers, callees e impact "símbolo" para uma resposta curta. Para saber quem chama, prefira callers: explore pode parar na interface.`,
+    '- A primeira pasta de cada caminho é o projeto:\n' + projects.map(row => `  - ${row.folder}: ${row === mine ? 'abra os arquivos em ' + workspace : 'só leitura, em ' + row.root}` +
+      (row.branch || row.commit ? ` (indexado da branch ${row.branch || 'sem nome'}${row.commit ? ', commit ' + row.commit.slice(0, 9) : ''})` : '')).join('\n'),
+    `- Retrato de ${minutes < 1 ? 'menos de 1 minuto' : minutes + ' min'} atrás, da branch aberta em cada pasta.${mine ? ' No projeto desta etapa vale a sua worktree: confira nela antes de afirmar ou alterar.' : ''}${differs ? ` A entrega parte de ${shortRef(base)}, e o índice é da branch ${mine.branch}: pode haver diferenças.` : ''}`,
+    '- Uma ligação entre dois projetos pode ser só coincidência de nome. Confirme no código dos dois lados.',
+    '- Se o comando falhar ou não achar, siga com a busca e a leitura normais. Não crie, atualize nem conserte o índice: o Legion cuida dele.',
+  ].join('\n')
+}
+
 // O briefing vira a especificação da Task no Orca. O worker recebe as regras do
 // Legion, a SOUL, as skills e os arquivos autorizados, e responde com worker_done.
-function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, lean, timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments }) {
+function nativeSpec({ profile, context, task, contextDir, planningDocument, frozen, lean, timeoutMs, language, criteria, specCopy, verdict, docsClaim, attachments, codeIndex }) {
   const { permissions } = profile
   const mcp = context.mcp
   // No contexto enxuto, toda skill e todo arquivo autorizado vão por referência: a sessão lê só o que a etapa pedir.
@@ -404,6 +426,9 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
   const large = context.skills.filter(byReference)
   const documentRoot = frozen ? join(contextDir, 'review') : context.workspace
   const paths = permissions.paths.map(path => path === '.' ? 'todo o projeto' : path)
+  // O filtro de credenciais retém também código comum que fala de token ou senha: a falta precisa ser dita.
+  const whole = !permissions.paths.length || permissions.paths.includes('.')
+  const missing = whole ? ' Ela não traz arquivos retidos pelo filtro de segurança, grandes ou que não são código. Se um arquivo do diff faltar nela, leia-o no worktree e cite isso no parecer: não conclua que ele não existe.' : ''
   const access = permissions.write
     ? `Você pode alterar arquivos somente em: ${paths.join(', ')}. Não faça commit, push nem publique nada.`
     : 'Somente leitura: não altere, crie nem apague arquivos do projeto.'
@@ -412,7 +437,7 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
     'Você é um especialista de uma equipe Legion coordenada pelo orquestrador no Orca. Execute somente esta etapa.',
     '## Regras',
     [
-      `- Trabalhe no worktree ${context.workspace}.${frozen ? ` Revise a cópia congelada em ${join(contextDir, 'review')}.` : ''}`,
+      `- Trabalhe no worktree ${context.workspace}.${frozen ? ` Revise a cópia congelada em ${join(contextDir, 'review')}.${missing}` : ''}`,
       `- Você tem até ${Math.round(timeoutMs / 60000)} minutos. Depois disso o Legion pede ao Orca que pare o worker.`,
       `- ${access}`,
       permissions.commands.length
@@ -430,6 +455,7 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
     ].join('\n'),
     '## Tarefa', task,
     ...(attachments.length ? ['## Arquivos desta etapa', attachments.map(({ name, title }) => `- ${title}: ${join(contextDir, name)}`).join('\n')] : []),
+    ...(codeIndex ? ['## Índice do código', codeIndexRules(codeIndex, { workspace: context.workspace, write: permissions.write })] : []),
     '## SOUL do perfil', currentSoul(profile.soul).trim(),
     ...context.skills.filter(skill => !byReference(skill)).flatMap(skill => [`## Skill ${skill.name}`, skill.text.trim()]),
     ...(large.length ? ['## Skills sob demanda', 'Leia o arquivo só se esta etapa precisar do que ele descreve.\n' +

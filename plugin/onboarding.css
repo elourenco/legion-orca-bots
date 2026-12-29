@@ -298,6 +298,12 @@ body.lg-first-run:has(#flow:not([hidden])) .bar :is(nav, .barActions) { visibili
 .sv-review > [data-sv-row=bot] .sv-face { border-radius: 50%; }
 .sv-review > [data-sv-row=bot] .sv-face:has(svg) { color: var(--amber); background: color-mix(in srgb, var(--amber) 15%, var(--bg)); }
 .sv-face svg { width: 20px; height: 20px; }
+.sv-switch { display: grid; place-items: center; min-width: 46px; min-height: 44px; cursor: pointer; }
+.sv-switch input { appearance: none; position: relative; width: 38px; height: 22px; margin: 0; border-radius: var(--r-pill); cursor: pointer; background: color-mix(in srgb, var(--muted) 45%, var(--panel)); transition: background var(--d-mid); }
+.sv-switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); transition: translate var(--d-mid) cubic-bezier(.3, 1.4, .5, 1); }
+.sv-switch input:checked { background: var(--sea); }
+.sv-switch input:checked::after { translate: 16px 0; }
+@media (forced-colors: active) { .sv-switch input { border: 1px solid ButtonText; } .sv-switch input::after { background: ButtonText; } }
 
 /* Equipe: um modelo por linha, com os ícones de quem o usa */
 .sv-team { grid-column: 1 / -1; padding-inline-end: 8px; }

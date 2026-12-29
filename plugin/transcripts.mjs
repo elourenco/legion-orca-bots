@@ -38,12 +38,16 @@ function markersIn(line, ids, found) {
   if (found.size === ids.length || !line.includes('Legion ')) return
   for (const id of ids) if (!found.has(id) && line.includes('Legion ' + id)) found.add(id)
 }
+// Sem o marcador destas tentativas e com o de outra: a sessão é de outra entrega, rodando ao mesmo tempo na mesma
+// pasta. Pela pasta e pelo horário ela entraria também na conta desta.
+const anyMarker = /Legion [\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12} · /
+const elsewhere = session => session.other && !session.markers.length
 
 async function claudeFile(file, ids, signal, session) {
   const byMessage = new Map()
   let seen = 0
   await eachLine(file, line => {
-    if (seen++ < 400) markersIn(line, ids, session.markers)
+    if (seen++ < 400) { markersIn(line, ids, session.markers); session.other ||= anyMarker.test(line) }
     if (!line.includes('"usage"') || !line.includes('"assistant"')) return
     let row
     try { row = JSON.parse(line) } catch { return }
@@ -103,7 +107,7 @@ async function codexFile(file, ids, signal) {
     banked.reasoningTokens += count(usage.reasoning_output_tokens)
   }
   await eachLine(file, line => {
-    if (seen++ < 400) markersIn(line, ids, session.markers)
+    if (seen++ < 400) { markersIn(line, ids, session.markers); session.other ||= anyMarker.test(line) }
     const meta = seen === 1 || line.includes('"session_meta"'), context = line.includes('"turn_context"'), tokens = line.includes('"token_count"')
     if (!meta && !context && !tokens) return
     let row
@@ -175,5 +179,5 @@ export async function readTranscripts(attempts, { env = process.env, now = Date.
     if (family === 'codex') sessions.push(...await codexSessions(folders, { since, until, ids, env, signal }))
     else for (const cwd of folders) sessions.push(...await claudeSessions(cwd, { since, ids, env, signal }))
   }
-  return { sessions, sources }
+  return { sessions: sessions.filter(session => !elsewhere(session)).map(({ other, ...session }) => session), sources }
 }

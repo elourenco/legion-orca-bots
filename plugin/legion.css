@@ -63,9 +63,9 @@ svg:not(.brand svg) {
 .brand svg { flex: none; }
 :root:not(.dark) .brand { --guard: #117e79; --helm: #0b3645; --core: #008c77; }
 .bar nav {
-  --tab: clamp(60px, 17vw, 78px);
+  --tab: clamp(42px, calc((92vw - 196px) / 3), 78px);
   position: relative; display: grid;
-  grid-template-columns: repeat(2, var(--tab));
+  grid-template-columns: repeat(3, var(--tab));
   gap: 0;
 }
 .bar nav::before {
@@ -74,7 +74,16 @@ svg:not(.brand svg) {
   transition: transform var(--d-fast) ease-out, opacity var(--d-fast);
 }
 .bar nav:has(#teamTab[aria-pressed=true])::before { transform: translateX(var(--tab)); }
+.bar nav:has(#graphTab[aria-pressed=true])::before { transform: translateX(calc(2 * var(--tab))); }
 .bar nav:not(:has([aria-pressed=true]))::before { opacity: 0; }
+/* Num painel muito estreito, três abas centralizadas encostariam nos botões: elas ocupam o espaço que sobra. */
+@media (max-width: 365px) {
+  .bar { grid-template-columns: auto 1fr auto; gap: 2px; }
+  .bar nav { --tab: min(60px, calc((100vw - 136px) / 3)); justify-self: center; }
+  .bar nav button { font-size: var(--t-sm); }
+  .barActions { gap: 0; }
+  .barActions .icon { padding: 4px; }
+}
 #settingsTab[aria-pressed=true] { color: var(--sea); }
 .bar nav button {
   height: 36px; padding: 0; color: var(--muted);

@@ -2060,14 +2060,14 @@ export default {
     },
     {
      "path": "subagentes.md",
-     "bytes": 20223,
-     "sha256": "0f5f15fe50deee4a4a386c1bfd1ffbb3ce5f23758c3516ecefce517c69e70b99"
+     "bytes": 22703,
+     "sha256": "4867ae37e9c5b8046a1a08785efbc852dc1a89537b9a3919d522c15faa3ccb34"
     }
    ]
   },
   "legion-planner": {
-   "hash": "520c886973c309a60f8cac82889b11a71571e333e56b159b0dfae8817ca86d9a",
-   "bytes": 4757,
+   "hash": "3c67ef801f8df4b46fd44970cbb249f3ffc07fc2dbd88d1b61311101943641c8",
+   "bytes": 4804,
    "applies": {
     "roles": [
      "planner"
@@ -2122,8 +2122,8 @@ export default {
    "resources": []
   },
   "legion-researcher": {
-   "hash": "a930fa46c1bba5abeee69a6b52d087be2efe7989b47d73cc4102ded5dc4c51d6",
-   "bytes": 2847,
+   "hash": "44510da43bfe74df7ecd7a0aab0aad7d96f62e020d112c50d8bbe2f20717c3fc",
+   "bytes": 2931,
    "applies": {
     "roles": [
      "researcher"

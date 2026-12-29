@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./routes.css">
   <link rel="stylesheet" href="./domain-editor.css">
   <link rel="stylesheet" href="./sources.css">
+  <link rel="stylesheet" href="./graph.css">
   <link rel="stylesheet" href="./project-picker.css">
   <link rel="stylesheet" href="./onboarding.css">
   <link rel="stylesheet" href="./team-list.css">
@@ -37,6 +38,7 @@
     <nav aria-label="Seções" data-i18n-label>
       <button id="flowTab" aria-pressed="true" data-i18n>Fluxo</button>
       <button id="teamTab" aria-pressed="false" disabled data-i18n>Equipe</button>
+      <button id="graphTab" aria-pressed="false">Graph</button>
     </nav>
     <div class="barActions">
       <button class="icon" id="expanded" aria-label="Visão ampliada" aria-pressed="false" title="Visão ampliada" data-i18n-label data-i18n-title>
@@ -58,6 +60,7 @@
       <div id="deliveries"><p class="hint" role="status" data-i18n>Lendo domínios…</p></div>
     </section>
     <section id="team" aria-label="Configuração da equipe" hidden data-i18n-label></section>
+    <section id="graph" aria-label="Índice do código da equipe" hidden data-i18n-label></section>
     <section id="settings" aria-labelledby="settingsTitle" hidden>
       <h1 id="settingsTitle" data-i18n>Configuração</h1>
       <div id="domainSettingsRoot"></div>

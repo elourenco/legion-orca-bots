@@ -80,6 +80,16 @@ test('lê o consumo dos registros do Claude Code e do Codex sem contar a mesma r
   // Nada do texto das conversas sai daqui.
   assert.doesNotMatch(JSON.stringify(sessions), /briefing/)
 
+  // Outra entrega rodando na mesma pasta e na mesma hora: a sessão dela não entra na conta desta.
+  const other = '99999999-3d7b-4b61-8fdc-7b62e91d0a27', told = id => JSON.stringify({ timestamp: at(100), type: 'response_item', payload: { text: `=== TASK ===\\nLegion ${id} · Planner: plano` } })
+  await writeFile(join(dated, 'rollout-c.jsonl'), [meta('c3', cwd), told(other), count(9000, 0, 900, 0)].join('\n') + '\n')
+  // Citar a outra não tira a sessão de quem a abriu.
+  const mine = '11111111-3d7b-4b61-8fdc-7b62e91d0a27'
+  await writeFile(join(dated, 'rollout-d.jsonl'), [meta('c4', cwd), told(mine), told(other), count(400, 0, 40, 0)].join('\n') + '\n')
+  const parallel = await readTranscripts([{ id: mine, agent: 'codex', cwd, start: started, end: started + 30000 }], { env })
+  assert.deepEqual(parallel.sessions.map(row => row.id).sort(), ['c1', 'c4'])
+  assert.deepEqual(parallel.sessions.find(row => row.id === 'c4').markers, [mine])
+
   const empty = await readTranscripts(attempts.slice(0, 1), { env: { CLAUDE_CONFIG_DIR: join(root, 'nada'), CODEX_HOME: join(root, 'nada') } })
   assert.deepEqual(empty, { sessions: [], sources: { claude: { status: 'missing' }, codex: null } })
 

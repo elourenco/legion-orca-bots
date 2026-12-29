@@ -13,7 +13,7 @@ orca plugin validate . --json
 orca plugin inspect . --json
 ```
 
-Para uma versão principal, use `bash scripts/versao.sh --preparar origin/main --major`. O comando incrementa a versão principal e zera os demais componentes.
+Para uma versão secundária, com recurso novo e sem quebra, acrescente `--minor`: 1.0.17 passa a 1.1.0. Para uma versão principal, use `--major`. O comando incrementa o componente escolhido e zera os seguintes. A CI aceita só a próxima correção, secundária ou principal, sem pular números.
 
 Adicione `releases/<assunto>.md` com nome único, título, resumo e orientação de atualização. Use [a nota de comunicação](../releases/legion-communication.md) como exemplo. Explique o efeito para quem instala, o que precisa revisar na ativação e os limites da validação. Preserve as notas anteriores.
 
@@ -37,7 +37,7 @@ Abra o estado que pretende verificar antes de usar `orca plugin shot`. Em **Flux
 
 ### Imagens do catálogo e do README
 
-Quando a interface mudar, regrave a capa e as seis telas declaradas em `orca-plugin.json`. O README usa as mesmas telas e mais uma, em `docs/assets/`. O script abre o painel real em um navegador, com uma equipe fictícia e sem acessar o Orca, e põe cada captura ao lado da frase que a explica:
+Quando a interface mudar, regrave a capa e as seis telas declaradas em `orca-plugin.json`. O README usa as mesmas telas e mais duas, em `docs/assets/`. O script abre o painel real em um navegador, com uma equipe fictícia e sem acessar o Orca, e põe cada captura ao lado da frase que a explica:
 
 ```sh
 PLAYWRIGHT_MODULE=/caminho/para/playwright \
@@ -51,7 +51,7 @@ Informe uma pasta como argumento para conferir as imagens antes de substituir as
 
 O [workflow do GitHub Actions](../.github/workflows/orca.yml) testa o ZIP em PRs para a `main` e em pushes nessa branch. Após validar o pacote de um push, confirma se o SHA corresponde ao merge de um PR. Um push direto termina após a validação.
 
-O job **Publicar versão** usa o SHA testado, confere o incremento de patch ou de versão principal, cria a tag e envia o ZIP e o SHA-256. Em falha de envio, reexecute o job no mesmo evento. Ele reaproveita o rascunho da mesma revisão. Para corrigir uma versão já publicada, prepare um novo patch.
+O job **Publicar versão** usa o SHA testado, confere o incremento de correção, de versão secundária ou de versão principal, cria a tag e envia o ZIP e o SHA-256. Em falha de envio, reexecute o job no mesmo evento. Ele reaproveita o rascunho da mesma revisão. Para corrigir uma versão já publicada, prepare um novo patch.
 
 ## Publicar no catálogo comunitário
 
