@@ -104,14 +104,18 @@ export async function inspectRepo(ctx) {
     await verifyRevision(ctx.revision, ctx.workspace)
     await checkBranch(ctx)
     requireState((await remoteBinding(ctx)).remoteFingerprint === binding.remoteFingerprint, 'changed')
-    const test = pending.filter(path => /(^|\/)(?:test|tests|__tests__|spec)(\/|$)|\.(?:test|spec)\.[^/]+$/i.test(path))
-    const rest = pending.filter(path => !test.includes(path))
-    const groups = []
-    // O título da entrega diz o que mudou. A pessoa ainda pode editar cada mensagem antes de autorizar.
+    // A functional result includes its implementation, tests and documentation.
+    // Multiple results are explicit; filenames never decide commit boundaries.
     const title = (ctx.title ?? '').replace(/\s+/g, ' ').trim() || 'Atualizar ' + ctx.repo
-    if (rest.length) groups.push({ message: title, paths: rest })
-    if (test.length) groups.push({ message: rest.length ? title + ' (tests)' : title, paths: test })
-    return { head, tree, mergeBase, files, groups, pending, remote: safeRemote(binding.push), remoteFingerprint: binding.remoteFingerprint }
+    const groups = ctx.commitGroups ?? (pending.length || ctx.mergeParents?.length === 2 ? [{ message: title, paths: pending }] : [])
+    const policy = await publicationPolicy(ctx)
+    const hooks = await verifyCommitHooks(ctx).then(() => ({ status: 'clear' }), error => {
+      if (error.message === 'publication-commit-hooks') return { status: 'blocked', reason: error.message }
+      throw error
+    })
+    const snapshot = { head, tree, mergeBase, files, groups, pending, remote: safeRemote(binding.push), remoteFingerprint: binding.remoteFingerprint, policy, hooks }
+    snapshot.commitPlan = await planCommits({ ...ctx, tree, snapshot }, groups)
+    return { ...snapshot, groups: snapshot.commitPlan.map(({ parents, ...group }) => group), validationScope: 'final-tree' }
   })
   const { variants, ...pr } = await draftPR(ctx, {
     git: args => git(ctx, args), head, files: result.files, remote: binding.remote,
@@ -125,6 +129,10 @@ export async function branchHead(ctx) {
   requireHash(ctx.initialHead)
   const head = await resolve(ctx, 'HEAD')
   requireState(await git(ctx, ['merge-base', '--is-ancestor', ctx.initialHead, head]).then(() => true, () => false), 'changed')
+  if (ctx.mergeParents && head !== ctx.revision.head) {
+    const policy = await publicationPolicy(ctx)
+    for (const parent of policy.parents) requireState(await git(ctx, ['merge-base', '--is-ancestor', parent, head]).then(() => true, () => false), 'changed')
+  }
   return head
 }
 
@@ -137,12 +145,93 @@ export async function worktreeEdited(ctx, target) {
 export function validateGroups(groups, pending) {
   requireState(Array.isArray(groups) && Array.isArray(pending) && groups.length <= maxFiles, 'context')
   const names = []
-  for (const g of groups) {
-    requireState(typeof g.message === 'string' && g.message.trim() === g.message && g.message.length && g.message.length <= 4096 &&
-      !g.message.includes('\0') && Array.isArray(g.paths) && g.paths.length && g.paths.every(p => permittedPath(p,{file:true})), 'context')
+  const ids = new Set()
+  for (const [index, g] of groups.entries()) {
+    requireState(g && typeof g.message === 'string' && g.message.trim() === g.message && g.message.length && g.message.length <= 4096 &&
+      !g.message.includes('\0') && Array.isArray(g.paths) && g.paths.every(p => typeof p === 'string' && permittedPath(p,{file:true})) &&
+      new Set(g.paths).size === g.paths.length, 'context')
+    const id = g.id ?? 'group-' + (index + 1)
+    requireState(typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(id) && !ids.has(id), 'context')
+    ids.add(id)
+    for (const key of ['criteria', 'tests']) requireState(g[key] === undefined || (Array.isArray(g[key]) && g[key].length <= maxFiles &&
+      g[key].every(value => typeof value === 'string' && value.length > 0 && value.length <= 4096 && !value.includes('\0'))), 'context')
+    requireState(g.proposal === undefined || typeof g.proposal === 'string' && g.proposal.length <= 4096 && !g.proposal.includes('\0'), 'context')
+    if (g.tree !== undefined) requireHash(g.tree)
     names.push(...g.paths)
   }
-  requireState(digest([...names].sort()) === digest([...pending].sort()), 'changed')
+  requireState(digest([...new Set(names)].sort()) === digest([...new Set(pending)].sort()), 'changed')
+  // Shared files need explicit intermediate trees; applying the final blob twice loses a result.
+  const shared = names.filter((name, i) => names.indexOf(name) !== i)
+  requireState(groups.every(g => !g.paths.some(path => shared.includes(path)) || g.tree), 'context')
+}
+
+async function publicationPolicy(ctx) {
+  const mode = ctx.historyPolicy?.mode ?? 'preserve'
+  requireState(['preserve', 'linear'].includes(mode) && (ctx.historyPolicy?.requireSignature === undefined || typeof ctx.historyPolicy.requireSignature === 'boolean'), 'context')
+  const configured = await read(ctx, ['config', '--bool', '--get', 'commit.gpgsign']).catch(error => {
+    if (error.code === 1) return 'false'
+    throw error
+  })
+  const parents = ctx.mergeParents ?? [ctx.revision.head]
+  requireState(Array.isArray(parents) && parents.length >= 1 && parents.length <= 2 && parents[0] === ctx.revision.head && new Set(parents).size === parents.length, 'changed')
+  for (const parent of parents) {
+    requireHash(parent)
+    requireState(await resolve(ctx, parent + '^{commit}') === parent, 'changed')
+  }
+  requireState(mode !== 'linear' || parents.length === 1, 'publication-history-policy')
+  const mergeHeadPath = await read(ctx, ['rev-parse', '--git-path', 'MERGE_HEAD'])
+  const mergeHead = await readFile(absolute(ctx.workspace, mergeHeadPath), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
+  requireState(!mergeHead, 'publication-merge-state')
+  if (ctx.pullRequest) {
+    const pr = ctx.pullRequest
+    requireState(Number.isSafeInteger(pr.number) && pr.number > 0 && typeof pr.url === 'string' && /^https:\/\//.test(pr.url), 'binding')
+    requireHash(pr.head); requireHash(pr.base)
+    requireBranch(pr.headRef); requireBranch(pr.baseRef)
+    requireState(pr.baseRef === ctx.base && pr.base === ctx.baseSha, 'changed')
+    requireState(ctx.branch === pr.headRef, 'changed')
+    if (pr.head !== ctx.revision.head) {
+      requireState(ctx.confirmedLocalHead === ctx.revision.head && parents.length === 1, 'changed')
+      await git(ctx, ['merge-base','--is-ancestor',pr.head,ctx.revision.head])
+      if (pr.mode === 'conflict') await git(ctx, ['merge-base','--is-ancestor',pr.base,ctx.revision.head])
+    }
+    if (parents.length === 2) requireState(parents[1] === (parents[0] === pr.head ? pr.base : pr.head), 'changed')
+  }
+  return { mode, requireSignature: configured === 'true' || ctx.historyPolicy?.requireSignature === true, parents }
+}
+
+// Deterministic preparation uses isolated indexes and objects only, never moves a ref.
+export async function planCommits(ctx, groups) {
+  const expected = expectedSnapshot(ctx)
+  const pending = await paths(ctx, ctx.revision.head, expected.tree)
+  validateGroups(groups, pending)
+  const policy = await publicationPolicy(ctx)
+  requireState(groups.every(group => group.paths.length || policy.parents.length === 2), 'context')
+  requireState(policy.parents.length === 1 || groups.length === 1, 'publication-history-policy')
+  return withIndex(ctx, async index => {
+    await git(ctx, ['read-tree', ctx.revision.head], index)
+    let previousTree = await read(ctx, ['write-tree'], index)
+    const plan = []
+    for (const [number, group] of groups.entries()) {
+      const source = group.tree ?? expected.tree
+      requireState(await resolve(ctx, source + '^{tree}') === source, 'changed')
+      if (group.paths.length) await git(ctx, ['restore', '--source=' + source, '--staged', '--', ...group.paths], index)
+      const tree = await read(ctx, ['write-tree'], index)
+      requireState(digest((await paths(ctx, previousTree, tree)).sort()) === digest([...group.paths].sort()), 'changed')
+      if (group.tree) requireState(tree === group.tree, 'changed')
+      const diff = await git(ctx, [...diffArgs(previousTree, tree), '--full-index', '--'])
+      requireState(Buffer.byteLength(diff) <= maxDiff && !diff.includes('\uFFFD'), 'capacity')
+      requireState(!/^Binary files /m.test(diff) && !/^(?:old mode|new mode|new file mode|deleted file mode|index .+) (?:120000|160000)$/m.test(diff), 'permission')
+      plan.push({ id: group.id ?? 'group-' + (number + 1), message: group.message, paths: [...group.paths],
+        criteria: [...(group.criteria ?? [])], tests: [...(group.tests ?? [])], proposal: group.proposal ?? '', tree,
+        parents: number ? ['previous-group'] : [...policy.parents], validationScope: 'final-tree' })
+      previousTree = tree
+    }
+    requireState(previousTree === expected.tree, 'changed')
+    return plan
+  })
 }
 function expectedSnapshot(ctx) {
   requireHash(ctx.tree)
@@ -156,8 +245,11 @@ async function verifyRemote(ctx) {
   return binding
 }
 async function verifyCommitHooks(ctx) {
-  const hooksPath = await read(ctx, ['rev-parse', '--git-path', 'hooks'])
-  for (const hook of ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'post-index-change']) {
+  const hooksPath = await read(ctx, ['config', '--path', '--get', 'core.hooksPath']).catch(error => {
+    if (error.code === 1) return read(ctx, ['rev-parse', '--git-path', 'hooks'])
+    throw error
+  })
+  for (const hook of ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'post-index-change', 'reference-transaction']) {
     try { await access(absolute(ctx.workspace, hooksPath, hook), 1) }
     catch (error) {
       if (error.code === 'ENOENT' || error.code === 'EACCES' || error.code === 'ENOTDIR') continue
@@ -198,18 +290,25 @@ export async function commitRepo(ctx, groups) {
   const expected = expectedSnapshot(ctx)
   await verifyCommitHooks(ctx)
   const oldHead = ctx.revision.head
+  const policy = await publicationPolicy(ctx)
+  if (expected.policy) requireState(digest(policy) === digest(expected.policy), 'changed')
+  const plan = await planCommits(ctx, groups)
+  if (ctx.approvedCommitPlan) requireState(digest(plan) === digest(ctx.approvedCommitPlan), 'changed')
   const head = await resolve(ctx, 'HEAD')
-  const pending = await paths(ctx, oldHead, expected.tree)
-  validateGroups(groups, pending)
   return withIndex(ctx, async index => {
+    const receipts = []
     if (head !== oldHead) {
       requireState(await resolve(ctx, head + '^{tree}') === expected.tree, 'changed')
       let ancestor = head
-      for (const group of [...groups].reverse()) {
+      for (const group of [...plan].reverse()) {
         requireState(await read(ctx, ['show', '-s', '--format=%B', ancestor]) === group.message, 'changed')
-        const parent = await resolve(ctx, ancestor + '^')
-        requireState(digest((await paths(ctx, parent, ancestor)).sort()) === digest([...group.paths].sort()), 'changed')
-        ancestor = parent
+        const parents = (await read(ctx, ['show', '-s', '--format=%P', ancestor])).split(' ').filter(Boolean)
+        requireState(parents.length === (group.parents[0] === 'previous-group' ? 1 : group.parents.length), 'changed')
+        if (group.parents[0] !== 'previous-group') requireState(digest(parents) === digest(group.parents), 'changed')
+        requireState(await resolve(ctx, ancestor + '^{tree}') === group.tree, 'changed')
+        if (policy.requireSignature) await git(ctx, ['verify-commit', ancestor])
+        receipts.unshift({ ...group, sha: ancestor, parents })
+        ancestor = parents[0]
       }
       requireState(ancestor === oldHead, 'changed')
       requireState(await worktreeTree(ctx, index, head) === expected.tree, 'changed')
@@ -218,26 +317,23 @@ export async function commitRepo(ctx, groups) {
         requireState(indexTree === await resolve(ctx, oldHead + '^{tree}'), 'changed')
         await advanceIndex(ctx, index, oldHead, oldHead)
       }
-      return { head, tree: expected.tree }
+      return { head, tree: expected.tree, receipts }
     }
     await verifyRevision(ctx.revision, ctx.workspace)
     requireState(await worktreeTree(ctx, index, oldHead) === expected.tree, 'changed')
-    if (!pending.length) return { head, tree: expected.tree }
-    await git(ctx, ['read-tree', oldHead], index)
+    if (!plan.length) return { head, tree: expected.tree, receipts }
     let candidate = oldHead
-    const sign = await read(ctx, ['config', '--bool', '--get', 'commit.gpgsign']).catch(e => {
-      if (e.code === 1) return 'false'
-      throw e
-    })
-    for (const group of groups) {
-      // Build each commit from the frozen tree and leave the checked-out files untouched.
-      await git(ctx, ['restore', '--source=' + expected.tree, '--staged', '--', ...group.paths], index)
-      const tree = await read(ctx, ['write-tree'], index)
-      candidate = await read(ctx, ['commit-tree', tree, '-p', candidate, ...(sign === 'true' ? ['-S'] : []), '-m', group.message])
+    for (const group of plan) {
+      const parents = group.parents[0] === 'previous-group' ? [candidate] : group.parents
+      candidate = await read(ctx, ['commit-tree', group.tree, ...parents.flatMap(parent => ['-p', parent]), ...(policy.requireSignature ? ['-S'] : []), '-m', group.message])
+      if (policy.requireSignature) await git(ctx, ['verify-commit', candidate])
+      receipts.push({ ...group, sha: candidate, parents: [...parents] })
     }
     requireState(await resolve(ctx, candidate + '^{tree}') === expected.tree, 'changed')
+    requireState(digest(await publicationPolicy(ctx)) === digest(policy), 'changed')
+    await git(ctx, ['read-tree', expected.tree], index)
     await advanceIndex(ctx, index, oldHead, candidate)
-    return { head: candidate, tree: expected.tree }
+    return { head: candidate, tree: expected.tree, receipts }
   })
 }
 
@@ -263,6 +359,8 @@ export async function pushRepo(ctx) {
   requireState(binding.fetch === binding.push, 'binding')
   const found = await remoteBranch(ctx, binding.remote, ctx.branch)
   if (found === ctx.head) return { head: ctx.head }
+  if (ctx.pullRequest) requireState(ctx.branch === ctx.pullRequest.headRef && found === ctx.pullRequest.head, 'changed')
+  requireState(await remoteBranch(ctx, binding.remote, ctx.base) === ctx.baseSha, 'changed')
   if (found) requireState(await git(ctx, ['merge-base', '--is-ancestor', found, ctx.head]).then(() => true, () => false), 'changed')
   await verifyPublishedCandidate(ctx)
   await git(ctx, ['push', '--no-force', '--no-follow-tags', binding.remote, ctx.head + ':refs/heads/' + ctx.branch], null, true).catch(() => {})

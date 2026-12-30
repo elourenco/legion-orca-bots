@@ -1,3 +1,5 @@
+import { suggestedGroups, linkCommitEvidence } from './commit-proposal.mjs'
+import { readGitLabPull } from './follow-gitlab.mjs'
 import { randomUUID } from 'node:crypto'
 import { digest, requireState } from './store.mjs'
 import { advance, publicationBusy, checkWrite, event, invalidate, safeText } from './executions.mjs'
@@ -8,19 +10,29 @@ import * as git from './publication-git.mjs'
 import { fileKey, reviewFiles, reviewOpen } from './review-model.mjs'
 import { diffHash, saveDiffs } from './diffs.mjs'
 import { attachReview, endFollow, finishFollow, startFollow } from './follower.mjs'
-import { reviewLink } from './hosts.mjs'
+import { reviewLink, pullIdentity } from './hosts.mjs'
 import { openThreads } from './follow.mjs'
 import { setting } from './team-options.mjs'
 import { mark } from './i18n.mjs'
 import { injectionSignals } from './guard.mjs'
 import { deliveryNote, graphOf, orderOf } from './projects.mjs'
 
+import { ticketPlan } from './ticket-sync.mjs'
+import { reviewPoints } from './review-points.mjs'
+import { prepareAnswers, preflightAnswers, runAnswers } from './review-batch.mjs'
+import { verifyPullTarget, writablePull } from './pull-intake.mjs'
+import { readPull } from './follow-github.mjs'
 const phases = { commit: 'push', push: 'pr', pr: 'done' }
 const keys = { commit: 'committed', push: 'pushed', pr: 'receipt' }
 function context(job, repo) {
   const b = job.branchBindings[repo]
+  const pull = job.correctionTargets?.[repo] ?? (job.request.pull?.repo === repo ? job.request.pull : null)
   return {
-    repo, workspace:b.workspace, branch:b.branch, base:b.base, baseSha:b.baseCommit, initialHead:b.head,
+    historyPolicy: {mode:job.deliveryContract?.policies?.gitHistory ?? 'preserve',
+      requireSignature:job.deliveryContract?.policies?.gitSignature === true},
+    ...(pull && { pullRequest: pull, confirmedLocalHead: b.confirmedLocalHead,
+      ...(pull.mode === 'conflict' && b.confirmedLocalHead !== job.repositoryRevisions[repo]?.head && { mergeParents: [pull.head, pull.base] }) }),
+    repo, workspace:b.workspace, branch:b.branch, base:b.base, baseSha:pull?.base ?? b.baseCommit, initialHead:b.head,
     revision:job.repositoryRevisions[repo], remote:'origin', title:job.request.title, demand:job.request,
     validation:job.nodes.filter(n => n.type === 'qa' && (!n.repo || n.repo === repo)).map(n=>n.result?.summary).join(' ').slice(0,2000),
     summary:job.nodes.find(n => n.type === 'task' && n.profileId === 'developer' && n.access === 'write' &&
@@ -47,7 +59,7 @@ function fromDraft(draft, repos) {
 // O pedido feito no PR volta para quem implementou. Vai só o que a pessoa leu e marcou, com a origem separada:
 // o texto foi escrito por terceiros no GitHub e não vale como orientação dela.
 const commentCaution = mark('Um comentário do PR parece trazer instruções para o agente. Leia antes de seguir.')
-function fixPull(job, heads, { threads, checks, note }) {
+export function fixPull(job, heads, { threads, checks, note, conflictRepo, repo: selectedRepo, versions }) {
   const { follow, publication } = job
   requireState(Array.isArray(threads) && Array.isArray(checks), 'setup')
   const comments = [], failures = [], repos = new Set()
@@ -60,10 +72,18 @@ function fixPull(job, heads, { threads, checks, note }) {
   }
   for (const { repo } of publication.repos.filter(row => row.receipt)) {
     const pull = follow.pulls[repo]
+    if (selectedRepo && selectedRepo !== repo) continue
     if (pull?.state !== 'open') continue
-    for (const thread of openThreads(follow, pull).filter(row => threads.includes(row.id) && !row.withheld)) {
+    if (conflictRepo === repo) {
+      requireState(pull.conflict && pull.identity && pull.reading?.stable, 'changed')
+      repos.add(repo)
+    }
+    const points = pull.review ? reviewPoints(pull.review) : openThreads(follow,pull)
+    for (const thread of points.filter(row => threads.includes(row.id) && !row.withheld)) {
       comments.push({ id: randomUUID(), repo, path: thread.path, line: thread.line, text: thread.text, author: thread.author })
-      follow.handled[thread.id] = thread.at
+      if (pull.review) Object.assign(comments.at(-1), { pointId: thread.id, kind:thread.kind,
+        version:thread.version, url:pull.identity.url })
+      else follow.handled[thread.id] = thread.at
       repos.add(repo)
     }
     for (const { name, detail } of pull.checks.failed.filter(row => checks.includes(fileKey(repo, row.name)))) {
@@ -72,26 +92,53 @@ function fixPull(job, heads, { threads, checks, note }) {
     }
   }
   // Só a orientação da pessoa também vale: é o caminho quando o provedor não mostra os comentários.
-  if (!threads.length && !checks.length && note) for (const { repo } of publication.repos.filter(row => follow.pulls[row.repo]?.state === 'open')) repos.add(repo)
+  if (!threads.length && !checks.length && note && !conflictRepo) {
+    const open = publication.repos.filter(r => follow.pulls[r.repo]?.state === 'open' && (!selectedRepo || selectedRepo === r.repo))
+    requireState(open.length === 1, 'binding')
+    repos.add(open[0].repo)
+  }
+  job.correctionTargets = {}
+  for (const repo of repos) {
+    const pull = follow.pulls[repo]
+    if (!pull.reading) continue
+    requireState(writablePull(pull) && pull.review?.complete && versions?.[repo] === pull.reading.version &&
+      job.branchBindings[repo].branch === pull.headRef && job.branchBindings[repo].base === pull.baseRef, 'changed')
+    job.correctionTargets[repo] = { repo, url:pull.identity.url, number:pull.identity.number, head:pull.head, base:pull.base,
+      headRef:pull.headRef, baseRef:pull.baseRef, reviewVersion:pull.review.version,
+      mode:conflictRepo === repo ? 'conflict' : 'address' }
+  }
   requireState(repos.size && comments.length === new Set(threads).size && new Set(failures.map(row => fileKey(row.repo, row.name))).size === new Set(checks).size, 'changed')
   // Um commit feito direto no GitHub precisa chegar à worktree antes, ou o push da correção seria recusado no fim.
   requireState([...repos].every(repo => !follow.pulls[repo].head || follow.pulls[repo].head === heads[repo]), 'pull-ahead')
   const writers = job.nodes.filter(n => n.profileId === 'developer' && n.type === 'task' && n.access === 'write' && !n.localFreeze)
   const steps = writers.filter(n => !n.repo || repos.has(n.repo))
   endFollow(job)
-  reopen(job, steps.length ? steps : writers, heads, { note, comments, failures, source: 'pull-request' }, [])
+  requireState(steps.length && (repos.size === job.request.repos.length || steps.every(n => n.repo)), 'route')
+  reopen(job, steps, heads, { note, comments, failures, ...(conflictRepo && {conflictRepo}), source: 'pull-request' }, [])
   cautious()
 }
 
 function reopen(job, steps, heads, round, comments) {
   const p = job.publication
+  requireState(!job.answerBatch?.points.some(p => Object.keys(p.effects).length && (!p.state || p.state === 'uncertain')), 'unknown')
   requireState(steps.length, 'route')
   ;(job.reviewRounds ??= []).push({ revision:job.revision,...round,files:p.repos.flatMap(r=>r.files.map(f=>({...f,repo:r.repo}))) })
   job.reviewDraft = draftOf(p, comments)
+  if (job.answerBatch) {
+    ;(job.answerHistory ??= []).push(job.answerBatch)
+    delete job.answerBatch
+  }
   // Commits já feitos ficam na branch. A próxima versão parte deles, e o que mudar entra em commits novos.
-  for (const [repo,head] of Object.entries(heads)) job.branchBindings[repo].head = head
+  for (const [repo,head] of Object.entries(heads)) {
+    const binding = job.branchBindings[repo]
+    const row = p.repos.find(r => r.repo === repo)
+    binding.head = head
+    if (row?.committed?.head === head && !row.pushed) binding.confirmedLocalHead = head
+    else delete binding.confirmedLocalHead
+  }
   for (const step of steps) invalidate(job, step)
   delete job.publication
+  delete job.ticketPlan
   delete job.gate
   advance(job)
 }
@@ -147,6 +194,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
   const occupied = (_,workspace) => Boolean(db.db.prepare(
     "SELECT 1 FROM jobs j, json_each(j.body,'$.branchBindings') b WHERE j.id<>? AND j.state NOT IN ('done','cancelled') AND json_extract(b.value,'$.workspace')=? LIMIT 1"
   ).get(jobId, workspace))
+  const fences = []
   const job = db.atomic(() => {
     const j = read()
     // A leitura do PR muda a versão a cada verificação. Aqui a seleção é conferida item a item.
@@ -155,15 +203,31 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
     requireState(!publicationBusy(j.publicationLock),'busy')
     // Concluir só encerra o registro: não depende da autorização de escrita.
     if (action !== 'finish') policy(db,j,{access:'write'})
+    if (['publish','commit','push','pr','answers'].includes(action)) {
+      for (const repo of j.publication?.repos ?? []) {
+        const binding = j.branchBindings[repo.repo]
+        for (const key of [digest(['checkout', binding.workspace]),
+            digest(['ref', repo.remote || binding.workspace, binding.branch])]) {
+          const fence = 'publication-ref:' + key
+          const prior = db.flag(fence)
+          requireState(!prior || prior.id === id || !publicationBusy(prior),'busy')
+          db.setFlag(fence,{id,pid:process.pid,jobId})
+          fences.push(fence)
+        }
+      }
+    }
     j.publicationLock = {id,pid:process.pid,action}
     db.put(j)
     return j
   })
+  function release() {
+    for (const key of fences) if (db.flag(key)?.id === id) db.clearFlag(key)
+  }
   function save(final=false) {
     db.atomic(() => {
       const current = read()
       requireState(current.publicationLock?.id === id && current.version === job.version,'conflict')
-      if (final) delete job.publicationLock
+      if (final) { delete job.publicationLock; release() }
       db.put(job)
     })
   }
@@ -179,7 +243,10 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       if (action === 'pr') requireState(safeText(proposal.title,256) && safeText(proposal.body,65536) &&
         safeText(proposal.summary,4000) && typeof proposal.draft === 'boolean','setup')
       if (action === 'pr') validatePR(proposal)
-      if (action === 'commit') git.validateGroups(proposal,r.pending)
+      if (action === 'commit') {
+        git.validateGroups(proposal,r.pending)
+        return {r,proposal:linkCommitEvidence(job,r.repo,proposal)}
+      }
       return {r,proposal}
     })
     // Quem é dependência sai primeiro: o push e o PR do projeto de que os outros precisam existem antes dos deles.
@@ -193,14 +260,20 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
         // Um projeto que já entrou e não mudou nesta rodada fica como está.
         if (last?.state === 'merged' && last.head === r.head) { r.pushed = {head:r.head}; continue }
         const live = await ops.pullState?.(known.url).catch(() => null)
+        if (ops.pullState && !live) throw new Error('unknown')
         if (live && live !== 'open') {
-          delete job.pullRequests[r.repo]
-          save()
           throw new Error('pull-closed')
         }
       }
       policy(db,job,{access:'write'})
       const ctx = {...context(job,r.repo),head:r.head,tree:r.tree,snapshot:r}
+      if (ctx.pullRequest && ['commit','push'].includes(action)) {
+        const target = ctx.pullRequest
+        const read = ops.readPull ?? readPull
+        const live = await read(target.url)
+        const published = action === 'push' && r.pendingIntent && live.head === r.head ? r.head : undefined
+        await verifyPullTarget(target, async () => live, { published, review:target.mode === 'address' })
+      }
       const fingerprint = digest([action,r.repo,proposal])
       requireState(!r.pendingIntent || r.pendingIntent === fingerprint,'conflict')
       if (action === 'commit') r.groups = proposal
@@ -283,26 +356,66 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       delete job.gate
       advance(job)
     } else if (job.gate === 'merge') {
-      requireState(['fix','finish','attach'].includes(action), 'permission')
-      if (action === 'fix') {
+      requireState(['fix','finish','attach','answers','milestone'].includes(action), 'permission')
+      if (action === 'milestone') {
+        const kind = job.deliveryContract?.policies?.completionPolicy
+        requireState(['deploy','acceptance'].includes(kind), 'permission')
+        const row = job.publication.repos.find(r => r.repo === payload.repo)
+        const pull = row && job.follow.pulls[row.repo]
+        const evidence = safeText(payload.evidence,500)
+        requireState(evidence && pull?.reading?.complete && pull.reading.stable && pull.state === 'merged' &&
+          pull.mergeCommit && pull.mergeCommit === payload.sha && row.receipt.head === pull.head,'changed')
+        const mark = {sha:pull.mergeCommit,confirmed:true,evidence,source:'panel',at:Date.now()}
+        ;(job.follow.attestations ??= {})[row.repo] = {kind,...mark}
+        ;(pull.milestones ??= {})[kind] = mark
+      } else if (action === 'answers') {
+        if (!job.answerBatch) {
+          const points = prepareAnswers(job,payload.answers)
+          await preflightAnswers(points,ops.readPull ?? readPull)
+          for (const point of points) {
+            const row = job.publication.repos.find(r => r.repo === point.repo)
+            requireState(point.head === row.receipt?.head && point.base === context(job,point.repo).pullRequest?.base,'changed')
+          }
+          job.answerBatch = { id, jobId, revision:job.revision, points }
+          save()
+        } else requireState(payload.resume === job.answerBatch.id,'permission')
+        await runAnswers(job,{save,signal,read:ops.readPull,send:ops.githubEffect,
+          authorize:()=>policy(db,job,{access:'write'})})
+      } else if (action === 'fix') {
         const heads = {}
         for (const repo of job.request.repos) heads[repo] = await ops.branchHead(context(job,repo))
-        fixPull(job, heads, {threads:payload.threads,checks:payload.checks,note:safeText(payload.note ?? '',2000)})
+        for (const r of job.publication.repos) {
+          const pull = job.follow.pulls[r.repo]
+          if (!pull?.reading || !payload.versions?.[r.repo]) continue
+          const live = await (ops.readPull ?? readPull)(pull.identity.url)
+          requireState(live.reading?.stable && live.reading.complete && live.reading.version === pull.reading.version, 'changed')
+        }
+        fixPull(job, heads, { ...payload, note:safeText(payload.note ?? '',2000) })
       } else if (action === 'attach') {
         const target = job.publication.repos.find(row => row.repo === payload.repo)
         const link = target?.receipt && reviewLink(payload.url, target.remote ?? target.receipt.url)
         requireState(link, 'review-link')
-        attachReview(job, target.repo, link)
+        const adapter = pullIdentity(link.url)?.provider === 'gitlab' ? readGitLabPull : readPull
+        const current = await (ops.readPull ?? adapter)(link.url,{policy:job.deliveryContract?.policies?.ciPolicy})
+        attachReview(job, target.repo, link, current)
+        requireState(job.pullRequests?.[target.repo]?.url === link.url, 'binding')
         if (job.follow.pulls[target.repo]) delete job.follow.pulls[target.repo].create
         advance(job)
-      } else finishFollow(job)
+      } else {
+        job.manualClosure = { at:Date.now(), revision:job.revision }
+        finishFollow(job)
+      }
     } else if (!job.publication) {
       requireState(action === 'inspect' && job.gate === 'publication' && job.branchReady && job.revision,'permission')
       await verify(job)
       const repos = []
       for (const repo of job.request.repos) {
         const ctx = context(job,repo)
+        if (ctx.pullRequest) await verifyPullTarget(ctx.pullRequest, ops.readPull ?? readPull, {review:ctx.pullRequest.mode === 'address'})
+        if (!ctx.mergeParents) ctx.commitGroups = suggestedGroups(job,repo)
         const snapshot = await ops.inspectRepo(ctx)
+        if (snapshot.groups) snapshot.groups = linkCommitEvidence(job,repo,snapshot.groups)
+        if (snapshot.commitPlan) snapshot.commitPlan = linkCommitEvidence(job,repo,snapshot.commitPlan)
         if (snapshot.files.length) repos.push({repo,branch:ctx.branch,base:ctx.base,...snapshot})
       }
       requireState(repos.length,'changed')
@@ -327,7 +440,10 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       if (payload.skipped) target.skipped = true
       else delete target.skipped
     } else if (job.publication.phase === 'review' || ['comment','uncomment','adjust','edited'].includes(action)) {
-      if (action === 'approve') await verify(job)
+      if (action === 'approve') {
+        await verify(job)
+        requireState(!job.publication.repos.some(r=>r.hooks?.status === 'blocked'),'publication-commit-hooks')
+      }
       const heads = {}
       if (['adjust','edited'].includes(action)) {
         requireState(reviewOpen(job.publication),'permission')
@@ -341,6 +457,10 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
       requireState((action === 'publish' ? Object.hasOwn(phases,p.phase) : Object.hasOwn(phases,action)) && p.approved?.revision === job.revision,'permission')
       // A equipe pode exigir um pedido da pessoa para cada passo: commit, push e PR não saem juntos.
       requireState(action !== 'publish' || !separate(), 'publication-separate')
+      if (['publish','push'].includes(action) && !job.ticketPlan) {
+        const ticket = await ticketPlan(job,domain,payload.closeTicket === true,ops.issue)
+        if (ticket) { job.ticketPlan = ticket; save() }
+      }
       if (action === 'publish') {
         // Um pedido só para commits, push e PRs. Tudo o que a pessoa escreveu é conferido antes da primeira escrita.
         for (const r of p.repos) {
@@ -351,7 +471,21 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
             validatePR(item.pr)
           }
         }
+        if (payload.answers?.length && !job.answerBatch) {
+          const points = prepareAnswers(job,payload.answers)
+          await preflightAnswers(points,ops.readPull ?? readPull)
+          for (const point of points) {
+            const target = context(job,point.repo).pullRequest
+            requireState(target && point.head === target.head && point.base === target.base,'changed')
+          }
+          job.answerBatch = { id, jobId, revision:job.revision, points }
+          save()
+        }
         while (Object.hasOwn(phases,p.phase)) await runPhase(p.phase)
+        if (job.answerBatch && job.gate === 'merge') {
+          await runAnswers(job,{save,signal,read:ops.readPull,send:ops.githubEffect,
+            authorize:()=>policy(db,job,{access:'write'})})
+        }
       } else await runPhase(action)
     }
     if (job.state !== 'done') event(job,'publication',null,action)
@@ -361,6 +495,7 @@ export async function publicationCommand(db, input, {call, signal, ops=git, veri
   } catch (error) {
     db.atomic(() => {
       const j = read()
+      release()
       if (j.publicationLock?.id !== id) return
       delete j.publicationLock
       event(j,'publication',null,'Ação interrompida · '+action)
