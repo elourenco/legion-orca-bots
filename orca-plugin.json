@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "license": "MIT",
   "description": "Coordene oito perfis de IA no Orca. Acompanhe tarefas e testes na Órbita, revise PRs em leitura e aprove correções, commits e respostas em lote.",
   "repository": "https://github.com/elourenco/legion-orca-bots",

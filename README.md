@@ -230,11 +230,10 @@ O plugin é JavaScript em módulos nativos, sem dependências nem etapa de build
 git clone https://github.com/elourenco/legion-orca-bots.git
 cd legion-orca-bots
 orca plugin dev load "$PWD"     # carrega a pasta no Orca e recarrega a cada mudança
-node --test scripts/*.test.mjs  # testes automáticos
-python3 scripts/testar-plugin.py
+bash scripts/testar.sh          # testes automáticos, sem navegador
 ```
 
-`plugin/worker.mjs` é a entrada do worker, `plugin/coordinator.mjs` recebe os comandos do orquestrador e `plugin/index.html` abre o painel. Os testes de tela usam Playwright (`scripts/testar-*.mjs`). [Validação, imagens e publicação](docs/publicacao.md)
+`plugin/worker.mjs` é a entrada do worker, `plugin/coordinator.mjs` recebe os comandos do orquestrador e `plugin/index.html` abre o painel. Os testes de tela usam Playwright e rodam com `bash scripts/testar.sh --tela`. [Validação, imagens e publicação](docs/publicacao.md)
 
 ## Guias
 

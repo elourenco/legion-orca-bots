@@ -248,12 +248,21 @@ try {
   const touch = await open('pt-BR', 390, { context: phone })
   await touch.locator('.so-row').first().waitFor()
   const gestures = await phone.newCDPSession(touch)
+  // Toques crus, que o emulador de toque do Chromium converte em rolagem. O gesto pronto do CDP
+  // (Input.synthesizeScrollGesture) não rola a página no Chromium do Linux.
+  const finger = (type, y) => gestures.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] })
   const swipe = async (y, distance) => {
-    await gestures.send('Input.synthesizeScrollGesture', { x: 200, y, yDistance: distance, gestureSourceType: 'touch', speed: 1600 })
-    return touch.evaluate(() => ({ page: scrollY, sheet: document.querySelector('.so-scroll')?.scrollTop ?? 0 }))
+    await finger('touchStart', y)
+    for (let step = 1; step <= 10; step++) await finger('touchMove', y + distance * step / 10)
+    // O dedo para antes de soltar, para a página não seguir rolando por inércia.
+    await touch.waitForTimeout(150)
+    await finger('touchEnd')
+    // O deslocamento chega à página no quadro seguinte.
+    return touch.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() =>
+      done({ page: scrollY, sheet: document.querySelector('.so-scroll')?.scrollTop ?? 0 })))))
   }
   const place = (await swipe(500, -200)).page
-  assert.ok(place > 0)
+  assert.ok(place > 0, 'O toque não rolou a página: ' + await touch.evaluate(() => navigator.userAgent))
   await touch.locator('.so-row[data-key="skill/contract-first"]').tap()
   await touch.locator('.so-sheet[open] .so-usage').waitFor()
   // Espera o painel terminar de subir: um gesto durante a entrada cairia fora dele.

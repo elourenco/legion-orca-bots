@@ -21,11 +21,19 @@ Adicione `releases/<assunto>.md` com nome único, título, resumo e orientação
 
 ```sh
 python3 scripts/pacote.py v0.0.0
-bash scripts/testar-release.sh
-node --test scripts/*.test.mjs
-python3 scripts/testar-plugin.py
+bash scripts/testar.sh
 orca plugin check . --json
 ```
+
+`scripts/testar.sh` roda os testes sem navegador. Quando a interface mudar, rode também os testes de tela. O projeto não tem dependências, então informe um Playwright instalado fora dele:
+
+```sh
+PLAYWRIGHT_MODULE=/caminho/para/playwright \
+PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/caminho/para/chrome-headless-shell \
+bash scripts/testar.sh --tela
+```
+
+`--tudo` roda os dois conjuntos.
 
 O gerador usa arquivos rastreados na revisão Git empacotada. Para verificar o conjunto de notas do PR após o commit, execute `python3 scripts/pacote.py v0.0.0 --base "$(git merge-base origin/main HEAD)"` e confira `dist/notas.md`. Use Node.js com `node:sqlite` e Python 3.9 ou posterior.
 
@@ -49,7 +57,7 @@ Informe uma pasta como argumento para conferir as imagens antes de substituir as
 
 ## Publicação automática
 
-O [workflow do GitHub Actions](../.github/workflows/orca.yml) testa o ZIP em PRs para a `main` e em pushes nessa branch. Após validar o pacote de um push, confirma se o SHA corresponde ao merge de um PR. Um push direto termina após a validação.
+O [workflow do GitHub Actions](../.github/workflows/orca.yml) testa o ZIP em PRs para a `main` e em pushes nessa branch. Após validar o pacote de um push, confirma se o SHA corresponde ao merge de um PR. Um push direto termina após a validação. O job **Testar telas** instala o Playwright em versão fixa e roda `bash scripts/testar.sh --tela`. A publicação depende dos dois jobs.
 
 O job **Publicar versão** usa o SHA testado, confere o incremento de correção, de versão secundária ou de versão principal, cria a tag e envia o ZIP e o SHA-256. Em falha de envio, reexecute o job no mesmo evento. Ele reaproveita o rascunho da mesma revisão. Para corrigir uma versão já publicada, prepare um novo patch.
 
