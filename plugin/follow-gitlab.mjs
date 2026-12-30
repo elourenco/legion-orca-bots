@@ -65,7 +65,9 @@ export async function readGitLabPull(url, { request = defaultRequest, expected, 
     })
     const reviews = (approvals?.approved_by ?? []).map(({ user }) => ({ id: 'approval:' + user.id, author: sanitizeReviewText(user.username), body: '', updatedAt: '', state: 'APPROVED' }))
     const review = { threads, comments: notes.map(message), reviews }
-    const pending = jobs.filter(job => !['success','failed','canceled','skipped'].includes(job.status)).length
+    // Um job manual opcional nunca roda sozinho: o pipeline termina sem ele, e não há o que esperar.
+    const optional = job => job.status === 'manual' && job.allow_failure === true
+    const pending = jobs.filter(job => !['success','failed','canceled','skipped'].includes(job.status) && !optional(job)).length
     const failed = jobs.filter(job => ['failed','canceled'].includes(job.status) && !job.allow_failure).map(job => ({ name: sanitizeReviewText(job.name), detail: job.status }))
     const knownPolicy = policy?.known === true && Array.isArray(policy.requiredChecks)
     const required = knownPolicy ? policy.requiredChecks : []

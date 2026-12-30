@@ -3,7 +3,7 @@ import { gh } from './publication-pr.mjs'
 import { digest, requireState } from './store.mjs'
 import { safeText } from './executions.mjs'
 import { samePull, pullIdentity } from './hosts.mjs'
-import { readPull } from './follow-github.mjs'
+import { readPull, sanitizeReviewText } from './follow-github.mjs'
 import { reviewPoints, selectedPoints } from './review-points.mjs'
 
 const mutations = {
@@ -42,6 +42,9 @@ export function prepareAnswers(job, answers) {
     return { id, repo, url:pull.url, kind:point.kind, version:point.version, content:digest(point.text), body, resolve, reopen, effects:{} }
   })
 }
+
+// A leitura do PR devolve o texto sem comentário HTML nem caractere invisível. A conferência usa a mesma forma.
+const posted = point => sanitizeReviewText(point.body)
 
 function locate(live, point) {
   if (point.kind === 'thread') return live.review.threads.find(t => t.id === point.id)
@@ -122,7 +125,7 @@ export async function runAnswers(job, { save, authorize, read = readPull, send =
         // a new external effect based on a previous open PR.
         const reply = point.effects.reply?.receipt
         const messages = point.kind === 'thread' ? thread?.messages : live.review.comments
-        const replied = reply && messages?.some(m => m.id === reply.id && m.body === point.body)
+        const replied = reply && messages?.some(m => m.id === reply.id && m.body === posted(point))
         const resolved = point.effects.resolve?.receipt
         if (replied && point.effects.reopen?.receipt && thread?.isResolved === false) point.state = 'reopened'
         else if (replied && !point.resolve && !changes(thread,point)) point.state = 'answered'
@@ -140,7 +143,7 @@ export async function runAnswers(job, { save, authorize, read = readPull, send =
         live = await current()
         thread = locate(live,point)
         const messages = point.kind === 'thread' ? thread?.messages : live.review.comments
-        requireState(messages?.some(m => m.id === reply.id && m.body === point.body), 'unknown')
+        requireState(messages?.some(m => m.id === reply.id && m.body === posted(point)), 'unknown')
         requireState(!changes(thread,point) && !thread.isResolved, 'changed')
         if (!point.resolve) { point.state = 'answered'; save(); continue }
         requireState(live.state === 'open','changed')

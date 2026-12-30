@@ -120,7 +120,8 @@ export async function readPull(url, { request = defaultRequest, expected, policy
       async cursor => (await call(`query($id:ID!,$pullRequestId:ID!,$cursor:String!){node(id:$id){... on StatusCheckRollup{contexts(first:100,after:$cursor){${page} nodes{${checkFields}}}}}}`, { id: rollup.id, pullRequestId: row.id, cursor }))?.node?.contexts, 'checks') : []
     row.reviewThreads = { nodes: rows.reviewThreads.map(thread => ({ ...thread, comments: { nodes: thread.messages }, first: { nodes: thread.messages.slice(0, 1) } })) }
     const latest = new Map()
-    for (const review of rows.reviews) if (review.state !== 'PENDING') latest.set(review.author?.login ?? review.id, review)
+    // Um comentário posterior não desfaz o pedido de mudança da mesma pessoa. Só aprovação, novo pedido ou dispensa o substituem.
+    for (const review of rows.reviews) if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) latest.set(review.author?.login ?? review.id, review)
     row.latestReviews = { nodes: [...latest.values()] }
     row.commits = { nodes: [{ commit: { oid: commit?.oid, statusCheckRollup: { contexts: { nodes: contexts } } } }] }
     const review = {

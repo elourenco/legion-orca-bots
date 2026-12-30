@@ -132,6 +132,11 @@ if(args[0]==='api') {
     assert.deepEqual(await openGitHubPR(ctx, pr, remote, async () => assert.fail('unexpected replay')), first)
     assert.equal(await readFile(join(dir, 'calls'), 'utf8'), 'failed\ncreate\n')
     await assert.rejects(openGitHubPR(ctx, { ...pr, body: 'Outro texto' }, remote, async () => assert.fail()), /publication-conflict/)
+    // Usuário na URL e porta do SSH apontam para o mesmo repositório. Outro provedor continua de fora.
+    for (const push of ['https://pessoa@github.com/acme/repo.git', 'ssh://git@github.com:22/acme/repo.git', 'git@github.com:acme/repo.git'])
+      assert.deepEqual(await openGitHubPR(ctx, pr, { push }, async () => assert.fail('unexpected replay')), first, push)
+    for (const push of ['https://gitlab.com/acme/repo.git', 'https://github.com/acme/repo/extra.git', 'https://github.com/acme'])
+      await assert.rejects(openGitHubPR(ctx, pr, { push }, async () => assert.fail()), /provider/, push)
   } finally {
     process.env.PATH = previousPath
     await rm(dir, { recursive: true, force: true })

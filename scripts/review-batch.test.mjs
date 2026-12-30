@@ -3,6 +3,7 @@ import {test} from 'node:test'
 import {pullIdentity} from '../plugin/hosts.mjs'
 import {prepareAnswers, preflightAnswers, runAnswers} from '../plugin/review-batch.mjs'
 import {reviewPoints} from '../plugin/review-points.mjs'
+import {sanitizeReviewText} from '../plugin/follow-github.mjs'
 import {answersView, batchResults} from '../plugin/review-actions-view.mjs'
 
 const url='https://github.com/example/api/pull/42'
@@ -54,6 +55,18 @@ test('a resposta do próprio lote não cria novidade e replay não duplica efeit
     assert.equal(f.thread.isResolved,resolve)
     assert.match(batchResults(f.job),/api/)
   }
+})
+test('resposta com caractere invisível ou comentário HTML é confirmada pelo texto que a leitura devolve',async()=>{
+  const f=scenario()
+  f.input[0].body='Corrigido\u200b no commit v2 <!-- nota -->'
+  await f.prepare()
+  // A leitura do PR entrega o texto já sem o que fica escondido de quem lê.
+  await f.run({send:async(point,kind,args)=>{
+    const result=await f.send(point,kind,args)
+    if (kind==='thread') f.thread.messages.at(-1).body=sanitizeReviewText(args.body)
+    return result
+  }})
+  assert.deepEqual([f.log,f.job.answerBatch.points[0].state,f.thread.isResolved],[['thread','resolve'],'resolved',true])
 })
 test('edição anterior impede escrita; mudança após a resposta não fecha a thread',async()=>{
   for (const when of ['before','after']) {

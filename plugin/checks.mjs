@@ -182,7 +182,9 @@ export function createCheckRunner(getStore, { notify = async () => {}, onChange 
     const signal = AbortSignal.any([controller.signal, stop.signal])
     // A pessoa pode pausar, parar ou cancelar enquanto os testes rodam.
     const watch = setInterval(() => {
-      const step = getStore().job(job.domainId, job.id).nodes.find(row => row.id === stepId)
+      let step
+      // Com o banco fechado no encerramento, ou ocupado, a leitura falha. Um erro solto no timer derrubaria o worker.
+      try { step = getStore().job(job.domainId, job.id).nodes.find(row => row.id === stepId) } catch { return }
       if (step?.state !== 'running') stop.abort()
     }, 1500)
     const rows = {}, recorded = {}
