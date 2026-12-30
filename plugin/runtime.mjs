@@ -5,6 +5,7 @@ import { cli } from './orca.mjs'
 import { verifyManualChat } from './side-chat.mjs'
 import { requireState } from './store.mjs'
 import { stopAttempt } from './recovery.mjs'
+import { startBinding, startRecoveryEvidence, workerStartArgs } from './worker-start-recovery.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { checkWorkspaceProof } from './launch-workspace.mjs'
 import { planningStep } from './documents.mjs'
@@ -85,6 +86,7 @@ export async function native(args, signal) {
     if (handle(request)) error.requestId = request
     // The host answered and declined without a request to replay. Nothing was created.
     else if (response.ok === false) error.refused = true
+    if (args[1] === 'worker-start') error.recovery = startRecoveryEvidence(response.error?.data, args)
     throw error
   }
   return response.result
@@ -280,7 +282,9 @@ export async function resolveWorkspace(snapshot, repo, requested, write, options
 
 // A revisão da pessoa é orientação. O que veio do PR é texto de terceiros: descreve um problema e nada mais.
 function lastRound(job) {
-  const round = job.reviewRounds?.at(-1)
+  const round = job.reviewRounds?.at(-1) ?? (job.initialReview && {
+    source: 'pull-request', revision: job.request.pull.head, comments: job.initialReview,
+  })
   if (!round) return {}
   const { revision, note, comments, failures } = round
   if (round.source !== 'pull-request') return { humanReview: { revision, note, comments } }
@@ -321,6 +325,12 @@ export function brief(job, step, snapshot, memories, repo = step.repo, documents
     '--- DADOS ---',
     JSON.stringify({
       demand: job.request,
+      ...(step.id === 'preparar-publicacao' ? { preparation: {
+        instruction:'Use legion-git-specialist. Em leitura, organize arquivos alterados por resultado e inclua os testes correspondentes. Responda somente com JSON válido no resumo. Não execute commit ou push.',
+        format:{ revision:job.revision, repos:job.request.repos.map(repo => ({repo, groups:[{message:'mensagem do commit',paths:['caminho relativo']}]})) },
+      }} : {}),
+      ...(job.request.pull?.mode === 'review' ? {reviewOnly:'Revise o diff entre o ancestral e o head indicados em demand.pull. Não altere código, Git, comentários ou estado do provedor. Informe local, impacto, evidência, recomendação e limites.'} : {}),
+      ...(job.reviewRounds?.at(-1)?.conflictRepo ? { conflict:job.correctionTargets?.[job.reviewRounds.at(-1).conflictRepo] } : {}),
       ...Object.fromEntries(Object.entries(lastRound(job)).map(([key, value]) => key === 'pullRequestRequests' && beside('pull')
         ? [key, { origin: value.origin, file: beside('pull') }] : [key, value])),
       inputs: step.inputs,
@@ -385,7 +395,7 @@ function mutateAttempt(store, domainId, id, stepId, attemptId, fn) {
   })
 }
 
-function checkPolicy(store, job, step) {
+export function checkPolicy(store, job, step) {
   checkWrite(store, job, step)
   const snapshot = store.domain(job.domainId, job.domainRevision)
   const current = store.domain(job.domainId)
@@ -581,23 +591,11 @@ export async function startWorker(
     check()
     ambiguous = true
     // O Orca inicia o agente com a conta configurada nele: nenhuma chave passa pelo Legion.
-    const receipt = await call([
-      'orchestration',
-      'worker-start',
-      '--run',
-      job.runId,
-      '--task',
-      taskId,
-      '--agent',
-      scoped.agente,
-      ...(scoped.modelo ? ['--model', scoped.modelo, ...(scoped.esforco ? ['--effort', scoped.esforco] : [])] : []),
-      '--worktree',
-      'path:' + workspace,
-      '--item',
-      String(job.item.number),
-      ...(snapshot.settings.retention === 'keep' ? ['--keep-open'] : []),
-      '--full',
-    ]).catch(async error => {
+    const startArgs = workerStartArgs(job, { ...task, taskId, workspace }, scoped, snapshot)
+    update((j, n, t) => {
+      t.startRequest = { environment: 'local', args: startArgs, binding: startBinding(j, n, t, snapshot), state: 'sending' }
+    })
+    const receipt = await call(startArgs).catch(async error => {
       // O Orca recusou o início sem criar nada (agente, modelo ou esforço indisponível).
       // A tentativa falha de forma conhecida e a Task fica encerrada para não sobrar pendente.
       if (error.refused) {
@@ -618,6 +616,7 @@ export async function startWorker(
     const dispatchId = receipt.dispatchId
     update((j, n, t) => {
       t.dispatchId = dispatchId
+      t.startRequest.state = 'accepted'
     })
     requireState(receipt.state === 'ready', 'unknown')
     const shown = await call(['orchestration', 'worker-show', '--dispatch', dispatchId, '--full'])
@@ -647,6 +646,10 @@ export async function startWorker(
       t.state = ambiguous ? 'unknown' : 'failed'
       if (n.state !== 'stopping' || !ambiguous) n.state = t.state
       if (error.requestId) t.receipt = error.requestId
+      if (t.startRequest && t.phase === 'dispatch') {
+        t.startRequest.state = 'unknown'
+        if (error.recovery) t.startRequest.recovery = error.recovery
+      }
       if (!ambiguous) {
         store.release(t.id)
         t.end = Date.now()
@@ -758,9 +761,14 @@ export async function observeWorker(
     if (step.state === 'stopping' || revoked || expired || overStep) {
       return stopAttempt({ job, step, task, dispatch, update, call, revoked, expired, overBudget: overStep && !revoked && !expired, input })
     }
-    if (info.observation?.agentWait && !task.attention)
+    if (task.attention && info.observation?.agentWait === null)
+      return update((j, n, t) => { delete t.attention; delete t.waitUnavailable })
+    if (task.attention && (!info.observation || !Object.hasOwn(info.observation, 'agentWait')) && !task.waitUnavailable)
+      return update((j, n, t) => { t.waitUnavailable = true })
+    if (info.observation?.agentWait && (!task.attention || task.waitUnavailable))
       return update((j, n, t) => {
         t.attention = true
+        delete t.waitUnavailable
         event(j, 'permission', n, mark('O Orca aguarda sua resposta na sessão.'))
       })
     return job

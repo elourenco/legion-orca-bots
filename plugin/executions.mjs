@@ -66,7 +66,10 @@ const absences = {
 
 export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const stage = input.stage
-  const title = safeText(input.title, 160)
+  const fullTitle = safeText(input.title, 64000)
+  const title = fullTitle.slice(0, 160).replace(/[\uD800-\uDBFF]$/, '')
+  const body = input.body ?? (fullTitle.length > 160 ? input.title : '')
+  safeText(body, 64000)
   const repos = input.repos
   requireState(
     stages.includes(stage) &&
@@ -128,7 +131,7 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   })
   const plan = simulate(selected, { ...facts, lean: true, capacity: capacity.limit, profiles: domain.profiles })
   requireState(plan.valid, 'route')
-  const request = { ...facts, title, repos, routeId: route.id }
+  const request = { ...facts, title, repos, routeId: route.id, ...(body ? { body } : {}) }
   for (const field of ['description', 'source', 'base', 'criteria', 'constraints', 'evidence']) {
     // The bot often sends acceptance criteria as a list. Keep one text in the record.
     const value = input[field] ?? ''
@@ -178,6 +181,22 @@ export function strategy(domain, input, hostLimit = defaultHostLimit) {
   const graph = sequence.length || repos.length < 2 ? null : restrict(setting(domain, 'projectDependencies'), repos)
   if (graph && Object.keys(graph).length) request.dependencies = graph
   const covered = expandCoverage(plan, repos, route.corrections || [], primary, sequence, request.dependencies ?? null)
+  if (stage === 'entrega' && !reclassify && (setting(domain, 'gitPreparation') === 'developer' || input.preparePublication === true)) {
+    const finish = covered.nodes.find(n => n.type === 'finish')
+    const id = 'preparar-publicacao'
+    requireState(finish && !covered.nodes.some(n => n.id === id) &&
+      domain.profiles.some(p => p.id === 'developer' && p.enabled), 'route')
+    const validation = covered.nodes.find(n => n.type === 'verify')
+    const prepare = { id, type:'task', profileId:'developer', access:'read', deps:[...finish.deps],
+      label:'Developer · Preparar publicação', inputs:['revisão imutável'], outputs:['plano de commits'],
+      ...(validation?.revisionFrom ? {revisionFrom:validation.revisionFrom} : {}) }
+    covered.nodes.splice(covered.nodes.indexOf(finish),0,prepare)
+    const index = covered.waves.findIndex(w => w.includes(finish.id))
+    requireState(index >= 0, 'route')
+    covered.waves.splice(index,0,[id])
+    finish.deps = [id]
+    request.preparePublication = true
+  }
   // Nas rotas que a equipe chamou de simples, cada perfil parte da alternativa mais leve escolhida para elas.
   const light = lightSelections(domain, plan.level)
   if (light) covered.nodes = covered.nodes.map(node => light[node.profileId] ? { ...node, selection: light[node.profileId], routed: true } : node)
@@ -389,11 +408,12 @@ export function advance(job) {
   else job.state = job.runId ? 'running' : 'queued'
 }
 
-export function createExecution(store, input, { versionedPlanning = false, managedDelivery = false } = {}) {
+export function createExecution(store, input, { versionedPlanning = false, managedDelivery = false, intakeReservation } = {}) {
   const action = { ...input, type: 'create' }
   // Equipe que adotou o conteúdo fixado: a leitura das skills acontece antes da transação.
   const pinned = store.receipt(action) === undefined ? prepareDelivery(store, input) : null
   return store.once(action, () => {
+    if (intakeReservation) requireState(store.flag(intakeReservation.key)?.token === intakeReservation.token, 'conflict')
     const domain = store.domain(input.domainId)
     requireState(domain.revision === input.domainRevision, 'conflict')
     requireState(domain.botId, 'binding')
@@ -404,6 +424,7 @@ export function createExecution(store, input, { versionedPlanning = false, manag
       id: randomUUID(),
       domainId: domain.id,
       domainRevision: domain.revision,
+      deliveryContract: { version: 1, domainRevision: domain.revision, policies: structuredClone(domain.settings) },
       botId: domain.botId,
       state: 'queued',
       version: 0,
@@ -426,6 +447,19 @@ export function createExecution(store, input, { versionedPlanning = false, manag
       nodes: plan.nodes.map(n => ({ ...n, state: 'pending', attempts: [] })),
       ...(pinned ? { skillManifest: manifestReference(pinned) } : {}),
     }
+    if (intakeReservation && job.intake?.pull) {
+      const pull = job.intake.pull
+      requireState(job.request.repos.length === 1 && job.request.repos[0] === pull.repo, 'binding')
+      job.request.pull = pull
+      if (intakeReservation.points) job.initialReview = intakeReservation.points
+      if (pull.mode === 'review') {
+        requireState(job.request.stage === 'consulta' && !job.nodes.some(n => n.access === 'write') &&
+          job.nodes.some(n => n.profileId === 'reviewer'), 'permission')
+      } else {
+        requireState(job.managedDelivery && pull.writable, 'permission')
+        job.pullRequests = { [pull.repo]: { number: pull.number, url: pull.url } }
+      }
+    }
     event(job, 'requested', null, job.request.title)
     // Texto de fora que fala com o agente em vez de descrever a demanda: a pessoa vê o aviso antes de aprovar.
     const signals = injectionSignals(job.request)
@@ -435,6 +469,8 @@ export function createExecution(store, input, { versionedPlanning = false, manag
     }
     advance(job)
     store.put(job)
+    if (intakeReservation) store.setFlag(intakeReservation.key, { ...store.flag(intakeReservation.key),
+      jobId: job.id, number: job.item.number, uid: job.item.uid, status: 'registered' })
     store.audit(domain.id, 'delivery:create', { source: input.source ?? null, route: plan.route ?? null, ...(signals.length ? { caution: signals } : {}) }, job.id)
     if (pinned) pinDelivery(store, job, pinned)
     if (job.source === 'chat' && job.intake) {

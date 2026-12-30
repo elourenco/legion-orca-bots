@@ -70,9 +70,23 @@ export async function focusedProject(host, signal) {
   return projects.length === 1 ? projects[0] : null
 }
 
+// The desktop E2E profile keeps its bots beside the isolated home.
+// Require both paths to agree and never fall back to a different registry.
+export function botRegistryPath(env = process.env, home = homedir()) {
+  // Trusted workers only receive ORCA_USER_DATA_PATH, unlike the desktop.
+  const paired = home === join(dirname(home), 'home') &&
+    env.ORCA_USER_DATA_PATH === join(dirname(home), 'data')
+  const data = env.ORCA_E2E_USER_DATA_DIR || (paired ? env.ORCA_USER_DATA_PATH : undefined)
+  if (!data) return join(home, '.orca', 'bots')
+  if (!isAbsolute(data) || (env.ORCA_E2E_USER_DATA_DIR && env.ORCA_E2E_HOME_DIR !== home) ||
+      (env.ORCA_USER_DATA_PATH && env.ORCA_USER_DATA_PATH !== data) ||
+      data !== join(dirname(home), 'data') || home !== join(dirname(data), 'home')) throw new Error('binding')
+  return join(data, 'bots')
+}
+
 // O chat de um bot abre o workspace de pasta da casa dele (~/.orca/bots/<pasta>).
 // O bot.json dessa pasta diz qual bot está em foco. Fora disso, nenhum bot.
-export async function focusedBot(host, signal, base = join(homedir(), '.orca', 'bots')) {
+export async function focusedBot(host, signal, base = botRegistryPath()) {
   signal?.throwIfAborted()
   const context = await host.call('workspace.readContext', {})
   signal?.throwIfAborted()
@@ -164,7 +178,7 @@ function skippedRow(row, reason) {
   return entry
 }
 
-export async function registry(roles, { base = join(homedir(), '.orca', 'bots'), wanted, signal, read = orcaRead } = {}) {
+export async function registry(roles, { base = botRegistryPath(), wanted, signal, read = orcaRead } = {}) {
   signal?.throwIfAborted()
   const { local, remote, duplicates } = await localRoster(read, signal)
   signal?.throwIfAborted()
@@ -331,7 +345,7 @@ export async function localProjects(signal, read) {
   return normalizeProjects(await projectInventory(signal, read)).projects
 }
 
-export async function selectionInventory(host, signal, read) {
+export async function selectionInventory(host, signal, read, api) {
   const [before, sidebar, inventory] = await Promise.all([
     host.call('workspace.readContext', {}), host.call('project.list', {}), projectInventory(signal, read),
   ])
@@ -345,6 +359,14 @@ export async function selectionInventory(host, signal, read) {
   const after = await host.call('workspace.readContext', {})
   signal?.throwIfAborted()
   if (before.workspaceId !== after?.workspaceId) return result
+  if (api?.major === 1 && Number.isInteger(api.minor) && api.minor >= 11 &&
+      Array.isArray(workspaces.skippedHosts) && workspaces.skippedHosts.length) {
+    // Never infer a local target from a missing remote workspace.
+    const reasons = workspaces.skippedHosts.map(row =>
+      ['offline', 'timeout', 'error'].includes(row?.reason) ? row.reason : 'error')
+    result.skippedHosts = [...new Set(reasons)]
+    if (['ok', 'empty'].includes(result.status)) result.status = 'partial'
+  }
   if (workspaces.truncated) return { ...result, status: 'partial' }
   const matches = readRows(workspaces, 'workspaces').filter(w => w.id === before.workspaceId)
   if (matches.length !== 1) return { ...result, status: 'ambiguous' }
@@ -364,7 +386,7 @@ export const openReview = (job, options) => openTab(job, 'code-review-', { revie
 export const openDocuments = (job, { focus, ...options }) => openTab(job, 'especificacao-',
   { documents: { domainId: job.domainId, jobId: job.id, at: Date.now(), ...(/^[RQ]\d{1,3}(?:\.\d{1,3})?$/.test(focus) ? { focus } : {}) } }, options)
 
-async function openTab(job, prefix, content, { base = join(homedir(), '.orca', 'bots'), read, signal }) {
+async function openTab(job, prefix, content, { base = botRegistryPath(), read, signal }) {
   let home
   for (const row of await fs.readdir(base, { withFileTypes: true })) {
     if (!row.isDirectory()) continue

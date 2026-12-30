@@ -178,17 +178,17 @@ export function chatSnapshot(job, domain) {
 }
 
 // Vai em cada resposta: uma conversa antiga ainda tem na memória a skill anterior.
-const askInText = 'Escreva a pergunta e as três opções na mensagem final, diga que a aprovação está em Fluxo e encerre o turno. ' +
+const askInText = 'Mostre a versão e uma única pergunta nesta conversa. Ofereça as três opções, explique que a primeira abre a confirmação em Fluxo e encerre o turno. ' +
   'Não use AskUserQuestion nem outra pergunta nativa que bloqueie: ela segura na fila os avisos do painel, onde a pessoa também decide.'
 
 export function implementationQuestion(binding) {
   return {
     delivery: askInText,
     binding,
-    title: t('Implementação'),
+    title: t('Implementação') + ' · v' + binding.revision,
     question: t('Como você quer seguir com esta versão?'),
     options: [
-      { id: 'implement', label: t('Sim, implementar'), description: t('Abrir a confirmação no painel Legion.') },
+      { id: 'implement', label: t('Abrir confirmação'), description: t('Abrir a confirmação no painel Legion.') },
       { id: 'changes', label: t('Pedir ajustes'), description: t('Indicar o que precisa mudar na especificação ou no plano.') },
       { id: 'defer', label: t('Agora não'), description: t('Deixar a decisão pendente.') },
     ],

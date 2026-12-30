@@ -22,6 +22,7 @@ STATE = "legion-managed.json"
 SOUL = Path("SOUL.md")
 MAX_FILE = 16 * 1024 * 1024
 MAX_PREVIEW_TEXT = 256 * 1024
+LEGACY_GIT_SKILL_HASH = "febca77b0856259ac8cd27ef463924018997b3b30fa244c4723e4badcc45bc12"
 
 
 class InstallError(Exception):
@@ -212,10 +213,19 @@ def plan(folders, profiles, state, content):
             before = get_file(folders[role], Path(name))
             data = content[(role, name)]
             own = None
+            if name.startswith("skills/legion-git-specialist/") and before is None:
+                legacy = name.replace("skills/legion-git-specialist/", "skills/legion-pull-request/", 1)
+                old = get_file(folders[role], Path(legacy))
+                if old and digest(old.content) != known.get(legacy) and digest(old.content) != LEGACY_GIT_SKILL_HASH:
+                    # Preserve custom text and resources when the new canonical path is first installed.
+                    own, data = data, old.content
             if name == "SOUL.md" and "legion-domain.json" in profile["files"] and before and before.content != data:
                 notes = bot_notes(before.content, known.get(name))
                 if notes:
                     own, data = data, data.rstrip() + notes
+            if name.startswith("skills/legion-pull-request/") and before and before.content != data and digest(before.content) != known.get(name):
+                # Keep the old custom file as well; workers resolve both names to one canonical selection.
+                own, data = data, before.content
             if before is None:
                 status = "criar"
             elif before.content == data:
@@ -573,6 +583,20 @@ def clear_pending(orca):
     os.fsync(orca)
 
 
+def registry_root():
+    home = Path.home()
+    data = os.environ.get("ORCA_E2E_USER_DATA_DIR")
+    worker_data = os.environ.get("ORCA_USER_DATA_PATH")
+    if not data:
+        if home.name == "home" and worker_data == str(home.parent / "data"):
+            return home.parent, "data"
+        return home, ".orca"
+    if ((worker_data and worker_data != data) or os.environ.get("ORCA_E2E_HOME_DIR") != str(home) or home.name != "home"
+            or data != str(home.parent / "data")):
+        raise InstallError("Perfil isolado do Orca incompatível.")
+    return home.parent, "data"
+
+
 def apply(home, orca, bots, targets, folders, profiles, content, context, *, expected_hash=None,
           replacements=(), rebind=False):
     previous_state, state, teams = read_state(orca)
@@ -626,7 +650,7 @@ def apply(home, orca, bots, targets, folders, profiles, content, context, *, exp
         return
 
     def check_registry():
-        for parent, name, fd in ((home, ".orca", orca), (orca, "bots", bots)):
+        for parent, name, fd in ((home, registry_root()[1], orca), (orca, "bots", bots)):
             if identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != identity(os.fstat(fd)):
                 raise InstallError("O diretório do Orca mudou. Abra o instalador novamente.")
         if find_targets(bots, profiles) != targets:
@@ -730,9 +754,10 @@ def main():
     context = info["contexto"]
     if not args.previa_json:
         print(f"{context['grupo']} | {context['projeto']} | {context['workspace']}")
-    home = os.open(Path.home(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    root, registry = registry_root()
+    home = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        with directory(home, Path(".orca")) as orca:
+        with directory(home, Path(registry)) as orca:
             try:
                 lock = fcntl.LOCK_SH if args.previa_json else fcntl.LOCK_EX
                 fcntl.flock(orca, lock | fcntl.LOCK_NB)

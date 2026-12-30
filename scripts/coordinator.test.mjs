@@ -23,6 +23,7 @@ import { documentBody, documentHistory } from '../plugin/documents.mjs'
 import { coverageOf } from '../plugin/requirements.mjs'
 import { readDiffs } from '../plugin/diffs.mjs'
 import { parsePull } from '../plugin/follow-github.mjs'
+import { pullIdentity } from '../plugin/hosts.mjs'
 import { createFollower, recordPulls } from '../plugin/follower.mjs'
 import { performanceOf } from '../plugin/observability.mjs'
 
@@ -1425,12 +1426,23 @@ test('da dúvida ao merge: a resposta vira critério, a prova é por critério e
   let reads = 0, fail = false
   const done = []
   const watch = () => createFollower(() => f.store, { interval: 3600000, onDone: value => { done.push(value.id) },
-    read: async (job, target) => { reads++; if (fail) throw new Error('rede'); return parsePull(target.receipt.url, row) } })
+    read: async (job, target) => {
+      reads++; if (fail) throw new Error('rede')
+      const pull = parsePull(target.receipt.url, row)
+      // A merged fixture includes provider evidence; a raw state label is insufficient.
+      return row.state !== 'MERGED' ? pull : { ...pull, identity: pullIdentity(target.receipt.url), mergeCommit: sha,
+        testedHead: altSha, baseRef: job.branchBindings[target.repo].base,
+        reading: { complete: true, stable: true }, review: { complete: true },
+        checks: { ...pull.checks, complete: true, policyKnown: true, satisfied: true } }
+    } })
   const look = async () => { const follower = watch(); await follower.tick(); follower.dispose() }
   await look()
   job = f.fresh(id)
   assert.equal(job.state, 'decision')
   assert.equal(jobSummary(job).follow, 'comments')
+  const nextAction = await f.perform(id, 'continue')
+  assert.equal(nextAction.next, 'person')
+  assert.equal(nextAction.gate, 'merge')
   // Sem novidade, a versão não anda; sem rede, a última leitura fica e o erro aparece.
   await look()
   assert.equal(f.fresh(id).version, job.version)
