@@ -36,7 +36,23 @@ def equipe(bots):
     return "\n".join(linhas)
 
 
+SKILL_ALIASES = {"legion-pull-request": "legion-git-specialist"}
+
+
+LEGACY_SKILL_HASH = "febca77b0856259ac8cd27ef463924018997b3b30fa244c4723e4badcc45bc12"
+
+
+def is_legacy_template(content, path):
+    import hashlib
+    return str(path).endswith("/SKILL.md") and hashlib.sha256(content).hexdigest() == LEGACY_SKILL_HASH
+
+
+def canonical_skill(skill):
+    return SKILL_ALIASES.get(skill, skill)
+
+
 def arquivos_skill(skill, config):
+    skill = canonical_skill(skill)
     origem = Path("skills") / seguro(skill)
     pasta = BASE / origem
     nomes = [Path("SKILL.md")]
@@ -44,7 +60,7 @@ def arquivos_skill(skill, config):
         nomes.extend(Path(nome) for nome in ("rota.py", "diagnostico.md", "painel.md", "painel.py", "painel.html"))
     if (pasta / "agents/openai.yaml").is_file():
         nomes.append(Path("agents/openai.yaml"))
-    if skill == "legion-pull-request":
+    if skill == "legion-git-specialist":
         nomes.extend(Path(nome) for nome in ("assets/alteracao.md", "assets/correcao.md", "scripts/templates.py"))
     if skill == "diagram-design":
         nomes.append(Path("LICENSE"))
@@ -61,6 +77,11 @@ def arquivos_skill(skill, config):
         if skill == "legion-orchestrator" and nome.name == "diagnostico.md":
             conteudo = conteudo.replace(b"{{equipe}}", config["equipe"].encode())
         yield origem / nome, conteudo
+    # Legacy paths stay callable without selecting the procedure twice.
+    if skill == "legion-git-specialist":
+        for name in ("SKILL.md", "assets/alteracao.md", "assets/correcao.md", "scripts/templates.py"):
+            legacy = Path("skills/legion-pull-request") / name
+            yield legacy, (BASE / legacy).read_bytes()
 
 
 def arquivos(bot, config, skill_selecionada=None):
@@ -73,7 +94,7 @@ def arquivos(bot, config, skill_selecionada=None):
     if "{{" in texto or not texto.startswith("# " + bot["nome"] + "\n"):
         raise ValueError(f"Confira os campos do SOUL.md de {bot['nome']}.")
     yield Path("SOUL.md"), texto.encode()
-    for skill in bot["skills"]:
+    for skill in dict.fromkeys(canonical_skill(name) for name in bot["skills"]):
         yield from arquivos_skill(skill, config)
 
 
@@ -131,7 +152,7 @@ def main():
     if not bots or len(nomes) != len(bots) or len({b['chave'] for b in bots}) != len(bots):
         cli.error("Confira os nomes e as chaves dos bots em config.json.")
     if args.skill is not None:
-        bots = [b for b in bots if args.skill in b["skills"]]
+        bots = [b for b in bots if canonical_skill(args.skill) in {canonical_skill(name) for name in b["skills"]}]
         if not bots or not args.skill:
             cli.error("Skill ausente dos perfis selecionados.")
         nomes = {b["nome"] for b in bots}
@@ -170,6 +191,21 @@ def main():
                 raise ValueError(f"Link simbólico no destino. Confira {caminho}.")
             if caminho.exists() and not caminho.is_file():
                 raise ValueError(f"Destino incompatível em {caminho}.")
+            legacy = pasta / str(rel).replace("skills/legion-git-specialist/", "skills/legion-pull-request/", 1)
+            if str(rel).startswith("skills/legion-git-specialist/") and legacy.exists() and legacy.resolve() != legacy:
+                raise ValueError(f"Link simbólico na personalização legada. Confira {legacy}.")
+            if str(rel).startswith("skills/legion-git-specialist/") and legacy.is_file():
+                reference = BASE / legacy.relative_to(pasta)
+                # The previous managed SKILL is recognized by its complete shipped hash.
+                old = legacy.read_bytes()
+                if old != reference.read_bytes() and not is_legacy_template(old, rel):
+                    if caminho.is_file():
+                        print(f"{nome} | personalização migrada preservada | {rel}")
+                        continue
+                    conteudo = old
+            if str(rel).startswith("skills/legion-pull-request/") and caminho.is_file() and caminho.read_bytes() != conteudo:
+                print(f"{nome} | personalização legada preservada | {rel}")
+                continue
             if not caminho.is_file() or caminho.read_bytes() != conteudo:
                 if args.verificar:
                     estado = "diferente" if caminho.is_file() else "ausente"

@@ -25,7 +25,7 @@ const roles = {
 }
 const skills = {
   research: 'docs', 'doc-coauthoring': 'docs', 'systematic-debugging': 'errors',
-  'developer-debugging': 'errors', 'code-review': 'review', 'legion-pull-request': 'review',
+  'developer-debugging': 'errors', 'code-review': 'review', 'legion-pull-request': 'review', 'legion-git-specialist': 'review',
   'figma-design-context': 'design', 'design-handoff': 'design', 'user-research': 'metrics',
   'webapp-testing': 'tests', 'detox-skill': 'tests', 'accessibility-review': 'tests',
 }

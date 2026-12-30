@@ -2017,14 +2017,40 @@ export default {
    ]
   },
   "legion-developer": {
-   "hash": "16dd47983815d7319c6bd6e8f8a29ff1ac3e82d9bf480820866197f44f1801e5",
-   "bytes": 6286,
+   "hash": "a55507ec773a788cd3cad42c1b2fb6b7f18f39172729959dfef0fb5502ed68f2",
+   "bytes": 6288,
    "applies": {
     "roles": [
      "developer"
     ]
    },
    "resources": []
+  },
+  "legion-git-specialist": {
+   "hash": "844874e57ba7ac9cd345e23cda56b04371b9b689f346a0e08cdc38e30b57da3a",
+   "bytes": 7689,
+   "applies": {
+    "roles": [
+     "developer"
+    ]
+   },
+   "resources": [
+    {
+     "path": "assets/alteracao.md",
+     "bytes": 120,
+     "sha256": "955936210eaf00242cbe88263418663a30bf66924eaa982573bdfb5397f556f4"
+    },
+    {
+     "path": "assets/correcao.md",
+     "bytes": 147,
+     "sha256": "df0ba5d3c8630d272775e4159374067c762f9073c36137550984352b9b6137f7"
+    },
+    {
+     "path": "scripts/templates.py",
+     "bytes": 1567,
+     "sha256": "e64db5eab93becd03ed9ba5de075dcc6ded1b3c0119bcde20fbb949b79ab2090"
+    }
+   ]
   },
   "legion-orchestrator": {
    "hash": "cc45fcde394ca3340154830a214a80925c7f889f61b5646f83a11593f15164ed",
@@ -2060,8 +2086,8 @@ export default {
     },
     {
      "path": "subagentes.md",
-     "bytes": 22703,
-     "sha256": "4867ae37e9c5b8046a1a08785efbc852dc1a89537b9a3919d522c15faa3ccb34"
+     "bytes": 25546,
+     "sha256": "3be4b01024093c0b26e149d143881901aa2610f993e5b20a0a1200669085a95f"
     }
    ]
   },
@@ -2086,12 +2112,10 @@ export default {
    "resources": []
   },
   "legion-pull-request": {
-   "hash": "e7dc93a9c4c227e5f8df1649ba4982911eb157ddc70f35602e0a376b0a1fee84",
-   "bytes": 5184,
+   "hash": "35734b7b6953c92f6bef4f92d189cb7be1d99e846ab0904b944952f8869eb106",
+   "bytes": 546,
    "applies": {
-    "roles": [
-     "developer"
-    ]
+    "roles": []
    },
    "resources": [
     {

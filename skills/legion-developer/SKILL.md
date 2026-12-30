@@ -23,7 +23,7 @@ Diferencie skill instalada (procedimento), CLI local disponível e MCP exposto. 
 
 ## Controle a escrita e a publicação
 
-Se GitHub MCP estiver exposto e autorizado, use-o somente em leitura para código, issues, PRs e CI. No Azure DevOps, confirme a organização, o projeto e o repositório correto. O acesso Git não comprova acesso aos PRs e pipelines. Sem permissão de publicação, entregue o diff local. Se autorizado, inspecione o staging antes do commit, confirme a branch remota e use Git para push e `gh` ou a CLI do provedor para o draft PR. Prepare o PR com `legion-pull-request`. Respeite o template do projeto. Em entregas gerenciadas aguarde as autorizações separadas no painel e deixe o plugin executar as operações Git. Não inclua arquivos alheios.
+Se GitHub MCP estiver exposto e autorizado, use-o somente em leitura para código, issues, PRs e CI. No Azure DevOps, confirme a organização, o projeto e o repositório correto. O acesso Git não comprova acesso aos PRs e pipelines. Sem permissão de publicação, entregue o diff local. Se autorizado, inspecione o staging antes do commit, confirme a branch remota e use Git para push e `gh` ou a CLI do provedor para o draft PR. Prepare o PR com `legion-git-specialist`. Respeite o template do projeto. Em entregas gerenciadas aguarde as autorizações separadas no painel e deixe o plugin executar as operações Git. Não inclua arquivos alheios.
 
 Antes de repetir uma operação de resultado incerto, reconcilie o estado local e remoto. Depois de um timeout, confirme o SHA remoto, o PR existente ou o recebimento da mensagem. Se não puder confirmar, registre a incerteza e não repita a operação.
 
