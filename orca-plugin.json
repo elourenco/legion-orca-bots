@@ -14,8 +14,8 @@
   "screenshots": [
     {
       "path": "plugin/tela-fluxo.png",
-      "alt": "Órbita do Legion com QA e revisão em paralelo e dois de três critérios comprovados.",
-      "caption": "Veja quem está trabalhando e confira as provas de cada critério na revisão atual. Dados fictícios."
+      "alt": "Órbita com QA e Reviewer em paralelo. O resultado expandido mostra o critério, o teste e as etapas relacionadas.",
+      "caption": "Abra uma subtarefa na Órbita e veja responsáveis, arquivos e provas da revisão. Dados fictícios."
     },
     {
       "path": "plugin/tela-pr.png",

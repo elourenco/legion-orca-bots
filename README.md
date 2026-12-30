@@ -14,7 +14,7 @@ O Legion coordena oito perfis de agentes no Orca. A equipe consulta o grafo do c
 ![Orca 1.4.313+](https://img.shields.io/badge/Orca-1.4.313%2B-0f766e)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-0f766e)](LICENSE)
 
-**[Instalar pelo catálogo do Orca](https://orca.dev/plugins/elourenco/legion-orca-bots)** · [Novidades da v1.2.0](#novidades-da-v120) · [Equipe](#uma-equipe-com-papéis-separados) · [Grafo e memória](#o-grafo-do-código-com-a-memória) · [No Orca](#o-que-o-legion-usa-do-orca) · [Primeiro pedido](#primeiro-pedido) · [Limites](#limites)
+**[Instalar pelo catálogo do Orca](https://orca.dev/plugins/elourenco/legion-orca-bots)** · [Novidades da v1.2.0](#novidades-da-v120) · [Telas](#veja-por-dentro) · [Equipe](#uma-equipe-com-papéis-separados) · [Grafo e memória](#o-grafo-do-código-com-a-memória) · [No Orca](#o-que-o-legion-usa-do-orca) · [Primeiro pedido](#primeiro-pedido) · [Limites](#limites)
 
 ![Órbita com QA e Reviewer trabalhando em paralelo e os critérios da entrega](plugin/tela-fluxo.png)
 
@@ -88,13 +88,25 @@ O Legion não traz outro chat, outro terminal nem outra conta. Ele organiza o qu
 
 ## Veja por dentro
 
+As telas mostram a mesma equipe fictícia em diferentes momentos. Clique em uma imagem para ampliar.
+
 | [![Lista de entregas agrupadas pelo que precisa de você](plugin/tela-entregas.png)](plugin/tela-entregas.png) | [![Especificação com requisitos numerados e uma dúvida respondida com botões](plugin/tela-documentos.png)](plugin/tela-documentos.png) |
 | :---: | :---: |
 | **Entregas em paralelo**, em um ou mais projetos | **Especificação** com critérios que podem ser provados |
 | [![Revisão de código com os arquivos agrupados por requisito](plugin/tela-revisao.png)](plugin/tela-revisao.png) | [![Consulta respondida em partes, com um achado que vira entrega](docs/assets/legion-consulta.png)](docs/assets/legion-consulta.png) |
 | **Revisão** pelo requisito que cada arquivo atende | **Consulta** em leitura, com resposta em partes |
 
-*Painel real com dados fictícios. Clique em uma imagem para ampliar.*
+### Evidências por critério
+
+Abra um resultado para comparar o que foi implementado com o que o QA conseguiu comprovar. O histórico conserva as tentativas anteriores quando o código muda.
+
+[![Critérios de aceite e evidências por especialista](docs/assets/legion-etapas.png)](docs/assets/legion-etapas.png)
+
+### Dependências da entrega
+
+O grafo da entrega mostra quais etapas podem começar agora. Neste exemplo, QA e Reviewer conferem a mesma revisão em paralelo. O orquestrador aguarda os dois pareceres antes de avançar.
+
+[![Grafo de execução da busca por nome com QA e revisão em paralelo](docs/assets/legion-dependencias.png)](docs/assets/legion-dependencias.png)
 
 ## O dia a dia
 

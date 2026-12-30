@@ -37,7 +37,7 @@ Abra o estado que pretende verificar antes de usar `orca plugin shot`. Em **Flux
 
 ### Imagens do catálogo e do README
 
-Quando a interface mudar, regrave a capa e as seis telas declaradas em `orca-plugin.json`. O README usa as mesmas telas e mais duas, em `docs/assets/`. O script abre o painel real em um navegador, com uma equipe fictícia e sem acessar o Orca, e põe cada captura ao lado da frase que a explica:
+Quando a interface mudar, regrave a capa e as seis telas declaradas em `orca-plugin.json`. O README usa as mesmas telas e mais cinco, em `docs/assets/`. O script abre o painel real em um navegador, com uma equipe fictícia e sem acessar o Orca, e põe cada captura ao lado da frase que a explica:
 
 ```sh
 PLAYWRIGHT_MODULE=/caminho/para/playwright \
