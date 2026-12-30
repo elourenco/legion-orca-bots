@@ -55,12 +55,59 @@ export function shell({ view, preferences }) {
     state.hidden = !message
   }
   const auto = () => initialized && preferences().auto && !document.hidden && !$('flow').hidden
-  function synced() {
-    if (welcoming) return
-    const label = t('Última sincronização às {time}', { time: new Intl.DateTimeFormat(localeTag(), { timeStyle: 'medium' }).format(Date.now()) })
-    fresh.hidden = false
-    if (fresh.textContent !== label) fresh.textContent = label
+  // A lista local e o radar do Orca podem falhar separadamente. Um sucesso
+  // no SQLite não apaga uma falha de leitura das conversas (ou vice-versa).
+  let lastList = null, listFailed = false, chatHealth = null, retrying = null
+  function paintSync() {
+    if (welcoming || picker) return
+    const lost = listFailed || chatHealth?.ok === false
+    const confirmed = chatHealth?.ok && !listFailed
+    const stamp = chatHealth?.ok === false ? chatHealth.at : listFailed ? lastList : chatHealth?.at ?? lastList
+    const time = stamp && new Intl.DateTimeFormat(localeTag(), { timeStyle: 'medium' }).format(stamp)
+    const last = time ? t('Última sincronização às {time}', { time }) : ''
+    const label = retrying ? t('Sincronizando…') : lost ? [t('Sincronização interrompida'), last].filter(Boolean).join(' · ')
+      : !preferences().auto ? [t('Atualização manual'), time].filter(Boolean).join(' · ')
+      : confirmed ? t('Orca sincronizado') + ' · ' + time : last
+    const mark = retrying ? 'refresh' : lost ? 'offline' : confirmed && preferences().auto ? 'synced' : 'clock'
+    const button = lost && !retrying ? `<button class="link" type="button">${icon('refresh')}${esc(t('Reconectar'))}</button>` : ''
+    fresh.hidden = !label
+    fresh.dataset.flowSynced = mark
+    $('deliveries').toggleAttribute('data-flow-stale', lost)
+    if (fresh.dataset.label !== label) {
+      fresh.dataset.label = label
+      patchView(fresh, `<span>${icon(mark)}${esc(label)}</span>${button}`)
+    }
   }
+  function synced(health) {
+    lastList = Date.now()
+    listFailed = false
+    if (health !== undefined) chatHealth = health
+    paintSync()
+  }
+  function disconnected() {
+    listFailed = true
+    paintSync()
+  }
+  async function reconnect() {
+    if (retrying) return
+    const target = flow
+    const token = retrying = {}
+    paintSync()
+    try {
+      if (target) {
+        if (domain.botId) await target.reconnect()
+        if (flow === target) await target.refresh()
+      } else await refresh()
+    } catch {
+      if (retrying === token) disconnected()
+    } finally {
+      if (retrying === token) {
+        retrying = null
+        paintSync()
+      }
+    }
+  }
+  fresh.onclick = event => { if (event.target.closest('button')) void reconnect() }
   async function readOverview(signal) {
     if (readingOverview?.signal?.aborted) await readingOverview.task.catch(() => {})
     signal?.throwIfAborted()
@@ -260,6 +307,10 @@ export function shell({ view, preferences }) {
     flow?.destroy()
     flow = null
     const host = $('deliveries')
+    lastList = chatHealth = retrying = null
+    listFailed = false
+    fresh.hidden = true
+    host.removeAttribute('data-flow-stale')
     const domains = overview.domains
     firstRun(!domains.length)
     // Sem voltar: o Fluxo troca de equipe quando outro bot é selecionado na lateral do Orca.
@@ -283,6 +334,8 @@ export function shell({ view, preferences }) {
         automatic: auto,
         initialView: intent,
         onSync: synced,
+        onChatHealth(health) { chatHealth = health; paintSync() },
+        onSyncFailure: disconnected,
         onInvalidated: () => sync.update(),
       })
       checkActivation(domain)
@@ -528,7 +581,10 @@ export function shell({ view, preferences }) {
       const data = await readOverview(signal)
       if (!signal.aborted && token === seq && (!domain || picker)) updateOverview(data)
     },
-    failed: error,
+    failed(e) {
+      if (flow) disconnected()
+      else error(e)
+    },
   })
   function invalidate(frame) {
     if (!Number.isSafeInteger(frame?.sequence)) return sync.update()
@@ -543,7 +599,7 @@ export function shell({ view, preferences }) {
     orca.plugin.on('focus', follow)
     orca.plugin.on('graph', () => graph?.update())
     // Radar: um pedido escrito em qualquer conversa do orquestrador.
-    orca.plugin.on('radar', frame => { if (frame?.domainId === domain?.id) flow?.radar(frame.entries) })
+    orca.plugin.on('radar', frame => { if (frame?.domainId === domain?.id) flow?.radar(frame.entries, frame.health) })
   }
   const ready = init().catch(e => {
     error(e)
@@ -576,7 +632,11 @@ export function shell({ view, preferences }) {
     followFocus: followPending,
     setBots,
     refresh,
-    observe: () => (auto() ? sync.resume() : sync.pause()),
+    observe() {
+      if (lastList) paintSync()
+      if (auto()) sync.resume()
+      else sync.pause()
+    },
     pause: sync.pause,
     feedback,
     configure,

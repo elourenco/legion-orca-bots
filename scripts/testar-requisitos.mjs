@@ -126,7 +126,7 @@ function build(stage, extra) {
 }
 const stages = ['duvida', 'aprovar', 'codigo', 'provando', 'revisao', 'comentario', 'falhou', 'lendo', 'corrigindo', 'mergear', 'pronta', 'testes']
 const jobs = Object.fromEntries(stages.map(s => [s, build(s)]))
-const css = ['legion', 'desk', 'compose', 'publication', 'review', 'profiles', 'routes', 'domain-editor', 'project-picker', 'onboarding', 'team-list', 'setup-run', 'delivery-scene', 'proof', 'reader']
+const css = ['legion', 'desk', 'compose', 'flow-art', 'publication', 'review', 'profiles', 'routes', 'domain-editor', 'project-picker', 'onboarding', 'team-list', 'setup-run', 'delivery-scene', 'proof', 'reader']
 const b = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
 const ctx = await b.newContext({ viewport: { width: 392, height: 860 }, colorScheme: theme, reducedMotion: 'reduce' })
 const sha = text => createHash('sha256').update(text).digest('hex')
@@ -261,7 +261,7 @@ try {
     await p.getByRole('button', { name: 'Ver detalhes' }).click()
     await p.locator('.lg-readings [data-value=sessions]').click()
     await p.locator('.lg-sessions li').first().waitFor()
-    assert.match(await p.locator('.lg-extra').innerText(), /Desenvolvedor[\s\S]*24 KB[\s\S]*O Orca ainda não informa/)
+    assert.match(await p.locator('.lg-extra').innerText(), /Desenvolvedor[\s\S]*24 KB[\s\S]*Os tokens aparecem quando a sessão grava o próprio registro/)
     await fits(p, 'consumo')
   }, async () => {
     const p = await page('duvida', 'index.html', doc('duvida'))

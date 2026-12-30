@@ -665,6 +665,34 @@ test('cancelamento de entrega vinculada avisa a conversa para encerrar o item', 
   assert.equal(wakes().length, 1)
 })
 
+test('a releitura do Fluxo recupera o pedido da conversa certa mesmo após outro intake e sem expor o chat', async t => {
+  const { ask, db, domain, live } = await wakeFixture(t)
+  const domainId = domain.id
+  const chatId = randomUUID()
+  live.chats.push({ id: chatId, home: false, closed: false, lastAsked: null, lastSaid: null })
+  assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId })
+  const follow = { chatId, after: Date.now() - 1000 }
+  const read = () => ask('deliveries', { domainId, watch: true, follow })
+  assert.equal((await read()).radar.tracked, true)
+  const intake = (address, number) => createExecution(db, {
+    domainId, domainRevision: domain.revision, requestId: randomUUID(), source: 'chat', chatId: address,
+    intake: { kind: 'consulta', gaps: [], item: { number, uid: randomUUID() } },
+    demand: { title: 'Conferir o projeto ' + number, stage: 'consulta', repos: ['repo'] },
+  })
+  const other = intake(randomUUID(), 51)
+  assert.equal((await read()).latestIntake, null)
+  assert.equal((await ask('deliveries', { domainId })).latestIntake.id, other.id)
+  const target = intake('orca_session_id:' + chatId, 52)
+  inJob(db, domainId, target.id, job => { job.state = 'done' })
+  const newer = intake(randomUUID(), 53)
+  const result = await read()
+  assert.equal(result.latestIntake.id, target.id)
+  assert.equal(result.radar.through, db.job(domainId, newer.id).createdAt)
+  assert.equal(result.recent.find(row => row.id === target.id).hasChat, true)
+  assert.ok(!JSON.stringify(result).includes(chatId))
+  assert.equal((await ask('deliveries', { domainId })).latestIntake.id, newer.id)
+})
+
 test('Abrir chat cria uma conversa nova, reaproveita a vazia e volta à que já foi aberta', async t => {
   const { ask, call, input, bot, live, cli, wakes, address, db } = await wakeFixture(t)
   const home = address.slice('orca_session_id:'.length)
@@ -717,6 +745,10 @@ test('Abrir chat cria uma conversa nova, reaproveita a vazia e volta à que já 
   assert.deepEqual(await ask('openLeadChat', { domainId, jobId: input.jobId }), { chatId: origin })
   live.closed = []
   live.chats = kept
+  // Um vínculo que sumiu nunca abre outra conversa vazia em seu lugar.
+  const beforeMissing = [opened().length, launches().length]
+  assert.equal((await call('openLeadChat', { domainId, jobId: input.jobId })).error, 'binding')
+  assert.deepEqual([opened().length, launches().length], beforeMissing)
   // Recusa do Orca leva ao Home; resposta perdida não tenta de novo.
   live.launch = async () => { throw new Error('unavailable') }
   assert.deepEqual(await ask('openLeadChat', { domainId }), { chatId: home })

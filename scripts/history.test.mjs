@@ -3,7 +3,7 @@ import test from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { newDomain } from '../plugin/domains.mjs'
 import { Store } from '../plugin/store.mjs'
-import { periodStart, queueView } from '../plugin/deliveries.mjs'
+import { periodStart, queueView, readyView } from '../plugin/deliveries.mjs'
 
 const day = 86400000
 
@@ -82,8 +82,13 @@ test('o cartão mostra o progresso, quem trabalha e quem espera sessão', () => 
   const sessions = { limit: 1, used: 1, team: 1, teamLimit: 3 }
   const html = queueView({ items: [card], totals, done: 0, next: null, sessions }, 'all', '', true, '', { profiles })
   assert.match(html, /Analista de QA testando · Revisor aguarda sessão/)
-  // Duas prontas e uma em curso, de cinco: 2,4 ÷ 5 = 48%.
-  assert.match(html, /data-share="48" data-live="true"/)
+  // O destaque conta só etapas concluídas. Os cartões compactos mantêm o anel em curso.
+  assert.match(html, /--steps:5;--complete:40%/)
+  assert.match(html, /2 de 5 etapas/)
+  assert.match(html, /flow-satellite.*>QA<\/text>/)
+  assert.doesNotMatch(html, />RV<\/text>/)
+  const compact = queueView({ items: [card], done: 0 }, 'all', '', true, '', { profiles, feature: false })
+  assert.match(compact, /data-share="48" data-live="true"/)
   assert.match(html, /data-dl-since="\d+">01:05</)
   assert.match(html, /data-stage="entrega">Entrega<.*title="api, web">2 projetos<.*data-agent="codex"[^>]*>gpt-6\.2-sol</s)
   assert.match(html, /1 de 1 em uso · no limite/)
@@ -115,7 +120,7 @@ test('as concluídas de hoje fecham a lista, com o Histórico a um toque', () =>
   const recent = [row('c', 'done', { stage: 'consulta', repos: ['api'], elapsed: 22_000 }), row('e', 'done', { stage: 'entrega', repos: ['api'], prs: 2 })]
   const html = queueView({ items: [], recent, totals, done: 2, next: null }, 'all', '', true, '<convite>')
   assert.ok(html.indexOf('<convite>') < html.indexOf('Concluídas hoje'))
-  assert.match(html, /Respondida no chat.*00:22/s)
+  assert.match(html, /00:22.*Respondida no chat/s)
   assert.match(html, /Entrega concluída.*2 PRs abertos/s)
   assert.match(html, /data-act="filter" data-value="closed"|data-value="closed">Histórico/)
   // Sem nada aberto nem concluído hoje, ficam só o convite e o caminho para o Histórico.
@@ -123,6 +128,33 @@ test('as concluídas de hoje fecham a lista, com o Histórico a um toque', () =>
   assert.doesNotMatch(quiet, /lg-empty|lg-group/)
   assert.match(quiet, /<convite>.*Histórico/s)
   assert.doesNotMatch(queueView({ items: [], recent: [], totals, done: 0, next: null, past: false }, 'all', '', true, '<convite>'), /Histórico/)
+})
+
+test('o convite não simula atividade sem mensagem e expõe ações por resultado', () => {
+  const team = { botName: 'Equipe <teste>' }
+  const idle = readyView(team)
+  assert.match(idle, /data-kind="idle".*Equipe &lt;teste&gt;.*Abrir chat/s)
+  assert.doesNotMatch(idle, /Esperando seu pedido|Voltar ao chat|ask-cancel|<teste>/)
+  assert.match(readyView(team, { opening: true }), /disabled aria-busy="true".*Abrindo…/s)
+  assert.match(readyView(team, { failure: 'uncertain' }), /Abertura do chat a confirmar.*Tentar novamente/s)
+  const seen = { chatId: 'test', state: 'unconfirmed', text: '<img onerror="alert()">' }
+  const waiting = readyView(team, { seen })
+  assert.match(waiting, /Registro da entrega a confirmar.*radar-chat.*radar-dismiss/s)
+  assert.doesNotMatch(waiting, /<img|radar-create/)
+  assert.match(readyView(team, { seen: { ...seen, state: 'answered' } }), /radar-create.*radar-chat.*radar-dismiss/s)
+})
+
+test('há um único destaque e o símbolo corresponde ao estado da entrega', () => {
+  for (const state of ['queued', 'running', 'paused', 'decision', 'blocked', 'unknown', 'cancelling', 'done']) {
+    const item = row('first', state)
+    const data = state === 'done' ? { items: [], recent: [item] } : { items: [item, row('next', 'queued')] }
+    const html = queueView(data, 'all')
+    assert.equal(html.match(/class="flow-picture"/g)?.length, 1)
+    assert.ok(html.includes('data-key="flow-art-' + state + '"'), state)
+    assert.match(html, /data-act="open" data-value="first"/)
+  }
+  assert.match(queueView({ items: [row('pr', 'running', { follow: 'checking' })] }, 'all'), /flow-art-pr/)
+  assert.match(queueView({ items: [row('closed', 'cancelled')] }, 'closed'), /data-status="cancelled".*Cancelada/s)
 })
 
 test('histórico identifica origem, projeto e duração sem inventar tags para registros antigos', () => {
