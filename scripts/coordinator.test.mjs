@@ -1859,6 +1859,30 @@ test('mais de trinta pedidos no PR aparecem aos poucos, e textos longos vão em 
   assert.deepEqual(f.fresh(id).follow.pulls.api.threads.map(row => row.id), threads.slice(30).map(row => row.id))
 })
 
+test('uma leitura que falha enquanto os testes rodam não derruba o processo', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  saveChecks(f.store, f.domain, { api: ['npm test'] })
+  let closed = false
+  // O plugin fecha o banco ao encerrar. O timer que acompanha a etapa ainda dispara até o comando terminar.
+  const run = async (cwd, command) => {
+    closed = true
+    await new Promise(resolve => setTimeout(resolve, 1700))
+    closed = false
+    return { command, passed: true, code: 0, ms: 1, tail: '' }
+  }
+  const runner = createCheckRunner(() => closed ? { job() { throw new Error('database is not open') } } : f.store, { interval: 3600000,
+    capture: async () => ({ head: 'h', files: {} }), run, measure: (store, job) => measureRevision(store, job, f.options) })
+  t.after(() => runner.dispose())
+  await f.start(id, 'implementar')
+  await f.observe(id, 'implementar')
+  await runner.tick()
+  assert.equal(f.fresh(id).nodes.find(row => row.auto).result.outcome, 'passed')
+})
+
 test('o diff sai do registro da entrega e continua disponível por conteúdo', async t => {
   const f = await fixture(t)
   const id = await f.begin({ local: true })

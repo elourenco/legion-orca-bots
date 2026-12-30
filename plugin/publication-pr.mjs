@@ -5,14 +5,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gitReadEnvironment } from './immutable.mjs'
 import { requireState } from './store.mjs'
+import { hostOf } from './hosts.mjs'
 
 const run = promisify(execFile)
 const maxBody = 60 * 1024
 
+// O mesmo leitor que escolheu o adaptador. Usuário na URL ou porta do SSH não mudam o repositório.
 function githubRepo(value) {
-  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+)\/?$/i.exec(value)
-  requireState(match, 'provider')
-  return match[1].replace(/\.git$/i, '')
+  const { kind, path } = hostOf(value)
+  requireState(kind === 'github' && /^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(path), 'provider')
+  return path
 }
 
 export async function draftPR(ctx, { git, head, files, remote }) {

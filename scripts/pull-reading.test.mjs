@@ -11,7 +11,7 @@ const url = 'https://github.com/acme/api/pull/7'
 const page = (nodes, start = 0, size = 100) => ({ nodes: structuredClone(nodes.slice(start, start + size)), totalCount: nodes.length,
   pageInfo: { hasNextPage: start + size < nodes.length, endCursor: start + size < nodes.length ? String(start + size) : null } })
 const message = id => ({ id, body: 'Mensagem ' + id, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', author: { login: 'reviewer' } })
-function githubFixture({ count = 131, messages = 105, checkCount = 131, failPage = false, change = '', state = 'OPEN', baseCi = true } = {}) {
+function githubFixture({ count = 131, messages = 105, checkCount = 131, failPage = false, change = '', state = 'OPEN', baseCi = true, reviews = [message('R')] } = {}) {
   const notes = Array.from({ length: messages }, (_, i) => message('M' + i))
   const threads = Array.from({ length: count }, (_, i) => ({ id: 'T' + i, path: 'src/a.ts', line: 1, isResolved: i === 0, resolvedBy: i === 0 ? { login: 'legion' } : null,
     comments: page(i === 1 ? notes : [message('N' + i)]) }))
@@ -30,10 +30,10 @@ function githubFixture({ count = 131, messages = 105, checkCount = 131, failPage
     if (variables.id === 'T1') return { data: { node: { comments: page(notes, start) } } }
     if (!variables.cursor) scans++
     if (failPage && variables.cursor) throw Error('offline')
-    const current = { ...row, reviewThreads: page(threads), reviews: page([message('R')]), comments: page([message('P')]) }
+    const current = { ...row, reviewThreads: page(threads), reviews: page(reviews), comments: page([message('P')]) }
     if (variables.cursor) {
       if (query.includes('reviewThreads(first:100,after')) current.reviewThreads = page(threads, start)
-      else if (query.includes('reviews(first:100,after')) current.reviews = page([message('R')], start)
+      else if (query.includes('reviews(first:100,after')) current.reviews = page(reviews, start)
       else current.comments = page([message('P')], start)
       if (change === 'head') current.headRefOid = 'd'.repeat(40)
     }
@@ -68,6 +68,32 @@ test('GitHub reads all 131 threads, intermediate messages and 131 checks with st
   assert.equal(pull.checks.satisfied, true)
   assert.ok(fixture.queries.some(query => query.includes('isRequired(pullRequestId:$pullRequestId)')))
   assert.equal((await readPull(url, githubFixture())).reading.version, pull.reading.version)
+})
+
+test('a later comment by the same reviewer keeps the change request, and only an opinion replaces it', async () => {
+  const review = (id, state, body) => ({ ...message(id), state, body, submittedAt: '2026-01-01T00:00:00Z' })
+  const asked = review('R1', 'CHANGES_REQUESTED', 'Trocar o nome do campo')
+  const read = async later => (await readPull(url, githubFixture({ count: 1, messages: 1, checkCount: 1, reviews: [asked, ...later] }))).threads.map(row => row.id)
+  // Responder a uma thread cria no GitHub uma revisão COMMENTED da mesma pessoa.
+  assert.deepEqual(await read([review('R2', 'COMMENTED', 'Respondi na thread')]), ['R1'])
+  assert.deepEqual(await read([review('R2', 'COMMENTED', 'Respondi na thread'), review('R3', 'APPROVED', '')]), [])
+  assert.deepEqual(await read([review('R2', 'DISMISSED', 'Dispensado')]), [])
+})
+
+test('an optional manual GitLab job does not keep the merge request waiting', async () => {
+  const link = 'https://gitlab.com/acme/api/-/merge_requests/7'
+  const read = async (allowFailure, status = 'success') => readGitLabPull(link, { policy: { known: true, requiredChecks: ['test'] }, request: async ({ path }) => {
+    if (path.endsWith('/merge_requests/7')) return { data: { id: 17, iid: 7, web_url: link, state: 'opened', source_project_id: 1, target_project_id: 1,
+      diff_refs: { head_sha: head, start_sha: base, base_sha: base }, source_branch: 'feature', target_branch: 'main',
+      head_pipeline: { id: 9, project_id: 1, sha: head, status } } }
+    if (path.endsWith('/approvals')) return { data: { approved_by: [], approvals_left: 0 } }
+    return { data: path.endsWith('/jobs') ? [{ id: 1, name: 'test', status: 'success' }, { id: 2, name: 'deploy', status: 'manual', allow_failure: allowFailure }] : [], nextPage: null }
+  } })
+  const optional = await read(true)
+  assert.deepEqual([optional.checks.pending, optional.checks.satisfied, optional.checks.total], [0, true, 2])
+  // Um job manual obrigatório bloqueia o pipeline: continua pendente.
+  const blocking = await read(false, 'manual')
+  assert.deepEqual([blocking.checks.pending, blocking.checks.satisfied], [1, false])
 })
 
 test('partial pagination, changed heads and edited intermediate messages block complete reading', async () => {
