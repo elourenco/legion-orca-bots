@@ -299,6 +299,7 @@ try {
       else if (step.profileId === 'developer') step.result = { outcome: 'passed', summary: 'Lembrete criado.', criteria: criteria('done') }
     })
     const revision = 'a'.repeat(40), url = 'https://github.com/example/atlas-app/pull/128'
+    for (const step of stepsOf(row)) if (step.result?.criteria) step.result.revision = revision
     Object.assign(row, { state: 'decision', gate: 'publication', approval: 'demo', revision, chatId, runId: 'demo-lembrete', createdAt: Date.now() - 95 * minute,
       item: { number: 49, uid: 'demo-lembrete' }, branchReady: true, branchBindings: { 'atlas-app': { branch: 'lembrete-vespera', base: 'main', workspace: '/tmp/atlas-app' } },
       checks: { at: Date.now(), repos: { 'atlas-app': { altered: [], touched: [], results: [
@@ -361,6 +362,7 @@ try {
       else if (step.profileId === 'developer') step.result = { outcome: 'passed', summary: 'Exportação pronta.', criteria: built.map(item => ({ ...item, state: 'done' })) }
     })
     const revision = 'b'.repeat(40)
+    for (const step of stepsOf(row)) if (step.result?.criteria) step.result.revision = revision
     Object.assign(row, { state: 'decision', gate: 'publication', approval: 'demo', revision, chatId, runId: 'demo-presenca', createdAt: Date.now() - 48 * minute,
       item: { number: 53, uid: 'demo-presenca' }, branchReady: true, branchBindings: { 'atlas-app': { branch: 'exportar-presenca', base: 'main', workspace: '/tmp/atlas-app' } },
       publication: { phase: 'review', revision, seen: [], comments: [], repos: [{ repo: 'atlas-app', branch: 'exportar-presenca', base: 'main', tree: 't', files }] } })

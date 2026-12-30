@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "legion",
   "name": "Legion",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "license": "MIT",
   "description": "Uma equipe de agentes de IA que combina o resultado com você, prova o que entregou e acompanha o PR até o merge. Você aprova o plano e a publicação no Orca.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
