@@ -34,10 +34,7 @@ jobs:
             version=$(bash scripts/versao.sh)
           fi
           python3 scripts/pacote.py "$version" "${args[@]}"
-      - run: node --test scripts/*.test.mjs
-      - run: python3 scripts/testar-plugin.py
-      - run: python3 scripts/testar-catalogo.py
-      - run: bash scripts/testar-release.sh
+      - run: bash scripts/testar.sh
       - name: Identificar PR integrado neste commit
         id: merge
         if: github.event_name == 'push'
@@ -47,9 +44,25 @@ jobs:
           pr=$(bash scripts/pr-integrado.sh)
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
+  screens:
+    name: Testar telas
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # O projeto não tem dependências: o Playwright fica fora da cópia de trabalho, em versão fixa.
+      - name: Instalar o Playwright
+        run: |
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/playwright/node_modules/playwright" >> "$GITHUB_ENV"
+      - run: bash scripts/testar.sh --tela
+
   release:
     name: Publicar versão
-    needs: validate
+    needs: [validate, screens]
     if: github.event_name == 'push' && needs.validate.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
