@@ -135,8 +135,8 @@ export function followView(job, follow, open = '') {
     <label>${esc(policy === 'deploy' ? 'Deploy' : t('Homologação'))} · ${esc(repo)} · ${esc(pull.mergeCommit.slice(0,10))}
       <input name="evidence" maxlength="500" placeholder="${esc(t('Evidência do marco'))}" required></label>
     <button type="submit" class="lg-secondary">${esc(t('Confirmar marco'))}</button></form>`).join('') : ''
-  const responses = answersView(job)
-  const form = responses ? `<form id="lg-answers">${responses}<button type="submit" class="lg-accent">${esc(t('Publicar respostas'))}</button></form>` : ''
+  const responses = answersView(job, { standalone:true })
+  const form = responses ? `<form id="lg-answers">${responses}</form>` : ''
   const resume = job.answerBatch?.points.some(p => !p.state || p.state === 'uncertain')
     ? press(t('Conferir respostas pendentes'),'follow-answers',job.answerBatch.id,'link') : ''
   return follow.pulls.map(block).join('') + milestones + form + batchResults(job) + resume + `<p class="sp-quit" data-key="quit">${press(t('Concluir sem esperar o merge'), 'follow-finish', '', 'link')}</p>`
