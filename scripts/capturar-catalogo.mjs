@@ -13,7 +13,7 @@ import { registerHandlers } from '../plugin/worker.mjs'
 import { Store } from '../plugin/store.mjs'
 import { inJob, leadReport } from '../plugin/runtime.mjs'
 import { contractOf } from '../plugin/requirements.mjs'
-import { advance } from '../plugin/executions.mjs'
+import { advance, event } from '../plugin/executions.mjs'
 import { startFollow } from '../plugin/follower.mjs'
 import { parsePull } from '../plugin/follow-github.mjs'
 import { saveDiffs } from '../plugin/diffs.mjs'
@@ -276,6 +276,25 @@ try {
     row.chatId = chatId
     row.runId = 'demo-busca'
     row.createdAt = Date.now() - 32 * minute
+    row.revision = '68a1f203d97c'.repeat(4).slice(0,40)
+    row.targets = { 'atlas-app': row.revision }
+    for (const step of before) if (step.result?.criteria) step.result.revision = row.revision
+    const qa = checking.find(step => step.type === 'qa')
+    for (const [label, reference] of [
+      ['Busca pelo nome completo', 'busca.test.ts · R1.1'],
+      ['Busca sem acentos', 'busca.test.ts · R1.2'],
+    ]) row.artifacts.push({ label, reference, at: Date.now() - minute, revision: row.revision,
+      stepId: qa.id, attempt: qa.attempts.at(-1).id })
+    row.events[0].at = row.createdAt
+    for (const [kind,step,age] of [
+      ['approve',before.find(s => s.type === 'approval'),22],
+      ['running',before.find(s => s.profileId === 'developer'),18],
+      ['checks',before.find(s => s.type === 'freeze-revision'),10],
+      ['running',checking[0],6], ['running',checking[1],5],
+    ]) {
+      event(row,kind,step)
+      row.events.at(-1).at = Date.now() - age * minute
+    }
     claim(row.id)
     claim(row.id)
   })
@@ -299,18 +318,24 @@ try {
       else if (step.profileId === 'developer') step.result = { outcome: 'passed', summary: 'Lembrete criado.', criteria: criteria('done') }
     })
     const revision = 'a'.repeat(40), url = 'https://github.com/example/atlas-app/pull/128'
+    for (const step of stepsOf(row)) if (step.result?.criteria) step.result.revision = revision
     Object.assign(row, { state: 'decision', gate: 'publication', approval: 'demo', revision, chatId, runId: 'demo-lembrete', createdAt: Date.now() - 95 * minute,
       item: { number: 49, uid: 'demo-lembrete' }, branchReady: true, branchBindings: { 'atlas-app': { branch: 'lembrete-vespera', base: 'main', workspace: '/tmp/atlas-app' } },
       checks: { at: Date.now(), repos: { 'atlas-app': { altered: [], touched: [], results: [
         { command: 'npm ci', passed: true, code: 0, ms: 8200, tail: '' }, { command: 'npm test', passed: true, code: 0, ms: 14100, tail: '' }] } } },
       publication: { phase: 'review', revision, seen: [], comments: [], repos: [{ repo: 'atlas-app', branch: 'lembrete-vespera', base: 'main', tree: 't', files: [], receipt: { url, number: 128 } }] } })
+    row.initialReview = [
+      { repo: 'atlas-app', kind: 'thread', pointId: 'comentario', author: 'marina-r', text: 'O horário precisa usar o fuso do evento.' },
+      { repo: 'atlas-app', kind: 'thread', pointId: 'antecedencia', author: 'leo-dev', text: 'Podemos enviar o lembrete dois dias antes?' },
+    ]
     startFollow(row)
     row.followSpans = [[Date.now() - 3 * minute, null]]
     row.follow.pulls['atlas-app'] = parsePull(url, { state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', headRefOid: revision,
       commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: ['Tipos', 'Testes', 'Build'].map(name => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'SUCCESS' })) } } } }] },
-      reviewThreads: { nodes: [{ id: 'comentario', isResolved: false, path: 'src/lembrete/enviar.ts', line: 18,
-        first: { nodes: [{ body: 'O horário precisa usar o fuso do evento.', author: { login: 'marina-r' } }] },
-        comments: { nodes: [{ body: 'O horário precisa usar o fuso do evento.', createdAt: '2026-12-24T10:00:00Z' }] } }] } })
+      reviewThreads: { nodes: row.initialReview.map(({ pointId, text, author }) => {
+        const nodes = [{ body: text, author: { login: author }, createdAt: '2026-12-24T10:00:00Z' }]
+        return { id: pointId, isResolved: false, path: 'src/lembrete/enviar.ts', line: 18, first: { nodes }, comments: { nodes } }
+      }) } })
     advance(row)
   })
 
@@ -336,12 +361,54 @@ try {
   await running.locator('.sp-pact').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 76))
   const proof = await grab(running, 'provas')
 
+  const align = locator => locator.evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 68))
+  await running.locator('.sp-top').click()
+  await running.locator('[data-act=outcome]').first().click()
+  await align(running.locator('.ds-outcomes'))
+  const outcomes = await grab(running, 'resultados')
+  await running.locator('.lg-stages-toggle').click()
+  await running.setViewportSize({ width: 420, height: 760 })
+  await align(running.locator('.lg-stages'))
+  const steps = await grab(running, 'etapas')
+  const captureTab = async (key, width = 420) => {
+    const tab = await flow(search, { width, height: 800 })
+    if (!await tab.locator('.lg-detail-tabs').count()) await tab.locator('.ds-footer [data-act=view]').click()
+    await tab.locator(`.lg-detail-tabs [data-act=view][data-value="${key}"]`).click()
+    if (key === 'evidence') await tab.locator('.lg-proof').first().waitFor()
+    await tab.evaluate(() => scrollTo(0,0))
+    return grab(tab, key)
+  }
+  const timeline = await captureTab('activity')
+  const evidence = await captureTab('evidence')
+  const execution = await captureTab('graph', 920)
+
   const pull = await flow(reminder, { height: 800 })
-  await pull.getByText('O horário precisa usar').waitFor()
+  await pull.getByText('O horário precisa usar').first().waitFor()
   const pullView = await grab(pull, 'pr')
-  await pull.getByRole('button', { name: 'Corrigir' }).click()
-  await pull.locator('#lg-fix').waitFor()
-  const fix = await grab(pull, 'correção')
+  const answers = pull.locator('#lg-answers')
+  await answers.locator('summary').click()
+  await answers.locator('[data-answer]').first().fill('Corrigi o fuso e adicionei um teste para eventos em outra região.')
+  await answers.locator('[data-resolve]').first().check()
+  await answers.locator('[data-reopen]').first().check()
+  await answers.locator('[data-answer]').last().fill('Mantive a véspera, como combinado. Podemos avaliar a mudança em outro pedido.')
+  await pull.setViewportSize({ width: 420, height: 740 })
+  await answers.evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 68))
+  const button = answers.getByRole('button', {name:'Publicar respostas'})
+  for (const width of [320, 420]) {
+    await pull.setViewportSize({width, height:740})
+    const layout = await answers.evaluate(el => {
+      const box = selector => el.querySelector(selector).getBoundingClientRect()
+      const field = box('.lg-replies-reply'), submit = box('[type=submit]'), list = box('details')
+      return submit.top >= box('[data-point]:last-of-type').bottom && submit.bottom <= list.bottom &&
+        Math.abs(field.left - submit.left) < 1 && Math.abs(field.right - submit.right) < 1
+    })
+    assert.ok(layout, 'Botão fora do cartão de respostas em ' + width)
+  }
+  await pull.setViewportSize({ width: 420, height: 685 })
+  await align(answers)
+  const replies = await grab(pull, 'respostas do review')
+  await answers.locator('summary').click()
+  assert.equal(await button.isVisible(), false)
 
   const documents = await open({ target: { documents: { domainId, jobId: invites, at: 1 } }, width: 860, height: 800 })
   await documents.locator('#documentArticle .sp-crit').first().waitFor()
@@ -361,6 +428,7 @@ try {
       else if (step.profileId === 'developer') step.result = { outcome: 'passed', summary: 'Exportação pronta.', criteria: built.map(item => ({ ...item, state: 'done' })) }
     })
     const revision = 'b'.repeat(40)
+    for (const step of stepsOf(row)) if (step.result?.criteria) step.result.revision = revision
     Object.assign(row, { state: 'decision', gate: 'publication', approval: 'demo', revision, chatId, runId: 'demo-presenca', createdAt: Date.now() - 48 * minute,
       item: { number: 53, uid: 'demo-presenca' }, branchReady: true, branchBindings: { 'atlas-app': { branch: 'exportar-presenca', base: 'main', workspace: '/tmp/atlas-app' } },
       publication: { phase: 'review', revision, seen: [], comments: [], repos: [{ repo: 'atlas-app', branch: 'exportar-presenca', base: 'main', tree: 't', files }] } })
@@ -450,9 +518,12 @@ try {
   const screen = name => join(output, name + '.png')
   await feature(screen('tela-entregas'), 'Veja o que precisa de você', 'Várias entregas ao mesmo tempo, em um ou mais projetos. Cada escudo é um critério de aceite.', list)
   await feature(screen('tela-documentos'), 'Combine o resultado antes do código', 'Requisitos numerados e critérios que podem ser provados. Responda às dúvidas e comente em qualquer trecho.', specification)
-  await feature(screen('tela-fluxo'), 'Especialistas em paralelo', 'QA e revisão avaliam a mesma versão, sem ver o parecer um do outro. O critério só se completa com a prova.', scene, proof)
+  await feature(screen('tela-fluxo'), 'Acompanhe pela Órbita', 'Veja quem está trabalhando e abra cada resultado para conferir as provas da revisão atual.', scene, outcomes)
+  await feature(join(extra,'legion-etapas.png'), 'Do requisito à prova', 'Compare os critérios com as evidências de cada especialista e identifique o que ainda precisa de verificação.', proof, evidence)
+  await feature(join(extra,'legion-atividade.png'), 'Acompanhe cada etapa', 'Veja quem assumiu cada tarefa e consulte a sequência de decisões e tentativas da entrega.', steps, timeline)
+  await feature(join(extra,'legion-dependencias.png'), 'Veja a rota da entrega', 'Confira quais etapas podem avançar em paralelo e quais dependem de outra tarefa.', execution)
   await feature(screen('tela-revisao'), 'Revise o código pelo requisito', 'Os arquivos aparecem junto do critério que atendem. O que ficou sem requisito fica à vista.', reviewView)
-  await feature(screen('tela-pr'), 'Siga o PR até o merge', 'Comentários, verificações e conflitos no mesmo lugar. Escolha o que corrigir e o mesmo PR é atualizado.', pullView, fix)
+  await feature(screen('tela-pr'), 'Responda ao review em lote', 'Confira cada resposta. Resolva os pontos atendidos e deixe as divergências abertas no GitHub.', pullView, replies)
   await feature(screen('tela-equipe'), 'Monte a equipe do seu jeito', 'Agente, modelo, esforço, skills e MCPs por especialista, com as contas que você já usa no Orca.', people, editor)
   await feature(join(extra, 'legion-consulta.png'), 'Pergunte antes de mudar', 'A resposta vem em partes, com o que vale atenção. Um achado vira entrega com o pedido preenchido.', answer, create)
   await feature(join(extra, 'legion-graph.png'), 'O grafo do código, com a memória', 'Todos os projetos em um índice só. O raio-x mostra o que uma mudança afeta e o que a equipe já decidiu.', mapping, inspected)
@@ -466,10 +537,10 @@ try {
       main{position:absolute;left:123px;top:254px;display:flex;gap:46px}
       main img{width:420px;height:690px;object-fit:cover;object-position:top}
     </style><header><svg><use href="#legion-mark"/></svg><h1>Legion</h1>
-    <div><small>PLUGIN PARA ORCA</small><b>Do pedido no chat ao merge.<br>Você aprova o plano e a publicação.</b></div></header>
-    <main><img alt="" src="${listNarrow}"><img alt="" src="${scene}"><img alt="" src="${pullView}"></main>`)
+    <div><small>PLUGIN PARA ORCA</small><b>Do chat ao PR, com provas.<br>Você decide o que publicar.</b></div></header>
+    <main><img alt="" src="${listNarrow}"><img alt="" src="${scene}"><img alt="" src="${replies}"></main>`)
   assert.deepEqual(errors, [])
-  console.log('OK · capa e 6 telas em ' + output + ', imagem do README em ' + extra)
+  console.log('OK · capa e 6 telas em ' + output + ', galeria do README em ' + extra)
 } finally {
   store?.close()
   app.dispose()

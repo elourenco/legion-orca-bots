@@ -25,9 +25,9 @@ function teamEntry(domain, projects) {
   }
 }
 
-export function registerSelection({ handle, host, read, store, save, draftSelection, machine, discover }) {
+export function registerSelection({ handle, host, api, read, store, save, draftSelection, machine, discover }) {
   async function load(signal) {
-    const inventory = await selectionInventory(host, signal, read)
+    const inventory = await selectionInventory(host, signal, read, api)
     for (let i = 0; i < inventory.projects.length; i += 16) {
       signal?.throwIfAborted()
       await Promise.all(inventory.projects.slice(i, i + 16).map(async project => {

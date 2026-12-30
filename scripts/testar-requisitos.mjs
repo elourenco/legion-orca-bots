@@ -83,7 +83,7 @@ function build(stage, extra) {
   return inJob(store, d.id, id, job => {
     const n = type => job.nodes.filter(x => x.type === type)
     Object.assign(job, { runId: randomUUID(), createdAt: now - 250000, state: 'running', item: { number: 12, uid: randomUUID() } })
-    const finish = (x, criteria) => { x.state = 'done'; if (M[x.profileId]) att(x, 'done', 200000); x.result = { summary: 'Conferido.', outcome: 'passed', ...(criteria ? { criteria } : {}) } }
+    const finish = (x, criteria) => { x.state = 'done'; if (M[x.profileId]) att(x, 'done', 200000); x.result = { summary: 'Conferido.', outcome: 'passed', revision: 'rev', ...(criteria ? { criteria } : {}) } }
     job.nodes.find(x => x.type === 'start').state = 'done'
     finish(job.nodes.find(x => x.outputs?.includes('plano')))
     const asking = stage === 'duvida'

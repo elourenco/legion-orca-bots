@@ -10,7 +10,7 @@ const idle = 3000
 const active = 1500
 const patience = 90_000 // sem progresso, pede confirmação em vez de esperar para sempre
 const answeredFor = 30 * 60_000
-const maxText = 2000
+const maxText = 64000
 const local = chat => chatKey(chat?.id) && (!chat.hostId || chat.hostId === 'local') &&
   (sideChat(chat) || (chat.home === true && (chat.homeOf ?? 'owner') === 'owner'))
 const openJob = job => !['done', 'cancelled'].includes(job.state)
@@ -41,7 +41,7 @@ export function createRadar({ store, read, post = () => {}, now = Date.now }) {
     return jobs
   }
   const snapshot = domainId => [...(domains.get(domainId)?.entries.values() ?? [])]
-    .map(({ chatId, state, text, at, jobId }) => ({ chatId, state, text, at, ...(jobId && { jobId }) }))
+    .map(({ chatId, state, text, at, jobId, shortened, originHome }) => ({ chatId, state, text, at, ...(jobId && { jobId }), ...(shortened && { shortened: true }), ...(originHome && { originHome: true }) }))
   const health = domainId => {
     const value = domains.get(domainId)?.health
     return value ? { ...value } : null
@@ -128,6 +128,8 @@ export function createRadar({ store, read, post = () => {}, now = Date.now }) {
       if ((chat.closed && !previous) || next.asked === null || previous?.asked === next.asked || (!state.initialized && !previous) ||
         state.entries.get(id)?.state === 'registered') continue
       observe(state, id, previous, jobs.get(id) ?? [], observedAt)
+      const entry = state.entries.get(id)
+      if (entry) entry.originHome = chat.home === true && (chat.homeOf ?? 'owner') === 'owner'
     }
     state.initialized = true
     for (const [id, entry] of [...state.entries]) {
@@ -156,7 +158,8 @@ export function createRadar({ store, read, post = () => {}, now = Date.now }) {
       const rows = history.entries
       const index = rows.findLastIndex(row => row?.kind === 'message' && row.role === 'user' && typeof row.text === 'string')
       if (index < 0) continue
-      entry.text = rows[index].text.trim().slice(0, maxText)
+      entry.text = rows[index].text.slice(0, maxText)
+      entry.shortened = rows[index].shortened === true || rows[index].text.length > maxText
       if (machine.test(entry.text)) {
         state.entries.delete(id)
         continue
@@ -230,9 +233,10 @@ export function createRadar({ store, read, post = () => {}, now = Date.now }) {
       return Boolean(state && (state.entries.has(id) || state.tracks.has(id)))
     },
     reading: domainId => snapshot(domainId).filter(entry => entry.state === 'reading').length,
-    dismiss(domainId, chatId) {
+    dismiss(domainId, chatId, expectedAt) {
       const state = domains.get(domainId)
       if (!state) return
+      if (expectedAt !== undefined && state.entries.get(chatKey(chatId))?.at !== expectedAt) return
       state.entries.delete(chatKey(chatId))
       state.tracks.delete(chatKey(chatId))
       publish(domainId, state)

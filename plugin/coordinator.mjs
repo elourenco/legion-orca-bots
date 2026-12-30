@@ -1,4 +1,6 @@
+import { projectItem } from './item-progress.mjs'
 import { fileURLToPath } from 'node:url'
+import { randomUUID } from 'node:crypto'
 import { Store, digest, requireState } from './store.mjs'
 import { advance, approvalScope, activeStep, createExecution, event, latest, safeText, strategy } from './executions.mjs'
 import { documentPublication, maxPlanReportBytes } from './documents.mjs'
@@ -170,8 +172,13 @@ export function summary(job) {
     domainId: job.domainId,
     domainRevision: job.domainRevision,
     runId: job.runId,
+    chatId: job.chatId,
     intake: job.intake,
     bindingReceipt: job.start?.receipt,
+    ...(job.ticketPlan && {ticket:{url:job.ticketPlan.url,state:job.ticketPlan.state}}),
+    ...(job.answerBatch && { reviewResults: job.answerBatch.points.map(({repo,id,state}) => ({repo,id,state:state ?? 'pending'})) }),
+    ...(job.follow?.diagnostics && { diagnoses: job.follow.diagnostics }),
+    ...(job.publication && { commits: job.publication.repos.flatMap(r => (r.committed?.receipts ?? []).map(c => ({repo:r.repo,sha:c.sha,parents:c.parents,tree:c.tree}))) }),
     item: job.item,
     state: job.state,
     revision: job.revision,
@@ -223,12 +230,18 @@ export function summary(job) {
 // O máximo do Orca. Comandos do bot também contam, então uma janela curta perderia o pedido
 // quando ele investiga antes de registrar ou tenta de novo depois de uma recusa.
 const recentEntries = 100
-async function newItem(store, domain, chatId, demand, call, promptId) {
+async function newItem(store, domain, chatId, demand, call, promptId, message) {
   const plan = strategy(domain, demand, store.hostLimit())
   if (promptId) {
     const key = 'manual:' + digest([domain.id, domain.botId, chatId, promptId])
     return reserveItem(store, domain, key, plan.request.title, call, false)
   }
+  message ??= await readIntakeMessage(call, chatId)
+  const key = 'inbox:' + digest([domain.id, domain.botId, chatId, message.text])
+  return reserveItem(store, domain, key, plan.request.title, call, true)
+}
+
+async function readIntakeMessage(call, chatId) {
   const history = await call(['agent', 'read', 'orca_session_id:' + chatId, '--limit', String(recentEntries)])
   requireState(history?.kind === 'chat' && history.source === 'chat' &&
     chatKey(history.orcaSessionId) === chatId && Array.isArray(history.entries) &&
@@ -238,8 +251,7 @@ async function newItem(store, domain, chatId, demand, call, promptId) {
     !message.text.startsWith('Reaviso do painel Legion.') &&
     !message.text.startsWith('Continuação solicitada pelo painel Legion.') &&
     !message.text.startsWith('Início solicitado pelo painel Legion.'), 'history')
-  const key = 'inbox:' + digest([domain.id, domain.botId, chatId, message.text])
-  return reserveItem(store, domain, key, plan.request.title, call, true)
+  return message
 }
 
 // The panel has an immutable job ID. Only a fresh chat request may reuse the
@@ -280,9 +292,29 @@ async function reserveItem(store, domain, key, title, call, reopen) {
   return item.number
 }
 
-// The host item is the stable request identity across turns and lost replies.
-// Reserve it in the same transaction as the job, before creating a native Run.
-async function intake(store, domain, chatId, input, call, promptId) {
+// Equality is conservative: exact modality, repository scope, target and request
+// content. A PR URL alone never joins a review and an implementation request.
+// The verified local bot is the environment boundary; chat is retained as the
+// owner of the elected delivery, while another authorized chat may observe it.
+export function intakeIdentity(domain, demand, { chatId = null } = {}) {
+  const text = value => typeof value === 'string' ? value.normalize('NFC').trim() : value
+  const target = text(demand.source ?? '')
+  let explicitTarget = false
+  try {
+    const url = new URL(target)
+    explicitTarget = url.protocol === 'https:' && !url.username && !url.password && url.pathname !== '/'
+  } catch {}
+  const content = { body: text(demand.body || demand.title), ...Object.fromEntries(['description', 'base', 'criteria', 'constraints', 'evidence']
+    .map(key => [key, Array.isArray(demand[key]) ? demand[key].map(text) : text(demand[key] ?? '')])) }
+  const modality = Object.fromEntries(['stage', 'pullMode', 'preparePublication', 'local', 'critical', 'integration', 'ux', 'designReview', 'gap', 'docs', 'tests', 'routeId', 'specialists']
+    .filter(key => demand[key] !== undefined).map(key => [key, demand[key]]))
+  return { version: 1, key: digest({ environment: 'local', domainId: domain.id, botId: domain.botId,
+    repos: [...demand.repos].sort(), target, content, modality, ...(explicitTarget ? {} : { chatId }) }), environment: 'local', explicitTarget }
+}
+
+// Reserve before any external creation. A lost reply keeps this fence across
+// restarts. An explicit, verified Item can reconcile it without another add.
+async function intake(store, domain, chatId, input, call, promptId, pullOptions) {
   const { demand = {} } = input
   const repos = demand.repos ?? (domain.repos.length === 1 ? domain.repos : [])
   const gaps = []
@@ -290,30 +322,85 @@ async function intake(store, domain, chatId, input, call, promptId) {
   if (typeof demand.title !== 'string' || !demand.title.trim()) gaps.push('objetivo')
   if (!Array.isArray(repos) || !repos.length || repos.some(repo => !domain.repos.includes(repo))) gaps.push('projetos')
   if (gaps.length) return { gaps, projects: domain.repos }
-  const number = input.newItem === true && input.number == null
-    ? await newItem(store, domain, chatId, { ...demand, repos }, call, promptId) : input.number
-  requireState(Number.isSafeInteger(number) && number > 0, 'binding')
-  const { item } = await call(['bot', 'item', 'show', String(number)])
-  requireState(item?.number === number && item.uid && item.owner?.botId === domain.botId &&
-    !item.chat?.gone && chatKey(item.chat?.id) === chatId, 'binding')
-  const existing = store.jobForItem(item.uid)
-  if (existing) {
-    requireState(existing.domainId === domain.id && existing.botId === domain.botId &&
-      chatKey(existing.chatId) === chatId && existing.item.number === number, 'binding')
-    if (existing.start || existing.runId) {
+  const adopted = demand.pullMode ? await (await import('./pull-intake.mjs')).pullDemand(domain, { ...demand, repos }, pullOptions) : null
+  const request = adopted?.request ?? { ...demand, repos }
+  // Validate the complete request before reserving anything.
+  strategy(domain, request, store.hostLimit())
+  const message = input.newItem === true && input.number == null && !promptId ? await readIntakeMessage(call, chatId) : null
+  const identity = intakeIdentity(domain, request, { chatId })
+  const key = 'intake-intent:' + domain.id + ':' + identity.key
+  let verifiedItem
+  if (input.number != null) {
+    requireState(Number.isSafeInteger(input.number) && input.number > 0, 'binding')
+    ;({ item: verifiedItem } = await call(['bot', 'item', 'show', String(input.number)]))
+    requireState(verifiedItem?.number === input.number && verifiedItem.uid && verifiedItem.owner?.botId === domain.botId &&
+      !verifiedItem.chat?.gone && chatKey(verifiedItem.chat?.id) === chatId, 'binding')
+    const existing = store.jobForItem(verifiedItem.uid)
+    if (existing) {
+      requireState(existing.domainId === domain.id && existing.botId === domain.botId &&
+        chatKey(existing.chatId) === chatId && existing.item.number === input.number, 'binding')
       if (existing.runId) await verifyRun(call, existing)
-      return summary(existing)
+      if (existing.start || existing.runId) return summary(existing)
+      return summary(await bindItem(store, domain.id, existing.id, input.number, call))
     }
   }
-  requireState(['planned', 'in_progress', 'waiting', 'needs_you'].includes(item.status), 'changed')
-  const requestId = digest(['intake', domain.id, domain.botId, chatId, item.uid])
-  const { id } = existing || createExecution(store, {
-    domainId: domain.id, domainRevision: domain.revision, source: 'chat', chatId, requestId,
-    demand: { ...demand, repos },
-    intake: { kind: demand.stage === 'plano' ? 'planejamento' : demand.stage,
-      gaps: demand.gap ? ['investigação'] : [], item: { number, uid: item.uid }, requestId },
-  }, { versionedPlanning: true, managedDelivery: true })
-  return summary(await bindItem(store, domain.id, id, number, call))
+  const token = randomUUID()
+  const elected = store.atomic(() => {
+    requireState(store.domain(domain.id).revision === domain.revision, 'changed')
+    const prior = store.flag(key)
+    if (prior?.jobId) {
+      const job = store.job(domain.id, prior.jobId)
+      if (!['done', 'cancelled'].includes(job.state)) return { job }
+      // Manual admission replay cannot create a new delivery, even after closure.
+      if (promptId && prior.promptId === promptId) return { job }
+    } else if (prior && prior.status !== 'refused') {
+      // An explicit Item can reconcile an uncertain add, but cannot preempt
+      // an active writer between its reservation and its host response.
+      requireState(prior.status === 'unknown' && verifiedItem && prior.chatId === chatId, 'unknown')
+    }
+    store.setFlag(key, { version: 1, token, status: 'reserved', chatId, promptId, at: Date.now() })
+    return { token }
+  })
+  if (elected.job) {
+    requireState(elected.job.botId === domain.botId && elected.job.intake?.identity?.key === identity.key, 'binding')
+    if (chatKey(elected.job.chatId) === chatId) {
+      if (elected.job.runId) await verifyRun(call, elected.job)
+      return summary(elected.job)
+    }
+    requireState(identity.explicitTarget, 'binding')
+    const { item: owner } = await call(['bot', 'item', 'show', String(elected.job.item?.number)])
+    requireState(owner?.uid === elected.job.item?.uid && owner.number === elected.job.item.number &&
+      owner.owner?.botId === domain.botId && !owner.chat?.gone &&
+      chatKey(owner.chat?.id) === chatKey(elected.job.chatId), 'binding')
+    return { id: elected.job.id, state: elected.job.state, shared: true, origin: { chatId: elected.job.chatId } }
+  }
+  let number
+  try {
+    number = verifiedItem?.number ?? (input.newItem === true && input.number == null
+      ? await newItem(store, domain, chatId, request, call, promptId, message) : input.number)
+    requireState(Number.isSafeInteger(number) && number > 0, 'binding')
+    const item = verifiedItem ?? (await call(['bot', 'item', 'show', String(number)])).item
+    requireState(item?.number === number && item.uid && item.owner?.botId === domain.botId &&
+      !item.chat?.gone && chatKey(item.chat?.id) === chatId, 'binding')
+    requireState(['planned', 'in_progress', 'waiting', 'needs_you'].includes(item.status), 'changed')
+    requireState(store.flag(key)?.token === token, 'conflict')
+    const requestId = digest(['intake', domain.id, domain.botId, chatId, item.uid])
+    const { id } = createExecution(store, {
+      domainId: domain.id, domainRevision: domain.revision, source: 'chat', chatId, requestId,
+      demand: request,
+      intake: { kind: request.stage === 'plano' ? 'planejamento' : request.stage,
+        ...(adopted ? { pull: adopted.pull } : {}),
+        identity, ownsItem: !verifiedItem, gaps: demand.gap ? ['investigação'] : [], item: { number, uid: item.uid }, requestId },
+    }, { versionedPlanning: true, managedDelivery: true, intakeReservation: { key, token, points:adopted?.points } })
+    return summary(await bindItem(store, domain.id, id, number, call))
+  } catch (error) {
+    store.atomic(() => {
+      const current = store.flag(key)
+      if (current?.token === token && !current.jobId) store.setFlag(key, { ...current,
+        status: error.refused || ['binding', 'changed', 'setup'].includes(error.message) ? 'refused' : 'unknown' })
+    })
+    throw error
+  }
 }
 
 // An agent message alone cannot start an execution. Only the initial panel
@@ -362,7 +449,7 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
   requireState(!job || domain.botId === job.botId, 'binding')
   let promptId
   const chatId = await ownChat(call, job || {
-    ...domain, requireHome: operation === 'create', allowSideChat: ['intake', 'queue'].includes(operation),
+    ...domain, requireHome: operation === 'create', allowSideChat: ['intake', 'queue', 'inspect-pull'].includes(operation),
   }, { onManualPrompt: id => { promptId = id } })
   if (job) job.chatId = chatKey(job.chatId)
   if (!job) {
@@ -374,7 +461,11 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
         .filter(j => (!j.chatId && ownerHome) || chatKey(j.chatId) === chatId)
         .map(j => ({ id: j.id, title: j.request.title, state: j.state, version: j.version }))
     }
-    if (operation === 'intake') return intake(store, domain, chatId, input, call, promptId)
+    if (operation === 'inspect-pull') {
+      const { diagnosePull } = await import('./pull-intake.mjs')
+      return diagnosePull(domain, input, options.pull)
+    }
+    if (operation === 'intake') return intake(store, domain, chatId, input, call, promptId, options.pull)
     requireState(operation === 'create')
     return createExecution(store, {
       domainId,
@@ -419,7 +510,13 @@ export async function coordinate(store, domainId, id, operation, input = {}, opt
   requireState(!['done', 'canceled'].includes(item.status), 'changed')
   if (operation === 'continue') {
     const { runTurn } = await import('./turn.mjs')
-    return runTurn(store, domainId, id, options)
+    const turn = await runTurn(store, domainId, id, options)
+    const current = store.job(domainId, id)
+    if (current.version === turn.version && current.itemProgress) {
+      const synced = await projectItem(store, current, item, call, chatKey).catch(() => 'pending')
+      if (synced) turn.itemSync = synced
+    }
+    return turn
   }
   if (operation === 'decision-question') return approvalQuestion(store, job, input)
   if (operation === 'decision-intent') return recordApprovalIntent(store, job, input, options)

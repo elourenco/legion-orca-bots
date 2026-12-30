@@ -24,6 +24,8 @@ FILES = (
     ":(glob)bots/*/SOUL.md", ":(glob)skills/*/SKILL.md",
     "skills/legion-pull-request/assets/alteracao.md", "skills/legion-pull-request/assets/correcao.md",
     "skills/legion-pull-request/scripts/templates.py",
+    "skills/legion-git-specialist/assets/alteracao.md", "skills/legion-git-specialist/assets/correcao.md",
+    "skills/legion-git-specialist/scripts/templates.py",
     "skills/legion-orchestrator/rota.py", "skills/legion-orchestrator/diagnostico.md",
     "skills/legion-orchestrator/painel.md", "skills/legion-orchestrator/painel.py",
     "skills/legion-orchestrator/painel.html", "skills/legion-orchestrator/subagentes.md",
@@ -248,7 +250,7 @@ def validate(archive, folder, plugin_tag=None):
             raise ValueError("Estados de entrega incompletos no Planner.")
 
         developer, _ = check_profile("developer", "Developer", (
-            "legion-developer", "legion-pull-request", "implement", "tdd", "developer-debugging", "verification-before-completion",
+            "legion-developer", "legion-git-specialist", "implement", "tdd", "developer-debugging", "verification-before-completion",
             "figma-design-context", "frontend-design", "impeccable",
         ))
         writer, _ = check_profile("technical-writer", "Technical Writer", (

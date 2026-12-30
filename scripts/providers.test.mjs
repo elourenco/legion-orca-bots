@@ -345,3 +345,23 @@ test('a Alma gravada nas equipes antigas deixa de mandar listar os projetos do O
   // Um texto que a pessoa mudou fica como está.
   assert.equal(currentSoul('Confirme projeto do meu jeito.'), 'Confirme projeto do meu jeito.')
 })
+
+test('legacy Git skill and canonical skill load once, preserve old override and reject divergent customization', async t => {
+  const workspace = await fixture(t)
+  const profile = { ...basicProfile, skills: ['legion-pull-request', 'legion-git-specialist'] }
+  const custom = '## Política Git personalizada\nPreserve a convenção privada de commits deste grupo.\n'
+  const launch = await prepareWorker({ profile, workspace, task: 'synthetic', runId: 'run_alias',
+    skillOverrides: { 'legion-pull-request': custom } })
+  t.after(launch.cleanup)
+  const spec = await readFile(launch.specFile, 'utf8')
+  assert.equal(spec.split('Política Git personalizada').length - 1, 1)
+  assert.deepEqual(profile.skills, ['legion-pull-request', 'legion-git-specialist'])
+  await assert.rejects(prepareWorker({ profile, workspace, task: 'synthetic', runId: 'run_alias_conflict',
+    skillOverrides: { 'legion-pull-request': custom, 'legion-git-specialist': 'Outro procedimento personalizado.' } }),
+    error => error.diagnosis?.issues.some(issue => /overrides.*divergem/.test(issue)))
+  const plain = await prepareWorker({ profile: { ...profile, skills: ['legion-pull-request'] }, workspace,
+    task: 'synthetic', runId: 'run_legacy_plain' })
+  t.after(plain.cleanup)
+  const plainSpec = await readFile(plain.specFile, 'utf8')
+  assert.match(plainSpec, /legion-git-specialist/)
+})

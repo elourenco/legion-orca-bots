@@ -141,7 +141,13 @@ test('o convite não simula atividade sem mensagem e expõe ações por resultad
   const waiting = readyView(team, { seen })
   assert.match(waiting, /Registro da entrega a confirmar.*radar-chat.*radar-dismiss/s)
   assert.doesNotMatch(waiting, /<img|radar-create/)
-  assert.match(readyView(team, { seen: { ...seen, state: 'answered' } }), /radar-create.*radar-chat.*radar-dismiss/s)
+  const answered = { ...seen, state: 'answered', originHome: true }
+  assert.match(readyView(team, { seen: answered }), /radar-create.*radar-chat.*radar-dismiss/s)
+  for (const patch of [{ originHome: false }, { originHome: undefined }, { shortened: true }]) {
+    const result = readyView(team, { seen: { ...answered, ...patch } })
+    assert.doesNotMatch(result, /radar-create/)
+    assert.match(result, /radar-chat.*radar-dismiss/s)
+  }
 })
 
 test('há um único destaque e o símbolo corresponde ao estado da entrega', () => {

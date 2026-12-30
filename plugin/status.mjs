@@ -3,6 +3,18 @@ import { repositoryTargets } from './targets.mjs'
 import { focusedBot, readLocal } from './orca.mjs'
 import { mark, t, tn } from './i18n.mjs'
 
+function clipped(value, limit) {
+  if (value.length <= limit) return value
+  return value.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + '…'
+}
+
+export function statusText(label, details, totals) {
+  const suffix = ' · ' + details
+  const compact = ' · ▶ ' + totals.running + ' · ? ' + totals.decisions + ' · ! ' + totals.blocked
+  const tail = suffix.length <= 48 ? suffix : compact
+  return clipped(label, Math.max(1, 64 - tail.length)) + clipped(tail, 63)
+}
+
 export function activeDomain(domains, repo) {
   const matches = repo ? domains.filter(d => repositoryTargets(d).some(target => target.root === repo)) : []
   return matches.length === 1 ? matches[0] : null
@@ -10,9 +22,18 @@ export function activeDomain(domains, repo) {
 
 // O chat de bot em foco decide a equipe; sem bot, vale o projeto do workspace ativo.
 export async function focusedTeam(host, domains, signal, base) {
+  // A single refresh must observe the same workspace in both lookups.
+  const reads = new Map()
+  const snapshot = {
+    call(method, params) {
+      const key = JSON.stringify([method, params])
+      if (!reads.has(key)) reads.set(key, host.call(method, params))
+      return reads.get(key)
+    },
+  }
   const [bot, repo] = await Promise.all([
-    focusedBot(host, signal, base).catch(() => null),
-    activeRepository(host, signal).catch(() => null),
+    focusedBot(snapshot, signal, base).catch(() => null),
+    activeRepository(snapshot, signal).catch(() => null),
   ])
   signal?.throwIfAborted()
   if (bot) {
@@ -84,10 +105,11 @@ export function registerStatus(orca, getStore, read = readLocal, pluginId = 'leg
       if (totals.blocked) tail.push(tn(totals.blocked, '{n} bloqueio', '{n} bloqueios'))
       // O radar viu um pedido numa conversa do orquestrador e ainda espera o registro.
       if (active && reading(active.id)) tail.unshift(t('lendo pedido'))
-      const text = label + ' · ' + tail.join(' · ')
+      const details = tail.join(' · ')
+      const text = statusText(label, details, totals)
       const tone = totals.blocked ? 'danger' : totals.decisions ? 'warning' : 'neutral'
       const tooltip = t('{status} · {queued} na fila · {paused} em pausa. Abrir decisões.',
-        { status: text, queued: totals.queued, paused: totals.paused })
+        { status: clipped(label + ' · ' + details, 160), queued: totals.queued, paused: totals.paused })
       if (tooltip !== last) {
         await host.call('statusBar.update', { id: 'flow', text, tone, tooltip })
         last = tooltip

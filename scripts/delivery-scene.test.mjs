@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sceneView, shortNames } from '../plugin/delivery-scene.mjs'
+import { sceneView, shortNames, outcomeProjection, outcomesView } from '../plugin/delivery-scene.mjs'
 import { monitor, verdicts } from '../plugin/monitor.mjs'
 
 const node = (id, profileId, state, extra = {}) => ({ id, type: 'task', label: id, profileId, state, deps: [], attempts: [], ...extra })
@@ -42,10 +42,10 @@ test('cena: com mais de um projeto, os projetos entram no lugar dos especialista
   const step = (repo, id, profileId, state, extra) => node(`${id}--${repo}`, profileId, state, { repo, ...extra })
   const repos = ['loja-bff', 'loja-admin', 'loja-app']
   const nodes = [node('plano', 'planner', 'done'), step('loja-bff', 'implementar', 'developer', 'done'), step('loja-bff', 'aceite', 'qa-engineer', 'pending'),
-    step('loja-admin', 'implementar', 'developer', 'running'), step('loja-app', 'implementar', 'developer', 'failed')]
+    step('loja-admin', 'implementar', 'developer', 'running', { attempts: [{ id: 'observed', state: 'running', start: 2000 }] }), step('loja-app', 'implementar', 'developer', 'failed')]
   const html = view(job(nodes, { request: { stage: 'entrega', title: 'x', repos } }))
   assert.deepEqual(values(html, 'data-value').filter(value => value.startsWith('repo:')).slice(0, 3), repos.map(repo => 'repo:' + repo))
-  assert.match(html, /data-key="token-developer"/)
+  assert.match(html, /data-key="token-loja-admin-developer-0"/)
   assert.match(html, /<b>loja-bff<\/b><small>Esperando a vez/)
   assert.match(html, /<b>loja-admin<\/b><small>Desenvolvedor implementando/)
   assert.match(html, /<b>loja-app<\/b><small>Desenvolvedor: Falhou/)
@@ -61,7 +61,7 @@ test('cena: nomes curtos sem o prefixo comum, e no máximo seis lugares em volta
   assert.deepEqual([...shortNames(['api', 'web']).values()], ['api', 'web'])
   assert.deepEqual([...shortNames(['loja-bff', 'site']).values()], ['loja-b', 'site'])
   const projects = Array.from({ length: 9 }, (_, i) => ({ name: 'p-' + i, state: 'pending', text: '', progress: 0, tokens: i === 8 ? [{ id: 'developer', name: 'Dev' }] : [] }))
-  const html = sceneView({ tone: 'live', fill: 0, tasks: [], people: [], projects, pressed: '', label: 'x', orchestrator: false })
+  const html = sceneView({ tone: 'live', fill: 0, tasks: [{ state: 'running', repo: 'p-8', profileId: 'developer', attempts: [{ state: 'running' }] }], people: [], projects, pressed: '', label: 'x', orchestrator: false })
   assert.equal(html.match(/data-value="repo:/g).length, 5)
   assert.match(html, /data-value="repo:p-8"/)
   assert.match(html, /\+4/)
@@ -73,4 +73,52 @@ test('etiquetas de parecer só aparecem quando todos daquele tipo passaram', () 
   assert.deepEqual(verdicts({ nodes }), ['Testes aprovados', 'Revisão aprovada'])
   assert.deepEqual(verdicts({ nodes: [...nodes, { type: 'review', state: 'done', result: { outcome: 'rejected' } }] }), ['Testes aprovados'])
   assert.deepEqual(verdicts({ nodes: [] }), [])
+})
+
+
+test('órbita: reserva e início incerto não produzem atividade observada', () => {
+  for (const state of ['starting', 'unknown', 'ready', 'running']) {
+    const html = view(job([node('dev', 'developer', state)]))
+    assert.match(html, /data-active="false"/)
+    assert.doesNotMatch(html, /class="ds-beam"/)
+  }
+  const html = view(job([node('dev', 'developer', 'running', { attempts: [{ state: 'running', start: 2000 }] })]))
+  assert.match(html, /data-active="true"/)
+  assert.match(html, /class="ds-beam"/)
+})
+
+test('resultados: critérios mantêm identidade, prova e arquivos sem inferir vínculos', () => {
+  const value = job([node('dev', 'developer', 'done', { repo: 'api', access: 'write', result: {
+    criteria: [{ id: 'R1.1', state: 'done', files: ['src/id.ts'] }] } }),
+  node('qa', 'qa-engineer', 'done', { type: 'qa', repo: 'api', result: {
+    criteria: [{ id: 'R1.1', state: 'passed', evidence: 'Reenvio validado' }] } })], {
+    request: { stage: 'entrega', title: 'x', repos: ['api'] },
+    contract: { requirements: [{ id: 'R1', title: 'Reconexão', criteria: [
+      { id: 'R1.1', text: 'Identificar cada envio' }, { id: 'R1.2', text: 'Preservar recibos' }] }], questions: [] },
+  })
+  const rows = outcomeProjection(value)
+  assert.equal(rows[0].id, 'R1.1')
+  assert.equal(rows[0].state, 'ok')
+  assert.deepEqual(rows[0].files, ['src/id.ts'])
+  assert.deepEqual(rows[0].steps.map(step => step.id), ['dev', 'qa'])
+  assert.equal(rows[1].steps.length, 0)
+  let reads = 0
+  const detail = () => { reads++; return '<p>etapa</p>' }
+  const closed = outcomesView(value, {}, new Set(), detail)
+  assert.equal(reads, 0)
+  assert.match(closed, /aria-expanded="false"/)
+  assert.doesNotMatch(closed, /src\/id.ts|Reenvio validado/)
+  const open = outcomesView(value, {}, new Set(['R1.1']), detail)
+  assert.equal(reads, 2)
+  assert.match(open, /Reenvio validado/)
+  assert.match(open, /src\/id.ts/)
+  assert.match(open, /data-key="outcome-R1.1"/)
+})
+
+test('resultados: etapa sem contrato mantém título funcional e escapa dados', () => {
+  const value = job([node('dev', 'developer', 'starting', { outputs: ['Identificar <envio>'] })])
+  assert.equal(outcomeProjection(value)[0].title, 'Identificar <envio>')
+  assert.match(outcomesView(value), /Identificar &lt;envio&gt;/)
+  assert.match(outcomesView(value), /Verificando início/)
+  assert.equal(outcomesView({ ...value, request: { stage: 'consulta' } }), '')
 })

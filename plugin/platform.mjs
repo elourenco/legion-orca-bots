@@ -282,8 +282,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     await radar.refresh(domain)
     return { entries: radar.snapshot(domainId), health: radar.health(domainId) }
   })
-  handle('radarDismiss', ({ domainId, chatId }) => {
-    radar.dismiss(get(domainId).id, chatKey(chatId))
+  handle('radarDismiss', ({ domainId, chatId, expectedAt }) => {
+    radar.dismiss(get(domainId).id, chatKey(chatId), expectedAt)
     return { ok: true }
   })
   const get = id => store().domain(id)
@@ -314,7 +314,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     post: typeof orca.panels.post === 'function' ? (name, frame) => void Promise.resolve(orca.panels.post(name, frame)).catch(() => {}) : null })
   handle('refreshMcp', (_, signal) => discover(true, signal))
   const machine = computer(read)
-  registerSelection({ handle, host: orca.host, read, store, save, draftSelection, machine, discover })
+  registerSelection({ handle, host: orca.host, api: orca.api, read, store, save, draftSelection, machine, discover })
   handle('overview', async (_, signal) => {
     const db = store()
     const all = db.list().map(d => db.domain(d.id))
@@ -991,7 +991,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       await openReview(job,{base,read:agent,signal})
       return
     }
-    if (['prepare','approve','commit','push','pr','publish','fix','finish'].includes(action)) {
+    if (['prepare','approve','commit','push','pr','publish','fix','finish','answers','attach','milestone'].includes(action)) {
       requireState(input.confirmed === true,'permission')
       await ownerContext(db,get(domainId),job,signal)
     }
@@ -1001,6 +1001,9 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       await settleRevision(db,domainId,jobId).catch(() => {})
     } finally { changed() }
     const live = db.job(domainId,jobId)
+    if (['answers','publish'].includes(action) && live.answerBatch) {
+      return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
+    }
     if (['pr','publish'].includes(action) && live.state === 'done') {
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true).catch(()=>({status:'unknown'}))
     }
@@ -1172,7 +1175,19 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   }
   // Quando todos os PRs entram, a entrega termina e o orquestrador fecha o item no chat.
   const follower = createFollower(store, { call: agent, ...(pulls ? { read: pulls } : {}), onChange: () => changed(),
-    onDone: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true).catch(() => {}) })
+    recoverTicket: async job => {
+      const { syncTicket } = await import('./ticket-sync.mjs')
+      if (await syncTicket(store(),job)) changed()
+    },
+    onDone: async job => {
+      if (job.ticketPlan) {
+        const { syncTicket } = await import('./ticket-sync.mjs')
+        await syncTicket(store(),job).catch(() => {})
+        job = store().job(job.domainId,job.id)
+        changed()
+      }
+      await notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true).catch(() => {})
+    } })
   const checker = createCheckRunner(store, { onChange: () => changed(),
     notify: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true, false, true).catch(() => {}) })
   return {

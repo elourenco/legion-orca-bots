@@ -1,3 +1,4 @@
+import { skillSelections } from './skill-aliases.mjs'
 import { blockedServer } from './mcp-catalog.mjs'
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -196,10 +197,13 @@ async function profileContext(profile, { workspace, packageRoot = root, skillOve
     return { issues: [[mark('O worktree ou o pacote de skills está indisponível neste host.')]] }
   }
 
+  let selected
+  try { selected = skillSelections(profile.skills, skillOverrides) }
+  catch { return { issues: [[mark('Os overrides da skill antiga e da atual divergem. Preserve a personalização escolhendo uma única versão.')]] } }
   const [skills, documents] = await Promise.all([
-    Promise.allSettled([...new Set(profile.skills)].map(async name => {
-      if (!Object.hasOwn(skillOverrides, name)) return { name, text: (await snapshotText(packageRoot, `skills/${name}/SKILL.md`, name)).text }
-      const text = skillOverrides[name]
+    Promise.allSettled(selected.map(async ({ name, overrideName }) => {
+      if (!overrideName) return { name, text: (await snapshotText(packageRoot, `skills/${name}/SKILL.md`, name)).text }
+      const text = skillOverrides[overrideName]
       if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > maxFile || text.includes('\0') || containsCredential(text)) {
         throw problem(mark('O override de {name} precisa ser texto de até 64 KiB.'), { name })
       }

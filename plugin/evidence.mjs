@@ -1,13 +1,15 @@
 import { esc, icon, stamp } from './ui.mjs'
 import { stepRole, stepTitle } from './monitor.mjs'
 import { mark, t, tn } from './i18n.mjs'
+import { checkHistoryView } from './proof-view.mjs'
+import { commitEvidence } from './evidence-ledger.mjs'
 
 const outcomes = new Map([['passed',mark('Aprovada')],['failed',mark('Falhou')],['rejected',mark('Rejeitada')],['cancelled',mark('Cancelada')],['waived',mark('Dispensada')]])
 const documentIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7zM14 2v6h5M9 12h6m-6 4h4"/></svg>'
 const revisionCode = rev => `<code title="${esc(rev)}">${esc(rev.slice(0, 12))}</code>`
 
 export function evidenceView(job) {
-  const targets = Object.entries(job.targets || {})
+  const targets = Object.entries(job.targets || {}), commits = commitEvidence(job)
   const steps = new Map(job.nodes.map(n => [n.id, n]))
   const revisions = new Map()
   const attempts = new Map()
@@ -61,6 +63,8 @@ export function evidenceView(job) {
     <ol class="lg-proofs" data-key="proofs" aria-live="polite" aria-relevant="additions">${entries.join('') ||
       `<li class="lg-proof-empty"><span>${documentIcon}</span><b>${esc(t('Nenhuma evidência registrada'))}</b>
        <p>${esc(t('Quando uma etapa registrar um arquivo, link ou resultado, ele aparecerá aqui.'))}</p></li>`}</ol>
+    ${checkHistoryView(job)}
+    ${commits.length ? `<details data-key="commit-evidence"><summary>${esc(t('Commits'))} · ${commits.length}</summary>${commits.map(row => `<div><b>${esc(row.repo)}</b> · <code>${esc(row.sha || t('Prévia'))}</code><p>${esc(row.message)}</p>${row.tree ? `<small>tree · <code>${esc(row.tree)}</code></small>` : ''}${row.parents.length ? `<p>parents · ${row.parents.map(parent => `<code>${esc(parent)}</code>`).join(' ')}</p>` : ''}</div>`).join('')}</details>` : ''}
     ${revisions.size ? `<h2>${esc(t('Comparar revisões'))}</h2><div class="lg-revisions">${[...revisions].map(([revision,rows]) =>
       `<details data-key="revision-${esc(revision)}"><summary>${revisionCode(revision)}
         <small>${tn(rows.length, '{n} resultado', '{n} resultados')}</small></summary>

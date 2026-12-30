@@ -2,6 +2,7 @@ import { localeTag, mark, t } from './i18n.mjs'
 import { coverageOf, openQuestions } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
 import { jobUsage, metricsOf, reading } from './consumption.mjs'
+import { checkExecutionSummary, criterionEvidence, commitEvidence } from './evidence-ledger.mjs'
 
 // Por que uma tentativa não passou, nas palavras da tela.
 export const causeLabels = {
@@ -367,6 +368,7 @@ export function jobSummary(job) {
     merged: Object.values(job.follow?.pulls ?? {}).filter(pull => pull.state === 'merged').length,
     route: job.route,
     revision: job.revision,
+    testExecutions: { total: checkExecutionSummary(job).total, suites: checkExecutionSummary(job).suites },
     steps: steps.filter(n => n.applicable).map(({ attempts, latestAttemptId, ...step }) => step),
     progress: progressOf(steps),
     // Ondas da rota só com as etapas visíveis: a lista desenha uma coluna por onda.
@@ -409,6 +411,9 @@ export function reportFor(job, format) {
     targets: job.targets,
     events: job.events,
     artifacts: job.artifacts,
+    checkHistory: checkExecutionSummary(job).executions,
+    criterionEvidence: criterionEvidence(job),
+    commits: commitEvidence(job),
     performance: performanceOf(job),
     decisions: job.decisions,
   })
@@ -436,6 +441,15 @@ export function reportFor(job, format) {
     '',
     '## ' + t('Evidências'),
     ...data.artifacts.map(a => '- ' + literal(a.label) + ' · ' + literal(a.reference)),
+    '',
+    '## ' + t('Histórico dos testes'),
+    ...data.checkHistory.flatMap(row => [
+      '- ' + literal(row.attemptId) + ' · ' + literal(row.revision || '') + ' · ' + literal(row.outcome) + ' · ' + row.ms + ' ms',
+      ...Object.entries(row.configured ?? {}).flatMap(([repo, commands]) => commands.map(command => {
+        const result = row.repos[repo]?.results.find(item => item.command === command)
+        return '  - ' + literal(repo) + ' · ' + literal(command) + ' · ' + literal(result ? result.stopped || String(result.code) : t('Comandos não executados')) + (result?.tail ? ' · ' + literal(result.tail) : '')
+      })),
+    ]),
     '',
     '## ' + t('Consumo observado'),
     '- ' + t('Sessões abertas') + ' · ' + data.performance.sessions,

@@ -1,3 +1,4 @@
+import { itemProgress } from './item-progress.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -533,6 +534,7 @@ export class Store {
     }
   }
   put(job) {
+    if (job.intake?.ownsItem) job.itemProgress = itemProgress(job)
     job.version++
     job.updatedAt = Date.now()
     this.setFlag('latestJob', { at: job.updatedAt, id: job.id, version: job.version })

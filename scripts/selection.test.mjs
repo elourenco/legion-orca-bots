@@ -328,3 +328,14 @@ test('setup: inventário real resolve sem projetos, um projeto, grupo e equipe e
   db.close()
   assert.equal(await start(), null)
 })
+
+test('API 1.11 distingue hosts indisponíveis sem perder a seleção local', async () => {
+  const f = inventory(['/a', '/b'])
+  const load = minor => selectionInventory(f.host, undefined, f.read, { major: 1, minor })
+  const local = await load(10)
+  f.data['workspace.list'].skippedHosts = [{ hostId: 'runtime:one', reason: 'timeout' }, { reason: 'offline' }]
+  assert.deepEqual(await load(10), local)
+  assert.deepEqual(await load(11), { ...local, status: 'partial', skippedHosts: ['timeout', 'offline'] })
+  f.data['workspace.list'].workspaces[0].hostId = 'runtime:two'
+  assert.equal((await load(11)).focusId, undefined)
+})

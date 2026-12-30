@@ -116,6 +116,7 @@ try {
   if (output) await mkdir(output, { recursive: true })
   await mkdir(join(base, 'atlas'), { recursive: true })
   await writeFile(join(base, 'atlas', 'bot.json'), JSON.stringify(bot))
+  let simulatedRadar
   async function configurePage(page) {
     page.setDefaultTimeout(5000)
     page.on('pageerror', error => {
@@ -136,6 +137,13 @@ try {
         return { ok: false, error: 'timeout' }
       }
       const result = await once(handlers, key, input)
+      // A refresh reads the same synthetic inbox as the pushed event.
+      if (key === 'radarDismiss' && simulatedRadar) {
+        simulatedRadar = simulatedRadar.filter(entry => entry.chatId !== input.chatId)
+      }
+      if (key === 'deliveries' && simulatedRadar && result.data?.radar) {
+        result.data.radar.entries = simulatedRadar
+      }
       if (!result.ok) console.error('RPC', key, result.error)
       return result
     })
@@ -657,8 +665,11 @@ try {
     assert.notEqual(newChats[0], closedChat)
     assert.deepEqual(openedChats, [closedChat])
     // O radar pode estar indisponível mesmo quando o worker consegue ler o SQLite.
-    const radarFrame = (entries, health) => page.evaluate(([domainId, entries, health]) =>
+    const radarFrame = (entries, health) => {
+      simulatedRadar = entries
+      return page.evaluate(([domainId, entries, health]) =>
       window.dispatchEvent(new CustomEvent('plugin-radar', { detail: { domainId, entries, health } })), [atlas, entries, health])
+    }
     await radarFrame([], { ok: false, at: Date.now() - 20000 })
     await loc('[data-flow-synced=offline] button').waitFor()
     assert.equal(await loc('[data-flow-stale] .flow-plane').evaluate(el => getComputedStyle(el).animationName), 'none')
@@ -673,17 +684,19 @@ try {
     assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Ver conversa'])
     await shot('06-radar-lendo', 410)
     // Respondeu sem registrar: a pessoa cria a entrega com o texto que já escreveu.
-    await radarFrame([{ chatId: 'conversa-manual', state: 'answered', text: 'preciso atualizar as libs do projeto api', at: Date.now() }])
+    await radarFrame([{ chatId: 'conversa-manual', state: 'answered', text: 'preciso atualizar as libs do projeto api', at: Date.now(), originHome: true }])
     await loc('#lg-ready-title').getByText('Legion Atlas respondeu sem abrir uma entrega', { exact: true }).waitFor()
     await shot('06-radar-respondeu', 410)
     await click('[data-act=radar-create]')
     assert.equal(await loc('#lg-create [name=title]').inputValue(), 'preciso atualizar as libs do projeto api')
     await click('[data-act=back]')
-    await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    await loc('#lg-ready-title').getByText('Legion Atlas respondeu sem abrir uma entrega', { exact: true }).waitFor()
+    assert.equal(simulatedRadar.length, 1)
     // Equipe de outro painel ou conversa dispensada não deixam nada na tela.
     await radarFrame([{ chatId: 'outra', state: 'answered', text: 'um pedido qualquer para dispensar', at: Date.now() }])
     await click('[data-act=radar-dismiss]')
     await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    simulatedRadar = undefined
     // O formulário continua disponível para quem prefere preencher campos.
     await click('.lg-heading [data-act=create]')
     await fill('#lg-create [name=title]', 'Resuma o README e a estrutura do projeto')

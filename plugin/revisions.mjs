@@ -211,3 +211,11 @@ export async function verifyRepositories(job, ops = revisions, { inventory = tru
   }
   for (const repo of job.request.repos) await ops.verify(job.repositoryRevisions[repo])
 }
+
+// Reuse is a repository-content claim. A global revision label alone is insufficient.
+export function assertReusedRevisions(validation, previous, observed) {
+  for (const repo of validation?.reused ?? []) requireState(
+    Boolean(previous?.[repo]?.fingerprint) && previous[repo].fingerprint === observed?.[repo]?.fingerprint,
+    'changed'
+  )
+}

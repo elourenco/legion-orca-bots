@@ -37,7 +37,7 @@ export async function draftPR(ctx, { git, head, files, remote }) {
     const template = names.length ? name : 'Legion · ' + name
     let model = names.length
       ? await git(['show', templateRef + ':' + name])
-      : await readFile(new URL('../skills/legion-pull-request/assets/' + name, import.meta.url), 'utf8')
+      : await readFile(new URL('../skills/legion-git-specialist/assets/' + name, import.meta.url), 'utf8')
     requireState(Buffer.byteLength(model) <= maxBody && !model.includes('\uFFFD'), 'capacity')
     const knownSummary = /^#{1,6}[ \t]+(?:resumo|contexto|summary|context|overview|description|descrição)\s*$/im
     const escape = value => value.replace(/[\\`*_[\]<>]/g, '\\$&')

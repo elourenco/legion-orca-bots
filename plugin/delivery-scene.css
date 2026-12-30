@@ -25,7 +25,7 @@
 .ds-part:is([data-state=running], [data-state=starting]) { stroke: color-mix(in srgb, var(--sea) 46%, var(--bg)); }
 .ds-part:is([data-state=decision], [data-state=blocked], [data-state=unknown], [data-state=failed], [data-state=stopping]) { stroke: var(--amber); }
 .ds-comet { opacity: 0; transition: opacity var(--d-mid); }
-.ds-stage[data-tone=live] .ds-comet { opacity: 1; }
+.ds-stage[data-tone=live][data-active=true] .ds-comet { opacity: 1; }
 .ds-comet path { stroke: var(--sea); stroke-width: 5; stroke-linecap: round; opacity: .7; }
 .ds-comet circle { fill: var(--ds-star); }
 
@@ -171,14 +171,14 @@
 @keyframes ds-rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes ds-wait { 50% { opacity: .4; } }
 @media (prefers-reduced-motion: no-preference) {
-  .ds-ticks { animation: ds-turn 90s linear infinite reverse; }
-  .ds-orbit { animation: ds-turn 22s linear infinite; }
-  .ds-stage[data-tone=live] .ds-comet { animation: ds-turn 2.8s linear infinite; }
+  .ds-stage[data-active=true] .ds-ticks { animation: ds-turn 90s linear infinite reverse; }
+  .ds-stage[data-active=true] .ds-orbit { animation: ds-turn 22s linear infinite; }
+  .ds-stage[data-tone=live][data-active=true] .ds-comet { animation: ds-turn 2.8s linear infinite; }
   .ds-beam { animation: ds-flow .7s linear infinite; }
   .ds-stage[data-tone=you] .ds-part[data-state=decision] { animation: ds-wait 1.5s ease-in-out infinite; }
   .lg-monitor .ds-node { animation: ds-pop .5s cubic-bezier(.3, 1.4, .5, 1) backwards; animation-delay: calc(.12s + var(--i, 0) * 80ms); }
   .ds-token { animation: ds-pop .4s ease-out backwards; }
-  .ds-node:is([data-state=running], [data-state=starting])::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid var(--sea); border-radius: inherit; animation: ds-halo 1.8s ease-out infinite; pointer-events: none; }
+  .ds-node[data-state=running]::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid var(--sea); border-radius: inherit; animation: ds-halo 1.8s ease-out infinite; pointer-events: none; }
   .ds-now > b { animation: ds-rise .4s var(--ds-ease, ease-out); }
   .ds-stage[data-tone=done] .ds-wave { animation: ds-wave 1.2s ease-out 2; }
   .ds-stage[data-tone=done] .ds-spark { animation: ds-spark 1s ease-out .1s backwards; }
@@ -191,3 +191,19 @@
 }
 @media (prefers-reduced-motion: reduce) { .ds-stage *, .ds-meter::after { transition: none !important; } }
 @media (forced-colors: active) { .ds-line, .ds-numbers > div, .ds-result { border: 1px solid CanvasText !important; } }
+
+/* Functional outcomes keep stable keys and expand without provider reads. */
+.ds-outcomes { display: grid; gap: 8px; margin-block: 16px; min-width: 0; }
+.ds-outcomes h2 { font-size: var(--t-md); margin: 0 0 4px; }
+.ds-outcome { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+.ds-outcome > button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px; padding: 12px; border: 0; background: var(--panel); text-align: start; }
+.ds-outcome > button > span:first-child { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.ds-outcome small { color: var(--muted); }
+.ds-outcome .tl-tag { flex-shrink: 0; max-width: 45%; white-space: normal; }
+.ds-outcome > button:focus-visible { outline: 2px solid var(--sea); outline-offset: -3px; }
+.ds-outcome > button[aria-expanded=true] { background: var(--soft); }
+.ds-outcome-detail { padding: 12px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.ds-outcome-detail .lg-detail-step { margin-block: 8px; }
+.ds-outcome-detail code { white-space: pre-wrap; }
+@media (max-width: 360px) { .ds-outcome > button { align-items: start; flex-wrap: wrap; } .ds-outcome .tl-tag { max-width: 100%; } }
+@media (forced-colors: active) { .ds-outcome > button:focus-visible { outline-color: Highlight; } }

@@ -1,3 +1,4 @@
+import { skillSelections } from './skill-aliases.mjs'
 // Conteúdo das skills fixado por entrega. A autorização continua conferida a cada etapa:
 // fixar bytes não congela permissões nem mantém de pé o que foi revogado.
 import { createHash } from 'node:crypto'
@@ -33,12 +34,12 @@ export function prepareDelivery(store, { domainId, demand }, folder = root) {
   const domain = store.domain(domainId)
   const contents = new Map()
   const cache = new Map()
-  const local = name => {
+  const local = ({ name, overrideName }) => {
     if (!cache.has(name)) {
-      const own = Object.hasOwn(domain.skillOverrides, name)
+      const own = Boolean(overrideName)
       let row
       try {
-        const text = own ? domain.skillOverrides[name] : packaged(name, folder)
+        const text = own ? domain.skillOverrides[overrideName] : packaged(name, folder)
         const hash = digest(text)
         contents.set(hash, text)
         row = { name, origin: own ? 'domain' : 'legion', hash, bytes: Buffer.byteLength(text) }
@@ -57,7 +58,7 @@ export function prepareDelivery(store, { domainId, demand }, folder = root) {
       const external = externalSkills(store, domainId, chosen.bindings, profile.id, target.key).map(row => ({
         name: externalName(row), origin: row.source, hash: row.hash, bytes: row.bytes, approvalId: row.id, revision: row.revision,
       }))
-      entries.push({ profileId: profile.id, targetKey: target.key, skills: [...skillsForTarget(profile, target).map(local), ...external] })
+      entries.push({ profileId: profile.id, targetKey: target.key, skills: [...skillSelections(skillsForTarget(profile, target), domain.skillOverrides).map(local), ...external] })
     }
   }
   return { manifest: { format, domainRevision: domain.revision, selection: chosen.version, entries }, contents }
