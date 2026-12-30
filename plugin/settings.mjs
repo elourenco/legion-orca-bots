@@ -201,6 +201,26 @@ export function mountSettings(
           ['together', t('Commit, push e PR com um pedido')],
           ['separate', t('Um pedido da pessoa para cada passo')],
         ], setting(d, 'publicationSteps'))}
+        ${toggle('gitSignature',t('Exigir assinatura Git'),setting(d,'gitSignature'))}
+        ${toggle('linearHistory',t('Exigir histórico linear'),setting(d,'gitHistory') === 'linear')}
+        ${toggle('dependenciesComplete',t('Mapa de dependências completo'),setting(d,'dependenciesComplete'))}
+        ${toggle('noChecks',t('Sem checks obrigatórios'),setting(d,'ciPolicy').known && !setting(d,'ciPolicy').requiredChecks.length)}
+        ${input('requiredChecks',t('Checks obrigatórios de CI, separados por vírgula'), setting(d,'ciPolicy').requiredChecks.join(', '))}
+        ${select('gitPreparation', t('Preparar publicação'), [
+          ['automatic', t('Verificações automáticas')], ['developer', 'Developer'],
+        ], setting(d,'gitPreparation'))}
+        ${select('checksScope', t('Revalidação'), [
+          ['impact',t('Partes afetadas e dependentes')], ['full',t('Suíte completa')],
+        ],setting(d,'checksScope'))}
+        ${select('checksCriticality',t('Criticidade'),[
+          ['standard',t('Padrão')], ['high',t('Alta')],
+        ],setting(d,'checksCriticality'))}
+        ${select('completionPolicy',t('Concluir após'),[
+          ['merge',t('Merge')], ['base-ci',t('CI da base')], ['deploy','Deploy'], ['acceptance',t('Homologação')],
+        ],setting(d,'completionPolicy'))}
+        ${select('ticketSync',t('Fechar issue vinculada no GitHub'),[
+          ['controlled',t('Com autorização')], ['automatic',t('Após integração verificada no mesmo repositório')],
+        ],setting(d,'ticketSync'))}
         ${select('checksEnv', t('Ambiente dos testes do projeto'), [
           ['inherit', t('O mesmo do Orca')],
           ['scrubbed', t('Sem variáveis com nome de segredo')],
@@ -399,7 +419,12 @@ export function mountSettings(
       }
       for (const key of ['operator', 'organization', 'prefix', 'strategy', 'retention', 'modelFallback'])
         settings[key] = data[key].trim()
-      for (const key of ['branchNaming', 'setup', 'tokenPeriod', 'context', 'publicationSteps', 'checksEnv']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
+      const requiredChecks = [...new Set((data.requiredChecks ?? '').split(',').map(name => name.trim()).filter(Boolean))]
+      settings.ciPolicy = {known: requiredChecks.length > 0 || Boolean(data.noChecks),requiredChecks}
+      settings.dependenciesComplete = Boolean(data.dependenciesComplete)
+      settings.gitHistory = data.linearHistory ? 'linear' : 'preserve'
+      settings.gitSignature = Boolean(data.gitSignature)
+      for (const key of ['branchNaming', 'setup', 'tokenPeriod', 'context', 'publicationSteps', 'gitPreparation', 'completionPolicy', 'ticketSync', 'checksScope', 'checksCriticality', 'checksEnv']) if (optionalSettings[key].valid(data[key])) settings[key] = data[key]
       if (d.repos.length > 1) {
         const needs = Object.fromEntries(d.repos.map(repo => [repo, [...new Set(String(data['needs-' + repo] ?? '').split(',').map(name => name.trim()).filter(Boolean))]])
           .filter(([, list]) => list.length))

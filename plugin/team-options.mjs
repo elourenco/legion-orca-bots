@@ -7,6 +7,12 @@ const oneOf = (...values) => value => values.includes(value)
 const tokens = value => Number.isSafeInteger(value) && value >= 0
 
 export const optionalSettings = {
+  dependenciesComplete: { default:false, valid:value => typeof value === 'boolean' },
+  ciPolicy: { default: {known:false,requiredChecks:[]}, valid: policy => !!policy &&
+    typeof policy.known === 'boolean' && Array.isArray(policy.requiredChecks) && policy.requiredChecks.length <= 100 &&
+    policy.requiredChecks.every(name => typeof name === 'string' && name.trim() === name && name.length > 0 && name.length <= 180) },
+  gitHistory: { default:'preserve', valid:oneOf('preserve','linear') },
+  gitSignature: { default:false, valid:value => typeof value === 'boolean' },
   // Quem dá nome à branch nova: o prefixo da equipe ou o que estiver configurado no Orca.
   branchNaming: { default: 'legion', valid: oneOf('legion', 'orca') },
   // Setup do projeto na worktree nova: pular, seguir a política do repositório no Orca ou rodar sempre.
@@ -27,6 +33,11 @@ export const optionalSettings = {
   context: { default: 'full', valid: oneOf('full', 'lean') },
   // Ambiente dos testes do projeto: o do Orca inteiro ou sem as variáveis com nome de segredo, exceto as mantidas.
   checksEnv: { default: 'inherit', valid: oneOf('inherit', 'scrubbed') },
+  checksScope: { default: 'impact', valid: oneOf('impact', 'full') },
+  checksCriticality: { default: 'standard', valid: oneOf('standard', 'high') },
+  completionPolicy: { default: 'merge', valid: oneOf('merge', 'base-ci', 'deploy', 'acceptance') },
+  ticketSync: { default: 'controlled', valid: oneOf('controlled', 'automatic') },
+  gitPreparation: { default: 'automatic', valid: oneOf('automatic', 'developer') },
   checksEnvKeep: { default: [], valid: value => Array.isArray(value) && value.length <= 64 && new Set(value).size === value.length &&
     value.every(name => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) },
   // Commit, push e PR num pedido só, ou cada um com o próprio pedido da pessoa.

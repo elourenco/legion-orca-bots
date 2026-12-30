@@ -1,3 +1,4 @@
+import { criterionEvidence, currentRevision } from './evidence-ledger.mjs'
 // Requisitos da especificação: leitura do Markdown, resposta de dúvidas e estado de cada critério.
 // Funções puras, iguais no worker e no painel. Uma especificação sem identificadores não gera contrato.
 const heading = /^ {0,3}#{2,6}[ \t]+\**(R\d{1,3})\**[ \t]*(?:[·:.)–—-][ \t]*)?(.*?)[ \t]*#*[ \t]*$/
@@ -114,7 +115,13 @@ export function readProof(input, contract) {
   for (const row of rows.slice(0, 200)) {
     if (!known.has(row?.id) || !states.includes(row.state)) continue
     const files = Array.isArray(row.files) ? [...new Set(row.files.filter(relative).map(path => path.replace(/^\.\//, '')))].slice(0, 100) : []
-    found.set(row.id, { id: row.id, state: row.state,
+    const targets = Array.isArray(row.targets) ? [...new Set(row.targets.filter(target => typeof target === 'string' && target.length > 0 && target.length <= 128 && !/[\u0000-\u001f]/.test(target)))].slice(0, 64) : []
+    const repo = typeof row.repo === 'string' && row.repo.length > 0 && row.repo.length <= 128 && !/[\u0000-\u001f]/.test(row.repo) ? row.repo : null
+    const kind = ['case', 'suite', 'check', 'opinion', 'report'].includes(row.kind) ? row.kind : null
+    const executionId = typeof row.executionId === 'string' && /^[\w.:-]{1,128}$/.test(row.executionId) ? row.executionId : null
+    const identity = JSON.stringify([row.id, repo, targets, executionId])
+    found.set(identity, { id: row.id, state: row.state,
+      ...(repo ? { repo } : {}), ...(targets.length ? { targets } : {}), ...(kind ? { kind } : {}), ...(executionId ? { executionId } : {}),
       ...(typeof row.evidence === 'string' && row.evidence.trim() ? { evidence: row.evidence.replace(/\s+/g, ' ').trim().slice(0, 240) } : {}),
       ...(files.length ? { files } : {}) })
   }
@@ -137,21 +144,29 @@ export const buildsCriteria = (job, step) => Boolean(job.contract) && writes(ste
 export function coverageOf(job, live = {}) {
   if (!job.contract) return null
   const builders = job.nodes.filter(writes), checkers = provers(job)
-  const reports = step => step.state === 'done' || step.state === 'blocked' ? step.result?.criteria ?? [] : busy(step) ? live[step.id] ?? [] : []
+  const reports = step => step.state === 'done' || step.state === 'blocked' ? currentRevision(job, step.result?.revision) &&
+    (!step.attempts?.length || !step.attempts.at(-1).result || step.attempts.at(-1).result === step.result || JSON.stringify(step.attempts.at(-1).result) === JSON.stringify(step.result)) ? step.result?.criteria ?? [] : [] : busy(step) ? live[step.id] ?? [] : []
   const pick = (steps, id) => steps.flatMap(step => reports(step).filter(row => row.id === id).map(row => ({ ...row, step })))
-  const items = criteriaOf(job.contract).map(({ id, text }) => {
+  const history = criterionEvidence(job).filter(row => checkers.some(step => step.id === row.stepId))
+  const items = criteriaOf(job.contract).map(({ id, text, targets }) => {
     const checks = pick(checkers, id), built = pick(builders, id)
+    const required = targets ?? job.request?.repos ?? []
+    const targetsOf = row => row.targets ?? (row.repo ? [row.repo] : row.step.repo ? [row.step.repo] : required.length === 1 ? required : [])
     const failed = checks.find(row => row.state === 'failed'), passed = checks.find(row => row.state === 'passed')
+    const targetProofs = required.map(repo => ({ repo, state: checks.some(row => row.state === 'failed' && targetsOf(row).includes(repo)) ? 'bad' :
+      checks.some(row => row.state === 'passed' && row.step.result?.outcome !== 'waived' && targetsOf(row).includes(repo)) ? 'ok' : 'missing' }))
+    const complete = passed && (!required.length || targetProofs.every(row => row.state === 'ok'))
     const evidence = (failed ?? passed)?.evidence
     let state
     if (failed) state = failed.step.result?.outcome === 'waived' ? 'waived' : 'bad'
-    else if (passed) state = 'ok'
+    else if (complete) state = 'ok'
     else if (checkers.some(busy)) state = 'work'
     else if (checkers.length && checkers.every(step => step.state === 'done')) state = 'loose'
     else if (builders.some(busy)) state = built.length ? 'half' : 'work'
     else if (builders.length && builders.every(step => step.state === 'done')) state = 'half'
-    else state = job.proven?.[id] ? 'old' : 'wait'
-    return { id, text, state, ...(evidence ? { evidence } : {}), ...(state === 'old' && job.proven[id].evidence ? { evidence: job.proven[id].evidence } : {}) }
+    else state = job.proven?.[id] || history.some(row => row.criterion === id && !row.current) ? 'old' : 'wait'
+    return { id, text, state, targets: targetProofs, history: history.filter(row => row.criterion === id),
+      ...(evidence ? { evidence } : {}), ...(state === 'old' && job.proven?.[id]?.evidence ? { evidence: job.proven[id].evidence } : {}) }
   })
   return { items, proven: items.filter(row => row.state === 'ok').length, total: items.length,
     building: builders.some(busy), questions: openQuestions(job.contract) }
