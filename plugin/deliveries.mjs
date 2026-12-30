@@ -14,6 +14,7 @@ import { fileCriteria, openQuestions } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
 import { fixForm, shieldRow } from './proof-view.mjs'
 import { answered, answerText } from './answer.mjs'
+import { flowArt } from './flow-art.mjs'
 import { arrive } from './answer-view.mjs'
 
 const action = (id, label, kind = '', more = '') =>
@@ -185,37 +186,45 @@ export function previewView(plan, d) {
     }</section>`
 }
 
-// O pedido nasce no chat do orquestrador. Depois de abrir o chat, o cartão espera a entrega que a conversa registrar.
-export function readyView(d, { waiting = false, opening = false, update = null, seen = null } = {}) {
-  const team = specialists(d)
-  const shown = team.slice(0, 6)
+// A abertura da aba é transitória. Só uma mensagem observada inicia o acompanhamento.
+export function readyView(d, { opening = false, update, seen, failure, compact = false } = {}) {
   const name = d.botName || t('orquestrador')
-  return `<section class="lg-box lg-ready${waiting ? ' lg-ready-waiting' : ''}" data-key="team-ready" aria-labelledby="lg-ready-title">
-    <div class="lg-guide-scene" aria-hidden="true">
-      <span class="lg-guide-bubble">${icon('message')}<i></i><i></i><i></i></span>
-      <span class="lg-guide-wire"><i></i></span>
-      ${team.length ? `<div class="lg-ready-team">${shown.map((p, i) =>
-        `<span data-hue="${i % 3}" style="--i:${i}">${esc(roleMark(p.id, p.nome))}</span>`).join('')}
-        ${team.length > shown.length ? `<span data-more style="--i:${shown.length}">+${team.length - shown.length}</span>` : ''}</div>` : ''}
+  let kind = opening ? 'opening' : 'idle'
+  let title = t('O que vamos fazer?')
+  let body = esc(t('Converse com {name} para iniciar uma entrega.', { name }))
+  let controls = opening
+    ? `<button type="button" class="lg-accent" disabled aria-busy="true">${icon('refresh')}${esc(t('Abrindo…'))}</button>`
+    : action('ask', icon('message') + esc(t('Abrir chat')), 'lg-accent')
+  if (seen) {
+    const quote = seen.text?.length > 160 ? seen.text.slice(0, 159).trimEnd() + '…' : seen.text
+    const data = `data-value="${esc(seen.chatId)}"`
+    const visit = action('radar-chat', icon('message') + esc(t('Ver conversa')), 'lg-accent', data)
+    kind = seen.state === 'unconfirmed' ? 'unknown' : seen.state
+    if (kind === 'reading') title = t('{name} está lendo seu pedido', { name })
+    else if (kind === 'answered') title = t('{name} respondeu sem abrir uma entrega', { name })
+    else title = t('Registro da entrega a confirmar')
+    body = quote ? `<q>${esc(quote)}</q>` : esc(t('Pedido enviado'))
+    controls = kind === 'answered'
+      ? action('radar-create', icon('plus') + esc(t('Criar entrega')), 'lg-accent', data)
+        + action('radar-chat', esc(t('Ver conversa')), 'link', data)
+      : visit
+    if (kind !== 'reading') controls += action('radar-dismiss', esc(t('Dispensar')), 'link', data)
+  } else if (failure) {
+    kind = failure === 'uncertain' ? 'unknown' : 'blocked'
+    title = failure === 'uncertain' ? t('Abertura do chat a confirmar') : t('Não foi possível abrir o chat')
+    body = esc(t('Confira a conversa no Orca antes de tentar novamente.'))
+    controls = action('ask', icon('refresh') + esc(t('Tentar novamente')), 'lg-accent')
+      + action('ask-cancel', esc(t('Dispensar')), 'link')
+  }
+  const small = compact && !seen && !failure
+  return `<section class="lg-ready flow-feature${small ? ' lg-ready-compact' : ''}" data-kind="${esc(kind)}" data-key="team-ready" aria-labelledby="lg-ready-title">
+    <div class="lg-ready-ask">
+      <div aria-live="polite"><h2 id="lg-ready-title">${esc(title)}</h2>${small ? '' : `<p class="hint">${body}</p>`}</div>
+      <div class="flow-controls">${controls}</div>
     </div>
-    ${seen ? seenAsk(seen, name) : `<div class="lg-ready-ask"><div><h2 id="lg-ready-title">${esc(waiting ? t('Esperando seu pedido') : t('O que vamos fazer?'))}</h2>
-        <p class="hint"${waiting ? ' role="status"' : ''}>${esc(waiting ? t('A entrega abre aqui.') : t('Converse com {name} do seu jeito.', { name }))}</p></div>
-      ${opening ? `<button type="button" class="lg-guide-back" disabled><i class="lg-guide-live" aria-hidden="true"></i>${esc(t('Abrindo…'))}</button>` : action('ask', (waiting ? '<i class="lg-guide-live" aria-hidden="true"></i>' : icon('message')) + esc(waiting ? t('Voltar ao chat') : t('Abrir chat')), waiting ? 'lg-guide-back' : 'lg-accent')}</div>
-    ${waiting ? action('ask-cancel', icon('cross'), 'lg-guide-cancel', `aria-label="${esc(t('Parar de esperar'))}" title="${esc(t('Parar de esperar'))}"`) : ''}
-    ${update ? `<p class="lg-guide-note">${icon('alert')}<span>${esc(t('Há conversas vazias abertas. Para o Legion fechá-las, atualize o Orca para a versão {needed} ou mais nova. Você usa a {current}.', update))}</span></p>` : ''}`}
+    ${small ? '' : `<div class="flow-art">${flowArt(kind)}</div>`}
+    ${update ? `<p class="lg-guide-note">${icon('alert')}<span>${esc(t('Há conversas vazias abertas. Para o Legion fechá-las, atualize o Orca para a versão {needed} ou mais nova. Você usa a {current}.', update))}</span></p>` : ''}
   </section>`
-}
-
-// O radar viu um pedido numa conversa: enquanto o orquestrador lê, o cartão acompanha; se ele
-// responder sem registrar, a pessoa cria a entrega com o texto que já escreveu.
-function seenAsk(entry, name) {
-  const reading = entry.state === 'reading'
-  const quote = entry.text.length > 160 ? entry.text.slice(0, 159).trimEnd() + '…' : entry.text
-  return `<div class="lg-ready-ask lg-ready-seen"><div><h2 id="lg-ready-title">${esc(reading ? t('{name} está lendo seu pedido', { name }) : t('{name} respondeu sem abrir uma entrega', { name }))}</h2>
-      <p class="hint" role="status">${quote ? `<q>${esc(quote)}</q>` : esc(reading ? t('A entrega abre aqui.') : t('Se era um pedido, crie a entrega com um clique.'))}</p></div>
-    ${reading ? action('radar-chat', '<i class="lg-guide-live" aria-hidden="true"></i>' + esc(t('Ver conversa')), 'lg-guide-back', `data-value="${esc(entry.chatId)}"`)
-      : action('radar-create', esc(t('Virar entrega')), 'lg-accent', `data-value="${esc(entry.chatId)}"`)}</div>
-    ${reading ? '' : action('radar-dismiss', icon('cross'), 'lg-guide-cancel', `data-value="${esc(entry.chatId)}" aria-label="${esc(t('Dispensar'))}" title="${esc(t('Dispensar'))}"`)}`
 }
 
 // Agora agrupa o que está aberto pelo que pede de você; o Histórico filtra o que já terminou.
@@ -257,6 +266,8 @@ function phraseOf(row, { profiles, full }) {
   if (row.questions) return tn(row.questions, 'Falta uma resposta sua', 'Faltam {n} respostas suas')
   if (row.decisions.length) return row.decisions[0]
   if (row.follow && row.state === 'running') return t(followHeadline[row.follow])
+  if (row.state === 'cancelling') return t('Parada solicitada')
+  if (row.state === 'unknown' && !blocked.length) return t('O Orca ainda não confirmou a operação. Confira a conversa antes de repetir.')
   if (blocked[0]?.type === 'freeze-revision' && !blocked[0].profileId) return t('Os testes do projeto não passaram')
   if (['blocked', 'unknown'].includes(row.state) || blocked.length) return blocked[0] ? who(blocked[0]) + ': ' + stateLabel(blocked[0].state) : stateLabel(row.state)
   if (row.state === 'paused') return t('Pausada') + ' · ' + t('nenhum despacho novo')
@@ -283,17 +294,50 @@ const proofLabel = states => t('{done} de {total} critérios comprovados', { don
 function tagsOf(row, group) {
   const repos = row.repos ?? []
   const last = group === 'done' ? row.prs ? `<span class="tl-tag ds-tag-ok">${esc(row.merged >= row.prs ? tn(row.prs, 'PR integrado', '{n} PRs integrados') : tn(row.prs, 'PR aberto', '{n} PRs abertos'))}</span>` : ''
-    : group === 'attention' ? !row.decisions.length ? `<span class="tl-tag ds-tag-you">${esc(t('Bloqueio'))}</span>` : ''
+    : group === 'attention' ? row.state === 'blocked' || (row.state !== 'unknown' && row.blocked) ? `<span class="tl-tag ds-tag-you">${esc(t('Bloqueio'))}</span>` : ''
     : row.worker ? `<span class="tl-tag" data-agent="${esc(row.worker.provider || '')}" title="${esc(agentLabel(row.worker.provider || ''))}">${esc(row.worker.model)}</span>` : ''
   return `<span class="tl-tags">${row.stage ? `<span class="tl-tag" data-stage="${esc(row.stage)}">${esc(stageName(row.stage))}</span>` : ''}
     ${repos.length ? `<span class="tl-tag" title="${esc(repos.join(', '))}">${esc(repos.length > 1 ? tn(repos.length, '{n} projeto', '{n} projetos') : repos[0])}</span>` : ''}${last}
     ${row.proof?.length ? `<span class="sp-mini" title="${esc(proofLabel(row.proof))}"><span class="sv-visually-hidden">${esc(proofLabel(row.proof))}</span>${shieldRow(row.proof)}</span>` : ''}</span>`
 }
 
+// O primeiro cartão usa a ilustração completa. O restante da fila mantém os anéis compactos.
+function featuredCard(row, group, { profiles, full }, done, count) {
+  const failed = row.steps.some(s => s.state === 'failed')
+  const state = group === 'attention' && row.state === 'running'
+    ? row.blocked || failed ? 'blocked' : 'decision' : row.state
+  const kind = row.follow && ['running', 'decision'].includes(state) ? 'pr' : state
+  const label = state === 'queued' ? t('Na fila') : failed && state === 'blocked' ? t('Falhou') : stateLabel(state)
+  const marks = [...new Set(row.steps.filter(isRunning).map(s => s.profileId).filter(Boolean))]
+    .map(id => roleMark(id, profiles.find(p => p.id === id)?.nome || id))
+  const headline = group === 'done' ? donePhrase(row) : state === 'paused'
+    ? t('Os especialistas ativos podem terminar. Nenhum novo despacho será liberado.') : phraseOf(row, { profiles, full })
+  const more = group === 'done' ? t('Ver resumo') : row.follow ? t('Ver PR')
+    : group === 'attention' || ['paused', 'cancelling'].includes(state) ? t('Ver detalhes') : t('Ver entrega')
+  const elapsed = row.since ? `<time data-dl-since="${row.since}">${clock(Date.now() - row.since)}</time>`
+    : row.elapsed != null && group !== 'queued' ? `<time>${clock(row.elapsed)}</time>` : ''
+  const progress = count ? `<span class="flow-progress">
+    <span class="flow-track" aria-hidden="true" style="--steps:${count <= 16 ? count : 1};--complete:${Math.min(100, 100 * done / count)}%"></span>
+    ${esc(count === 1 ? done + ' / ' + tn(count, '{n} etapa', '{n} etapas') : t('{done} de {total} etapas', { done, total: count }))}</span>` : ''
+  const open = `<button type="button" class="lg-card flow-feature flow-delivery" data-key="row-${esc(row.id)}" data-act="open" data-value="${esc(row.id)}" data-group="${group}" data-kind="${esc(kind)}" data-status="${esc(state)}">
+    <span class="flow-copy">
+      <span class="flow-meta"><span class="flow-badge">${icon(deliveryIcons[state] ?? 'clock')}<span class="flow-last">${esc(t('Último estado'))} · </span>${esc(label)}</span>
+        ${row.item != null ? `<span>#${esc(row.item)}</span>` : ''}${elapsed}</span>
+      <b>${esc(row.title)}</b><span class="dl-now">${esc(headline)}</span>
+      ${tagsOf(row, group)}
+      <span class="lg-accent flow-cta">${icon('arrow')}${esc(more)}</span>
+    </span>
+    <span class="flow-art">${flowArt(kind, marks)}</span>${progress}
+  </button>`
+  const chat = row.hasChat ? action('row-chat', icon('message') + esc(t('Ver conversa')), 'link', `data-value="${esc(row.id)}"`) : ''
+  return `<div class="flow-focus" data-key="focus-${esc(row.id)}">${open}${chat}</div>`
+}
+
 // Um cartão, um toque: abre a entrega. O tipo do grupo decide o ícone e o que fica à direita.
-function deliveryCard(row, group, { profiles = [], full = false } = {}) {
+function deliveryCard(row, group, { profiles = [], full = false, featured = false } = {}) {
   const done = row.progress?.completed ?? row.steps.filter(s => s.state === 'done').length
   const count = row.progress?.applicable ?? row.steps.length
+  if (featured) return featuredCard(row, group, { profiles, full }, done, count)
   const running = row.steps.filter(isRunning).length
   const live = group === 'running' && row.state === 'running'
   const share = count ? Math.min(1, (done + running * .4) / count) : 0
@@ -396,9 +440,10 @@ function deliveryHeader(row, closed = false) {
     </span>`
 }
 
-function historyRow(row) {
+function historyRow(row, featured) {
   return `<button type="button" class="lg-delivery lg-history-row" data-act="open" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}">
     ${deliveryHeader(row, true)}
+    ${featured && row.state === 'cancelled' ? `<span class="flow-art">${flowArt('cancelled')}</span>` : ''}
   </button>`
 }
 
@@ -414,7 +459,7 @@ const chips = (act, entries, current, label) => `<div class="lg-chipbar" role="g
   <span title="${esc(label)}">${icon(act === 'period' ? 'calendar' : 'sliders')}</span>${entries
   .map(([key, text]) => action(act, esc(t(text)), '', `data-value="${key}" aria-pressed="${current === key}"`)).join('')}</div>`
 
-export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [] } = {}) {
+export function queueView(data, filter, query = '', linked = false, ready = '', { period = 'week', result = 'all', profiles = [], feature = true } = {}) {
   const history = filter === 'closed'
   const visible = data.items.filter(row => matches(row, query))
   const create = action('create', '+ ' + esc(t('Nova entrega')), 'lg-secondary')
@@ -438,19 +483,25 @@ export function queueView(data, filter, query = '', linked = false, ready = '', 
       days.get(label).push(row)
     }
     body = [...days].map(([label, rows]) => `<section class="lg-group lg-history-day" data-key="day-${esc(label)}">
-      <h2>${esc(label)} <output>${rows.length}</output></h2>${rows.map(historyRow).join('')}</section>`).join('')
+      <h2>${esc(label)} <output>${rows.length}</output></h2>${rows.map(row => historyRow(row, row === visible[0])).join('')}</section>`).join('')
   } else {
     const placed = new Set()
+    let spotlight = feature && !query
+    function renderRow(row, group) {
+      const featured = spotlight
+      spotlight = false
+      return deliveryCard(row, group, { profiles, full, featured })
+    }
     body = groups.map(([key, label, test]) => {
       const rows = visible.filter(row => !placed.has(row.id) && test(row))
       rows.forEach(row => placed.add(row.id))
       return rows.length ? `<section class="lg-group" id="lg-group-${key}" data-group="${key}" data-key="group-${key}">
-        <h2>${esc(t(label))} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => deliveryCard(row, key, { profiles, full })).join('')}</div></section>` : ''
+        <h2>${esc(t(label))} <output>${rows.length}</output></h2><div class="lg-cards">${rows.map(row => renderRow(row, key)).join('')}</div></section>` : ''
     }).join('')
     // O Histórico fica a um toque, no fim da lista.
     const past = action('filter', esc(t('Histórico')), 'link', 'data-value="closed"')
     if (!query) body += recent.length ? `<section class="lg-group" id="lg-group-done" data-group="done" data-key="group-done">
-        <h2>${esc(t('Concluídas hoje'))} <output>${recent.length}</output>${past}</h2><div class="lg-cards">${recent.map(row => deliveryCard(row, 'done', { profiles })).join('')}</div></section>`
+        <h2>${esc(t('Concluídas hoje'))} <output>${recent.length}</output>${past}</h2><div class="lg-cards">${recent.map(row => renderRow(row, 'done')).join('')}</div></section>`
       : body || ready ? `<p class="dl-past" data-key="past">${past}</p>` : ''
   }
   const emptyTitle = query ? t('Nenhum resultado')
@@ -654,7 +705,7 @@ function countUp(root) {
   }
 }
 
-export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, automatic, initialView, restored, onSync, onInvalidated }) {
+export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, automatic, initialView, restored, onSync, onChatHealth, onSyncFailure, onInvalidated }) {
   const domainId = d.id
   const memoryKey = 'delivery-' + domainId
   let followAfter = Date.now()
@@ -662,8 +713,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   const usedKey = 'team-used-' + domainId
   const stepsKey = 'delivery-steps-open'
   let fresh = false,
-    // Entregas já listadas quando a pessoa abriu o chat: a primeira nova abre sozinha.
-    awaiting = null,
+    opening = false,
+    followChat = null,
+    chatUpdate = null,
+    chatFailure = null,
+    registrations = [],
+    radarEpoch = 0,
     counted = '', // entrega concluída cujos números já subiram nesta abertura
     // O que o radar vê nas conversas do orquestrador desta equipe.
     seen = [],
@@ -755,6 +810,19 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     catch (e) { throw new Error(errorMessage(e)) }
     finally { busy = false; flushDeferred() }
   }
+  function currentAsk() {
+    return seen.find(entry => entry.chatId === followChat)
+      ?? seen.find(entry => entry.state === 'reading')
+      ?? seen.find(entry => entry.state === 'unconfirmed')
+      ?? seen.find(entry => entry.state === 'answered')
+  }
+  function preferredChat() {
+    return followChat || seen.find(entry => entry.state === 'reading')?.chatId
+  }
+  // Uma consulta pode encerrar entre dois ciclos. Nunca tire a pessoa de uma
+  // edição, busca, página de histórico ou entrega em andamento para segui-la.
+  const canFollow = () => !disposed && !creating && !dialog.open && !query && filter === 'all' &&
+    (!job ? !latestList?.paged : view === 'monitor' && ['done', 'cancelled'].includes(job.state))
   function draw() {
     clearInterval(ticker)
     if (disposed) return
@@ -772,16 +840,17 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         content.innerHTML = createView(d, draft)
         if (draft.title) runPreview()
       } else if (latestList) {
-        const asked = seen.find(entry => entry.state === 'reading') ?? seen.find(entry => entry.state === 'answered')
-        const guide = !d.botId ? '' : asked ? readyView(d, { waiting: asked.state === 'reading', seen: asked })
-          : readyView(d, { waiting: Boolean(awaiting) && !awaiting.opening, opening: awaiting?.opening, update: awaiting?.update })
-        const html = queueView({ ...latestList, past: !fresh }, filter, query, Boolean(d.botId), guide, { period, result, profiles: d.profiles })
+        const asked = currentAsk()
+        const compact = Boolean(latestList.items.length || latestList.recent?.length)
+        const guide = d.botId ? readyView(d, { opening, update: chatUpdate, seen: asked, failure: chatFailure, compact }) : ''
+        const html = queueView({ ...latestList, past: !fresh }, filter, query, Boolean(d.botId), guide,
+          { period, result, profiles: d.profiles, feature: !asked && !chatFailure })
         animateList(content, () => patchView(content, html))
         const search = $('#lg-query')
         if (search && search.value !== query) search.value = query
         const clocks = [...content.querySelectorAll('[data-dl-since]')]
         if (clocks.length) ticker = setInterval(() => {
-          if (automatic()) for (const el of clocks) el.textContent = clock(Date.now() - Number(el.dataset.dlSince))
+          if (automatic() && !host.hasAttribute('data-flow-stale')) for (const el of clocks) el.textContent = clock(Date.now() - Number(el.dataset.dlSince))
         }, 1000)
       }
       return
@@ -824,7 +893,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (view === 'monitor' && !['done', 'cancelled'].includes(job.state)) {
       const elapsed = $('[data-ds-clock]')
       ticker = setInterval(() => {
-        if (automatic() && elapsed?.isConnected) elapsed.textContent = clock(performanceOf(job).elapsed)
+        if (automatic() && !host.hasAttribute('data-flow-stale') && elapsed?.isConnected) elapsed.textContent = clock(performanceOf(job).elapsed)
       }, 1000)
     }
     if (view === 'monitor' && job.state === 'done' && counted !== job.id) {
@@ -866,6 +935,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   ))
 
   function flushDeferred() {
+    followRegistration()
     if (!disposed && deferred && !busy && !dialog.open) {
       deferred = false
       onInvalidated?.()
@@ -881,7 +951,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const controller = new AbortController()
     const signal = parentSignal ? AbortSignal.any([parentSignal, controller.signal]) : controller.signal
     const obsolete = () => signal.aborted || seq !== generation || !canRead(quiet)
-    const params = id ? { domainId, jobId: id } : {
+    const epoch = radarEpoch
+    const chat = preferredChat()
+    const params = id ? { domainId, jobId: id, watch: true } : {
+      watch: true, ...(chat && { follow: { chatId: chat, after: followAfter } }),
       domainId, closed: filter === 'closed', before: more ? latestList?.next : null,
       ...(filter === 'closed' ? { since: periodStart(period), result } : {}),
     }
@@ -890,22 +963,29 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       if (obsolete()) return
       let data = await request(id ? 'delivery' : 'deliveries', params, signal)
       if (obsolete()) return
-      // Uma consulta pode terminar entre duas leituras e já ter saído da fila.
-      // Preserve a entrega ativa, o histórico, a busca e os formulários em edição.
-      const next = data.latestIntake
-      if (next?.at > followAfter) {
-        if (quiet && next.id !== id && !query && filter === 'all' &&
-            (!job || (view === 'monitor' && ['done', 'cancelled'].includes(job.state)))) {
-          const incoming = await request('delivery', { domainId, jobId: next.id }, signal)
-          if (obsolete()) return
-          id = next.id
-          data = incoming
-          selected = card = ''
-          view = 'monitor'
+      const snapshot = data.radar
+      delete data.radar
+      let redraw = false
+      if (snapshot && epoch === radarEpoch && Array.isArray(snapshot.entries)) {
+        if (followChat && chat === followChat && snapshot.tracked === false) {
+          followChat = chatUpdate = null
+          redraw = true
         }
-        followAfter = next.at
+        redraw ||= JSON.stringify(seen) !== JSON.stringify(snapshot.entries)
+        seen = snapshot.entries
+        if (seen.length) chatFailure = null
       }
-      onSync?.()
+      const next = data.latestIntake
+      if (quiet && next?.at > followAfter && next.id !== id && epoch === radarEpoch && canFollow()) {
+        const incoming = await request('delivery', { domainId, jobId: next.id }, signal)
+        if (obsolete()) return
+        id = next.id
+        data = incoming
+        selected = card = ''
+        view = 'monitor'
+      }
+      if (epoch === radarEpoch) followAfter = Math.max(followAfter, snapshot?.through ?? 0, next?.at ?? 0)
+      onSync?.(epoch === radarEpoch ? snapshot?.health : undefined)
       if (id) {
         if (job?.id === id && job.version >= data.version) return
         if (job?.id === id && job.state === 'queued' && data.state !== 'queued') feedback('')
@@ -917,7 +997,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         if (job?.id !== id) { live = {}; pactOpen = false; pullOpen = '' }
         if (data.gate === 'merge' && job?.id !== id) void request('followRefresh', { domainId, jobId: id }).catch(() => {})
         job = data
-        awaiting = null
+        followChat = chatUpdate = chatFailure = null
         markUsed()
         if (!job.nodes.some(n => n.id === selected)) selected = ''
       } else {
@@ -925,24 +1005,19 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
           data.items = [...new Map([...latestList.items, ...data.items].map(i => [i.id, i])).values()]
           data.paged = true
         }
-        if (quiet && !job && JSON.stringify(latestList) === JSON.stringify(data)) return
+        if (quiet && !redraw && !job && JSON.stringify(latestList) === JSON.stringify(data)) return
         latestList = data
         if (data.items.length || data.done) markUsed()
         job = null
-        const born = awaiting && filter !== 'closed' && data.items.find(row => !awaiting.ids.has(row.id))
-        if (born) {
-          // A conversa registrou o pedido: abre a entrega assim que esta leitura terminar.
-          awaiting = null
-          view = 'monitor'
-          selected = ''
-          setTimeout(() => void Promise.resolve(load(born.id)).catch(() => {}))
-        }
       }
       creating = false
       draw()
       if (!quiet) remember()
     })().catch(error => {
-      if (!obsolete()) throw error
+      if (!obsolete()) {
+        if (!['context', 'permission', 'changed'].includes(error.message)) onSyncFailure?.()
+        throw error
+      }
     }).finally(() => {
       if (reading?.task === task) reading = null
     })
@@ -954,28 +1029,31 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     fresh = false
     void Promise.resolve(orca.storage.set(usedKey, true)).catch(() => {})
   }
-  // Abre uma conversa nova com o orquestrador, ou volta à que já abriu, e espera, na lista,
-  // a entrega que ela registrar.
+  // Só há uma operação de abertura por vez. O identificador orienta a navegação,
+  // mas nunca coloca um chat vazio no estado de leitura nem força a reabertura de uma aba fechada.
   async function openChat() {
-    const before = awaiting
-    awaiting = null
-    creating = false
     if (job || filter === 'closed' || query || latestList?.paged) {
       filter = 'all'
       query = ''
       await load()
     }
-    const wait = awaiting = { ids: before?.ids ?? new Set(latestList?.items.map(row => row.id) ?? []), chatId: before?.chatId, opening: true }
+    if (disposed) return
+    const seq = generation
+    followAfter = Date.now()
+    opening = true
+    chatUpdate = chatFailure = null
     draw()
     try {
-      const { chatId, update } = await request('openLeadChat', { domainId, ...(wait.chatId && { chatId: wait.chatId }) })
-      if (awaiting !== wait) return
-      Object.assign(wait, { chatId, update, opening: false })
-      draw()
-    } catch {
-      awaiting = null
-      draw()
-      feedback(t('Não foi possível abrir o chat. No Orca, abra o Home Chat do {name}.', { name: d.botName || t('orquestrador') }), true)
+      const result = await request('openLeadChat', { domainId })
+      if (disposed || generation !== seq) return
+      followChat = result.chatId
+      chatUpdate = result.update
+    } catch (error) {
+      if (disposed || generation !== seq) return
+      chatFailure = ['timeout', 'unknown'].includes(error.message) || error.name === 'TimeoutError' ? 'uncertain' : 'failed'
+    } finally {
+      opening = false
+      if (!disposed && !job && !creating) draw()
     }
   }
   // O painel roda num frame isolado: sem a API da área de transferência, copia pela seleção.
@@ -995,7 +1073,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     setTimeout(() => delete button.dataset.copied, 1600)
   }
   function showCreate(prefill = {}) {
-    awaiting = null
+    followChat = chatFailure = chatUpdate = null
     generation++
     reading?.controller.abort()
     clearTimeout(previewTimer)
@@ -1327,10 +1405,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         showCreate()
       } else if (act === 'ask') await openChat()
       else if (act === 'ask-cancel') {
-        awaiting = null
+        chatFailure = null
         draw()
       } else if (act === 'radar-chat') await request('openLeadChat', { domainId, chatId: value })
       else if (act.startsWith('radar-')) {
+        if (followChat === value) followChat = null
+        radarEpoch++
         const entry = seen.find(row => row.chatId === value)
         seen = seen.filter(row => row !== entry)
         void request('radarDismiss', { domainId, chatId: value }).catch(() => {})
@@ -1385,7 +1465,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         }
         draw()
         remember()
-      } else if (act === 'job-chat') await request('openLeadChat', { domainId, jobId: job.id })
+      } else if (act === 'job-chat' || act === 'row-chat') await request('openLeadChat', { domainId, jobId: act === 'row-chat' ? value : job.id })
       else if (act === 'session')
         await request('openSession', { ...refreshScope(), stepId: step })
       else if (act === 'json' || act === 'markdown') {
@@ -1395,29 +1475,46 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       if (['open', 'back', 'create', 'example', 'start', 'enqueue', 'ask', 'answer-delivery'].includes(act)) window.scrollTo(0, 0)
     })
   }
-  // O radar avisa a cada mudança. Um pedido registrado abre a entrega quando a pessoa está na lista.
-  function radar(entries) {
+  function followRegistration() {
+    if (busy || !registrations.length) return
+    // O frame já foi filtrado com o pedido que estava à vista. Apenas a
+    // abertura concorrente pode ter identificado a conversa depois do frame.
+    const born = registrations.find(entry => !followChat || entry.chatId === followChat)
+    registrations = []
+    if (!born || job || !canFollow()) return
+    view = 'monitor'
+    selected = card = ''
+    void Promise.resolve(load(born.jobId)).catch(reportError)
+  }
+  // Mensagens aceleram a leitura. O snapshot da lista recupera um evento perdido.
+  function radar(entries, health) {
     if (disposed || !Array.isArray(entries)) return
-    const born = entries.find(entry => entry.state === 'registered' && entry.jobId)
-    seen = entries.filter(entry => entry.state !== 'registered')
-    if (born && !job && !creating && !busy && !dialog.open) {
-      awaiting = null
-      view = 'monitor'
-      selected = ''
-      return void Promise.resolve(load(born.jobId)).catch(() => {})
+    radarEpoch++
+    if (health) onChatHealth?.(health)
+    const chat = preferredChat()
+    if (!job && canFollow()) {
+      for (const entry of entries) {
+        if (entry.state === 'registered' && entry.jobId && (!chat || opening || entry.chatId === chat)) registrations.push(entry)
+      }
     }
-    if (!job && !creating) draw()
+    seen = entries.filter(entry => entry.state !== 'registered')
+    if (seen.length) chatFailure = null
+    if (registrations.length && !busy) followRegistration()
+    else if (!job && !creating) draw()
   }
   const ready = init().catch(reportError)
-  void ready.then(() => request('radar', { domainId })).then(radar, () => {})
   return {
     navigate,
     radar,
+    async reconnect() {
+      const frame = await request('radarRefresh', { domainId })
+      if (!disposed) radar(frame.entries, frame.health)
+    },
     async refresh(quiet = false, signal) {
       await ready
       while (reading && !signal?.aborted) await reading.task.catch(() => {})
       if (signal?.aborted || creating || disposed) return
-      if (quiet && (busy || dialog.open)) deferred = true
+      if (busy || dialog.open) deferred = true
       else return load(job?.id, false, quiet, signal)
     },
     destroy() {

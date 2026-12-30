@@ -1,0 +1,40 @@
+/* Override the shared icon dimensions and inherited stroke for decorative art. */
+.flow-art .flow-picture {
+  width: 100%;
+  height: auto;
+  display: block;
+  fill: none;
+  stroke: none;
+  stroke-width: 0;
+  overflow: hidden;
+}
+.flow-art .flow-plane { transform-origin: 170px 88px; animation: flow-float 6.5s ease-in-out infinite; }
+.flow-art .flow-spark { transform-box: fill-box; transform-origin: center; }
+.flow-art [data-key="flow-art-idle"] .flow-spark,
+.flow-art [data-key="flow-art-opening"] .flow-spark,
+.flow-art [data-key="flow-art-running"] .flow-spark {
+  animation: flow-star 5s ease-in-out infinite;
+  animation-delay: var(--at, 0s);
+}
+.flow-art .flow-leaving { animation: flow-launch var(--d-slow) cubic-bezier(.57,.05,.8,.65) both; }
+.flow-art .flow-orbit { transform-origin: 140px 104px; animation: flow-spin 5.5s linear infinite; }
+.flow-art .flow-wave { transform-origin: 140px 104px; animation: flow-ping 2.4s ease-out infinite; }
+.flow-art .flow-typing { animation: flow-type 1.5s ease-in-out infinite; animation-delay: var(--at, 0s); }
+.flow-art .flow-tick { stroke-dasharray: 1; stroke-dashoffset: 0; animation: flow-check var(--d-slow) ease-out both; }
+.flow-art .flow-burst { opacity: 0; transform-origin: 140px 104px; animation: flow-burst var(--d-slow) ease-out both; }
+.flow-art .flow-satellite text { font-size: var(--t-md); font-weight: var(--w-bold); }
+@container (max-width: 230px) { .flow-art .flow-satellite text { font-size: var(--t-xl); } }
+@container (max-width: 150px) { .flow-art .flow-satellite { display: none; } }
+@keyframes flow-float { 0%,100% { transform: translateY(0) rotate(0); } 48% { transform: translateY(-4px) rotate(1.3deg); } }
+@keyframes flow-star { 0%,100% { opacity: .7; transform: scale(.83); } 45% { opacity: 1; transform: scale(1); } }
+@keyframes flow-launch { 0% { transform: translate(0,0); } 30% { transform: translate(-6px,3px); } 100% { transform: translate(168px,-107px); } }
+@keyframes flow-spin { to { transform: rotate(360deg); } }
+@keyframes flow-ping { 0% { opacity: .5; transform: scale(.76); } 85%,100% { opacity: 0; transform: scale(1.14); } }
+@keyframes flow-type { 0%,42%,100% { transform: translateY(0); opacity: .65; } 20% { transform: translateY(-7px); opacity: 1; } }
+@keyframes flow-check { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes flow-burst { from { transform: scale(.5); opacity: .7; } to { transform: scale(1.24); opacity: 0; } }
+[data-flow-stale] .flow-art .flow-picture *,
+.flow-art[data-flow-stale] .flow-picture * { animation: none; stroke-dashoffset: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .flow-art .flow-picture * { animation: none !important; stroke-dashoffset: 0; }
+}

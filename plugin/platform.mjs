@@ -88,6 +88,10 @@ export function deliveryInvalidations(getStore, post, interval = 500) {
 
 async function contextChat(read, job, bot, signal) {
   const result = await read(['bot', 'chats', '--bot', job.botId], signal)
+  return selectContextChat(result, job, bot)
+}
+
+function selectContextChat(result, job, bot) {
   requireState((result?.bot === bot.name || result?.bot === bot.id) &&
     Array.isArray(result.chats) && !result.truncated, 'binding')
   const bound = chatKey(job.chatId)
@@ -272,6 +276,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       : null
   if (status) radar.start()
   handle('radar', ({ domainId }) => radar.snapshot(get(domainId).id))
+  // Reconectar só relê o Orca. A leitura é compartilhada com o ciclo automático.
+  handle('radarRefresh', async ({ domainId }) => {
+    const domain = get(domainId)
+    await radar.refresh(domain)
+    return { entries: radar.snapshot(domainId), health: radar.health(domainId) }
+  })
   handle('radarDismiss', ({ domainId, chatId }) => {
     radar.dismiss(get(domainId).id, chatKey(chatId))
     return { ok: true }
@@ -747,14 +757,18 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   handle('openLeadChat', async ({ domainId, chatId: asked, jobId }, signal) => {
     const domain = get(domainId)
     // O painel não recebe o endereço da conversa de uma entrega: ele pede pela entrega.
-    const chatId = jobId ? chatKey(store().job(domainId, jobId).chatId) : asked
+    const chatId = chatKey(jobId ? store().job(domainId, jobId).chatId : asked)
+    requireState(!(asked || jobId) || chatId, 'binding')
     requireState(domain.botId, 'binding')
     const bot = await assigned(domain, signal)
-    const home = await contextChat(read, { botId: bot.id }, bot, signal)
-    const { chats } = await read(['bot', 'chats', '--bot', bot.id], signal)
+    // Uma única listagem validada determina o Home e quais abas estão vazias.
+    const listing = await read(['bot', 'chats', '--bot', bot.id], signal)
+    const home = selectContextChat(listing, { botId: bot.id }, bot)
+    const { chats } = listing
     const open = chats.filter(chat => chatKey(chat?.id) && !chat.closed && (!chat.hostId || chat.hostId === 'local'))
     // Conversas novas que ficaram vazias saem do caminho. Num Orca sem o comando, o painel avisa da versão.
     const tidy = async id => {
+      if (!chatId) radar.track(domain, id, open.find(chat => chatKey(chat.id) === id) ?? null)
       const empty = open.filter(chat => chatKey(chat.id) !== id && sideChat(chat) && chat.lastAsked === null && chat.lastSaid === null)
       if (!empty.length) return { chatId: id }
       const { supported, version, needed } = await supports('closeChats', signal)
@@ -770,7 +784,9 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     if (chatId && chatKey(known?.id) !== chatId) {
       // O Orca fecha conversas quietas. A pedida volta com o histórico, em vez de abrir outra.
       const all = await read(['bot', 'chats', '--bot', bot.id, '--all'], signal)
-      if (all.chats?.some(chat => chatKey(chat?.id) === chatId && (!chat.hostId || chat.hostId === 'local'))) return show(chatId)
+      requireState(!all.truncated && (all.bot === bot.name || all.bot === bot.id) &&
+        all.chats?.some(chat => chatKey(chat?.id) === chatId && (!chat.hostId || chat.hostId === 'local')), 'binding')
+      return show(chatId)
     }
     if (known) return show(chatKey(known.id))
     const homeId = chatKey(home.id)
@@ -889,26 +905,44 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }, signal, true, false, !['pause', 'stop', 'cancel'].includes(input.type)).catch(() => ({ status: 'unknown' }))
     return { ...result, notice: notice.status }
   })
-  handle('deliveries', ({ domainId, closed, before, since, result }) => {
+  handle('deliveries', ({ domainId, closed, before, since, result, watch, follow }) => {
     const db = store()
     const rows = db.jobs(domainId, {
       closed: !!closed, before,
       since: closed && Number.isSafeInteger(since) && since > 0 ? since : null,
       state: closed && ['done', 'cancelled'].includes(result) ? result : null,
     })
-    const items = rows.slice(0, 50).map(jobSummary)
+    const summary = job => ({ ...jobSummary(job), hasChat: Boolean(chatKey(job.chatId)) })
+    const items = rows.slice(0, 50).map(summary)
     const last = items.at(-1)
     const lastDay = Date.now() - 86400000
     const done = db.db
       .prepare("SELECT count(*) AS n FROM jobs WHERE domain=? AND state='done' AND updated>=?")
       .get(domainId, lastDay).n
     const usage = db.sessionUsage()
+    const latest = db.flag('latest-intake:' + domainId)
+    const chat = watch && chatKey(follow?.chatId)
+    let incoming = latest
+    if (chat && latest && Number.isSafeInteger(follow.after) && latest.at > follow.after) {
+      // Uma segunda conversa pode ter registrado outra entrega antes desta leitura.
+      // Só procure no intervalo novo, inclusive as consultas que já saíram da fila.
+      const candidates = db.db.prepare(`SELECT id, json_extract(body,'$.createdAt') AS at, json_extract(body,'$.chatId') AS chat
+        FROM jobs WHERE domain=? AND updated>=? AND json_extract(body,'$.createdAt')>?
+        AND json_extract(body,'$.source')='chat' AND json_extract(body,'$.intake') IS NOT NULL
+        ORDER BY at DESC, id`).all(domainId, follow.after, follow.after)
+      const match = candidates.find(row => chatKey(row.chat) === chat)
+      incoming = match ? { id: match.id, at: match.at } : null
+    }
     return {
       items,
       // As concluídas de hoje fecham a lista de Agora.
-      ...(closed ? {} : { recent: db.jobs(domainId, { closed: true, before: null, state: 'done', since: new Date().setHours(0, 0, 0, 0) }).slice(0, 5).map(jobSummary) }),
+      ...(closed ? {} : { recent: db.jobs(domainId, { closed: true, before: null, state: 'done', since: new Date().setHours(0, 0, 0, 0) }).slice(0, 5).map(summary) }),
       done,
-      latestIntake: db.flag('latest-intake:' + domainId),
+      latestIntake: incoming,
+      ...(watch && { radar: {
+        entries: radar.snapshot(domainId), health: radar.health(domainId),
+        through: latest?.at, tracked: Boolean(chat && radar.tracked(domainId, chat)),
+      } }),
       totals: counts(db, domainId),
       // Vagas do computador: todas as equipes dividem o mesmo limite.
       sessions: {
@@ -979,7 +1013,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       return notifyLead({domainId,jobId,version:live.version,confirmed:true},signal,true,false,true).catch(()=>({status:'unknown'}))
     }
   })
-  handle('delivery', ({ domainId, jobId }) => {
+  handle('delivery', ({ domainId, jobId, watch }) => {
     const job = store().job(domainId, jobId)
     const result = sanitize(job)
     // Only expose the publication receipts. Orca dispatch receipts remain private.
@@ -989,7 +1023,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       // A pessoa lê exatamente o texto que será enviado. Ele já foi limpo na leitura.
       if (job.follow) result.follow = job.follow
     }
-    return { ...result, hasChat: Boolean(chatKey(job.chatId)), command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId) }
+    return { ...result, hasChat: Boolean(chatKey(job.chatId)), command: jobCommand(job), latestIntake: store().flag('latest-intake:' + domainId),
+      ...(watch && { radar: { health: radar.health(domainId) } }) }
   })
   // O andamento por critério de quem ainda trabalha. Sai direto do contexto do worker, sem mudar a versão da entrega.
   handle('coverage', async ({ domainId, jobId }) => {

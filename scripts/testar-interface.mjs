@@ -197,6 +197,8 @@ try {
     await once(handlers, 'welcomeSeen', {})
     assert.equal((await once(handlers, 'overview', {})).data.welcome, false)
     await page.goto('http://localhost/index.html')
+    assert.equal(await page.title(), 'Legion')
+    assert.equal(page.url(), 'http://localhost/index.html')
     // O setup começa pelo bot, já selecionado quando só há um livre.
     await click('[data-sv=bot-continue]')
     // Sem projeto em foco e com três opções, a etapa Projetos pede uma escolha.
@@ -598,6 +600,12 @@ try {
     assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Abrir chat'])
     await click('#refresh')
     await loc('#flow[data-activation=ok] .lg-ready').waitFor({ timeout: 15000 })
+    assert.equal(await loc('.lg-ready .flow-plane').evaluate(el => getComputedStyle(el).animationName), 'none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    assert.equal(await loc('.lg-ready .flow-plane').evaluate(el => getComputedStyle(el).animationName), 'flow-float')
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect.getTiming().iterations)).map(a => a.finished.catch(() => {}))))
+    await shot('06-equipe-pronta-736', 736)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await shot('06-equipe-pronta', 320)
     await shot('06-equipe-pronta-410', 410)
     await shot('06-equipe-pronta-ampliada', 1000)
@@ -629,21 +637,36 @@ try {
     await click('.lg-ready [data-act=ask]')
     // Enquanto o Orca cria a conversa, o botão mostra que está abrindo.
     await loc('.lg-ready button:disabled').getByText('Abrindo…').waitFor()
-    await loc('#lg-ready-title').getByText('Esperando seu pedido', { exact: true }).waitFor()
+    await loc('.lg-ready [data-act=ask]:enabled').getByText('Abrir chat').waitFor()
     assert.deepEqual([newChats.length, openedChats.length], [1, 0])
-    assert.deepEqual((await loc('.lg-ready button').allTextContents()).map(text => text.trim()), ['Voltar ao chat', ''])
-    await shot('06-esperando-pedido-320', 320)
-    await shot('06-esperando-pedido', 410)
-    // Voltar ao chat traz a mesma conversa, sem criar outra, e continua esperando.
+    // Outro clique foca a conversa vazia existente, sem deixar o painel esperando.
     await click('.lg-ready [data-act=ask]')
-    await loc('.lg-ready [data-act=ask]:enabled').getByText('Voltar ao chat').waitFor()
+    await loc('.lg-ready [data-act=ask]:enabled').waitFor()
     assert.deepEqual([newChats.length, openedChats], [1, [newChats[0]]])
-    // A espera não prende o cartão: dá para sair dela.
-    await click('[data-act=ask-cancel]')
+    // A pessoa fechou a aba no Orca sem escrever. O próximo clique não reabre a aba fechada.
+    const closedChat = newChats.pop()
+    await once(handlers, 'radarRefresh', { domainId: atlas })
+    await click('#refresh')
+    await loc('#flow[data-activation=ok] .lg-ready').waitFor()
     await loc('#lg-ready-title').getByText('O que vamos fazer?', { exact: true }).waitFor()
+    assert.deepEqual(await loc('.lg-ready button').allTextContents(), ['Abrir chat'])
+    await shot('06-fechou-sem-enviar', 510)
+    await click('.lg-ready [data-act=ask]')
+    await loc('.lg-ready [data-act=ask]:enabled').waitFor()
+    assert.equal(newChats.length, 1)
+    assert.notEqual(newChats[0], closedChat)
+    assert.deepEqual(openedChats, [closedChat])
+    // O radar pode estar indisponível mesmo quando o worker consegue ler o SQLite.
+    const radarFrame = (entries, health) => page.evaluate(([domainId, entries, health]) =>
+      window.dispatchEvent(new CustomEvent('plugin-radar', { detail: { domainId, entries, health } })), [atlas, entries, health])
+    await radarFrame([], { ok: false, at: Date.now() - 20000 })
+    await loc('[data-flow-synced=offline] button').waitFor()
+    assert.equal(await loc('[data-flow-stale] .flow-plane').evaluate(el => getComputedStyle(el).animationName), 'none')
+    await shot('06-reconectar', 320)
+    await click('[data-flow-synced=offline] button')
+    await loc('[data-flow-synced=synced]').waitFor()
+    assert.equal(await loc('[data-flow-stale]').count(), 0)
     // Radar: um pedido escrito numa conversa aberta à mão aparece sem passar pelo Abrir chat.
-    const radarFrame = entries => page.evaluate(([domainId, entries]) =>
-      window.dispatchEvent(new CustomEvent('plugin-radar', { detail: { domainId, entries } })), [atlas, entries])
     await radarFrame([{ chatId: 'conversa-manual', state: 'reading', text: 'preciso atualizar as libs do projeto api', at: Date.now() }])
     await loc('#lg-ready-title').getByText('Legion Atlas está lendo seu pedido', { exact: true }).waitFor()
     await loc('.lg-ready q').getByText('preciso atualizar as libs do projeto api').waitFor()
@@ -729,7 +752,18 @@ try {
     await click('[data-act=back]')
     await loc('#lg-group-attention .lg-card').filter({ hasText: chatTitle }).getByText(scopeQuestion).waitFor()
     await shot('06-pergunta-fila', 410)
-    await chatRow.first().click()
+    await click('[data-act=row-chat]')
+    await loc('.lg-flow:not([aria-busy])').waitFor()
+    assert.equal(openedChats.at(-1), chatId)
+    // A foi registrada no frame em que B continuou em leitura. A prioridade
+    // é a conversa exibida antes do frame, não a que sobrou depois.
+    await page.evaluate(([domainId, chatId, jobId]) => {
+      const reading = { chatId, state: 'reading', at: Date.now(), text: 'Conferir o projeto' }
+      const other = { ...reading, chatId: 'outro-chat' }
+      const dispatch = entries => window.dispatchEvent(new CustomEvent('plugin-radar', { detail: { domainId, entries } }))
+      dispatch([reading, other])
+      dispatch([{ ...reading, state: 'registered', jobId }, other])
+    }, [domain.id, chatId, chat.id])
     await loc('.lg-title').getByText(chatTitle).waitFor()
     const activeChat = inJob(store, domain.id, chat.id, row => {
       delete row.gate
@@ -768,6 +802,8 @@ try {
     })
     await notifyFlow()
     await loc('[data-act=open]').filter({ hasText: 'Confirmar versão local' }).waitFor()
+    await loc('.dl-title').getByText('Histórico', { exact: true }).waitFor()
+    await radarFrame([{ chatId, jobId: quick.id, state: 'registered', at: Date.now() }])
     await loc('.dl-title').getByText('Histórico', { exact: true }).waitFor()
     // Histórico: período e resultado se combinam; o dia agrupa as linhas.
     await loc('[data-act=period][data-value=week][aria-pressed=true]').waitFor()
@@ -1224,6 +1260,8 @@ try {
     const dot = loc('.dl-ring[data-live=true] .dl-dot').first()
     assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), 'none')
     assert.deepEqual((await cardOf('ship').locator('.tl-tag').allTextContents()).slice(0, 2), ['Entrega', team.repos[0]])
+    assert.equal(await cardOf('plan').getAttribute('data-kind'), 'decision')
+    assert.equal(await loc('.flow-delivery').count(), 1)
     await shot('fluxo-paralelo', 360)
     await shot('fluxo-paralelo-estreito', 320)
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
@@ -1287,7 +1325,7 @@ try {
       null, { timeout: 15000 })
     assert.deepEqual(errors, [])
     store.close()
-    console.log('OK · espera pelo chat, triagem, transição no Fluxo, histórico, criação avançada, aprovação, grafo, retomada, memória, recuperação e temas')
+    console.log('OK · chat vazio, radar e reconexão, triagem, transição no Fluxo, histórico, criação avançada, aprovação, grafo, retomada, memória, recuperação e temas')
   } catch (error) {
     console.error(error, (await loc('body').innerText()).slice(-1000))
     if (output) await page.screenshot({ path: join(output, 'legion-erro.png'), fullPage: true })
