@@ -305,13 +305,18 @@ try {
       checks: { at: Date.now(), repos: { 'atlas-app': { altered: [], touched: [], results: [
         { command: 'npm ci', passed: true, code: 0, ms: 8200, tail: '' }, { command: 'npm test', passed: true, code: 0, ms: 14100, tail: '' }] } } },
       publication: { phase: 'review', revision, seen: [], comments: [], repos: [{ repo: 'atlas-app', branch: 'lembrete-vespera', base: 'main', tree: 't', files: [], receipt: { url, number: 128 } }] } })
+    row.initialReview = [
+      { repo: 'atlas-app', kind: 'thread', pointId: 'comentario', author: 'marina-r', text: 'O horário precisa usar o fuso do evento.' },
+      { repo: 'atlas-app', kind: 'thread', pointId: 'antecedencia', author: 'leo-dev', text: 'Podemos enviar o lembrete dois dias antes?' },
+    ]
     startFollow(row)
     row.followSpans = [[Date.now() - 3 * minute, null]]
     row.follow.pulls['atlas-app'] = parsePull(url, { state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', headRefOid: revision,
       commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: ['Tipos', 'Testes', 'Build'].map(name => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'SUCCESS' })) } } } }] },
-      reviewThreads: { nodes: [{ id: 'comentario', isResolved: false, path: 'src/lembrete/enviar.ts', line: 18,
-        first: { nodes: [{ body: 'O horário precisa usar o fuso do evento.', author: { login: 'marina-r' } }] },
-        comments: { nodes: [{ body: 'O horário precisa usar o fuso do evento.', createdAt: '2026-12-24T10:00:00Z' }] } }] } })
+      reviewThreads: { nodes: row.initialReview.map(({ pointId, text, author }) => {
+        const nodes = [{ body: text, author: { login: author }, createdAt: '2026-12-24T10:00:00Z' }]
+        return { id: pointId, isResolved: false, path: 'src/lembrete/enviar.ts', line: 18, first: { nodes }, comments: { nodes } }
+      }) } })
     advance(row)
   })
 
@@ -338,11 +343,17 @@ try {
   const proof = await grab(running, 'provas')
 
   const pull = await flow(reminder, { height: 800 })
-  await pull.getByText('O horário precisa usar').waitFor()
+  await pull.getByText('O horário precisa usar').first().waitFor()
   const pullView = await grab(pull, 'pr')
-  await pull.getByRole('button', { name: 'Corrigir' }).click()
-  await pull.locator('#lg-fix').waitFor()
-  const fix = await grab(pull, 'correção')
+  const answers = pull.locator('#lg-answers')
+  await answers.locator('summary').click()
+  await answers.locator('[data-answer]').first().fill('Corrigi o fuso e adicionei um teste para eventos em outra região.')
+  await answers.locator('[data-resolve]').first().check()
+  await answers.locator('[data-reopen]').first().check()
+  await answers.locator('[data-answer]').last().fill('Mantive a véspera, como combinado. Podemos avaliar a mudança em outro pedido.')
+  await pull.setViewportSize({ width: 420, height: 740 })
+  await answers.evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 68))
+  const replies = await grab(pull, 'respostas do review')
 
   const documents = await open({ target: { documents: { domainId, jobId: invites, at: 1 } }, width: 860, height: 800 })
   await documents.locator('#documentArticle .sp-crit').first().waitFor()
@@ -452,9 +463,9 @@ try {
   const screen = name => join(output, name + '.png')
   await feature(screen('tela-entregas'), 'Veja o que precisa de você', 'Várias entregas ao mesmo tempo, em um ou mais projetos. Cada escudo é um critério de aceite.', list)
   await feature(screen('tela-documentos'), 'Combine o resultado antes do código', 'Requisitos numerados e critérios que podem ser provados. Responda às dúvidas e comente em qualquer trecho.', specification)
-  await feature(screen('tela-fluxo'), 'Especialistas em paralelo', 'QA e revisão avaliam a mesma versão, sem ver o parecer um do outro. O critério só se completa com a prova.', scene, proof)
+  await feature(screen('tela-fluxo'), 'Acompanhe pela Órbita', 'Veja quem está trabalhando e abra cada resultado para conferir as provas da revisão atual.', scene, proof)
   await feature(screen('tela-revisao'), 'Revise o código pelo requisito', 'Os arquivos aparecem junto do critério que atendem. O que ficou sem requisito fica à vista.', reviewView)
-  await feature(screen('tela-pr'), 'Siga o PR até o merge', 'Comentários, verificações e conflitos no mesmo lugar. Escolha o que corrigir e o mesmo PR é atualizado.', pullView, fix)
+  await feature(screen('tela-pr'), 'Responda ao review em lote', 'Confira cada resposta. Resolva os pontos atendidos e deixe as divergências abertas no GitHub.', pullView, replies)
   await feature(screen('tela-equipe'), 'Monte a equipe do seu jeito', 'Agente, modelo, esforço, skills e MCPs por especialista, com as contas que você já usa no Orca.', people, editor)
   await feature(join(extra, 'legion-consulta.png'), 'Pergunte antes de mudar', 'A resposta vem em partes, com o que vale atenção. Um achado vira entrega com o pedido preenchido.', answer, create)
   await feature(join(extra, 'legion-graph.png'), 'O grafo do código, com a memória', 'Todos os projetos em um índice só. O raio-x mostra o que uma mudança afeta e o que a equipe já decidiu.', mapping, inspected)
@@ -468,8 +479,8 @@ try {
       main{position:absolute;left:123px;top:254px;display:flex;gap:46px}
       main img{width:420px;height:690px;object-fit:cover;object-position:top}
     </style><header><svg><use href="#legion-mark"/></svg><h1>Legion</h1>
-    <div><small>PLUGIN PARA ORCA</small><b>Do pedido no chat ao merge.<br>Você aprova o plano e a publicação.</b></div></header>
-    <main><img alt="" src="${listNarrow}"><img alt="" src="${scene}"><img alt="" src="${pullView}"></main>`)
+    <div><small>PLUGIN PARA ORCA</small><b>Do chat ao PR, com provas.<br>Você decide o que publicar.</b></div></header>
+    <main><img alt="" src="${listNarrow}"><img alt="" src="${scene}"><img alt="" src="${replies}"></main>`)
   assert.deepEqual(errors, [])
   console.log('OK · capa e 6 telas em ' + output + ', imagem do README em ' + extra)
 } finally {

@@ -4,18 +4,28 @@
   "name": "Legion",
   "version": "1.2.0",
   "license": "MIT",
-  "description": "Uma equipe de agentes de IA que combina o resultado com você, prova o que entregou e acompanha o PR até o merge. Você aprova o plano e a publicação no Orca.",
+  "description": "Coordene oito perfis de IA no Orca. Acompanhe tarefas e testes na Órbita, revise PRs em leitura e aprove correções, commits e respostas em lote.",
   "repository": "https://github.com/elourenco/legion-orca-bots",
   "icon": "plugin/icone.png",
   "cover": {
     "path": "plugin/capa-legion.png",
-    "alt": "Legion para Orca: lista de entregas, QA e revisão em paralelo com critérios comprovados e um PR acompanhado até o merge."
+    "alt": "Legion para Orca com entregas em andamento, especialistas na Órbita e respostas de review para aprovação."
   },
   "screenshots": [
     {
+      "path": "plugin/tela-fluxo.png",
+      "alt": "Órbita do Legion com QA e revisão em paralelo e dois de três critérios comprovados.",
+      "caption": "Veja quem está trabalhando e confira as provas de cada critério na revisão atual. Dados fictícios."
+    },
+    {
+      "path": "plugin/tela-pr.png",
+      "alt": "PR com dois comentários e respostas preparadas. A primeira thread tem resolução e reabertura condicional selecionadas. A segunda permanece aberta.",
+      "caption": "Aprove respostas em lote no GitHub. Resolva pontos atendidos e deixe divergências abertas. Dados fictícios."
+    },
+    {
       "path": "plugin/tela-entregas.png",
       "alt": "Veja o que precisa de você: lista de entregas com duas esperando a pessoa, duas em andamento e uma na fila.",
-      "caption": "Várias entregas ao mesmo tempo, em um ou mais projetos, com os critérios de aceite em escudos. Dados fictícios."
+      "caption": "Encontre decisões pendentes e acompanhe entregas de vários projetos na mesma fila. Dados fictícios."
     },
     {
       "path": "plugin/tela-documentos.png",
@@ -23,19 +33,9 @@
       "caption": "Aprove requisitos numerados, responda às dúvidas e comente em qualquer trecho antes do código. Dados fictícios."
     },
     {
-      "path": "plugin/tela-fluxo.png",
-      "alt": "Especialistas em paralelo: QA e Revisor trabalhando ao mesmo tempo, com dois de três critérios comprovados.",
-      "caption": "QA e revisão avaliam a mesma versão em sessões separadas. O critério só se completa com a prova. Dados fictícios."
-    },
-    {
       "path": "plugin/tela-revisao.png",
       "alt": "Revise o código pelo requisito: arquivos agrupados por requisito ao lado do diff, com um arquivo sem requisito.",
       "caption": "Veja cada arquivo junto do requisito que atende e o que mudou sem ter sido pedido. Dados fictícios."
-    },
-    {
-      "path": "plugin/tela-pr.png",
-      "alt": "Siga o PR até o merge: um comentário pede mudança e a pessoa escolhe o que enviar para correção.",
-      "caption": "Acompanhe comentários, verificações e conflitos e atualize o mesmo PR. Dados fictícios."
     },
     {
       "path": "plugin/tela-equipe.png",
