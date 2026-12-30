@@ -250,10 +250,27 @@ try {
   const gestures = await phone.newCDPSession(touch)
   const swipe = async (y, distance) => {
     await gestures.send('Input.synthesizeScrollGesture', { x: 200, y, yDistance: distance, gestureSourceType: 'touch', speed: 1600 })
-    return touch.evaluate(() => ({ page: scrollY, sheet: document.querySelector('.so-scroll')?.scrollTop ?? 0 }))
+    // O deslocamento do gesto chega à página no quadro seguinte.
+    return touch.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() =>
+      done({ page: scrollY, sheet: document.querySelector('.so-scroll')?.scrollTop ?? 0 })))))
   }
   const place = (await swipe(500, -200)).page
-  assert.ok(place > 0)
+  if (!(place > 0)) {
+    // Diagnóstico temporário: o gesto não rola a página no Chromium do CI (Linux).
+    const path = () => { const out = []; for (let node = document.elementFromPoint(200, 500); node; node = node.parentElement) { const style = getComputedStyle(node); out.push([node.tagName + (node.id ? '#' + node.id : '') + (typeof node.className === 'string' && node.className ? '.' + node.className.split(' ').join('.') : ''), style.overflowY, style.touchAction, style.position, node.scrollHeight + '/' + node.clientHeight].join(' ')) } return out }
+    const state = () => ({ scrollY, scrollHeight: document.documentElement.scrollHeight, innerHeight, innerWidth, touchPoints: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches, dialogs: [...document.querySelectorAll('dialog[open]')].map(node => node.className) })
+    const info = { first: await touch.evaluate(state), path: await touch.evaluate(path) }
+    await touch.waitForTimeout(500)
+    info.late = await touch.evaluate(() => scrollY)
+    await gestures.send('Input.synthesizeScrollGesture', { x: 200, y: 500, yDistance: -200, gestureSourceType: 'mouse' })
+    info.wheel = await touch.evaluate(() => scrollY)
+    await touch.touchscreen.tap(200, 300)
+    await gestures.send('Input.synthesizeScrollGesture', { x: 200, y: 500, yDistance: -200, gestureSourceType: 'touch', speed: 800 })
+    await touch.waitForTimeout(300)
+    info.retry = await touch.evaluate(() => scrollY)
+    info.agent = await touch.evaluate(() => navigator.userAgent)
+    assert.fail('O gesto de toque não rolou a página: ' + JSON.stringify(info))
+  }
   await touch.locator('.so-row[data-key="skill/contract-first"]').tap()
   await touch.locator('.so-sheet[open] .so-usage').waitFor()
   // Espera o painel terminar de subir: um gesto durante a entrada cairia fora dele.

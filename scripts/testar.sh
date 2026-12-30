@@ -22,11 +22,16 @@ tela() {
     echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH. Veja docs/publicacao.md." >&2
     exit 2
   fi
-  local script
+  # Roda todos, mesmo com falha, para uma execução mostrar todas as telas que quebraram.
+  local script falhas=()
   for script in scripts/testar-*.mjs; do
     echo "== $script"
-    node "$script"
+    node "$script" || falhas+=("$script")
   done
+  if ((${#falhas[@]})); then
+    echo "Falharam: ${falhas[*]}" >&2
+    exit 1
+  fi
 }
 
 case "${1:-}" in
