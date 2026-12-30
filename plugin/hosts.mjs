@@ -33,25 +33,57 @@ export function createUrl(remote, { branch, base }) {
   return ''
 }
 
-const patterns = [/\/pull\/(\d+)/, /\/-\/merge_requests\/(\d+)/, /\/pullrequest\/(\d+)/i, /\/pull-requests\/(\d+)/, /\/pulls\/(\d+)/]
-// Endereço de uma revisão, em qualquer provedor conhecido. Só https e do mesmo host do remoto.
-export function reviewLink(value, remote) {
+// Identity is the destination repository, never just the host or PR number.
+export function pullIdentity(value) {
   let url
   try { url = new URL(value) } catch { return null }
-  const { host, kind } = hostOf(remote)
-  const same = url.hostname === host || (kind === 'azure' && (url.hostname === 'dev.azure.com' || url.hostname.endsWith('.visualstudio.com')))
-  const match = patterns.map(pattern => pattern.exec(url.pathname)).find(Boolean)
-  if (url.protocol !== 'https:' || url.username || url.password || !same || !match) return null
-  return { url: url.origin + url.pathname.slice(0, match.index + match[0].length), number: Number(match[1]) }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null
+  const host = url.hostname.toLowerCase()
+  const kind = kinds.find(([, test]) => test(host))?.[0]
+  const patterns = {
+    github: /^\/([^/]+\/[^/]+)\/pull\/([1-9]\d*)(?:\/|$)/,
+    'github-enterprise': /^\/([^/]+\/[^/]+)\/pull\/([1-9]\d*)(?:\/|$)/,
+    gitlab: /^\/(.+)\/-\/merge_requests\/([1-9]\d*)(?:\/|$)/,
+    azure: /^\/(.+\/_git\/[^/]+)\/pullrequest\/([1-9]\d*)(?:\/|$)/i,
+    bitbucket: /^\/([^/]+\/[^/]+)\/pull-requests\/([1-9]\d*)(?:\/|$)/,
+    gitea: /^\/([^/]+\/[^/]+)\/pulls\/([1-9]\d*)(?:\/|$)/,
+  }
+  const match = patterns[kind]?.exec(url.pathname)
+  if (!match || !Number.isSafeInteger(Number(match[2])) || /[%\\]/.test(match[1])) return null
+  return { provider: kind, instance: kind === 'azure' && host.endsWith('.visualstudio.com') ? 'dev.azure.com' : host, repository: ((kind === 'azure' && host.endsWith('.visualstudio.com') ? host.split('.')[0] + '/' : '') + match[1]).toLowerCase(), number: Number(match[2]),
+    url: url.origin + match[0].replace(/\/$/, '') }
 }
 
-// O Orca guarda as revisões vinculadas a cada worktree, seja quem for que as criou.
-export function linkedReview(references, remote) {
-  const found = []
+const remoteIdentity = remote => {
+  const { kind, host, path } = hostOf(remote)
+  if (kind === 'azure') {
+    const parts = path.startsWith('v3/') ? path.slice(3).split('/') : null
+    const repo = parts ? parts[0] + '/' + parts[1] + '/_git/' + parts[2] : (host.endsWith('.visualstudio.com') ? host.split('.')[0] + '/' : '') + path
+    return { host: host.endsWith('.visualstudio.com') ? 'dev.azure.com' : host === 'ssh.dev.azure.com' ? 'dev.azure.com' : host, path: repo.toLowerCase() }
+  }
+  return { host, path: path.toLowerCase() }
+}
+
+export function samePull(a, b) {
+  const left = typeof a === 'string' ? pullIdentity(a) : a, right = typeof b === 'string' ? pullIdentity(b) : b
+  return Boolean(left && right && left.instance === right.instance && left.repository === right.repository && left.number === right.number)
+}
+
+export function reviewLink(value, remote) {
+  const identity = pullIdentity(value), target = remoteIdentity(remote)
+  if (!identity || identity.instance !== target.host || identity.repository !== target.path) return null
+  return { url: identity.url, number: identity.number }
+}
+
+// Multiple distinct PRs require an explicit number; order cannot select a target.
+export function linkedReview(references, remote, expected = {}) {
+  const found = new Map()
   const walk = value => {
-    if (typeof value === 'string') { const link = value.startsWith('https://') && reviewLink(value, remote); if (link) found.push(link) }
-    else if (value && typeof value === 'object') Object.values(value).forEach(walk)
+    if (typeof value === 'string') {
+      const link = value.startsWith('https://') && reviewLink(value, remote)
+      if (link && (!expected.number || expected.number === link.number) && (!expected.url || samePull(expected.url, link.url))) found.set(link.url, link)
+    } else if (value && typeof value === 'object') Object.values(value).forEach(walk)
   }
   walk(references)
-  return found.at(-1) ?? null
+  return found.size === 1 ? [...found.values()][0] : null
 }

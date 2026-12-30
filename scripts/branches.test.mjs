@@ -304,3 +304,26 @@ test('herdar o setup segue a política do repositório no Orca e para quando ela
   orca.repo = { hookSettings: { setupRunPolicy: 'run-by-default', scripts: { setup: 'yarn install' } } }
   assert.deepEqual((await listDeliveryBranches(job, domain, { call }))[0].divergences, [{ kind: 'setup' }])
 })
+
+test('PR externo divergente usa a ponta da origem e mantém o destino para a publicação',async t=>{
+  const {root,job,domain,call,head,created}=await fixture(t)
+  git(root,'remote','add','origin','https://github.com/acme/api.git')
+  const commit=msg=>git(root,'-c','user.email=lab@example.test','-c','user.name=Lab','commit-tree','HEAD^{tree}','-p',head,'-m',msg)
+  const from=commit('from'), to=commit('to')
+  git(root,'update-ref','refs/remotes/origin/feature',from)
+  git(root,'update-ref','refs/remotes/origin/main',to)
+  const url='https://github.com/acme/api/pull/42'
+  job.request.pull={url,number:42,repo:'repo',mode:'conflict',head:from,base:to,headRef:'feature',baseRef:'main',ancestor:head}
+  const readPull=async()=>({...job.request.pull,state:'open',permission:'WRITE',reading:{complete:true,stable:true},
+    identity:{instance:'github.com',number:42,repository:'acme/api'},sourceRepository:'acme/api'})
+  const [preview]=await listDeliveryBranches(job,domain,{call})
+  assert.equal(preview.pullMode,'new')
+  const choice={repo:'repo',base:preview.suggestedBase,branch:'feature',mode:'new'}
+  await assert.rejects(prepareDeliveryBranches(job,domain,[choice],{call,readPull:async()=>({...await readPull(),head:to})}),/changed/)
+  const bindings=await prepareDeliveryBranches(job,domain,[choice],{call,readPull})
+  assert.equal(bindings.repo.head,from)
+  assert.equal(bindings.repo.baseCommit,to)
+  assert.equal(git(root,'rev-parse','HEAD'),head)
+  assert.equal(created.length,1)
+  await assert.rejects(prepareDeliveryBranches(job,domain,[choice],{call,readPull}),/changed/)
+})

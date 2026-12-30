@@ -168,6 +168,16 @@ export async function listDeliveryBranches(job, domain, { call = native, load, s
   const naming = setting(domain, 'branchNaming'), policy = setting(domain, 'setup')
   return mapRepositories(targets, async target => {
     const { refs, existing, remoteDefault, orcaRepo } = await inspect(target, call, signal, { repository: true })
+    const pull = job.request.pull
+    if (pull) {
+      const base = ['refs/remotes/origin/', 'refs/heads/'].map(prefix => prefix + pull.baseRef).find(ref => refs[ref] === pull.base)
+      const matches = existing.filter(row => row.branch === pull.headRef && row.workspace !== target.root)
+      const local = refs['refs/heads/' + pull.headRef]
+      const create = !local && !matches.length && refs['refs/remotes/origin/' + pull.headRef] === pull.head
+      check(base && (create || (matches.length === 1 && local === pull.head)), 'binding')
+      return { repo: target.alias, bases: [base], existing: matches, suggestedBranch: pull.headRef,
+        suggestedBase: base, baseSource: 'pull', pinnedPull: true, pullMode:create ? 'new' : 'existing', naming, setup: policy, setupRuns: false }
+    }
     const bases = Object.keys(refs)
     const base = suggestBase(refs, { requested: String(job.request.base || '').trim(), orcaBase: orcaBaseOf(orcaRepo), remoteDefault })
     return {
@@ -245,7 +255,7 @@ const named = (actual, name, loose) => actual === name || (loose && actual.endsW
 
 export async function prepareDeliveryBranches(job, domain, choices, {
   call = native, load, signal, persist = async () => {}, persistIntent = async () => {}, isOccupied = async () => false,
-  report = async () => {}, doctor = environmentDoctor, shell = localSetup,
+  readPull, report = async () => {}, doctor = environmentDoctor, shell = localSetup,
 } = {}) {
   check(domain.settings.write && Array.isArray(choices) && choices.length === job.request.repos.length, 'permission')
   const targets = await targetsFor(job, domain, load, signal)
@@ -259,10 +269,25 @@ export async function prepareDeliveryBranches(job, domain, choices, {
     await git(target.root, ['check-ref-format', 'refs/heads/' + branch], signal)
     const { selector, refs, existing, orcaRepo } = await inspect(target, call, signal, { repository: policy !== 'skip' })
     const baseCommit = refs[base]
+    const pull = job.request.pull
+    if (pull) {
+      check(pull.repo === target.alias && branch === pull.headRef &&
+        baseCommit === pull.base && base.replace(/^refs\/(heads|remotes\/origin)\//, '') === pull.baseRef, 'changed')
+      const { verifyPullTarget } = await import('./pull-intake.mjs')
+      if (mode === 'new' && !job.branchBindings?.[target.alias]) {
+        check(refs['refs/remotes/origin/' + branch] === pull.head && !refs['refs/heads/' + branch], 'changed')
+      }
+      await verifyPullTarget(pull, readPull, { review: pull.mode === 'address' })
+      const { reviewLink } = await import('./hosts.mjs')
+      for (const remote of [['origin'], ['--push', 'origin']]) {
+        const value = (await git(target.root, ['remote','get-url','--all',...remote], signal)).trim()
+        check(!value.includes('\n') && reviewLink(pull.url, value), 'binding')
+      }
+    }
     check(baseCommit && base.replace(/^refs\/(heads|remotes\/origin)\//, '') !== branch, 'branch')
     const receipt = job.branchBindings?.[target.alias]
     // Seguindo o Orca, o pedido é só o nome: o prefixo e o desempate vêm do recibo da criação.
-    const orcaNamed = mode === 'new' && (receipt ? receipt.requested !== undefined : naming === 'orca')
+    const orcaNamed = !pull && mode === 'new' && (receipt ? receipt.requested !== undefined : naming === 'orca')
     const taken = () => Object.keys(refs).some(ref => ref.startsWith('refs/heads/') && named(ref.slice(11), branch, orcaNamed)) ||
       existing.some(row => named(row.branch, branch, orcaNamed))
     let intent = job.branchIntents?.[target.alias]
@@ -283,11 +308,12 @@ export async function prepareDeliveryBranches(job, domain, choices, {
       const candidates = existing.filter(row => row.branch === actual && (!receipt || row.workspace === receipt.workspace))
       check(candidates.length === 1, 'binding')
       worktreeId = candidates[0].worktreeId
-      verified = await checkout(target, candidates[0].workspace, actual, baseCommit, domain, targets, signal,
+      verified = await checkout(target, candidates[0].workspace, actual, pull?.ancestor ?? baseCommit, domain, targets, signal,
         receipt?.setup === 'pending' ? 'setupChanged' : 'changed').catch(async error => {
         if (error.message === 'setupChanged') await report(target.alias, { setup: 'changed', detail: error.detail })
         throw error
       })
+      if (pull) check(verified.head === pull.head && verified.workspace !== target.root && worktreeId, 'changed')
       check(!await isOccupied(target.alias, verified.workspace), 'busy')
       if (receipt) check(receipt.head === verified.head, 'changed')
     } else if (!intent && !orcaNamed) {
@@ -313,7 +339,7 @@ export async function prepareDeliveryBranches(job, domain, choices, {
       try {
         // O setup fica sempre fora da criação: o Legion o roda depois, até o fim, quando a equipe pede.
         result = await call(['worktree', 'create', '--repo', selector, '--name', branch,
-          '--base-branch', base, ...(orcaNamed ? [] : ['--branch', branch]), '--setup', 'skip', '--no-parent',
+          '--base-branch', job.request.pull ? 'refs/remotes/origin/' + branch : base, ...(orcaNamed ? [] : ['--branch', branch]), '--setup', 'skip', '--no-parent',
           ...(intent ? ['--retry-request', intent.requestId] : [])], signal)
       } catch (error) {
         if (!intent && requestId(error.requestId)) {
@@ -329,8 +355,9 @@ export async function prepareDeliveryBranches(job, domain, choices, {
       const { workspace } = orcaIdentity(created)
       check(workspace === candidates[0].workspace, 'changed')
       worktreeId = candidates[0].worktreeId
-      verified = await checkout(target, workspace, actual, baseCommit, domain, targets, signal)
-      check(verified.head === baseCommit && !await isOccupied(target.alias, verified.workspace), 'changed')
+      const expectedHead = job.request.pull?.head ?? baseCommit
+      verified = await checkout(target, workspace, actual, expectedHead, domain, targets, signal)
+      check(verified.head === expectedHead && !await isOccupied(target.alias, verified.workspace), 'changed')
     }
     let receipt = { mode, base: base.replace(/^refs\/(heads|remotes\/origin)\//, ''),
       baseRef: base, baseCommit, branch: actual, ...(orcaNamed ? { requested: branch } : {}),

@@ -48,7 +48,7 @@ const setupNote = note => note.setup === 'changed'
 
 function branchFields(job, inventory) {
   return inventory.map(row => {
-      const binding = job.branchBindings?.[row.repo]
+      const binding = job.branchBindings?.[row.repo] ?? (row.pinnedPull ? { mode: row.pullMode, branch: row.suggestedBranch, baseRef: row.suggestedBase } : null)
       const intent = job.branchIntents?.[row.repo]
       const note = job.branchNotes?.[row.repo]
       const pinned = binding || intent

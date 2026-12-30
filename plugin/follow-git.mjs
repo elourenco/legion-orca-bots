@@ -15,6 +15,6 @@ export async function readBranch({ workspace, branch, base, head, files }, { git
   if (!known) await git(workspace, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', target], { network: true })
   const merged = await yes(git(workspace, ['merge-base', '--is-ancestor', head, target])) ||
     (files.length > 0 && files.length <= 400 && await yes(git(workspace, ['diff', '--quiet', '--no-ext-diff', head, target, '--', ...files])))
-  return { via: 'git', state: merged ? 'merged' : tip ? 'open' : 'gone', head: tip || head, base: target,
+  return { via: 'git', state: merged ? 'merged' : tip ? 'open' : 'gone', integration: { ancestryOrFiles: merged, providerConfirmed: false }, head: tip || head, base: target,
     draft: false, conflict: false, unknown: false, waiting: true, checks: { total: 0, passed: 0, pending: 0, failed: [] }, threads: [] }
 }
