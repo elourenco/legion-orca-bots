@@ -160,6 +160,10 @@ try {
       variants: [{ template: 'Legion · alteracao.md', summary: 'Resumo', body: '## Contexto\nResumo' }, { template: 'Legion · correcao.md', summary: 'Resumo', body: '## Causa\nResumo' }],
       pr: { title: 'Contar convites pendentes no resumo', template: 'Legion · alteracao.md', draft: true, summary: 'O resumo passa a informar quantos convites ainda estão sem resposta, sem mudar os totais que já existiam para quem confirmou ou recusou.',
         body: '## Contexto\n\nO resumo passa a informar quantos convites ainda estão sem resposta, sem mudar os totais que já existiam para quem confirmou ou recusou.\n\n## Mudanças\n\n- src/convites.js\n- test/convites.test.js\n\n## Validação\n\n5 de 5 testes passaram.' } }] } }
+    job.reviewRounds = [{source:'pull-request',comments:[
+      {repo:'convites',kind:'thread',pointId:'T1',text:'Tratar também o total vazio.',author:'Revisor'},
+      {repo:'convites',kind:'thread',pointId:'T2',text:'Alterar o título.',author:'Revisor'},
+    ]}]
     window.unico = []
     mountPublication(document.querySelector('main'), { getJob: () => job, command: async (action, input) => {
       window.unico.push([action, input])
@@ -175,11 +179,41 @@ try {
   await card(0).getByRole('button', { name: 'Editar' }).click()
   await shot('4-pr-unico-editando')
   await page.keyboard.press('Escape')
+  await page.locator('[data-key="review-answers"] summary').click()
+  assert.equal(await page.locator('[data-reopen]').first().isVisible(), false)
+  await page.locator('[data-answer]').first().fill('Corrigi e cobri o total vazio.')
+  await page.locator('[data-resolve]').first().check()
+  await page.locator('[data-reopen]').first().check()
+  await page.locator('[data-answer]').last().fill('Mantive o título conforme o requisito.')
+  const replies = page.locator('[data-key="review-answers"]')
+  await page.locator('[data-resolve]').first().focus()
+  await page.keyboard.press('Space')
+  assert.equal(await page.locator('[data-resolve]').first().isChecked(), false)
+  assert.equal(await page.locator('[data-reopen]').first().isChecked(), false)
+  await page.locator('[data-resolve]').first().check()
+  await page.locator('[data-reopen]').first().check()
+  const originalTheme = await page.locator('html').getAttribute('class')
+  for (const [width, theme] of [[320, 'light'], [400, 'dark']]) {
+    await page.emulateMedia({reducedMotion:width === 320 ? 'reduce' : 'no-preference'})
+    await page.setViewportSize({width, height:900})
+    await page.evaluate(theme => document.documentElement.className = theme, theme)
+    await replies.evaluate(el => el.scrollIntoView({block:'center'}))
+    assert.ok(await replies.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    if (process.env.LEGION_PREVIEWS) await replies.screenshot({
+      path:join(process.env.LEGION_PREVIEWS, 'review-' + width + '.png'), animations:'disabled'
+    })
+  }
+  await page.evaluate(theme => document.documentElement.className = theme, originalTheme)
+  await shot('respostas-review')
   await button('Publicar').click()
   assert.equal(await page.locator('.lg-pub-rail').getAttribute('data-busy'), 'true')
   await shot('4-pr-unico-criando')
   await page.getByRole('heading', { name: 'Entrega concluída' }).waitFor()
   assert.equal((await page.evaluate(() => window.unico)).at(-1)[0], 'publish')
+  assert.deepEqual(await page.evaluate(() => window.unico.at(-1)[1].answers),[
+    {id:'T1',repo:'convites',body:'Corrigi e cobri o total vazio.',resolve:true,reopen:true},
+    {id:'T2',repo:'convites',body:'Mantive o título conforme o requisito.',resolve:false,reopen:false},
+  ])
   assert.equal((await page.evaluate(() => window.unico)).at(-1)[1].repos[0].pr.title, 'Contar convites pendentes no resumo')
   // Entrega grande: 24 arquivos, um deles com 1.500 linhas novas.
   await page.evaluate(async () => {

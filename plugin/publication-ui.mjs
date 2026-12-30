@@ -1,3 +1,5 @@
+import { issueTarget } from './ticket-target.mjs'
+import { updateAnswerChoice, readAnswers, answersView } from './review-actions-view.mjs'
 import { esc, patchView } from './ui.mjs'
 import { createPRCards, smoothCards } from './pr-cards.mjs'
 import { mark, t, tn } from './i18n.mjs'
@@ -149,6 +151,13 @@ const isCommitted = target => Boolean(target.committed)
 const isPushed = target => Boolean(target.pushed)
 
 // Commits, push e PR com um toque. Tudo o que vai sair está à vista, e cada parte ainda pode ser editada.
+function issueChoice(job) {
+  const target = issueTarget(job.request?.source)
+  if (!target || job.ticketPlan) return ''
+  const automatic = job.deliveryContract?.policies?.ticketSync === 'automatic'
+  return `<label class="lg-toggle"><input type="checkbox" data-close-ticket ${automatic ? 'checked disabled' : ''}>${esc(t('Fechar issue após a integração'))} · ${esc(target.url)}</label>`
+}
+
 function publish(job, drafts, cards, busy) {
   const { publication } = job
   const steps = [[t('Commits'), publication.repos.every(isCommitted)], [t('Push'), publication.repos.every(isPushed)], [t('Pull requests'), publication.repos.every(target => target.receipt || target.skipped)]]
@@ -161,8 +170,11 @@ function publish(job, drafts, cards, busy) {
       return `<div class="lg-pub-bundle" data-key="bundle-${esc(target.repo)}">${target.receipt ? receipt(target)
         : known ? `<section class="lg-pub-card">${identity(target)}<p>${esc(t('O PR #{n} recebe esta versão.', { n: known.number }))}</p></section>`
         : target.pendingIntent && target.pushed ? pendingPR(target) : cards.view(target, index, '')}
+        ${target.hooks?.status === 'blocked' ? `<p class="hint">${esc(t('Hooks obrigatórios impedem a publicação automática.'))}</p>` : ''}
         ${isCommitted(target) || !groups.length ? '' : `<details class="lg-pub-commits" data-key="commits-${esc(target.repo)}"><summary>${esc(tn(groups.length, '{n} commit', '{n} commits'))}<small>${esc(groups[0].message)}</small></summary>${messages(groups, index)}</details>`}</div>`
     }).join('')}
+    ${issueChoice(job)}
+    ${answersView(job)}
     ${cards.editing ? '' : `<footer class="lg-pub-actions"><button type="button" class="link" data-pub="steps">${esc(t('Passo a passo'))}</button>${primary(esc(creates.length || publication.repos.some(target => job.pullRequests?.[target.repo]) ? t('Publicar') : t('Publicar sem PR')), 'publish')}</footer>`}`
 }
 const messages = (groups, index) => groups.map((group, number) => `<label class="lg-pub-field">${esc(t('Mensagem do commit'))}
@@ -271,7 +283,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false,
     const panel = together ? () => publish(job, commitDrafts, cards, busy) : {
       review: () => review(job, files, state, roundIndex),
       commit: () => commit(publication, commitDrafts, mode),
-      push: () => push(publication),
+      push: () => issueChoice(job) + push(publication),
       pr: () => pr(publication, cards),
       follow: () => done(publication),
       done: () => done(publication),
@@ -477,7 +489,10 @@ export function mountPublication(element, { getJob, command, nativeDiff = false,
         error = blank ? t('Preencha a mensagem de cada commit.') : t('Preencha o título e o resumo de cada PR.')
         return blank ? draw() : cards.open(publication.repos.indexOf(incomplete))
       }
-      void execute('publish', { repos: publication.repos.map(({ repo, pr }) => ({ repo, groups: commitDrafts.get(repo), pr })) })
+      let answers
+      try { answers = readAnswers(body, job) }
+      catch (failure) { error = failure.message; draw(); return }
+      void execute('publish', { answers, closeTicket: body.querySelector('[data-close-ticket]:checked:not(:disabled)') !== null, repos: publication.repos.map(({ repo, pr }) => ({ repo, groups: commitDrafts.get(repo), pr })) })
     } else if (action === 'commit') {
       const repos = publication.repos.filter(target => !isCommitted(target)).map(target => ({
         repo: target.repo, groups: commitDrafts.get(target.repo),
@@ -489,7 +504,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false,
       confirm(t('Autorizar commits'), repos.map(target => target.repo + ' · ' + tn(target.groups.length, '{n} commit', '{n} commits')).join('\n'), 'commit', { repos })
     } else if (action === 'push') {
       confirm(t('Autorizar push'), publication.repos.filter(target => !isPushed(target))
-        .map(target => target.repo + ' · ' + target.branch).join('\n'), 'push', {})
+        .map(target => target.repo + ' · ' + target.branch).join('\n'), 'push', {closeTicket: !!body.querySelector('[data-close-ticket]:checked:not(:disabled)')})
     } else if (cards.click(action, control)) return
     else if (action === 'pr') {
       const repos = cards.active.map(({ repo, pr }) => ({ repo, pr }))
@@ -507,6 +522,7 @@ export function mountPublication(element, { getJob, command, nativeDiff = false,
     } else if (action === 'link') void execute(action, { url: control.dataset.href }, { refresh: false })
   }
   body.onchange = event => {
+    updateAnswerChoice(event.target)
     if (event.target.dataset.pr) return cards.input(event.target)
     if (!event.target.matches('[data-round]')) return
     roundIndex = Number(event.target.value)

@@ -450,11 +450,12 @@ try {
     await reopen()
     await page.locator('.lg-heading h1').getByText('Entregas').waitFor()
     assert.equal(await page.locator('.sv-setup, .wl-screen').count(), 0)
+    // Sem chat de bot nem workspace de projeto, o Fluxo volta à tela de espera.
     f.state.botFocus = null
+    f.state.focus = null
     await reopen()
     await page.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
     assert.equal(await page.locator('.sv-setup, .wl-screen').count(), 0)
-    f.state.botFocus = null
     assert.equal(await page.locator('[data-setup-notice]').isHidden(), true)
     await page.close()
 
@@ -464,6 +465,8 @@ try {
     await again.locator('.nb-screen h1').getByText('Nenhum bot selecionado').waitFor()
     await again.locator('.nb-team').first().click()
     await again.locator('.lg-heading h1').getByText('Entregas').waitFor()
+    // Retomar o workspace do projeto mantém a seleção de projetos no próximo setup.
+    f.state.focus = 'r-bff'
     // Nova equipe também começa pelo bot. Projetos de uma equipe que já tem bot mantêm o bot dela.
     await again.locator('#teamTab').click()
     await again.locator('[data-de-action=projects]:visible').click()
@@ -511,6 +514,7 @@ try {
     assert.equal((await f.handlers.get('confirmProjects')({ requestId: randomUUID(), name: 'Dona', groupId: 'dona', primaryId: 'r-app',
       teamId: null, projectIds: ['r-app', 'r-bff'], tokens: ['r-app', 'r-bff'].map(token) },
     { signal: AbortSignal.timeout(5000) })).ok, true)
+    f.state.focus = null
     const page = await open(f)
     // A equipe sem orquestrador não tem chat de bot em foco: abre pela tela de espera.
     await page.locator('.nb-team small').getByText('sem orquestrador').click()

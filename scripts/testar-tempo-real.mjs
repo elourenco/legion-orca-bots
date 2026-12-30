@@ -15,6 +15,10 @@ import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain } from '../plugin/domains.mjs'
 import { Store } from '../plugin/store.mjs'
 
+// O modo de referência para antes da autorização e preserva o laboratório para a próxima rodada.
+const reference = process.env.LEGION_REFERENCE === '1'
+const title = reference ? 'Evitar notificações duplicadas após reconectar' : 'Contar convites pendentes'
+const projects = reference ? ['api', 'app'] : ['convites']
 const [role, folder, domainId, chatId, botId, workspace] = process.argv.slice(2)
 const item = (chat, bot) => ({ number: 7, uid: 'item-tempo-real', owner: { botId: bot }, status: 'in_progress',
   chat: { id: 'orca_session_id:' + chat, gone: false } })
@@ -66,7 +70,7 @@ if (role === 'chat') {
         dispatches.at(-1).status = 'completed'
         input = { ...input, dispatchId: attempt.dispatchId, outcome: 'passed' }
         results.set(attempt.contextDir, { taskId: attempt.taskId, dispatchId: attempt.dispatchId, summary: 'Plano pronto',
-          documents: { spec: '# Escopo', plan: '# Plano do teste' }, usage: { inputTokens: 8, outputTokens: 1, toolCalls: 0 } })
+          documents: { spec: reference ? '## R1 · Reconexão\n- **R1.1** API entrega cada evento uma vez\n- **R1.2** App exibe uma única notificação' : '# Escopo', plan: '# Plano do teste' }, usage: { inputTokens: 8, outputTokens: 1, toolCalls: 0 } })
       }
       const data = await coordinate(store, domainId, id, operation, job ? { version: job.version, ...input } : input, options)
       process.send({ data, at: Date.now() })
@@ -86,8 +90,9 @@ async function panel() {
   process.env.HOME = root
   const db = join(root, 'db')
   const base = join(root, '.orca', 'bots')
-  const repo = join(root, 'convites')
-  const bot = { id: 'bot-tempo-real', name: 'Convites', agent: 'claude' }
+  const repo = join(root, projects[0])
+  let preserve = false
+  const bot = { id: 'bot-tempo-real', name: reference ? 'Laboratório Legion' : 'Convites', agent: 'claude' }
   const chat = randomUUID()
   const output = process.env.LEGION_PREVIEWS
   const errors = []
@@ -95,11 +100,11 @@ async function panel() {
   const notices = []
   let browser, app, talk, delivery, asking
   try {
-    execFileSync('git', ['init', '-q', repo])
+    for (const project of projects) execFileSync('git', ['init', '-q', join(root, project)])
     await mkdir(join(base, bot.id), { recursive: true })
     await writeFile(join(base, bot.id, 'bot.json'), JSON.stringify(bot))
     const seed = new Store(db)
-    const team = seed.saveDomain(await newDomain({ name: 'Convites', workspace: repo, repos: ['convites'] }, bot), randomUUID())
+    const team = seed.saveDomain(await newDomain({ name: bot.name, workspace: reference ? root : repo, repos: projects }, bot), randomUUID())
     seed.close()
 
     const handlers = new Map()
@@ -130,7 +135,7 @@ async function panel() {
         if (line.startsWith('bot item show')) return { item: item(chat, bot.id) }
         if (line === 'agent list') return { truncated: false, agents: [{ orcaSessionId: chat, state: 'done' }] }
         if (line.startsWith('orchestration run-show')) {
-          return { run: { id: 'run-tempo-real', objective: 'Legion ' + delivery + ' · Contar convites pendentes', coordinator_handle: chat } }
+          return { run: { id: 'run-tempo-real', objective: 'Legion ' + delivery + ' · ' + title, coordinator_handle: chat } }
         }
         if (line.startsWith('agent show')) return { kind: 'chat', orcaSessionId: chat, places: [{ hostId: 'local', kind: 'chat', orcaSessionId: chat, state: asking ? 'waiting' : 'done' }] }
         if (line.startsWith('agent read')) return { kind: 'chat', source: 'chat', orcaSessionId: chat, limited: false, entries: [] }
@@ -178,7 +183,7 @@ async function panel() {
       select.value = [...select.options].at(-1).value
       select.dispatchEvent(new Event('change'))
     })
-    await page.getByText('Convites', { exact: true }).first().click()
+    await page.getByText(bot.name, { exact: true }).first().click()
 
     talk = fork(fileURLToPath(import.meta.url), ['chat', db, team.id, chat, bot.id, repo])
     const say = (id, operation, input) => new Promise((resolve, reject) => {
@@ -198,23 +203,57 @@ async function panel() {
     if (output) await mkdir(output, { recursive: true })
 
     // 1 · O pedido feito no chat vira entrega na tela aberta.
-    const created = await say('-', 'intake', { number: 7, demand: { stage: 'entrega', title: 'Contar convites pendentes', repos: ['convites'] } })
+    const created = await say('-', 'intake', { number: 7, demand: { stage: 'entrega', title, repos: projects } })
     const id = delivery = created.data.id
+    if (reference) {
+      const replay = await say('-', 'intake', { number: 7, demand: { stage: 'entrega', title, repos: projects } })
+      assert.equal(replay.data.id, id)
+      assert.equal(replay.data.runId, created.data.runId)
+    }
     // Com uma entrega só, o painel já abre nela.
-    await appears('entrega criada', created.at, page.locator('#flow').getByText('Contar convites pendentes').first())
+    await appears('entrega criada', created.at, page.locator('#flow').getByText(title).first())
 
     // 2 · A pergunta do bot aparece, e some quando a pessoa responde no chat.
-    const question = 'O resumo deve contar convites sem resposta?'
+    const question = reference ? 'Manter a deduplicação na API e no app?' : 'O resumo deve contar convites sem resposta?'
     const asked = await say(id, 'clarify', { requestId: randomUUID(), question })
     await appears('pergunta de escopo', asked.at, page.locator('#flow').getByText(question).first())
     const waiting = () => page.locator('.ds-stage').getAttribute('data-tone').then(tone => String(tone === 'you'))
     assert.equal(await waiting(), 'true')
-    await say(id, 'clarify', { requestId: randomUUID(), answer: 'Sim, sem resposta conta como pendente' })
+    await say(id, 'clarify', { requestId: randomUUID(), answer: reference ? 'Sim, nos dois projetos.' : 'Sim, sem resposta conta como pendente' })
 
     // 3 · O plano fica pronto e a aprovação aparece no painel.
     await say(id, 'start', { stepId: 'plano', workspace: repo })
     const planned = await say(id, 'observe', { stepId: 'plano' })
     await appears('plano para aprovar', planned.at, page.locator('[data-act=approve]').first())
+
+    if (reference) {
+      const outcomes = page.locator('[data-act=outcome]')
+      await outcomes.first().waitFor()
+      assert.equal(await outcomes.count(), 2)
+      await outcomes.first().click()
+      await page.locator('[data-act=outcome][aria-expanded=true]').waitFor()
+      const check = new Store(db)
+      try {
+        const job = check.job(team.id, id)
+        assert.equal(job.state, 'decision')
+        assert.equal(job.item.uid, 'item-tempo-real')
+        assert.equal(job.runId, 'run-tempo-real')
+        assert.deepEqual(job.request.repos, projects)
+        assert.deepEqual(errors, [])
+        if (output) {
+          await page.setViewportSize({ width: 410, height: 1800 })
+          await page.locator('[data-act=outcome][aria-expanded=true]').waitFor()
+          await page.screenshot({path: join(output, 'referencia.png')})
+        }
+        await writeFile(join(root, 'referencia.json'), JSON.stringify({
+          simulated: true, team: team.id, id, chat, item: job.item, run: job.runId, revision: job.documents.revision,
+          state: job.state, projects, delays,
+        }, null, 2))
+      } finally { check.close() }
+      preserve = true
+      console.log('Referência simulada em', root)
+      return
+    }
 
     // 4 · Cada decisão tomada no painel chega ao chat sem ninguém pedir.
     const decide = async (name, act, message) => {
@@ -250,6 +289,6 @@ async function panel() {
     talk?.disconnect()
     app?.dispose()
     await browser?.close()
-    await rm(root, { recursive: true, force: true })
+    if (!preserve) await rm(root, { recursive: true, force: true })
   }
 }

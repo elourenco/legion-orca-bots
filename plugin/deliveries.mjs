@@ -1,3 +1,4 @@
+import { updateAnswerChoice, readAnswers } from './review-actions-view.mjs'
 import { mountPublication } from './publication-ui.mjs'
 import { branchPlanView, branchPreparationView, readBranchPreparation, updateBranchMode } from './branches-ui.mjs'
 import { evidenceView } from './evidence.mjs'
@@ -16,6 +17,7 @@ import { fixForm, shieldRow } from './proof-view.mjs'
 import { answered, answerText } from './answer.mjs'
 import { flowArt } from './flow-art.mjs'
 import { arrive } from './answer-view.mjs'
+import { outcomesView } from './delivery-scene.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -108,8 +110,8 @@ export function createView(d, draft = {}) {
   return `${back(t('Entregas'))}<h1>${esc(t('Nova entrega'))}</h1>
   <p class="hint">${esc(d.name)} · ${esc(t('Nada começa até você enviar.'))}</p>
   <form class="lg-form lg-compose" id="lg-create">
-    <label>${esc(t('O que precisa?'))}<textarea name="title" required maxlength="160" rows="2"
-      placeholder="${esc(t('Descreva a demanda como falaria com a equipe'))}">${esc(draft.title || '')}</textarea></label>
+    <label>${esc(t('O que precisa?'))}<textarea name="title" required maxlength="64000" rows="2"
+      placeholder="${esc(t('Descreva a demanda como falaria com a equipe'))}">${esc(draft.body ?? draft.title ?? '')}</textarea></label>
     ${draft.source ? `<p class="hint">${esc(draft.source)}${draft.description ? ' · ' + esc(draft.description.replaceAll('`', '')) : ''}</p>` : ''}
     <fieldset class="lg-stages"><legend>${esc(t('Até onde o Legion vai?'))}</legend>
       ${stageCopy.map(([value, label, help]) => `<label class="lg-stage">
@@ -149,7 +151,8 @@ export const previewHint = text => `<p class="hint lg-preview-hint">${esc(text)}
 
 export function readDemand(data) {
   const { repo, expert, ...values } = Object.fromEntries(data)
-  return { ...values, repos: data.getAll('repo'), specialists: data.getAll('expert') }
+  const body = values.title ?? ''
+  return { ...values, title: body.trim().slice(0, 160), body, repos: data.getAll('repo'), specialists: data.getAll('expert') }
 }
 
 // Uma coluna por onda da rota: etapas da mesma coluna podem rodar em paralelo.
@@ -204,7 +207,7 @@ export function readyView(d, { opening = false, update, seen, failure, compact =
     else if (kind === 'answered') title = t('{name} respondeu sem abrir uma entrega', { name })
     else title = t('Registro da entrega a confirmar')
     body = quote ? `<q>${esc(quote)}</q>` : esc(t('Pedido enviado'))
-    controls = kind === 'answered'
+    controls = kind === 'answered' && seen.originHome && !seen.shortened
       ? action('radar-create', icon('plus') + esc(t('Criar entrega')), 'lg-accent', data)
         + action('radar-chat', esc(t('Ver conversa')), 'link', data)
       : visit
@@ -723,6 +726,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     // O que o radar vê nas conversas do orquestrador desta equipe.
     seen = [],
     draft = {},
+    radarOrigin = null,
     previewTimer,
     previewSeq = 0
   let job,
@@ -823,6 +827,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   // edição, busca, página de histórico ou entrega em andamento para segui-la.
   const canFollow = () => !disposed && !creating && !dialog.open && !query && filter === 'all' &&
     (!job ? !latestList?.paged : view === 'monitor' && ['done', 'cancelled'].includes(job.state))
+  const expandedOutcomes = new Map()
   function draw() {
     clearInterval(ticker)
     if (disposed) return
@@ -859,7 +864,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const body = {
       publication: () => '<div data-publication data-owned></div>',
       monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen, gateView() + publicationGate(job),
-        { live, pactOpen, pullOpen }),
+        { live, pactOpen, pullOpen }) + outcomesView(job, live, expandedOutcomes.get(job.id), stepDetail),
       summary: () => summaryView(job, selected, card),
       activity: () => activityView(job),
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
@@ -1073,6 +1078,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     setTimeout(() => delete button.dataset.copied, 1600)
   }
   function showCreate(prefill = {}) {
+    radarOrigin = null
     followChat = chatFailure = chatUpdate = null
     generation++
     reading?.controller.abort()
@@ -1294,6 +1300,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
   }
   host.onchange = event => {
+    updateAnswerChoice(event.target)
     if (event.target.closest('[data-branch-preparation], .lg-branch-plan')) updateBranchMode(event.target)
     const fix = event.target.closest('#lg-fix')
     if (fix) fix.querySelector('[type=submit]').disabled = !fix.querySelector('.sp-pick :checked') && !fix.elements.note.value.trim()
@@ -1313,9 +1320,22 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
     event.preventDefault()
     const data = new FormData(event.target)
+    if (event.target.matches('[data-milestone]')) {
+      const {milestone:repo,sha} = event.target.dataset
+      void lock(() => publish('milestone', {repo,sha,evidence:data.get('evidence')}))
+      return
+    }
+    if (event.target.id === 'lg-answers') {
+      event.preventDefault()
+      const form = event.target
+      void lock(() => publish('answers', {answers:readAnswers(form,job)}))
+      return
+    }
     if (event.target.id === 'lg-fix') {
       dialog.close()
-      void lock(() => publish('fix', { threads: data.getAll('thread'), checks: data.getAll('check'), note: data.get('note') }))
+      void lock(() => publish('fix', { repo:event.target.dataset.repo,
+        conflictRepo:event.target.dataset.conflict === 'true' ? event.target.dataset.repo : '',
+        versions:JSON.parse(event.target.dataset.versions), threads: data.getAll('thread'), checks: data.getAll('check'), note: data.get('note') }))
     } else if (creating) void runPreview()
     else if (event.target.id === 'lg-confirm') {
       dialog.close()
@@ -1356,6 +1376,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const button = event.target.closest('[data-act]')
     if (!button) return
     const { act, value, step, decision } = button.dataset
+    if (act === 'outcome' && job) {
+      const expanded = expandedOutcomes.get(job.id) ?? new Set()
+      if (expanded.has(value)) expanded.delete(value)
+      else expanded.add(value)
+      expandedOutcomes.set(job.id, expanded)
+      draw()
+      return
+    }
     if (act === 'dismiss') return dialog.close()
     if (act === 'documents' && job) {
       const detail = { domainId, jobId: job.id, ...(value ? { focus: value } : {}) }
@@ -1383,8 +1411,9 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         const inventory = await request('branchOptions',refreshScope())
         if (panel.isConnected) panel.innerHTML = branchPreparationView(job,inventory)
       } else if (act === 'inspect') await publish('inspect')
-      else if (act === 'follow-fix') {
-        dialog.innerHTML = fixForm(job, followState(job))
+      else if (act === 'follow-answers') await publish('answers',{resume:value})
+      else if (act === 'follow-fix' || act === 'follow-conflict') {
+        dialog.innerHTML = fixForm(job, followState(job), value, act === 'follow-conflict')
         dialog.showModal()
       }
       else if (act === 'follow-finish') {
@@ -1409,13 +1438,22 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         draw()
       } else if (act === 'radar-chat') await request('openLeadChat', { domainId, chatId: value })
       else if (act.startsWith('radar-')) {
-        if (followChat === value) followChat = null
-        radarEpoch++
         const entry = seen.find(row => row.chatId === value)
-        seen = seen.filter(row => row !== entry)
-        void request('radarDismiss', { domainId, chatId: value }).catch(() => {})
-        if (act === 'radar-create' && entry) showCreate({ title: entry.text })
-        else draw()
+        if (act === 'radar-create' && entry && !entry.shortened) {
+          if (entry.originHome) {
+            showCreate({ title: entry.text.slice(0, 160), body: entry.text, ...(entry.stage ? { stage: entry.stage } : {}) })
+            radarOrigin = { chatId: value, text: entry.text, at: entry.at }
+          } else {
+            await request('openLeadChat', { domainId, chatId: value })
+            feedback(t('Continue o pedido na conversa original para confirmar o registro.'))
+          }
+        } else if (act === 'radar-dismiss') {
+          if (followChat === value) followChat = null
+          radarEpoch++
+          seen = seen.filter(row => row !== entry)
+          await request('radarDismiss', { domainId, chatId: value })
+          draw()
+        }
       }
       else if (act === 'copy-branch') await copyText(button, value)
       else if (act === 'answer-copy') await copyText(button, answerText(job, t('Vale atenção')))
@@ -1430,6 +1468,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
           domainId, revision: d.revision, demand: proposal, requestId,
           ...(act === 'start' ? { intent: 'begin' } : {}),
         })
+        if (result?.id && radarOrigin) {
+          const origin = radarOrigin
+          // Saving succeeded. A late response cannot dismiss a newer message.
+          radarEpoch++
+          await request('radarDismiss', { domainId, chatId: origin.chatId, expectedAt: origin.at }).catch(() => {})
+          seen = seen.filter(row => row.chatId !== origin.chatId || row.text !== origin.text || row.at !== origin.at)
+          radarOrigin = null
+        }
         view = 'monitor'
         await load(result.id)
         if (act === 'start') startFeedback(result.notice, t('Solicitação salva.') + ' ')
