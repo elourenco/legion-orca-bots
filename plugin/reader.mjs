@@ -4,6 +4,7 @@ import { mountDiscussion } from './discussion.mjs'
 import { mark, t } from './i18n.mjs'
 import { contractOf } from './requirements.mjs'
 import { askView, decorateSpec, paintSpec, sealView } from './spec-view.mjs'
+import { planView, taskNotes } from './plan-view.mjs'
 
 const labels = { spec: mark('Especificação'), plan: mark('Plano') }
 const tabs = { spec: 'documentSpec', plan: 'documentPlan' }
@@ -84,6 +85,9 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
   let opener
   // O andamento dos critérios na versão vigente, o critério a mostrar e o que acabou de nascer.
   let proof = null, focusId = '', fresh = '', answering = false
+  // As tarefas do plano, com o estado de cada uma, e a decisão que espera a pessoa nesta versão.
+  let plan = null, decision = null
+  const decide = $('documentDecision')
   const discussion = mountDiscussion({
     root, pane, article: body, progress, onVersion: refreshPublishedIndex,
     onMode: comparing => {
@@ -222,11 +226,83 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
       headings, markdown: data.body, signal })
     pane.scrollTop = source ? sourceTop : renderedTop
     current.ready = true
-    if (contract) {
-      reveal()
-      void readProof()
-    }
+    if (contract) reveal()
+    showPlan()
+    showDecision()
+    void readProof()
     updateProgress()
+  }
+
+  // No plano, a lista de tarefas fica acima do texto e cada item numerado ganha o estado. Nada entra no
+  // texto do documento: os comentários guardam posições nele.
+  function showPlan() {
+    const shown = body.querySelector(':scope > .pl-host')
+    const current = loaded?.ready !== false && loaded?.target.kind === 'plan' && !source && plan?.revision === loaded.target.revision ? plan : null
+    if (!current || !loaded.content?.isConnected) return shown?.remove()
+    const html = planView(current)
+    const host = shown ?? textNode('div', '', 'pl-host')
+    if (host.dataset.html !== html) {
+      host.dataset.html = html
+      host.innerHTML = html
+    }
+    if (!shown) {
+      host.onclick = event => {
+        const row = event.target.closest('[data-task]')
+        const item = row && loaded.content.querySelector(`li[data-plan-task="${CSS.escape(row.dataset.task)}"]`)
+        if (!item) return
+        item.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+        item.dataset.focus = ''
+        setTimeout(() => delete item.dataset.focus, 2200)
+      }
+      loaded.content.before(host)
+    }
+    // Cada tarefa é o item numerado que começa com o título dela.
+    const items = [...loaded.content.querySelectorAll('ol > li')].filter(item => !item.parentElement.closest('li'))
+    const key = text => text.replace(/\s+/g, ' ').trim().slice(0, 28).toLocaleLowerCase()
+    for (const row of current.rows) {
+      const item = items.find(node => !node.dataset.planTask || node.dataset.planTask === row.id ? key(node.textContent).startsWith(key(row.title)) : false)
+      if (!item) continue
+      item.dataset.planTask = row.id
+      item.dataset.state = row.state
+      item.dataset.note = t(taskNotes[row.state])
+    }
+  }
+
+  // A versão que espera a aprovação traz as ações junto da leitura. Quem confirma é o painel.
+  function showDecision() {
+    const current = loaded?.ready !== false && decision?.revision === loaded?.target.revision ? decision : null
+    decide.hidden = !current
+    const key = current ? current.id : ''
+    if (decide.dataset.key === key) return
+    decide.dataset.key = key
+    decide.replaceChildren()
+    if (!current) return
+    const label = textNode('div', '')
+    label.append(textNode('small', t('Esperando a sua aprovação')), textNode('b', current.question))
+    const adjust = textNode('button', t('Pedir ajustes'), 'lg-secondary'), approve = textNode('button', t('Aprovar'), 'lg-accent')
+    const note = textNode('p', '', 'hint')
+    note.setAttribute('role', 'status')
+    for (const [button, act] of [[adjust, 'adjust'], [approve, 'approve']]) {
+      button.type = 'button'
+      button.onclick = async () => {
+        const target = loaded?.target
+        if (!target) return
+        if (!tab && onDecision) {
+          exit()
+          return onDecision({ ...scopeOf(target), decisionId: current.id, act })
+        }
+        adjust.disabled = approve.disabled = true
+        try {
+          await request('decide', { ...scopeOf(target), decisionId: current.id, act })
+          note.textContent = t('Confirme no painel do Legion, ao lado.')
+        } catch (error) {
+          note.textContent = errorMessage(error)
+        } finally {
+          adjust.disabled = approve.disabled = false
+        }
+      }
+    }
+    decide.append(label, adjust, approve, note)
   }
 
   const newest = () => loaded && proof && proof.revision === loaded.target.revision
@@ -278,6 +354,10 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
     if (loaded?.target !== target || !loaded.ready || next?.proof === undefined) return
     const before = proof
     proof = next.proof && { ...next.proof, version: next.version }
+    plan = next.plan ?? null
+    decision = next.decision ?? null
+    showPlan()
+    showDecision()
     // Quem lê a versão vigente passa para a nova assim que ela sai.
     if (proof && proof.revision > target.revision && (!before || before.revision === target.revision) && !source && !answering) {
       if (before) return local({ ...scopeOf(target), revision: proof.revision, kind: target.kind }, false, true)
@@ -308,7 +388,9 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
     }
   }
   // Só consulta enquanto há o que mudar: entrega aberta e versão vigente. Na aba, o aviso de mudança basta para o resto.
-  const watching = () => loaded?.contract && loaded.ready && !source && !root.hidden && !document.hidden && (!proof || (!proof.done && newest() && (proof.working || !tab)))
+  const unsettled = () => (loaded.contract && (!proof || (!proof.done && newest() && (proof.working || !tab)))) ||
+    (plan && !plan.closed && plan.revision === loaded.target.revision && (plan.working || !tab)) || (decision && !tab)
+  const watching = () => loaded?.ready && !source && !root.hidden && !document.hidden && unsettled()
   const proofTimer = setInterval(() => { if (watching()) void readProof() }, 4000)
   proofTimer.unref?.()
 
@@ -342,7 +424,7 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
     intent = { target, fresh, focus, remember }
     paused = false
     source = false
-    if (loaded && loaded.target.jobId !== target.jobId) proof = null
+    if (loaded && loaded.target.jobId !== target.jobId) proof = plan = decision = null
     if (fresh) index = null
     show(focus)
     if (!index) {
@@ -427,7 +509,8 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
     root.hidden = true
     document.body.classList.remove('reading')
     paused = false
-    intent = index = loaded = proof = null
+    intent = index = loaded = proof = plan = decision = null
+    showDecision()
     body.replaceChildren()
     void saveView(null)
     onClose?.()
@@ -568,7 +651,7 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
     queued = null
   })
   // No painel, o aviso de mudança já tem dono: ali o leitor confere a cada quatro segundos.
-  if (tab) orca.plugin.on?.('changed', () => { if (loaded?.contract && loaded.ready && !source) void readProof() })
+  if (tab) orca.plugin.on?.('changed', () => { if (loaded?.ready && !source) void readProof() })
   return { manual(target) {
     focusId = typeof target.focus === 'string' ? target.focus : ''
     // Com um critério ou um documento pedido, vale a versão vigente, não a última leitura.

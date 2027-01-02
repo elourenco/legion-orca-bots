@@ -1,9 +1,10 @@
 // Cena da entrega: o elmo do Legion enche conforme as etapas terminam, um anel tem uma parte por
 // etapa e, em volta, ficam os especialistas que participam ou, com mais de um projeto, os projetos.
+// O movimento mostra só o que acontece: um brilho percorre a parte da etapa em curso e um feixe liga
+// ao elmo quem trabalha nela. Etapa pronta ou na fila fica parada.
 // Tudo sai do registro da entrega; a marcação é estável para as animações não recomeçarem.
 import { esc } from './ui.mjs'
 import { avatarMarkup } from './team-list.mjs'
-import { mark, t, tn } from './i18n.mjs'
 import { coverageOf } from './requirements.mjs'
 import { criterionEvidence, commitEvidence } from './evidence-ledger.mjs'
 
@@ -27,12 +28,22 @@ function arc(from, to, radius) {
   return steps.map((turn, i) => (i ? `A${radius} ${radius} 0 0 1 ` : 'M') + point(turn, radius).join(' ')).join('')
 }
 
-function ring(tasks, fill) {
-  if (tasks.length > maxParts) return `<path class="ds-track" d="${arc(0, .9999, 82)}"/>
-    <path class="ds-part" data-key="part-total" data-state="done" pathLength="1" style="stroke-dasharray:${round(fill)} 1" d="${arc(0, .9999, 82)}"/>`
+// O brilho vai do começo ao fim da parte em curso e recomeça; nunca passa por etapa pronta ou na fila.
+const glow = (key, d) => `<path class="ds-live" data-key="live-${esc(key)}" pathLength="1" d="${d}"/>`
+
+function ring(tasks, fill, observed) {
+  if (tasks.length > maxParts) {
+    // Um arco só: o trecho em curso começa onde as etapas prontas terminam.
+    const done = tasks.filter(task => task.state === 'done').length / tasks.length
+    return `<path class="ds-track" d="${arc(0, .9999, 82)}"/>
+    <path class="ds-part" data-key="part-total" data-state="done" pathLength="1" style="stroke-dasharray:${round(fill)} 1" d="${arc(0, .9999, 82)}"/>
+    ${observed.length ? glow('total', arc(done, Math.min(.9999, done + observed.length / tasks.length), 82)) : ''}`
+  }
   const gap = tasks.length > 1 ? Math.min(.014, .16 / tasks.length) : 0
-  return tasks.map((task, i) => `<path class="ds-part" data-key="part-${esc(task.id)}" data-state="${esc(task.state)}"
-    d="${arc(i / tasks.length + gap, Math.min(.9999, (i + 1) / tasks.length - gap), 82)}"/>`).join('')
+  return tasks.map((task, i) => {
+    const d = arc(i / tasks.length + gap, Math.min(.9999, (i + 1) / tasks.length - gap), 82)
+    return `<path class="ds-part" data-key="part-${esc(task.id)}" data-state="${esc(task.state)}" d="${d}"/>${observed.includes(task) ? glow(task.id, d) : ''}`
+  }).join('')
 }
 
 // 'loja-api' e 'loja-app' viram 'api' e 'app' dentro do círculo; o nome inteiro fica embaixo.
@@ -84,7 +95,7 @@ export function sceneView({ tone, fill, tasks, people, projects, pressed, label,
       <defs><clipPath id="ds-level"><rect class="ds-level" width="64" height="64" style="transform:translateY(${round(64 - 64 * fill)}px)"/></clipPath></defs>
       <circle class="ds-ticks" cx="${middle[0]}" cy="${middle[1]}" r="143"/><circle class="ds-orbit" cx="${middle[0]}" cy="${middle[1]}" r="58"/>
       <circle class="ds-wave" cx="${middle[0]}" cy="${middle[1]}" r="120"/>${beams}
-      ${multiple ? '' : `<g data-key="ring">${ring(tasks, fill)}</g><g class="ds-comet" data-key="comet"><path d="${arc(.87, 1, 82)}"/><circle cx="${middle[0]}" cy="${middle[1] - 82}" r="4.2"/></g>`}
+      ${multiple ? '' : `<g data-key="ring">${ring(tasks, fill, observed)}</g>`}
       ${tone === 'done' ? `<g data-key="sparks">${Array.from({ length: 12 }, (_, i) => `<circle class="ds-spark" cx="${middle[0]}" cy="${middle[1]}" r="${i % 2 ? 2.6 : 4}" style="--x:${round(Math.cos(i * Math.PI / 6) * 128)}px;--y:${round(Math.sin(i * Math.PI / 6) * 120)}px"/>`).join('')}</g>` : ''}
       <g transform="translate(${middle[0] - 40} ${middle[1] - 41}) scale(1.25)"><path class="ds-shell" d="${guards}${helm}"/>
         <g clip-path="url(#ds-level)"><path class="ds-guard" d="${guards}"/><path class="ds-helm" d="${helm}"/></g><path class="ds-star" d="${star}"/></g>
@@ -108,19 +119,4 @@ export function outcomeProjection(job, live = {}, coverage = coverageOf(job, liv
     return { id: item.id, title: item.text, state: item.state, steps: linked, files, evidence: item.evidence || '', targets: item.targets, history,
       commits: commits.filter(commit => commit.criteria.includes(item.id) || history.some(proof => proof.targets.includes(commit.repo) && proof.files.some(path => commit.paths.includes(path)))) }
   })
-}
-
-const proofKinds = { case: mark('Caso de teste'), suite: mark('Suíte'), check: mark('Verificação'), opinion: mark('Parecer'), report: mark('Relato') }
-const proofStates = { passed: mark('Passou'), failed: mark('Falhou'), done: mark('Código pronto') }
-
-// O que abre em cada critério do painel de escudos: a prova atual, os projetos, o histórico, os commits,
-// os arquivos e as etapas que tocaram nele. Só é montado para o critério aberto.
-export function proofDrawer(row, job, detail = () => '') {
-  if (!row) return ''
-  return `${row.evidence ? `<p>${esc(row.evidence)}</p>` : ''}
-    ${row.targets?.length ? `<ul class="sp-targets">${row.targets.map(target => `<li data-target="${esc(target.repo)}" data-state="${esc(target.state)}">${esc(target.repo)} · ${esc(target.state === 'ok' ? t('Comprovado') : target.state === 'bad' ? t('Falhou') : t('Sem comprovação'))}</li>`).join('')}</ul>` : ''}
-    ${row.history?.length ? `<details data-key="proof-history-${esc(row.id)}"><summary>${esc(t('Histórico de evidências'))} · ${row.history.length}</summary>${[...row.history].reverse().map(proof => `<p data-current="${proof.current}"><code>${esc(proof.revision || '')}</code> · ${esc(proof.attemptId)} · ${esc(proof.targets.join(', '))} · ${esc(t(proofKinds[proof.kind] || 'Relato'))} · ${esc(t(proofStates[proof.state] || 'Indisponível'))}${proof.evidence ? `<br>${esc(proof.evidence)}` : ''}</p>`).join('')}</details>` : ''}
-    ${row.commits?.length ? `<details data-key="commits-${esc(row.id)}"><summary>${esc(t('Commits'))} · ${row.commits.length}</summary>${row.commits.map(commit => `<p data-state="${esc(commit.state)}">${esc(commit.repo)} · <code>${esc(commit.sha || t('Prévia'))}</code> · ${esc(commit.message)}</p>`).join('')}</details>` : ''}
-    ${row.files.length ? `<details data-key="files-${esc(row.id)}"><summary>${esc(tn(row.files.length, '{n} arquivo', '{n} arquivos'))}</summary><ul>${row.files.map(path => `<li><code>${esc(path)}</code></li>`).join('')}</ul></details>` : ''}
-    ${row.steps.length ? row.steps.map(step => detail(step, job)).join('') : `<p class="hint">${esc(t('Sem comprovação'))}</p>`}`
 }

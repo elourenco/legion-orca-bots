@@ -3,19 +3,24 @@
 // Não é Markdown inteiro e nada é interpretado como HTML: o texto é escapado antes de qualquer marca.
 import { esc } from './ui.mjs'
 
+// Nome de pasta ou de arquivo. O texto já chega escapado: <ID> é um marcador de quem escreveu o caminho.
+const part = '(?:[\\w@.-]|&lt;[^&\\s/]{1,40}&gt;)'
 const extensions = 'md|json|ya?ml|m?js|cjs|jsx|tsx?|s?css|html?|py|sh|txt|lock|toml|sql|go|rs|rb|java|kt|swift|php|cs|vue|svelte|xml|csv|png|svg'
 const tokens = new RegExp([
   'https?:\\/\\/[^\\s<)]+',                                   // 1. endereço: fica como está
   '`([^`\\n]+)`',                                             // 2. código marcado por quem escreveu
   '\\*\\*([^*\\n]+)\\*\\*',                                   // 3. negrito
   '\\bR\\d+(?:\\.\\d+)+\\b',                                  // 4. critério da especificação
-  `(?:\\.{0,2}\\/)?(?:[\\w@.-]+\\/)+[\\w@.-]*\\w`,            // 5. caminho
+  `(?:\\.{0,2}\\/)?(?:${part}+\\/)+(?:${part}*(?:\\w|&gt;))?`,    // 5. caminho ou pasta
   `\\b[\\w-]+(?:\\.[\\w-]+)*\\.(?:${extensions})\\b`,         // 6. arquivo
   '\\b(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\\b',   // 7. revisão
 ].map(source => `(${source})`).join('|'), 'g')
 
-// Um caminho tem extensão, começa por ponto ou tem mais de uma barra; "e/ou" continua sendo texto.
-const looksLikePath = text => /\.\w{1,6}$/.test(text) || /^\.{0,2}\//.test(text) || text.startsWith('.') || text.split('/').length > 2
+// Um caminho tem extensão, começa por ponto, tem mais de uma barra ou é uma pasta ("docs/"); "e/ou" continua sendo texto.
+const looksLikePath = text => /\.\w{1,6}$/.test(text) || /^\.{0,2}\//.test(text) || text.startsWith('.') || text.split('/').length > 2 || /^[\w@.-]{2,}\/$/.test(text)
+
+// Uma linha de texto com os mesmos destaques, para títulos e itens de lista.
+export const rich = text => inline(String(text ?? ''))
 
 function inline(text) {
   return esc(text).replace(tokens, (match, url, _marked, code, _strong, bold, criterion, path, file, revision) => {

@@ -388,6 +388,15 @@ export const openDocuments = (job, { focus, kind, ...options }) => openTab(job, 
   { documents: { domainId: job.domainId, jobId: job.id, at: Date.now(), ...(/^[RQ]\d{1,3}(?:\.\d{1,3})?$/.test(focus) ? { focus } : {}),
     ...(['spec', 'plan'].includes(kind) ? { kind } : {}) } }, options)
 
+// Traz o painel lateral do Legion para a frente: é nele que se confirma o que uma aba central pediu.
+export async function openPanel({ read, signal }) {
+  const { plugins } = await read(['plugin', 'list'], signal)
+  const [plugin, other] = plugins.filter(p => ['local.legion', 'elourenco.legion'].includes(p.pluginKey) &&
+    ['running', 'idle'].includes(p.status))
+  if (!plugin || other) throw new Error('binding')
+  await read(['plugin', 'open', plugin.pluginKey, '--panel', 'legion'], signal)
+}
+
 async function openTab(job, prefix, content, { base = botRegistryPath(), read, signal }) {
   let home
   for (const row of await fs.readdir(base, { withFileTypes: true })) {

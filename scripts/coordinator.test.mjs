@@ -12,7 +12,7 @@ import { coordinate } from '../plugin/coordinator.mjs'
 import { newDomain, updateDomain } from '../plugin/domains.mjs'
 import { changeGraph, graphList, saveGraphState } from '../plugin/code-index.mjs'
 import { answerSpec, createExecution, strategy, userAction } from '../plugin/executions.mjs'
-import { measureRevision, resolveWorkspace, settleRevision } from '../plugin/runtime.mjs'
+import { measureRevision, resolveWorkspace, settleRevision, settleStops } from '../plugin/runtime.mjs'
 import { captureChanges, unmeasured } from '../plugin/changes.mjs'
 import { createCheckRunner, runCommand, saveChecks } from '../plugin/checks.mjs'
 import { Store } from '../plugin/store.mjs'
@@ -453,6 +453,51 @@ test('timeout de Run exige conciliar recibo, e timeout de dispatch conserva a re
   assert.equal(f.fresh(id).state, 'cancelled')
   assert.equal(task(f.fresh(id), 'esclarecer').state, 'cancelled')
   assert.equal(f.host.cleaned.length, 1)
+})
+
+test('cancelar no painel termina sem o turno do orquestrador: o especialista que já saiu é encerrado na hora', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ gap: true })
+  await f.start(id, 'esclarecer')
+  const dispatch = f.host.dispatches.at(-1)
+  // O especialista terminou, mas ninguém colheu o resultado antes de a pessoa cancelar.
+  dispatch.status = 'completed'
+  f.action(id, 'cancel')
+  assert.deepEqual([f.fresh(id).state, task(f.fresh(id), 'esclarecer').state], ['cancelling', 'stopping'])
+  // Fora da conversa do orquestrador a observação comum continua recusada.
+  f.host.chatId = 'outra-conversa'
+  await assert.rejects(f.perform(id, 'observe', { stepId: 'esclarecer', version: f.fresh(id).version, outcome: 'auto' }))
+  assert.equal(f.fresh(id).state, 'cancelling')
+  await settleStops(f.store, f.domain.id, id, f.options)
+  assert.deepEqual([f.fresh(id).state, task(f.fresh(id), 'esclarecer').state], ['cancelled', 'cancelled'])
+  assert.equal(task(f.fresh(id), 'esclarecer').result.summary, 'Cancelada no painel.')
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-stop').length, 0)
+  assert.equal(f.host.cleaned.length, 1)
+  // Repetir não muda nada: já não há etapa parando.
+  const version = f.fresh(id).version
+  await settleStops(f.store, f.domain.id, id, f.options)
+  assert.equal(f.fresh(id).version, version)
+})
+
+test('cancelar no painel com o especialista ainda trabalhando pede a parada uma vez e conclui quando o Orca confirma', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ gap: true })
+  await f.start(id, 'esclarecer')
+  const dispatch = f.host.dispatches.at(-1)
+  f.action(id, 'cancel')
+  f.host.chatId = 'outra-conversa'
+  await settleStops(f.store, f.domain.id, id, f.options)
+  await settleStops(f.store, f.domain.id, id, f.options)
+  assert.equal(f.host.calls.filter(args => args[1] === 'worker-stop').length, 1)
+  assert.equal(f.fresh(id).state, 'cancelling')
+  dispatch.status = 'completed'
+  await settleStops(f.store, f.domain.id, id, f.options)
+  assert.deepEqual([f.fresh(id).state, task(f.fresh(id), 'esclarecer').state], ['cancelled', 'cancelled'])
+  // Só a etapa que a pessoa mandou parar é tocada: uma etapa em curso de outra entrega fica como está.
+  const other = await (f.host.item = 42, f.begin({ gap: true }))
+  await f.start(other, 'esclarecer')
+  await settleStops(f.store, f.domain.id, other, f.options)
+  assert.equal(task(f.fresh(other), 'esclarecer').state, 'running')
 })
 
 test('worker nativo: início recusado falha sem travar, prazo vencido para o worker e nova tentativa cria outra Task', async t => {

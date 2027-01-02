@@ -4,7 +4,7 @@ import { registerDocuments } from './document-navigation.mjs'
 import { registerSelection } from './selection.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { openDocuments, openReview, readLocal, root, selectionInventory } from './orca.mjs'
+import { openDocuments, openPanel, openReview, readLocal, root, selectionInventory } from './orca.mjs'
 import { backupState, home, Store, requireState, digest } from './store.mjs'
 import { catalog, templates, newDomain, updateDomain, legacyPreview, validSettings } from './domains.mjs'
 import { validHostLimit } from './capacity.mjs'
@@ -22,11 +22,13 @@ import { setLocale, t } from './i18n.mjs'
 import { identifySelections, discovery, changedBindings, eligible, sameBinding } from './mcp-catalog.mjs'
 import { repositoryTargets } from './targets.mjs'
 import { listHttpTools, policyCatalog, probeIntegration } from './mcp-broker.mjs'
-import { chatKey, native, resolveWorkspace, settleRevision, sideChat } from './runtime.mjs'
+import { chatKey, native, resolveWorkspace, settleRevision, settleStops, sideChat } from './runtime.mjs'
 import { createRadar, orcaSupport } from './radar.mjs'
 import { createFollower } from './follower.mjs'
 import { readDiffs } from './diffs.mjs'
 import { coverageOf, readProof } from './requirements.mjs'
+import { readTaskProof, taskProgress, taskReports } from './plan-tasks.mjs'
+import { planTasksOf } from './documents.mjs'
 import { registerSources } from './source-panel.mjs'
 import { createCheckRunner, loginEnvironment, readChecks, saveChecks, suggestChecks } from './checks.mjs'
 import { graphSnapshot } from './code-index.mjs'
@@ -288,6 +290,28 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return { ok: true }
   })
   const get = id => store().domain(id)
+  // A parada pedida no painel é conferida aqui, sem esperar o orquestrador: um especialista que já saiu
+  // não tem quem confirme. Tenta na hora e repete de cinco em cinco segundos enquanto houver etapa parando.
+  const stopping = new Map()
+  function watchStops(domainId, jobId, attempts = 24) {
+    const key = domainId + ':' + jobId
+    if (stopping.has(key)) return
+    const run = async () => {
+      let pending = false
+      try {
+        const before = store().job(domainId, jobId).version
+        const after = await settleStops(store(), domainId, jobId, { call: agent })
+        pending = after.nodes.some(step => step.state === 'stopping' && !step.auto)
+        if (after.version !== before) changed()
+      } catch {
+        // O Orca pode estar fora do ar: a próxima leitura da entrega tenta de novo.
+      }
+      if (pending && --attempts > 0) stopping.set(key, setTimeout(run, 5000))
+      else stopping.delete(key)
+    }
+    stopping.set(key, setTimeout(run, 0))
+  }
+  const stuck = job => !['done', 'cancelled'].includes(job.state) && job.nodes.some(step => step.state === 'stopping' && !step.auto)
   // Idioma do Orca: o painel informa ao abrir. Fica guardado para o worker já
   // começar no idioma certo e para os cartões do chat (outro processo).
   try {
@@ -912,6 +936,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const settled = await settleRevision(store(), d.id, result.id).catch(() => null)
     if (settled && settled.version !== result.version) result = { ...result, version: settled.version, state: settled.state }
     changed()
+    if (['cancel', 'stop'].includes(input.type)) watchStops(d.id, result.id)
     // A cancelled delivery that already lives in a chat still has an open item to settle there.
     const cancelled = result.state === 'cancelled' && Boolean(store().job(d.id, result.id).item)
     // Com as branches preparadas em seguida, um aviso só basta: ele sai quando o trabalho estiver liberado.
@@ -930,6 +955,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       state: closed && ['done', 'cancelled'].includes(result) ? result : null,
     })
     const summary = job => ({ ...jobSummary(job), hasChat: Boolean(chatKey(job.chatId)) })
+    // O mesmo vale para a lista: quem ficou em "Cancelando" termina de cancelar.
+    if (!closed) for (const job of rows.slice(0, 50)) if (stuck(job)) watchStops(domainId, job.id, 3)
     const items = rows.slice(0, 50).map(summary)
     const last = items.at(-1)
     const lastDay = Date.now() - 86400000
@@ -1035,7 +1062,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   })
   handle('delivery', ({ domainId, jobId, watch }) => {
     const job = store().job(domainId, jobId)
+    // Uma parada que ficou para trás é retomada quando a pessoa abre a entrega.
+    if (stuck(job)) watchStops(domainId, jobId, 3)
     const result = sanitize(job)
+    // As tarefas do plano vigente acompanham a entrega; o andamento delas chega por `coverage`.
+    const planned = planTasksOf(store(), job)
+    if (planned.length) result.planTasks = planned
     // Only expose the publication receipts. Orca dispatch receipts remain private.
     if (job.publication) {
       result.publication = job.publication
@@ -1049,17 +1081,27 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
   // O andamento por critério de quem ainda trabalha. Sai direto do contexto do worker, sem mudar a versão da entrega.
   handle('coverage', async ({ domainId, jobId }) => {
     const job = store().job(domainId, jobId)
-    const live = {}
-    if (!job.contract) return { version: job.version, live, proof: null }
+    const live = {}, tasks = {}
+    const planned = planTasksOf(store(), job)
+    // A versão que espera a aprovação da pessoa: o leitor mostra as ações junto do documento.
+    const open = job.state === 'decision' && !job.approval ? job.decisions.find(d => d.state === 'open' && d.documentRevision) : null
+    const decision = open ? { id: open.id, stepId: open.stepId, question: safeText(open.question, 300), revision: open.documentRevision } : null
+    if (!job.contract && !planned.length) return { version: job.version, live, decision, proof: null }
     const { readProofFile } = await import('./providers.mjs')
     for (const step of job.nodes.filter(node => ['starting', 'running'].includes(node.state))) {
       const folder = latest(step)?.contextDir
-      const rows = folder ? readProof(await readProofFile(folder), job.contract) : []
+      const file = folder ? await readProofFile(folder) : null
+      const rows = job.contract ? readProof(file, job.contract) : [], told = readTaskProof(file)
       if (rows.length) live[step.id] = rows
+      if (told.length) tasks[step.id] = told
     }
     const coverage = coverageOf(job, live)
+    // O andamento das tarefas do plano: o leitor mostra pronto; o painel refaz a conta com o relato parcial.
+    const plan = planned.length ? { ...taskProgress(planned, coverage, taskReports(job, tasks)), revision: job.documents.revision,
+      working: job.nodes.some(node => ['starting', 'running'].includes(node.state)), closed: ['done', 'cancelled'].includes(job.state) } : null
+    if (!coverage) return { version: job.version, live, tasks, plan, decision, proof: null }
     const saved = job.specPath && job.publication?.repos?.some(row => row.repo === job.specPath.repo && row.files.some(file => file.path === job.specPath.path))
-    return { version: job.version, live, proof: { ...coverage, revision: job.documents?.revision ?? 0, approved: Boolean(job.approval),
+    return { version: job.version, live, tasks, plan, decision, proof: { ...coverage, revision: job.documents?.revision ?? 0, approved: Boolean(job.approval),
       answerable: job.state === 'decision' && !job.approval && job.decisions.some(d => d.state === 'open' && d.documentRevision),
       working: job.nodes.some(node => ['starting', 'running'].includes(node.state)), done: job.state === 'done', saved: saved ? job.specPath.path : '' } }
   })
@@ -1076,6 +1118,19 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const bot = await assigned(get(domainId), signal)
     requireState(bot.id === job.botId, 'binding')
     await openDocuments(job, { base, read: agent, signal, focus, kind })
+    return true
+  })
+  // A aba do documento pede a decisão. Quem confirma é o painel lateral, que mostra o escopo e as branches:
+  // a aba só leva a pessoa até lá, sem aprovar nada.
+  handle('decide', async ({ domainId, jobId, decisionId, act }, signal) => {
+    const job = store().job(domainId, jobId)
+    requireState(['approve', 'adjust'].includes(act) && job.decisions.some(d => d.id === decisionId && d.state === 'open'), 'changed')
+    const bot = await assigned(get(domainId), signal)
+    requireState(bot.id === job.botId, 'binding')
+    const target = { at: Date.now(), domainId, view: { jobId, decisionId, act } }
+    store().setFlag('navigation', target)
+    await openPanel({ read: agent, signal })
+    if (typeof orca.panels.post === 'function') await Promise.resolve(orca.panels.post('navigate', target)).catch(() => {})
     return true
   })
   // Comandos de teste por projeto. Ficam fora da revisão da equipe: mudar um comando não derruba uma aprovação aberta.
@@ -1209,6 +1264,8 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     notify: job => notifyLead({ domainId: job.domainId, jobId: job.id, version: job.version, confirmed: true }, undefined, true, false, true).catch(() => {}) })
   return {
     dispose() {
+      for (const timer of stopping.values()) clearTimeout(timer)
+      stopping.clear()
       sources.dispose()
       checker.dispose()
       follower.dispose()

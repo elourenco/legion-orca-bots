@@ -91,3 +91,18 @@ body.reading > :not(#documentReader, svg) { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .discussionControls button, .discussionFallback button { transition: none; }
 }
+
+/* A decisão pendente acompanha a leitura: fica presa no alto, com as ações à direita. */
+.readerDecide:not([hidden]) {
+  position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 8px;
+  margin: 0 0 14px; padding: 10px 12px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--amber) 14%, var(--bg));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.readerDecide > div { display: grid; line-height: 1.4; overflow-wrap: anywhere; }
+.readerDecide > div > small { color: var(--amber); font-size: var(--t-sm); font-weight: var(--w-semi); }
+.readerDecide > div > b { font-size: var(--t-md); font-weight: var(--w-semi); }
+.readerDecide > button { min-height: 36px; padding: 6px 14px; border-radius: var(--r-md); font-size: var(--t-sm); font-weight: var(--w-semi); }
+.readerDecide > .lg-secondary { background: var(--bg); }
+.readerDecide > .hint { grid-column: 1 / -1; margin: 0; }
+.readerDecide > .hint:empty { display: none; }
+@media (max-width: 420px) { .readerDecide:not([hidden]) { grid-template-columns: 1fr 1fr; } .readerDecide > div { grid-column: 1 / -1; } }

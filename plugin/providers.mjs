@@ -385,11 +385,16 @@ const specFormat = [
   '- No plano, cite em cada tarefa os critérios que ela atende.',
   '- Se restar uma dúvida que muda o resultado, crie o título "## Perguntas" e, para cada uma, o item "- [ ] Q1 Pergunta?" com 2 a 4 opções recuadas em dois espaços: "  - Opção → R1.3 Critério que passa a valer". Ponha primeiro a opção que você recomenda. O plano precisa servir para qualquer resposta. Não pergunte o que o projeto já responde.',
 ]
-const proofRules = ({ role, ids }, file) => [
+const proofRules = ({ role, ids, tasks = [] }, file) => [
   `- Mantenha em ${file} o andamento por critério, em JSON: {"criteria":[{"id":"R1.1",` + (role === 'build'
     ? '"state":"done","files":["src/arquivo.ts"]}]}. Inclua um critério quando o código dele estiver pronto e liste todos os arquivos que você mudou por causa dele, com caminho relativo ao projeto.'
     : '"state":"passed","evidence":"teste ou verificação, em poucas palavras"}]}. Inclua um critério quando terminar de conferi-lo; use "failed" quando ele não for atendido.'),
   `- Regrave o arquivo inteiro a cada critério concluído: a pessoa acompanha por ele. Critérios desta entrega: ${ids.join(', ')}.`,
+  // Quem implementa também marca a tarefa do plano em que está: a pessoa vê a lista andar enquanto a etapa roda.
+  ...(role === 'build' && tasks.length ? [
+    '- No mesmo arquivo, mantenha "tasks" com o andamento das tarefas do plano: {"criteria":[…],"tasks":[{"id":1,"state":"done"},{"id":2,"state":"doing"}]}. Grave "doing" antes de começar uma tarefa e "done" assim que ela terminar, regravando o arquivo nesses dois momentos. Não espere o fim da etapa.',
+    `- Tarefas do plano, pelo número: ${tasks.map(task => `${task.id} ${task.title}`).join('; ')}.`,
+  ] : []),
   '- Não declare o que você não fez nem conferiu. Um critério fora do arquivo aparece como não comprovado.',
 ]
 

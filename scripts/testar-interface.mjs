@@ -197,6 +197,11 @@ try {
   await configurePage(page)
   const loc = selector => page.locator(selector)
   const click = selector => loc(selector).click()
+  // "Revisar e aprovar" abre o documento que espera a aprovação; a confirmação vem da barra que acompanha a leitura.
+  const approveFromReading = async () => {
+    await click('[data-act=review]')
+    await loc('#documentDecision').getByRole('button', { name: 'Aprovar' }).click()
+  }
   const fill = (selector, text) => loc(selector).fill(text)
   const shot = async (name, width = 410) => {
     await page.setViewportSize({ width, height: 760 })
@@ -1115,7 +1120,7 @@ try {
     await loc(`.lg-title[data-version="${restored.version}"]`).waitFor()
     for (const [count, open] of [[0, 0], [4, 0], [1, 1], [3, 3], [4, 2]]) {
       reviewPreview = count ? { count, open, snapshot: 'preview-only' } : undefined
-      await click('[data-act=approve]')
+      await approveFromReading()
       const form = loc('#lg-confirm')
       await form.waitFor()
       assert.equal(await form.locator('[name=notify]').count(), 0)
@@ -1135,12 +1140,15 @@ try {
       assert.deepEqual(store.job(domain.id, job.id), restored)
     }
     reviewPreview = undefined
-    await click('[data-act=approve]')
+    await approveFromReading()
     await click('#lg-confirm [type=submit]')
     await loc('.lg-decision').waitFor({ state: 'detached' })
     assert.ok(store.job(domain.id, job.id).approval)
     assert.equal(sentNotices.length, 3)
     await loc('#platformFeedback').getByText(/Ação registrada. O Orca aceitou o aviso/).waitFor()
+    // O aviso tem o próprio botão de fechar, no canto.
+    await loc('#platformFeedback').getByRole('button', { name: 'Fechar aviso' }).click()
+    assert.equal(await loc('#platformFeedback').isHidden(), true)
     await openView('graph')
     await loc('[data-execution-graph] [data-graph-node]:visible').first().waitFor()
     await loc('[data-execution-graph] [data-graph-node="implementar"]:visible').click()
