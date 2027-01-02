@@ -116,6 +116,18 @@ body.expanded main { max-width: none; }
 .lg-title-top .hint { margin: 0; font-size: var(--t-sm); }
 .lg-title-top .lg-status { padding: 3px 10px 3px 9px; border-radius: var(--r-pill); font-size: var(--t-sm); background: color-mix(in srgb, currentColor 13%, transparent); }
 /* Branch é só informação: uma linha por projeto, e o clique copia o nome. */
+/* Atalhos para a especificação e o plano, logo abaixo do título */
+.lg-docs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lg-docs button {
+  gap: 7px; min-height: 32px; padding: 5px 12px 5px 10px; border: 1px solid color-mix(in srgb, var(--sea) 30%, var(--border)); border-radius: var(--r-md);
+  color: var(--fg); background: color-mix(in srgb, var(--sea) 8%, var(--panel)); font-size: var(--t-sm); font-weight: var(--w-semi);
+  transition: background var(--d-fast), border-color var(--d-fast), color var(--d-fast);
+}
+.lg-docs button svg { width: 15px; height: 15px; color: var(--sea); }
+.lg-docs button:not(:disabled):hover { color: var(--fg); border-color: var(--sea); background: color-mix(in srgb, var(--sea) 15%, var(--panel)); }
+.lg-docs small { margin-inline-start: 3px; color: var(--muted); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.lg-decision .lg-doc-link { justify-self: start; align-self: start; min-height: 26px; padding: 2px 0; }
+.lg-decision .lg-doc-link:not(:disabled):hover { background: none; color: var(--sea); text-decoration: underline; }
 .lg-branches { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .lg-branches button { position: relative; justify-content: start; gap: 8px; min-width: 0; width: calc(100% + 16px); margin-inline: -8px; padding: 5px 8px; border: 0; background: transparent; color: var(--muted); text-align: start; }
 .lg-branches button:not(:disabled):hover { background: var(--soft); color: var(--muted); }
@@ -157,6 +169,17 @@ details.lg-box:not([open]) { gap:0; }
 .lg-info { padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom:10px; }
 .lg-info p { padding: 6px 0; }
 .lg-pre, .lg-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-sm); }
+/* Texto de resultado: parágrafos com respiro, linha de leitura confortável e destaque para código e critérios. */
+.lg-prose { display: grid; gap: 10px; max-width: 74ch; font-size: var(--t-md); line-height: 1.65; overflow-wrap: anywhere; text-wrap: pretty; user-select: text; }
+.lg-prose :is(p, ul, ol) { margin: 0; }
+.lg-prose :is(ul, ol) { display: grid; gap: 5px; padding-inline-start: 19px; }
+.lg-prose li::marker { color: var(--muted); }
+.lg-prose b { font-weight: var(--w-semi); }
+.lg-prose code {
+  padding: 1px 5px; border-radius: var(--r-sm); color: color-mix(in srgb, var(--fg) 92%, var(--bg)); background: color-mix(in srgb, var(--fg) 8%, transparent);
+  font: var(--w-medium) .92em/1.4 var(--mono); white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.lg-prose code[data-ref] { color: var(--sea); background: color-mix(in srgb, var(--sea) 13%, transparent); font-weight: var(--w-semi); }
 .lg-waves { padding-left: 21px; display:grid; gap:5px; font-size:var(--t-sm); }
 .lg-entry { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .lg-entry p { white-space: pre-line; margin: 3px 0; }
@@ -273,55 +296,66 @@ details.lg-box:not([open]) { gap:0; }
 }
 .lg-task {
   --phase: var(--muted);
-  display: grid; grid-template-columns: 24px minmax(0,1fr) auto;
+  display: grid; grid-template-columns: 26px minmax(0,1fr) auto;
   position: relative; isolation: isolate; align-items: center;
-  width: 100%; padding: 11px 9px; gap: 11px;
+  width: 100%; padding: 10px 10px 10px 9px; gap: 12px;
   text-align: left; border: 1px solid transparent; border-radius: var(--r-md);
-  transition: background-color var(--d-mid), border-color var(--d-mid), color var(--d-mid);
+  transition: background-color var(--d-mid), border-color var(--d-mid), color var(--d-mid), box-shadow var(--d-mid);
 }
+/* O trilho liga os nós: meia linha abaixo de um e meia acima do seguinte. */
 .lg-row:not(:last-child) .lg-task::before {
-  content: ""; position: absolute; width: 2px; left: 20px; top: calc(50% + 15px);
-  height: calc(50% - 10px); background: var(--border); pointer-events: none;
+  content: ""; position: absolute; width: 2px; left: 22px; top: calc(50% + 17px);
+  height: calc(50% - 12px); background: var(--border); pointer-events: none;
 }
 .lg-row + .lg-row .lg-node::before {
-  content: ""; position: absolute; left: 20px; bottom: calc(50% + 15px);
-  height: calc(50% - 9px); width: 2px; background: var(--border); pointer-events: none;
+  content: ""; position: absolute; left: 22px; bottom: calc(50% + 17px);
+  height: calc(50% - 11px); width: 2px; background: var(--border); pointer-events: none;
 }
 .lg-row[data-state=done]:not(:last-child) .lg-task::before,
-.lg-row[data-state=done] + .lg-row .lg-node::before { background: color-mix(in srgb, var(--sea) 50%, var(--border)); }
+.lg-row[data-state=done] + .lg-row .lg-node::before { background: color-mix(in srgb, var(--sea) 62%, var(--border)); }
 .lg-task-copy { display: grid; gap: 2px; }
 .lg-task-copy b { font-weight: var(--w-semi); color:var(--fg); }
 .lg-task-copy small { font-size: var(--t-sm); line-height: 1.45; }
 .lg-task-copy small::first-letter { text-transform: uppercase; }
+.lg-task[data-state=pending] .lg-task-copy b { color: color-mix(in srgb, var(--fg) 70%, var(--bg)); }
 .lg-task .lg-node {
-  display: grid; place-items: center; width: 24px; height: 24px;
-  color: var(--phase); font: var(--w-semi) var(--t-xs) var(--mono); border: 1px solid var(--border);
+  display: grid; place-items: center; width: 26px; height: 26px;
+  color: var(--phase); font: var(--w-semi) var(--t-xs) var(--mono); border: 1.5px solid var(--border);
   border-radius: 50%; background: var(--panel);
 }
-.lg-task .lg-node svg { width: 15px; height: 15px; stroke-width: 2.4; }
-.lg-phase { color: var(--phase); font-size: var(--t-sm); font-weight: var(--w-semi); padding: 3px 8px; border-radius: var(--r-xl); }
+.lg-task .lg-node svg { width: 15px; height: 15px; stroke-width: 2.6; }
+.lg-phase { color: var(--phase); font-size: var(--t-sm); font-weight: var(--w-semi); padding: 3px 9px; border-radius: var(--r-pill); font-variant-numeric: tabular-nums; }
 .lg-task:not([data-state=pending]) .lg-phase { background: color-mix(in srgb, var(--phase) 10%, transparent); }
 .lg-task:not([data-state=pending]) .lg-node { border-color: color-mix(in srgb, var(--phase) 48%, transparent); }
 .lg-task[data-state=done] { --phase: var(--sea); }
-.lg-task[data-state=done] .lg-node { background: var(--tint); }
+/* Pronta: nó cheio e, ao lado, só o tempo que levou. */
+.lg-task[data-state=done] .lg-node { color: var(--bg); border-color: var(--sea); background: var(--sea); }
+.lg-task[data-state=done] .lg-phase { padding-inline: 2px; color: var(--muted); background: none; font-weight: var(--w-medium); }
 .lg-task:is([data-state=decision],[data-state=blocked],[data-state=unknown],[data-state=stopping]) { --phase: var(--amber); }
 .lg-task[data-state=failed] { --phase: #bf3244; }
 .dark .lg-task[data-state=failed] { --phase: #ff8796; }
 .lg-task:is([data-state=running],[data-state=starting],[data-state=ready]) { --phase: var(--sky); }
-.lg-task:is([data-state=running],[data-state=starting],[data-state=decision],[data-state=failed]) {
+.lg-task:is([data-state=decision],[data-state=failed]) {
   background-color: color-mix(in srgb, var(--phase) 7%, var(--panel));
   border-color: color-mix(in srgb, var(--phase) 30%, transparent);
 }
-.lg-task:is([data-state=running],[data-state=starting]) .lg-node {
-  outline: 2px solid color-mix(in srgb, var(--sky) 16%, transparent); outline-offset: 2px;
+.lg-task:is([data-state=running],[data-state=starting]) {
+  border-color: color-mix(in srgb, var(--phase) 34%, transparent); box-shadow: 0 6px 18px -12px color-mix(in srgb, var(--phase) 70%, transparent);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--phase) 13%, var(--panel)), color-mix(in srgb, var(--phase) 4%, var(--panel)) 70%);
 }
+.lg-task:is([data-state=running],[data-state=starting]) .lg-node {
+  border-color: color-mix(in srgb, var(--phase) 22%, transparent); background: color-mix(in srgb, var(--phase) 12%, var(--panel));
+}
+/* Um arco gira em volta do nó de quem trabalha. */
 .lg-task:is([data-state=running],[data-state=starting]) .lg-node::after {
-  content: ""; position: absolute; width: 20px; height: 20px;
-  border: 2px solid transparent; border-top-color: var(--sky); border-right-color: var(--sky); border-radius: 50%;
+  content: ""; position: absolute; width: 26px; height: 26px; border-radius: 50%;
+  background: conic-gradient(from 90deg, transparent 0 35%, var(--phase));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
 }
 .lg-task:is([data-state=running],[data-state=starting])::after {
   content: ""; position: absolute; left: 10%; width: 32%; height: 2px; bottom: -1px;
-  background: linear-gradient(90deg, transparent, var(--sky), transparent);
+  background: linear-gradient(90deg, transparent, var(--phase), transparent);
 }
 .lg-task[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--phase); }
 @keyframes lg-orbit { to { transform:rotate(1turn); } }
@@ -336,10 +370,10 @@ details.lg-box:not([open]) { gap:0; }
 }
 @media (prefers-reduced-motion:reduce) { .lg-task { transition:none; } }
 @container (max-width: 355px) {
-  .lg-task { grid-template-columns: 24px minmax(0,1fr); gap: 5px 10px; }
+  .lg-task { grid-template-columns: 26px minmax(0,1fr); gap: 5px 10px; }
   .lg-task .lg-node { grid-row: 1 / 3; }
   .lg-phase { grid-column: 2; justify-self:start; }
-  .lg-task[data-state=pending] .lg-phase { padding:0; }
+  .lg-task:is([data-state=pending],[data-state=done]) .lg-phase { padding:0; }
 }
 .lg-monitor button[aria-pressed=true]:not(.lg-role) { background:var(--tint); color:var(--sea); }
 
@@ -538,7 +572,8 @@ details.lg-box:not([open]) { gap:0; }
 .lg-proof b { font-size:var(--t-md); font-weight:var(--w-semi); }
 .lg-proof time { font-variant-numeric:tabular-nums; font-size:var(--t-sm); }
 .lg-proof small { display:block; margin-top:3px; line-height:1.5; }
-.lg-proof p,.lg-verdict p { margin:8px 0 0; line-height:1.6; white-space:pre-wrap; user-select:text; }
+.lg-proof p { margin:8px 0 0; line-height:1.6; white-space:pre-wrap; user-select:text; }
+.lg-verdict .lg-prose { margin-top:8px; }
 .lg-proof p + small { margin-top:8px; }
 .lg-proof-empty { display:grid; justify-items:center; gap:7px; text-align:center; padding:30px 16px; border-style:dashed; }
 .lg-proof-empty span { margin-bottom:5px; width:42px; height:42px; border-radius:var(--r-lg); }

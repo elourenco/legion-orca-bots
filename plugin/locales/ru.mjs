@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "Запуск найден. Отслеживаем того же специалиста.",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "Не удалось восстановить запуск. Нужно решение в исходном чате.",
   "Código pronto": "Код готов",
-  "Dispensado": "Освобождено",
   "Revisão anterior": "Предыдущая ревизия",
   "Sem comprovação": "Нет подтверждения",
   "Verificando início": "Проверка запуска",

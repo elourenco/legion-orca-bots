@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "요청을 복구했습니다. 같은 전문가를 계속 추적합니다.",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "시작을 복구하지 못했습니다. 원래 대화에서 결정해 주세요.",
   "Código pronto": "코드 준비 완료",
-  "Dispensado": "면제됨",
   "Revisão anterior": "이전 리비전",
   "Sem comprovação": "증거 없음",
   "Verificando início": "시작 확인 중",

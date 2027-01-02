@@ -1053,12 +1053,12 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     return result
   })
   // Lê o documento em uma aba central, ao lado do chat e do painel.
-  handle('openDocuments', async ({ domainId, jobId, focus }, signal) => {
+  handle('openDocuments', async ({ domainId, jobId, focus, kind }, signal) => {
     const job = store().job(domainId, jobId)
     requireState(job.documents?.revision, 'binding')
     const bot = await assigned(get(domainId), signal)
     requireState(bot.id === job.botId, 'binding')
-    await openDocuments(job, { base, read: agent, signal, focus })
+    await openDocuments(job, { base, read: agent, signal, focus, kind })
     return true
   })
   // Comandos de teste por projeto. Ficam fora da revisão da equipe: mudar um comando não derruba uma aprovação aberta.

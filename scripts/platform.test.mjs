@@ -876,6 +876,22 @@ test('Abrir em aba grava só o endereço da entrega na pasta do bot e não muda 
   assert.equal(db.job(input.domainId, input.jobId).version, job.version)
 })
 
+test('Abrir documentos em aba leva o documento pedido, plano ou especificação, e ignora outro valor', async t => {
+  const { ask, input, db, cli, botsFolder, bot } = await wakeFixture(t)
+  inJob(db, input.domainId, input.jobId, row => {
+    row.item = { number: 41, uid: 'item-fixture' }
+    row.documents = { revision: 1, documents: [{ kind: 'spec' }, { kind: 'plan' }] }
+  })
+  const path = join(botsFolder, bot.id, 'legion', 'especificacao-41.legion')
+  const saved = async () => JSON.parse(await readFile(path, 'utf8')).documents
+  const scope = { domainId: input.domainId, jobId: input.jobId }
+  await ask('openDocuments', { ...scope, kind: 'plan' })
+  assert.deepEqual([(await saved()).kind, (await saved()).jobId], ['plan', input.jobId])
+  await ask('openDocuments', { ...scope, kind: '../segredo', focus: 'R1.1' })
+  assert.deepEqual([(await saved()).kind, (await saved()).focus], [undefined, 'R1.1'])
+  assert.equal(cli.filter(args => args[1] === 'open').length, 2)
+})
+
 test('Editar no Orca abre o arquivo da entrega na linha pedida e recusa o que não está nela', async t => {
   const { call, ask, input, db, cli } = await wakeFixture(t)
   const job = inJob(db, input.domainId, input.jobId, row => {

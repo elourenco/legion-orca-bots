@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "Auftrag wiedergefunden. Derselbe Spezialist wird weiter beobachtet.",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "Start konnte nicht wiederhergestellt werden. Im ursprünglichen Chat ist eine Entscheidung nötig.",
   "Código pronto": "Code bereit",
-  "Dispensado": "Erlassen",
   "Revisão anterior": "Vorherige Revision",
   "Sem comprovação": "Kein Nachweis",
   "Verificando início": "Start wird geprüft",

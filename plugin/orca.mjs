@@ -383,8 +383,10 @@ export async function selectionInventory(host, signal, read, api) {
 // Um arquivo .legion abre como aba central. Na pasta do bot, a aba fica junto do chat e nada entra no Git da entrega.
 // Fora de um workspace conhecido, o Orca criaria um projeto novo na barra lateral.
 export const openReview = (job, options) => openTab(job, 'code-review-', { review: { domainId: job.domainId, jobId: job.id } }, options)
-export const openDocuments = (job, { focus, ...options }) => openTab(job, 'especificacao-',
-  { documents: { domainId: job.domainId, jobId: job.id, at: Date.now(), ...(/^[RQ]\d{1,3}(?:\.\d{1,3})?$/.test(focus) ? { focus } : {}) } }, options)
+// `kind` abre direto na especificação ou no plano; sem ele, o leitor escolhe.
+export const openDocuments = (job, { focus, kind, ...options }) => openTab(job, 'especificacao-',
+  { documents: { domainId: job.domainId, jobId: job.id, at: Date.now(), ...(/^[RQ]\d{1,3}(?:\.\d{1,3})?$/.test(focus) ? { focus } : {}),
+    ...(['spec', 'plan'].includes(kind) ? { kind } : {}) } }, options)
 
 async function openTab(job, prefix, content, { base = botRegistryPath(), read, signal }) {
   let home

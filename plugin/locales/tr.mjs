@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "Görev kurtarıldı. Aynı uzman izleniyor.",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "Başlatma kurtarılamadı. İlk sohbette karar gerekiyor.",
   "Código pronto": "Kod hazır",
-  "Dispensado": "Muaf tutuldu",
   "Revisão anterior": "Önceki revizyon",
   "Sem comprovação": "Kanıt yok",
   "Verificando início": "Başlatma doğrulanıyor",

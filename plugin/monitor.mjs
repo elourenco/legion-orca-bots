@@ -3,12 +3,13 @@ import { causeLabels, executionProjection, kilobytes, labels, metrics } from './
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
 import { avatarMarkup } from './team-list.mjs'
-import { sceneView } from './delivery-scene.mjs'
+import { outcomeProjection, proofDrawer, sceneView } from './delivery-scene.mjs'
 import { coverageOf } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
 import { checksView, followView, pactView } from './proof-view.mjs'
 import { answered } from './answer.mjs'
 import { answerTitle, answerView } from './answer-view.mjs'
+import { prose } from './prose.mjs'
 
 const adjustableNames = { docs: mark('Documentação'), designReview: mark('Revisão de design'), tests: mark('Automação de testes pelo QA') }
 
@@ -148,7 +149,7 @@ function conclusion(job, perf, projects, coverage) {
   const button = ([label, act, value], kind) => `<button type="button" class="${kind}" data-act="${act}"${value ? ` data-value="${value}"` : ''}>${esc(label)}</button>`
   const actions = [main, chat].filter(Boolean)
   return `<div class="ds-numbers" data-key="numbers">${numbers.map(([value, label]) => `<div><b${typeof value === 'number' ? ' data-ds-count' : ''}>${esc(value)}</b>${esc(label)}</div>`).join('')}</div>
-    ${result ? `<div class="ds-result" data-key="result"><p>${esc(result.summary)}</p></div>` : ''}
+    ${result ? `<div class="ds-result" data-key="result">${prose(result.summary)}</div>` : ''}
     ${actions.length ? `<div class="ds-end" data-key="end">${actions.map((item, i) => button(item, i ? 'ds-quiet' : 'lg-accent')).join('')}</div>` : ''}`
 }
 
@@ -231,7 +232,7 @@ const extraPanel = (extra, key) => `<div class="lg-extra" data-key="extra" ${ext
       ${extra ? `<div><section class="lg-box" data-key="detail-${esc(key)}">${extra}</section></div>` : ''}
     </div>`
 
-export function monitor(job, selected, card, stepDetail, decisions, open, gate = '', { live, pactOpen = false, pullOpen = '' } = {}) {
+export function monitor(job, selected, card, stepDetail, decisions, open, gate = '', { live, pactOpen = false, pullOpen = '', expanded } = {}) {
   const { steps, progress, performance: perf } = executionProjection(job)
   const tasks = steps.filter(s => s.applicable).map(step => visible(job, step))
   const pending = finished(job) ? 0 : pendingOf(job)
@@ -240,6 +241,9 @@ export function monitor(job, selected, card, stepDetail, decisions, open, gate =
   const tone = done ? 'done' : pending ? 'you' : ['running', 'queued'].includes(job.state) && !tasks.some(warning) ? 'live' : 'halt'
   const coverage = coverageOf(job, live), follow = finished(job) ? null : followState(job)
   const asking = pending > 0 && !job.gate
+  // As provas de um critério só são reunidas quando ele é aberto no painel de escudos.
+  let proofs
+  const drawer = row => proofDrawer((proofs ??= new Map(outcomeProjection(job, live, coverage).map(item => [item.id, item]))).get(row.id), job, stepDetail)
   const projects = projectsOf(tasks)
   const multiple = projects.length > 1
   const nodes = new Map(job.nodes.map(n => [n.id, n]))
@@ -267,7 +271,7 @@ export function monitor(job, selected, card, stepDetail, decisions, open, gate =
     <div data-key="pending">${decisions(job)}</div>
     ${followView(job, follow, pullOpen)}
     ${replied ? answerView(job) : done ? conclusion(job, perf, projects, coverage) : ''}
-    ${pactView(coverage, { open: pactOpen, asking })}
+    ${pactView(coverage, { open: pactOpen, asking, expanded, drawer })}
     ${checksView(job)}
     ${multiple ? projectRows(projects, pressed) : ''}
     ${extraPanel(extra, card || selected)}

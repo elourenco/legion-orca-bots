@@ -5,7 +5,7 @@ import { planRevalidation } from '../plugin/check-policy.mjs'
 import { assertReusedRevisions } from '../plugin/revisions.mjs'
 import { coverageOf, readProof } from '../plugin/requirements.mjs'
 import { checksView, checkHistoryView } from '../plugin/proof-view.mjs'
-import { outcomeProjection, outcomesView } from '../plugin/delivery-scene.mjs'
+import { outcomeProjection, proofDrawer } from '../plugin/delivery-scene.mjs'
 import { evidenceView } from '../plugin/evidence.mjs'
 import { reportFor } from '../plugin/observability.mjs'
 import { compactSettings, optionalSettings, setting } from '../plugin/team-options.mjs'
@@ -64,7 +64,7 @@ test('I07: a revisão corrigida mantém a falha e o parecer anterior, sem contam
   assert.equal(coverageOf(value).proven, 1)
   const outcome = outcomeProjection(value)[0]
   assert.equal(outcome.history.length, 3)
-  const html = outcomesView(value, {}, new Set([criterion.id]))
+  const html = proofDrawer(outcome, value)
   assert.match(html, /old-app/)
   assert.match(html, /Duplicado/)
   assert.match(html, /data-current="false"/)
@@ -126,7 +126,7 @@ test('I07: a Órbita distingue prévia de commits reais e relaciona recibos a cr
   const value = job([api, qa('app')])
   value.publication = { revision: 'rev2', repos: [{ repo: 'api', commitPlan: [{ message: 'Reconnect', paths: ['src/reconnect.ts'], tree: 't', parents: ['p'] }] }] }
   assert.equal(commitEvidence(value)[0].state, 'planned')
-  assert.match(outcomesView(value, {}, new Set([criterion.id])), /Prévia/)
+  assert.match(proofDrawer(outcomeProjection(value)[0], value), /Prévia/)
   value.publication.repos[0].committed = { receipts: [{ message: 'Reconnect', paths: ['src/reconnect.ts'], sha: 'commit-sha', tree: 't', parents: ['p'] }] }
   assert.equal(outcomeProjection(value)[0].commits[0].sha, 'commit-sha')
   assert.match(evidenceView(value), /commit-sha/)

@@ -3,6 +3,7 @@ import { stepRole, stepTitle } from './monitor.mjs'
 import { mark, t, tn } from './i18n.mjs'
 import { checkHistoryView } from './proof-view.mjs'
 import { commitEvidence } from './evidence-ledger.mjs'
+import { prose } from './prose.mjs'
 
 const outcomes = new Map([['passed',mark('Aprovada')],['failed',mark('Falhou')],['rejected',mark('Rejeitada')],['cancelled',mark('Cancelada')],['waived',mark('Dispensada')]])
 const documentIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7zM14 2v6h5M9 12h6m-6 4h4"/></svg>'
@@ -22,7 +23,7 @@ export function evidenceView(job) {
       revisions.get(result.revision).push(`<div class="lg-verdict">
         <div class="lg-heading"><b>${esc(stepTitle(node.label))}</b>
           <small data-outcome="${esc(result.outcome)}">${esc(outcomes.has(result.outcome) ? t(outcomes.get(result.outcome)) : result.outcome)}</small></div>
-        <p>${esc(result.summary)}</p></div>`)
+        ${prose(result.summary)}</div>`)
     })
     // A dispensa é uma decisão humana sobre o último parecer: registre quem venceu o veto e por quê.
     const waiver = node.result?.waiver

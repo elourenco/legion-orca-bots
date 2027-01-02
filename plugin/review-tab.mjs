@@ -19,8 +19,8 @@ async function readTarget(source, kind) {
   if (!source?.get) return null
   try {
     const { content } = await Promise.race([source.get(), new Promise(resolve => setTimeout(resolve, 150))])
-    const { domainId, jobId, focus, at } = JSON.parse(content.text)[kind]
-    return id.test(domainId) && id.test(jobId) ? { domainId, jobId, ...(kind === 'documents' ? { focus, at } : {}) } : null
+    const { domainId, jobId, focus, at, kind: document } = JSON.parse(content.text)[kind]
+    return id.test(domainId) && id.test(jobId) ? { domainId, jobId, ...(kind === 'documents' ? { focus, at, kind: document } : {}) } : null
   } catch {
     return null
   }

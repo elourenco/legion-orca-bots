@@ -227,6 +227,8 @@ async function panel() {
     await appears('plano para aprovar', planned.at, page.locator('[data-act=approve]').first())
 
     if (reference) {
+      // As provas de cada critério ficam no painel de escudos.
+      await page.locator('.sp-top').click()
       const outcomes = page.locator('[data-act=outcome]')
       await outcomes.first().waitFor()
       assert.equal(await outcomes.count(), 2)

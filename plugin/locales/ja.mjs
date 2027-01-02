@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "依頼を復元し、同じ担当者を追跡しています。",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "開始処理を復元できませんでした。元のチャットで判断してください。",
   "Código pronto": "コード準備完了",
-  "Dispensado": "免除",
   "Revisão anterior": "前のリビジョン",
   "Sem comprovação": "証拠なし",
   "Verificando início": "開始を確認中",

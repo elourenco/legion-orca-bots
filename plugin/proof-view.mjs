@@ -21,7 +21,8 @@ export const shieldRow = states => {
 }
 
 const chevron = '<svg data-chevron viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
-export function pactView(coverage, { open = false, asking = false } = {}) {
+// Cada critério abre as próprias provas (`drawer`); a dúvida leva à especificação, onde é respondida.
+export function pactView(coverage, { open = false, asking = false, expanded = new Set(), drawer = () => '' } = {}) {
   if (!coverage) return ''
   const { items, proven, total, building } = coverage
   const questions = asking ? coverage.questions : []
@@ -29,11 +30,17 @@ export function pactView(coverage, { open = false, asking = false } = {}) {
     : proven === total ? tn(total, '{n} critério comprovado', '{n} critérios comprovados')
     : items.every(row => row.state === 'wait') ? tn(total, '{n} critério combinado', '{n} critérios combinados')
     : t('{done} de {total} comprovados', { done: proven, total })
+  const line = (row, state, note) => `${shield(state)}<code>${esc(row.id)}</code><small>${esc(note)}</small><span>${esc(row.text)}</span>`
   return `<section class="sp-pact" data-key="pact" data-open="${open}"><button type="button" class="sp-top" data-act="pact" aria-expanded="${open}" aria-controls="sp-rows">
       <span class="sp-shields">${shieldRow([...items.map(row => row.state), ...questions.map(() => 'ask')])}</span><b>${esc(label)}</b>${chevron}</button>
-    <div class="sp-rows" id="sp-rows"><div${open ? '' : ' inert'}>${questions.map(row => `<button type="button" class="sp-row" data-act="documents" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}" data-state="ask"><code>${esc(row.id)}</code><span>${esc(row.text)}</span><small>${esc(t('Esperando sua resposta'))}</small></button>`).join('')}
-      ${items.map(row => `<button type="button" class="sp-row" data-act="documents" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}" data-state="${esc(row.state)}">
-        <code>${esc(row.id)}</code><span>${esc(row.text)}</span><small>${esc(proofNote(row, building))}</small></button>`).join('')}</div></div></section>`
+    <div class="sp-rows" id="sp-rows"><div${open ? '' : ' inert'}>${questions.map(row => `<button type="button" class="sp-row" data-act="documents" data-value="${esc(row.id)}" data-key="row-${esc(row.id)}" data-state="ask">${line(row, 'ask', t('Esperando sua resposta'))}</button>`).join('')}
+      ${items.map((row, i) => {
+        const shown = expanded.has(row.id), id = 'sp-proof-' + i
+        return `<div class="sp-item" data-key="row-${esc(row.id)}" data-state="${esc(row.state)}" style="--i:${Math.min(i, 8)}">
+        <button type="button" class="sp-row" data-act="outcome" data-value="${esc(row.id)}" aria-expanded="${shown}" aria-controls="${id}">${line(row, row.state, proofNote(row, building))}${chevron}</button>
+        <div class="sp-proof" id="${id}" data-key="proof-${esc(row.id)}"${shown ? '' : ' hidden'}>${shown ? `<div>${drawer(row)}
+          <button type="button" class="link" data-act="documents" data-value="${esc(row.id)}">${esc(t('Especificação'))} →</button></div>` : ''}</div></div>`
+      }).join('')}</div></div></section>`
 }
 
 const good = text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`
