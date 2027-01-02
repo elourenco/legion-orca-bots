@@ -1,4 +1,4 @@
-import { $, errorMessage, request, refreshFeedback } from './ui.mjs'
+import { $, errorMessage, request, refreshFeedback, showNotice } from './ui.mjs'
 import { shell } from './shell.mjs'
 import { preferences } from './preferences.mjs'
 import { mountReader } from './reader.mjs'
@@ -43,8 +43,7 @@ const key = 'view-v1'
 const pressed = (id, value) => $(id).setAttribute('aria-pressed', String(value))
 
 function notice(message = '') {
-  $('notice').hidden = !message
-  $('notice').textContent = message
+  showNotice($('notice'), message)
 }
 
 function showPreferences() {
@@ -182,8 +181,8 @@ $('refresh').onclick = () => {
 const restored = restore()
 const desk = shell({ view, preferences: () => reader?.visible ? { ...prefs, auto: false } : prefs })
 reader = mountReader({
-  onDecision({domainId,jobId,decisionId}) {
-    void desk.ready.then(() => desk.navigate({at:Date.now(),domainId,view:{jobId,decisionId}}))
+  onDecision({domainId,jobId,decisionId,act}) {
+    void desk.ready.then(() => desk.navigate({at:Date.now(),domainId,view:{jobId,decisionId,...(act ? {act} : {})}}))
       .catch(error => desk.feedback(errorMessage(error),true))
   },
   onOpen() { cancel(); desk.pause() },

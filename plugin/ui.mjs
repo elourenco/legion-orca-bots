@@ -103,6 +103,22 @@ const messages = {
 export const errorMessage = error => Object.hasOwn(messages, error?.message) ? t(messages[error.message]) :
   t('Falha na comunicação com o Orca. Confira o acesso do plugin e tente atualizar.')
 let refreshTimer
+// Aviso com o botão de fechar no canto superior direito. Sem mensagem, o aviso some.
+export function showNotice(el, message = '') {
+  el.hidden = !message
+  if (!message) return el.replaceChildren()
+  const text = document.createElement('span')
+  text.textContent = message
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.className = 'lg-close'
+  close.innerHTML = icon('cross')
+  close.title = t('Fechar aviso')
+  close.setAttribute('aria-label', close.title)
+  close.onclick = () => showNotice(el)
+  el.replaceChildren(text, close)
+}
+
 export function refreshFeedback(state) {
   clearTimeout(refreshTimer)
   const feedback = $('refreshFeedback')

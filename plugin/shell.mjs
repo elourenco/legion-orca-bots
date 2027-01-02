@@ -1,6 +1,6 @@
 import { mountSetup } from './onboarding.mjs'
 import { mountWelcome } from './welcome.mjs'
-import { $, esc, errorMessage, request, icon, patchView } from './ui.mjs'
+import { $, esc, errorMessage, request, icon, patchView, showNotice } from './ui.mjs'
 import { mountTeam } from './domain-editor.mjs'
 import { mountSettings } from './settings.mjs'
 import { mountDeliveries } from './deliveries.mjs'
@@ -46,13 +46,14 @@ export function shell({ view, preferences }) {
   pending.hidden = true
   $('deliveries').before(pending)
   const activation = new Map()
+  // Aviso de instruções novas fechado pela pessoa: fica fora até a equipe mudar ou o painel reabrir.
+  const dismissed = new Map()
   // Primeiro uso: sem equipe, o cabeçalho mostra só a marca (abas e ações voltam após o setup).
   const firstRun = on => document.body.classList.toggle('lg-first-run', on)
   const error = e => feedback(errorMessage(e), true)
   function feedback(message = '', warning = false) {
-    state.textContent = message
     state.classList.toggle('warning', warning)
-    state.hidden = !message
+    showNotice(state, message)
   }
   const auto = () => initialized && preferences().auto && !document.hidden && !$('flow').hidden
   // A lista local e o radar do Orca podem falhar separadamente. Um sucesso
@@ -252,17 +253,22 @@ export function shell({ view, preferences }) {
   function setupNotice() {
     const d = domain
     const state = d?.botId ? activation.get(d.id) : null
-    const show = Boolean(flow && d && (!d.botId || (state?.revision === d.revision && ['pending', 'outdated'].includes(state.state))))
     const outdated = state?.state === 'outdated'
+    const show = Boolean(flow && d && (!d.botId || (state?.revision === d.revision && ['pending', 'outdated'].includes(state.state)))) &&
+      !(outdated && dismissed.get(d.id) === d.revision)
     // O Fluxo usa o estado para não mostrar o primeiro uso antes da conferência terminar.
     $('flow').dataset.activation = !d ? '' : !d.botId ? 'missing' : state?.revision === d.revision ? state.state : 'checking'
     pending.hidden = !show
     if (!show) return
-    patchView(pending, `<h2>${outdated ? t('Há instruções novas para o orquestrador') : t('Falta 1 passo para usar a equipe')}</h2>
+    // Só o aviso de instruções novas pode ser fechado: sem orquestrador ativo, a equipe não trabalha.
+    patchView(pending, `${outdated ? `<button type="button" class="lg-close" data-close aria-label="${esc(t('Fechar aviso'))}" title="${esc(t('Fechar aviso'))}">${icon('cross')}</button>` : ''}
+      <h2>${outdated ? t('Há instruções novas para o orquestrador') : t('Falta 1 passo para usar a equipe')}</h2>
       <p class="hint">${outdated ? esc(t('{name} continua ativo com as instruções anteriores. Atualize quando nenhuma entrega estiver em andamento.', { name: d.botName || '' })) : d.botId ? esc(t('Ative o orquestrador {name} para ele coordenar os pedidos desta equipe. Leva menos de um minuto.', { name: d.botName || '' }))
         : t('Escolha o bot do Orca que vai coordenar os pedidos. Leva menos de um minuto.')}</p>
       <button type="button" class="lg-accent" data-setup-resume>${outdated ? t('Atualizar o orquestrador') : d.botId ? t('Ativar o orquestrador') : t('Escolher o orquestrador')}</button>`)
     pending.querySelector('[data-setup-resume]').onclick = () => projects(domain)
+    const close = pending.querySelector('[data-close]')
+    if (close) close.onclick = () => { dismissed.set(d.id, d.revision); setupNotice() }
   }
   // One read-only preview per team revision. Errors keep the notice hidden.
   function checkActivation(d) {

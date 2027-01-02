@@ -17,6 +17,7 @@ import { followState } from './follow.mjs'
 import { manifestReference, pinDelivery, prepareDelivery } from './delivery-skills.mjs'
 import { answerParts, readAnswer } from './answer.mjs'
 import { answerQuestion, contractOf, openQuestions, provesCriteria, readProof } from './requirements.mjs'
+import { readTaskProof } from './plan-tasks.mjs'
 
 const completed = step => step.state === 'done'
 const terminal = ['done', 'cancelled']
@@ -998,6 +999,8 @@ export function finishStep(store, job, step, report) {
   let outcome = report.outcome
   requireState(['failed', 'rejected', 'passed', 'cancelled'].includes(outcome), 'setup')
   const criteria = outcome === 'cancelled' ? [] : readProof(report.criteria, job.contract)
+  // O mesmo arquivo traz o andamento das tarefas do plano, que continua à vista depois da etapa.
+  const tasks = outcome === 'cancelled' ? [] : readTaskProof(report.criteria)
   const proves = provesCriteria(job, step)
   // O veto é de quem verificou: nem o critério reprovado nem o parecer gravado viram aprovação no caminho.
   const verifies = verifierTypes.has(step.type), claimed = outcome
@@ -1063,6 +1066,7 @@ export function finishStep(store, job, step, report) {
     revision: job.revision,
     ...(step.repo ? { repo: step.repo } : {}),
     ...(criteria.length ? { criteria } : {}),
+    ...(tasks.length ? { tasks } : {}),
     ...(accepted && report.docs ? { docs: report.docs } : {}),
     ...(step.auto && report.failedRepos?.length ? { failedRepos: report.failedRepos } : {}),
     // Sem o arquivo do verificador, o parecer é o que o orquestrador informou.

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { containsCredential } from './profiles.mjs'
 import { digest, requireState } from './store.mjs'
+import { planTasks } from './plan-tasks.mjs'
 
 export const maxDocumentBytes = 256 * 1024
 export const maxPlanReportBytes = 4 * maxDocumentBytes + 64 * 1024
@@ -88,6 +89,22 @@ export function documentPublication(store, { domainId, jobId, revision }) {
   requireState(revisionNumber(revision), 'binding')
   return readManifest(store.db.prepare(`SELECT revision,manifest,hash FROM document_publications
     WHERE job=? AND revision=?`).get(jobId, revision))
+}
+
+// As tarefas do plano vigente, lidas do texto guardado. Sem plano, sem lista numerada ou com a leitura
+// recusada, nenhuma: a entrega segue só com os critérios.
+const taskCache = new Map()
+export function planTasksOf(store, job) {
+  const revision = job.documents?.revision
+  if (!revision || !job.documents.documents?.some(document => document.kind === 'plan')) return []
+  const key = job.id + ':' + revision
+  if (!taskCache.has(key)) {
+    let tasks = []
+    try { tasks = planTasks(documentBody(store, { domainId: job.domainId, jobId: job.id, revision, kind: 'plan' }), job.contract) } catch {}
+    if (taskCache.size > 60) taskCache.delete(taskCache.keys().next().value)
+    taskCache.set(key, tasks)
+  }
+  return taskCache.get(key)
 }
 
 export function documentBody(store, { domainId, jobId, revision, kind }) {

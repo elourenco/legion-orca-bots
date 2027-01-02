@@ -35,7 +35,7 @@ No GitHub, você pode autorizar a resolução de cada thread atendida. O Legion 
 ### Acompanhe sem perder o contexto
 
 - **Chat e Tasks.** Envie uma tarefa ao bot ou faça o pedido no chat. Com referência, intenção e escopo equivalentes, o Legion reutiliza a entrega ativa. O chat de origem concentra os marcos e decisões. Quando o cliente não comprova a autorização, **Abrir confirmação** leva à decisão no painel.
-- **Órbita.** Expanda um resultado para conferir etapas, tentativas, arquivos e provas. Uma nova execução preserva os resultados anteriores. Se o Orca confirmar que o pedido de início de um especialista não foi enviado, o Legion pode reenviá-lo uma vez com a mesma identidade.
+- **Órbita.** Só a etapa em curso se mexe no anel. Abra um critério para conferir, em uma tela própria, a prova, quem trabalhou, os arquivos e o histórico de evidências, com as ações no topo. Uma nova execução preserva os resultados anteriores. Se o Orca confirmar que o pedido de início de um especialista não foi enviado, o Legion pode reenviá-lo uma vez com a mesma identidade.
 - **Testes por revisão.** Com dependências confirmadas e provas válidas, repita os testes das partes afetadas e de seus dependentes. Sem essa comprovação ou em entregas de alta criticidade, execute a suíte aplicável completa.
 - **Preparar publicação.** Os commits são agrupados por resultado. A equipe pode chamar o Developer para propor os grupos. Cada recibo registra o SHA, os pais e a árvore. Consulte as [políticas de publicação e integração](#publicação-e-integração).
 

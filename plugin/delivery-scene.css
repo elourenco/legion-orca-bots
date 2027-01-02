@@ -12,7 +12,7 @@
 .ds-stage[data-tone=you]::before { background: radial-gradient(circle, color-mix(in srgb, var(--amber) 20%, transparent), transparent 68%); }
 .ds-stage[data-tone=done]::before { opacity: 1; }
 .lg-monitor .ds-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: none; overflow: visible; }
-.ds-stage > svg > circle, .ds-comet { transform-origin: 160px 150px; }
+.ds-stage > svg > circle { transform-origin: 160px 150px; }
 .ds-ticks { stroke: var(--ds-line); stroke-width: 5; stroke-linecap: butt; stroke-dasharray: 1.3 7.68; opacity: .75; }
 .ds-orbit { stroke: var(--ds-line); stroke-width: 1.2; stroke-dasharray: 2 8; stroke-linecap: round; }
 .ds-stage[data-mode=repos] .ds-ticks { stroke-dasharray: 2 9; stroke-width: 1.2; stroke-linecap: round; r: 108px; }
@@ -24,10 +24,8 @@
 .ds-part[data-state=done] { stroke: var(--sea); }
 .ds-part:is([data-state=running], [data-state=starting]) { stroke: color-mix(in srgb, var(--sea) 46%, var(--bg)); }
 .ds-part:is([data-state=decision], [data-state=blocked], [data-state=unknown], [data-state=failed], [data-state=stopping]) { stroke: var(--amber); }
-.ds-comet { opacity: 0; transition: opacity var(--d-mid); }
-.ds-stage[data-tone=live][data-active=true] .ds-comet { opacity: 1; }
-.ds-comet path { stroke: var(--sea); stroke-width: 5; stroke-linecap: round; opacity: .7; }
-.ds-comet circle { fill: var(--ds-star); }
+/* Só a etapa em curso se mexe: um brilho percorre a parte dela. Parado, ele fica no meio da parte. */
+.ds-live { stroke: var(--ds-star); stroke-width: 5; stroke-linecap: round; stroke-dasharray: .34 2; stroke-dashoffset: -.33; }
 
 /* Elmo: enche de baixo para cima */
 .ds-shell, .ds-star { fill: var(--ds-off); stroke: var(--ds-line); stroke-width: .8; }
@@ -163,6 +161,7 @@
 .ds-menu > div svg { width: 15px; height: 15px; }
 
 @keyframes ds-turn { to { transform: rotate(360deg); } }
+@keyframes ds-run { from { stroke-dashoffset: .36; } to { stroke-dashoffset: -1.02; } }
 @keyframes ds-flow { to { stroke-dashoffset: -18; } }
 @keyframes ds-pop { from { opacity: 0; scale: .3; } 70% { scale: 1.1; } }
 @keyframes ds-halo { from { opacity: .8; transform: scale(.9); } to { opacity: 0; transform: scale(1.6); } }
@@ -174,7 +173,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .ds-stage[data-active=true] .ds-ticks { animation: ds-turn 90s linear infinite reverse; }
   .ds-stage[data-active=true] .ds-orbit { animation: ds-turn 22s linear infinite; }
-  .ds-stage[data-tone=live][data-active=true] .ds-comet { animation: ds-turn 2.8s linear infinite; }
+  .ds-live { animation: ds-run 1.9s cubic-bezier(.45, .05, .55, .95) infinite; }
   .ds-beam { animation: ds-flow .7s linear infinite; }
   .ds-stage[data-tone=you] .ds-part[data-state=decision] { animation: ds-wait 1.5s ease-in-out infinite; }
   .lg-monitor .ds-node { animation: ds-pop .5s cubic-bezier(.3, 1.4, .5, 1) backwards; animation-delay: calc(.12s + var(--i, 0) * 80ms); }

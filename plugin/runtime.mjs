@@ -10,6 +10,7 @@ import { repositoryTargets } from './targets.mjs'
 import { checkWorkspaceProof } from './launch-workspace.mjs'
 import { planningStep } from './documents.mjs'
 import { buildsCriteria, criteriaOf, provesCriteria } from './requirements.mjs'
+import { planTasks } from './plan-tasks.mjs'
 import { LOCALES } from './i18n.mjs'
 import { assertDelivery, procedureNotes, stepSkills } from './delivery-skills.mjs'
 import { learnedFor } from './learning.mjs'
@@ -552,7 +553,7 @@ export async function startWorker(
       ...(write && step.profileId === 'developer' && job.nodes.some(n => n.auto) &&
         (!job.request.docs || !job.nodes.some(n => n.outputs?.includes('impacto documental')))
         ? { docsClaim: job.request.docs ? 'writer' : true } : {}),
-      ...(role ? { criteria: { role, ids: criteriaOf(job.contract).map(row => row.id) } } : {}),
+      ...(role ? { criteria: { role, ids: criteriaOf(job.contract).map(row => row.id), ...buildTasks(role, documents, job.contract) } } : {}),
       ...(specCopy ? { specCopy } : {}),
       // O painel grava o idioma do Orca. Os relatórios aparecem nele.
       language: LOCALES.find(item => item.id === store.flag('locale', null))?.name,
@@ -704,6 +705,40 @@ export function leadReport(store, domainId, id, input) {
 }
 
 const ended = ['completed', 'failed']
+// Quem implementa recebe as tarefas numeradas do plano, para marcar a que está em curso. Sem lista, nada muda.
+function buildTasks(role, documents, contract) {
+  const tasks = role === 'build' && documents?.plan ? planTasks(documents.plan, contract).map(({ id, title }) => ({ id, title })) : []
+  return tasks.length ? { tasks } : {}
+}
+
+// A parada pedida no painel não espera o turno do orquestrador: o Legion confere cada despacho no Orca e encerra
+// a tentativa. Só vale para etapa que já está parando. Nada é colhido nem aprovado por aqui.
+export async function settleStops(store, domainId, id, { call = native, ...options } = {}) {
+  const waiting = () => store.job(domainId, id).nodes.filter(step => step.state === 'stopping' && !step.auto)
+  const close = (stepId, summary) => store.atomic(() => {
+    const live = store.job(domainId, id)
+    const node = live.nodes.find(row => row.id === stepId)
+    if (node?.state === 'stopping') finishStep(store, live, node, { attempt: latest(node).id, outcome: 'cancelled', summary })
+    return live
+  })
+  for (const { id: stepId } of waiting()) {
+    const job = store.job(domainId, id)
+    const task = latest(job.nodes.find(row => row.id === stepId))
+    const dispatch = task?.dispatchId
+    // Sem despacho, nenhum especialista chegou a começar: não há o que parar no Orca.
+    if (!dispatch) { if (task) close(stepId, 'Cancelada no painel antes de o especialista começar.'); continue }
+    try {
+      await observeWorker(store, domainId, id, { stepId, version: job.version, outcome: 'auto', confirmStop: dispatch }, { ...options, call, person: true })
+    } catch {
+      // A medição do checkout pode falhar depois do merge. Com a saída do especialista confirmada pelo Orca,
+      // a parada não depende de mais nada.
+      const info = await call(['orchestration', 'worker-show', '--dispatch', dispatch, '--full']).catch(() => null)
+      if (info?.dispatch?.id === dispatch && info.dispatch.runId === job.runId && info.dispatch.taskId === task.taskId &&
+          ended.includes(info.dispatch.status)) close(stepId, 'Cancelada no painel. O especialista já tinha saído.')
+    }
+  }
+  return store.job(domainId, id)
+}
 // Pedidos que a mesma sessão recebeu depois de concluir a etapa, na ordem em que o Orca passou o terminal.
 // Só vale o que for da mesma Run e do mesmo terminal. A cadeia é curta: mais que isso é laço ou engano.
 async function followUps(call, job, terminal, first) {
@@ -725,12 +760,13 @@ export async function observeWorker(
   domainId,
   id,
   input,
-  { call = native, readResult, cleanup, revisions, loadTargets, capture, measure = defaultMeasure(call) } = {}
+  { call = native, readResult, cleanup, revisions, loadTargets, capture, measure = defaultMeasure(call), person = false } = {}
 ) {
   let job = store.job(domainId, id)
-  await ownChat(call, job)
+  // `person`: a parada que a pessoa pediu no painel é conferida fora do turno do orquestrador.
+  if (!person) await ownChat(call, job)
   const step = job.nodes.find(n => n.id === input.stepId)
-  requireState(step && activeStep(step), 'conflict')
+  requireState(step && activeStep(step) && (!person || step.state === 'stopping'), 'conflict')
   const task = latest(step)
   const dispatch = task.dispatchId || input.dispatchId
   // Um worker nativo cujo recibo se perdeu só tem a Task: o terminal vem do Orca.
@@ -908,7 +944,7 @@ export async function observeWorker(
     const why = timedOut
       ? task.stop.budget ? 'Limite de consumo da etapa excedido. O Orca parou o worker.' : 'Tempo máximo da etapa excedido. O Orca parou o worker.'
       : cancel
-        ? 'Cancelada pelo coordenador.'
+        ? person ? 'Cancelada no painel.' : 'Cancelada pelo coordenador.'
         : missingSpec
           ? 'O planejamento não produziu a especificação integral.'
           : judged && strayed

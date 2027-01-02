@@ -11,13 +11,14 @@ import { downloadFile } from './settings.mjs'
 import { initials } from './team-cards.mjs'
 import { list, localeTag, mark, t, tn } from './i18n.mjs'
 import { agentLabel } from './agents.mjs'
-import { fileCriteria, openQuestions } from './requirements.mjs'
+import { criteriaOf, fileCriteria, openQuestions } from './requirements.mjs'
 import { followHeadline, followState } from './follow.mjs'
 import { fixForm, shieldRow } from './proof-view.mjs'
 import { answered, answerText } from './answer.mjs'
 import { flowArt } from './flow-art.mjs'
 import { arrive } from './answer-view.mjs'
 import { prose } from './prose.mjs'
+import { criterionView } from './criterion-view.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -55,7 +56,7 @@ const controlNames = {
   orient: mark('Orientar especialista'),
   wake: mark('Avisar o Legion'),
 }
-const tabs = { monitor: mark('Painel'), summary: mark('Resumo'), graph: mark('Grafo'), activity: mark('Atividade'), evidence: mark('Evidências') }
+const tabs = { monitor: mark('Painel'), summary: mark('Resumo'), graph: mark('Radar'), activity: mark('Atividade'), evidence: mark('Evidências') }
 const intakeLabels = new Map([['consulta', mark('Consulta')], ['planejamento', mark('Planejamento')], ['entrega', mark('Entrega')]])
 const noticeStatus = new Map([
   ['unknown', mark('Não foi possível confirmar o aviso. Confira a conversa e use “Avisar o Legion” para consultar o recibo sem repetir a ação.')],
@@ -549,7 +550,7 @@ function documentLinks(job) {
 const documentsLink = revision => action('documents', esc(t('Especificação e plano v{revision}', { revision })) + ' →', 'link lg-doc-link')
 const stageName = key => t(stageCopy.find(([stage]) => stage === key)?.[1] ?? 'Entrega')
 const publicationTab = job => job.publication.phase === 'review' ? mark('Code review') : mark('Publicação')
-function detailHeader(job, view, d) {
+function detailHeader(job, view, d, criterion = '') {
   const active = !['cancelled', 'done', 'cancelling'].includes(job.state)
   const intake = intakeLabels.get(job.intake?.kind)
   // Encerrada a entrega, a pergunta não espera mais resposta.
@@ -582,7 +583,7 @@ function detailHeader(job, view, d) {
     </div>` : ''}
     <div class="switcher lg-filters lg-detail-tabs" data-key="tabs">${Object.entries(job.publication ? {...tabs,publication:publicationTab(job)} : tabs)
       .map(([key, text]) => action('view', esc(t(text)), '', `data-value="${key}" aria-pressed="${view === key}"`))
-      .join('')}</div>`
+      .join('')}${view === 'criterion' ? action('view', esc(criterion), 'lg-tab-criterion', 'data-value="criterion" aria-pressed="true"') : ''}</div>`
 }
 
 // Com a publicação aberta, o próximo passo é dela.
@@ -610,7 +611,7 @@ function decisions(job) {
       return `<section class="lg-box lg-decision" data-key="decision-${esc(d.id)}"><strong>${esc(d.question)}</strong>
       ${d.documentRevision ? documentsLink(d.documentRevision) : ''}<small>${d.documentRevision ? '' : esc(t('Decisão')) + ' · '}${stamp(d.at)}</small>
       ${decisionDetails(d)}
-      <div class="lg-actions">${action('approve', esc(t('Revisar e aprovar')), 'lg-accent', at)}
+      <div class="lg-actions">${action(d.documentRevision ? 'review' : 'approve', esc(t('Revisar e aprovar')), 'lg-accent', at)}
       ${action('adjust', esc(t('Pedir ajustes')), 'link', at)}</div></section>`
     })
     .join('')
@@ -631,10 +632,31 @@ function attemptSummary(attempts) {
   return `<details class="lg-attempts"><summary>${esc(tn(attempts.length, '{n} tentativa', '{n} tentativas'))}</summary>${rows.join('')}</details>`
 }
 
+// O que a pessoa pode fazer com uma etapa. Na tela do critério, `bar` desenha botões para a barra do topo.
+function stepActions(step, job, bar = false) {
+  const attempt = step.attempts.at(-1)
+  const key = `data-step="${esc(step.id)}"`
+  const plain = bar ? 'lg-secondary' : 'link', risky = plain + ' danger'
+  return [
+    step.outputs?.includes('plano') && hasDocument(job, 'plan') ? action('documents', esc(t('Ver plano ›')), plain, 'data-value="plan"') : '',
+    attempt?.dispatchId ? action('session', esc(t('Abrir sessão')), plain, key) : '',
+    step.state === 'running' ? action('orient', esc(t('Orientar')), plain, key) : '',
+    ['unknown', 'running', 'starting', 'ready'].includes(step.state) && step.profileId ? action('stop', esc(t('Cancelar etapa')), risky, key) : '',
+    ['failed', 'blocked', 'cancelled'].includes(step.state) && !['done', 'cancelled'].includes(job.state)
+      ? action('retry', esc(step.result?.outcome === 'rejected' ? t('Corrigir') : t('Repetir')), 'lg-secondary', key) +
+        (step.type === 'task' && step.access !== 'write' ? action('reassign', esc(t('Reatribuir')), plain, key) : '')
+      : '',
+    step.state === 'blocked' && step.result?.outcome === 'rejected' && blindTypes.has(step.type) &&
+    job.revision && step.result.revision === job.revision && !['done', 'cancelled'].includes(job.state)
+      ? (step.contest?.revision === job.revision ? '' : action('contest', esc(t('Contestar')), plain, key)) +
+        action('waive', esc(t('Dispensar achado')), risky, key)
+      : step.auto && step.state === 'blocked' && step.result?.outcome === 'rejected' && job.state !== 'cancelled' ? action('waive', esc(t('Seguir mesmo assim')), risky, key) : '',
+  ].join('')
+}
+
 function stepDetail(step, job, observed, inline = false) {
   if (!step) return ''
   const attempt = step.attempts.at(-1)
-  const key = `data-step="${esc(step.id)}"`
   const facts = [
     [t('Depende de'), step.deps.map(id => job.nodes.find(n => n.id === id)?.label).filter(Boolean).map(stepTitle)],
     [t('Entradas'), step.inputs],
@@ -650,25 +672,7 @@ function stepDetail(step, job, observed, inline = false) {
     ${attempt ? `<small>${esc([attempt.provider || 'Legion', attempt.model].filter(Boolean).join(' · '))} · ${fmt(observed ? observed.at(-1)?.duration : attempt.end ? attempt.end - attempt.start : null)}</small>` : ''}
     ${(observed || step.attempts).map((a, i) => `<p data-key="attempt-${esc(a.id || i)}"><small>${esc(t('Tentativa {n}', { n: i + 1 }))} · ${esc(stateLabel(a.status || a.state))} · ${esc(tokenDetail(a.metrics))}</small></p>`).join('')}`}
     ${attempt?.attention ? `<p class="warning">${esc(t('O Orca aguarda sua resposta na sessão.'))}</p>` : ''}
-    <div class="lg-actions">
-    ${step.outputs?.includes('plano') && hasDocument(job, 'plan') ? action('documents', esc(t('Ver plano ›')), 'link', 'data-value="plan"') : ''}
-    ${attempt?.dispatchId ? action('session', esc(t('Abrir sessão')), 'link', key) : ''}
-    ${step.state === 'running' ? action('orient', esc(t('Orientar')), 'link', key) : ''}
-    ${['unknown', 'running', 'starting', 'ready'].includes(step.state) && step.profileId ? action('stop', esc(t('Cancelar etapa')), 'link danger', key) : ''}
-    ${
-      ['failed', 'blocked', 'cancelled'].includes(step.state) && !['done', 'cancelled'].includes(job.state)
-        ? action('retry', esc(step.result?.outcome === 'rejected' ? t('Corrigir') : t('Repetir')), 'lg-secondary', key) +
-          (step.type === 'task' && step.access !== 'write' ? action('reassign', esc(t('Reatribuir')), 'link', key) : '')
-        : ''
-    }
-    ${
-      step.state === 'blocked' && step.result?.outcome === 'rejected' && blindTypes.has(step.type) &&
-      job.revision && step.result.revision === job.revision && !['done', 'cancelled'].includes(job.state)
-        ? (step.contest?.revision === job.revision ? '' : action('contest', esc(t('Contestar')), 'link', key)) +
-          action('waive', esc(t('Dispensar achado')), 'link danger', key)
-        : step.auto && step.state === 'blocked' && step.result?.outcome === 'rejected' && job.state !== 'cancelled' ? action('waive', esc(t('Seguir mesmo assim')), 'link danger', key) : ''
-    }
-    </div></section>`
+    <div class="lg-actions">${stepActions(step, job)}</div></section>`
 }
 
 function summaryView(job, selected, card) {
@@ -766,6 +770,12 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     // Critérios abertos na faixa, PR com todos os comentários à vista e o andamento parcial dos especialistas.
     pactOpen = false,
     pullOpen = '',
+    // As tarefas do plano abertas e o andamento parcial delas, por etapa.
+    planOpen = true,
+    liveTasks = {},
+    // O critério aberto na própria tela e, na volta, a linha dele na lista.
+    criterion = '',
+    returning = '',
     live = {},
     follower
   let saved = Promise.resolve()
@@ -841,7 +851,6 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   // edição, busca, página de histórico ou entrega em andamento para segui-la.
   const canFollow = () => !disposed && !creating && !dialog.open && !query && filter === 'all' &&
     (!job ? !latestList?.paged : view === 'monitor' && ['done', 'cancelled'].includes(job.state))
-  const expandedOutcomes = new Map()
   function draw() {
     clearInterval(ticker)
     if (disposed) return
@@ -854,6 +863,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       graph?.destroy()
       graph = null
     }
+    // A especificação pode ter mudado: sem o critério, a tela volta ao painel.
+    if (view === 'criterion' && !criteriaOf(job?.contract).some(row => row.id === criterion)) view = 'monitor'
     if (!job) {
       if (creating) {
         content.innerHTML = createView(d, draft)
@@ -878,13 +889,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const body = {
       publication: () => '<div data-publication data-owned></div>',
       monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen, gateView() + publicationGate(job),
-        { live, pactOpen, pullOpen, expanded: expandedOutcomes.get(job.id) }),
+        { live, liveTasks, pactOpen, planOpen, pullOpen }),
+      criterion: () => criterionView(job, criterion, { live, actions: step => stepActions(step, job, true) }),
       summary: () => summaryView(job, selected, card),
       activity: () => activityView(job),
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
       evidence: () => evidenceView(job),
     }
-    const html = detailHeader(job, view, d) + (view === 'monitor' ? '' : gateView()) + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
+    const html = detailHeader(job, view, d, criterion) + (view === 'monitor' ? '' : gateView()) + `<div data-key="${esc(job.id)}-${view}">${body[view]()}</div>`
     const restoreFeed = (view === 'activity' || view === 'evidence') && captureFeed(content)
     // A consulta terminou à vista: a cena grande recolhe até o lugar dela no cabeçalho.
     const before = view === 'monitor' && job.request.stage === 'consulta' && job.state === 'done' &&
@@ -901,6 +913,13 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       } else publication.update(job)
     }
     if (restoreFeed) restoreFeed()
+    if (returning && view === 'monitor') {
+      // De volta à lista, a linha do critério lido fica à vista e com o foco.
+      const row = $(`[data-key="row-${CSS.escape(returning)}"]`)
+      row?.scrollIntoView({ block: 'center' })
+      row?.focus({ preventScroll: true })
+    }
+    returning = ''
     // Preserve the outgoing body only until its collapse finishes.
     const closing = $('.lg-extra[inert]')
     if (closing?.firstElementChild) {
@@ -941,11 +960,14 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
   // Os escudos avançam enquanto o especialista trabalha, sem esperar a etapa terminar.
   async function trackProof() {
     const target = job
-    if (disposed || busy || !target?.contract || view !== 'monitor' || document.hidden || !automatic() ||
+    if (disposed || busy || !(target?.contract || target?.planTasks) || !['monitor', 'criterion'].includes(view) || document.hidden || !automatic() ||
         !target.nodes.some(node => ['starting', 'running'].includes(node.state))) return
     const next = await request('coverage', { domainId, jobId: target.id }).catch(() => null)
-    if (disposed || busy || job !== target || !next?.live || next.version !== target.version || JSON.stringify(next.live) === JSON.stringify(live)) return
+    const tasks = next?.tasks ?? {}
+    if (disposed || busy || job !== target || !next?.live || next.version !== target.version ||
+        (JSON.stringify(next.live) === JSON.stringify(live) && JSON.stringify(tasks) === JSON.stringify(liveTasks))) return
     live = next.live
+    liveTasks = tasks
     draw()
   }
   follower = setInterval(() => void trackProof(), 4000)
@@ -1013,7 +1035,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
         // Depois do PR a entrega volta para a cena: o que falta aparece nela.
         if (['follow', 'done'].includes(phase)) { if (view === 'publication' && job?.publication?.phase !== phase) view = 'monitor' }
         else if (phase && (!job?.publication || job.id !== id)) view = 'publication'
-        if (job?.id !== id) { live = {}; pactOpen = false; pullOpen = '' }
+        if (job?.id !== id) { live = {}; liveTasks = {}; pactOpen = false; planOpen = true; pullOpen = ''; criterion = '' }
         if (data.gate === 'merge' && job?.id !== id) void request('followRefresh', { domainId, jobId: id }).catch(() => {})
         job = data
         followChat = chatUpdate = chatFailure = null
@@ -1143,6 +1165,8 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
   }
   async function navigate(intent) {
+    // Um pedido para mostrar a entrega que já está aberta não fecha a confirmação que a pessoa está lendo.
+    if (dialog.open && intent?.jobId && intent.jobId === job?.id && !intent.act) return
     dialog.close()
     card = ''
     if (intent === 'new') return showCreate()
@@ -1154,7 +1178,10 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
       await load(intent.jobId)
       if (job?.id === intent.jobId) {
         const button = [...host.querySelectorAll('[data-decision]')].find(el => el.dataset.decision === intent.decisionId)
-        if (button) button.focus()
+        const decision = job.decisions.find(d => d.id === intent.decisionId && d.state === 'open')
+        // Quem leu o documento e escolheu aprovar ou pedir ajustes chega direto à confirmação.
+        if (decision && ['approve', 'adjust'].includes(intent.act)) await confirmAction(intent.act, decision.stepId, decision.id)
+        else if (button) button.focus()
         else feedback(t('Esta decisão já não está aberta.'), true)
       }
       return
@@ -1254,7 +1281,15 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (reviews) pending.reviewSnapshot = reviews.snapshot
     // Sem as opções à mão, a escolha da branch continua disponível depois da aprovação.
     const branches = reviews && job.managedDelivery ? await request('branchOptions', pending).catch(() => []) : []
-    if (disposed || seq !== generation || job?.id !== pending.jobId || job.version !== pending.version) return
+    if (disposed || job?.id !== pending.jobId) return
+    // A entrega pode ter sido relida ou mudado de versão enquanto as opções chegavam (o orquestrador também
+    // mexe nela). Antes a confirmação sumia sem aviso. Agora ela abre para a versão que está na tela, e uma
+    // decisão que já não está aberta diz isso.
+    if (seq !== generation || job.version !== pending.version) {
+      if (decisionId && !job.decisions.some(dec => dec.id === decisionId && dec.state === 'open')) return feedback(t('Esta decisão já não está aberta.'), true)
+      if (stepId && !job.nodes.some(n => n.id === stepId)) return
+      pending.version = job.version
+    }
     currentAction = pending
     dialog.innerHTML = `<form class="lg-form" id="lg-confirm">
       <h2>${esc(t(controlNames[type]))}</h2>
@@ -1391,23 +1426,38 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     if (!button) return
     const { act, value, step, decision } = button.dataset
     if (act === 'outcome' && job) {
-      const expanded = expandedOutcomes.get(job.id) ?? new Set()
-      if (expanded.has(value)) expanded.delete(value)
-      else expanded.add(value)
-      expandedOutcomes.set(job.id, expanded)
+      // O critério abre na própria tela, como uma aba da entrega; as setas trocam de critério sem sair dela.
+      const arriving = view !== 'criterion'
+      criterion = value
+      view = 'criterion'
+      selected = card = ''
       draw()
+      if (arriving) {
+        // A linha tocada some com a lista: a tela começa nas abas, com o foco na volta.
+        $('.lg-detail-tabs')?.scrollIntoView({ block: 'start' })
+        $('.cr-nav [data-act=criteria]')?.focus({ preventScroll: true })
+      }
       return
     }
+    if (act === 'criteria' && job) {
+      view = 'monitor'
+      pactOpen = true
+      returning = criterion
+      return draw()
+    }
     if (act === 'dismiss') return dialog.close()
-    if (act === 'documents' && job) {
-      const detail = { domainId, jobId: job.id, ...(['spec', 'plan'].includes(value) ? { kind: value } : value ? { focus: value } : {}) }
+    if (['documents', 'review'].includes(act) && job) {
+      // "Revisar e aprovar" abre o documento que espera a aprovação; as ações ficam junto da leitura.
+      const detail = { domainId, jobId: job.id, ...(act === 'review' ? { kind: hasDocument(job, 'spec') ? 'spec' : 'plan' }
+        : ['spec', 'plan'].includes(value) ? { kind: value } : value ? { focus: value } : {}) }
       // A especificação abre em uma aba central. Se o Orca não abrir, ela aparece aqui mesmo.
       void request('openDocuments', detail).then(opened => { if (opened !== true) throw new Error('context') })
         .catch(() => { if (!disposed) host.dispatchEvent(new CustomEvent('legion:documents', { detail })) })
       return
     }
-    if (act === 'pact' || act === 'follow-open') {
+    if (act === 'pact' || act === 'plan' || act === 'follow-open') {
       if (act === 'pact') pactOpen = !pactOpen
+      else if (act === 'plan') planOpen = !planOpen
       else pullOpen = pullOpen === value ? '' : value
       return draw()
     }

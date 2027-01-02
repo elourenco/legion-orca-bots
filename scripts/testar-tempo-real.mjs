@@ -224,16 +224,17 @@ async function panel() {
     // 3 · O plano fica pronto e a aprovação aparece no painel.
     await say(id, 'start', { stepId: 'plano', workspace: repo })
     const planned = await say(id, 'observe', { stepId: 'plano' })
-    await appears('plano para aprovar', planned.at, page.locator('[data-act=approve]').first())
+    await appears('plano para aprovar', planned.at, page.locator('[data-act=review]').first())
 
     if (reference) {
-      // As provas de cada critério ficam no painel de escudos.
+      // Cada critério do painel de escudos abre a própria tela, com as ações no topo.
       await page.locator('.sp-top').click()
-      const outcomes = page.locator('[data-act=outcome]')
+      const outcomes = page.locator('.sp-row[data-act=outcome]')
       await outcomes.first().waitFor()
       assert.equal(await outcomes.count(), 2)
       await outcomes.first().click()
-      await page.locator('[data-act=outcome][aria-expanded=true]').waitFor()
+      await page.locator('.cr .cr-bar [data-act=documents]').waitFor()
+      assert.equal(await page.locator('.lg-detail-tabs [aria-pressed=true]').innerText(), await page.locator('.cr-head h2 code').innerText())
       const check = new Store(db)
       try {
         const job = check.job(team.id, id)
@@ -244,7 +245,7 @@ async function panel() {
         assert.deepEqual(errors, [])
         if (output) {
           await page.setViewportSize({ width: 410, height: 1800 })
-          await page.locator('[data-act=outcome][aria-expanded=true]').waitFor()
+          await page.locator('.cr .cr-bar').waitFor()
           await page.screenshot({path: join(output, 'referencia.png')})
         }
         await writeFile(join(root, 'referencia.json'), JSON.stringify({
@@ -261,7 +262,12 @@ async function panel() {
     const decide = async (name, act, message) => {
       const before = notices.length
       if (['pause', 'cancel'].includes(act)) await page.locator('.ds-menu > summary').click()
-      await page.locator(`[data-act=${act}]`).first().click()
+      // A aprovação passa pela leitura: o documento abre e a barra de decisão leva à confirmação.
+      if (act === 'approve') {
+        await page.locator('[data-act=review]').first().click()
+        await page.locator('#documentDecision').getByRole('button', { name: 'Aprovar' }).click()
+        await page.locator('#lg-confirm').waitFor()
+      } else await page.locator(`[data-act=${act}]`).first().click()
       const clicked = Date.now()
       await page.locator('#lg-confirm [type=submit]').click()
       while (notices.length === before && Date.now() - clicked < 5000) await new Promise(done => setTimeout(done, 20))

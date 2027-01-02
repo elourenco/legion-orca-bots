@@ -7,6 +7,14 @@ body.expanded main { max-width: none; }
   padding: 9px 12px; font-size: var(--t-sm);
 }
 #platformFeedback.warning:not([hidden]) { border-left-color: var(--amber); }
+/* Fechar: no canto superior direito de cada aviso. */
+#platformFeedback:not([hidden]), #notice:not([hidden]) { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.lg-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; padding: 0; border-radius: var(--r-sm); color: var(--muted); }
+.lg-close:not(:disabled):hover { color: var(--fg); background: var(--soft); }
+.lg-close svg { width: 15px; height: 15px; }
+.sv-notice { position: relative; }
+.sv-notice > .lg-close { position: absolute; inset: 4px 4px auto auto; width: 44px; height: 44px; margin: 0; }
+.sv-notice:has(> .lg-close) > h2 { padding-inline-end: 40px; }
 /* Equipes: lista inicial em cartões; tocar em um abre o fluxo deslizando. */
 .lg-team-back {
   display:inline-flex; align-items:center; gap:6px; padding:4px 2px; margin:0 0 12px; border:0; background:none;

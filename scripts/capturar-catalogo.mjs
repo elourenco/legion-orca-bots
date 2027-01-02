@@ -362,9 +362,13 @@ try {
   const proof = await grab(running, 'provas')
 
   const align = locator => locator.evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 68))
-  await running.locator('[data-act=outcome]').first().click()
-  await align(running.locator('.sp-pact'))
+  // O critério abre na própria tela; a captura começa nas abas da entrega.
+  await running.locator('.sp-row[data-act=outcome]').first().click()
+  await running.locator('.cr .cr-bar').waitFor()
+  await align(running.locator('.lg-detail-tabs'))
   const outcomes = await grab(running, 'resultados')
+  await running.locator('.cr-nav [data-act=criteria]').click()
+  await running.locator('.sp-pact').waitFor()
   await running.locator('.lg-stages-toggle').click()
   await running.setViewportSize({ width: 420, height: 760 })
   await align(running.locator('.lg-stages'))
