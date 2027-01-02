@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "已恢复调度，继续跟踪同一位专家。",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "无法恢复启动。请在原对话中做出决定。",
   "Código pronto": "代码已就绪",
-  "Dispensado": "已豁免",
   "Revisão anterior": "上一修订",
   "Sem comprovação": "无证明",
   "Verificando início": "正在确认启动",

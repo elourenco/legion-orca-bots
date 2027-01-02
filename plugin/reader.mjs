@@ -364,7 +364,7 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
         void saveView(scopeOf(target))
         return
       }
-      const pick = target.revision || focusId ? null : await stored(selectionKey(target))
+      const pick = target.revision || focusId || target.kind ? null : await stored(selectionKey(target))
       signal.throwIfAborted()
       const wanted = target.revision ?? pick?.revision
       if (positive(wanted) && wanted < Number.MAX_SAFE_INTEGER && index.nextBefore &&
@@ -375,8 +375,10 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
       }
       const version = target.revision ? index.versions.find(v => v.revision === target.revision) :
         index.versions.find(v => v.revision === pick?.revision) ?? index.versions[0]
-      const kind = target.kind ?? (version?.documents.some(doc => doc.kind === pick?.kind) ? pick.kind :
-        version?.documents.find(doc => doc.kind === 'spec')?.kind ?? version?.documents[0].kind)
+      const has = kind => version?.documents.some(doc => doc.kind === kind)
+      // Um atalho pede o tipo sem fixar a versão: se a vigente não tem plano, abre a especificação.
+      const kind = target.kind && (target.revision || has(target.kind)) ? target.kind : has(pick?.kind) ? pick.kind :
+        version?.documents.find(doc => doc.kind === 'spec')?.kind ?? version?.documents[0].kind
       const doc = version?.documents.find(row => row.kind === kind)
       if (!doc) throw new Error('context')
       target = documentOf(target, version.revision, kind)
@@ -569,7 +571,7 @@ export function mountReader({ onOpen, onClose, onDecision, tab = false }) {
   if (tab) orca.plugin.on?.('changed', () => { if (loaded?.contract && loaded.ready && !source) void readProof() })
   return { manual(target) {
     focusId = typeof target.focus === 'string' ? target.focus : ''
-    // Com um critério pedido, vale a especificação vigente, não a última leitura.
-    local(scopeOf(target), !tab)
+    // Com um critério ou um documento pedido, vale a versão vigente, não a última leitura.
+    local({ ...scopeOf(target), ...(!focusId && Object.hasOwn(labels, target.kind) ? { kind: target.kind } : {}) }, !tab)
   }, get visible() { return !root.hidden } }
 }

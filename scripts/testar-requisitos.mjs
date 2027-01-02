@@ -87,7 +87,7 @@ function build(stage, extra) {
     job.nodes.find(x => x.type === 'start').state = 'done'
     finish(job.nodes.find(x => x.outputs?.includes('plano')))
     const asking = stage === 'duvida'
-    job.contract = contractOf(asking ? spec : spec2); job.documents = { revision: asking ? 1 : 2 }
+    job.contract = contractOf(asking ? spec : spec2); job.documents = { revision: asking ? 1 : 2, documents: [{ kind: 'spec' }, { kind: 'plan' }] }
     const approval = n('approval')[0]
     if (['duvida', 'aprovar'].includes(stage)) { approval.state = 'decision'; job.state = 'decision'; job.decisions.push({ id: randomUUID(), stepId: approval.id, question: 'Aprovar o plano', state: 'open', at: now - 60000, documentRevision: job.documents.revision, plan: [] }); return }
     approval.state = 'done'; job.approval = 'x'; job.branchReady = true; job.branchBindings = { 'loja-app': { branch: 'cupom-carrinho', base: 'main', workspace: '/tmp/x' } }
@@ -196,6 +196,12 @@ try {
     await fits(p, 'duvida')
     await p.getByRole('button', { name: 'Responder' }).click()
     assert.equal((await calls(p)).find(([name]) => name === 'openDocuments')[1].focus, 'Q1')
+    // Os atalhos abaixo do título abrem direto no documento pedido, e o cartão nomeia o que vai ser lido.
+    assert.deepEqual(await p.locator('.lg-docs button').allInnerTexts(), ['Especificação', 'Plano'])
+    await p.locator('.lg-docs [data-value=plan]').click()
+    assert.deepEqual((await calls(p)).findLast(([name]) => name === 'openDocuments')[1], { domainId: d.id, jobId: jobs.duvida.id, kind: 'plan' })
+    await p.locator('.lg-decision .lg-doc-link').click()
+    assert.equal((await calls(p)).findLast(([name]) => name === 'openDocuments')[1].kind, undefined)
   }, async () => {
     // Aprovar o plano já prepara a branch sugerida, com um aviso só ao orquestrador.
     const p = await panel('aprovar')

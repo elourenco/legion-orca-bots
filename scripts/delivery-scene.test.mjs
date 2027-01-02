@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sceneView, shortNames, outcomeProjection, outcomesView } from '../plugin/delivery-scene.mjs'
+import { sceneView, shortNames, outcomeProjection, proofDrawer } from '../plugin/delivery-scene.mjs'
+import { pactView } from '../plugin/proof-view.mjs'
+import { coverageOf } from '../plugin/requirements.mjs'
 import { monitor, verdicts } from '../plugin/monitor.mjs'
 
 const node = (id, profileId, state, extra = {}) => ({ id, type: 'task', label: id, profileId, state, deps: [], attempts: [], ...extra })
@@ -102,23 +104,29 @@ test('resultados: critérios mantêm identidade, prova e arquivos sem inferir v�
   assert.deepEqual(rows[0].files, ['src/id.ts'])
   assert.deepEqual(rows[0].steps.map(step => step.id), ['dev', 'qa'])
   assert.equal(rows[1].steps.length, 0)
+  // As provas moram no painel de escudos: só o critério aberto é montado.
   let reads = 0
   const detail = () => { reads++; return '<p>etapa</p>' }
-  const closed = outcomesView(value, {}, new Set(), detail)
+  const drawer = row => proofDrawer(rows.find(item => item.id === row.id), value, detail)
+  const closed = pactView(coverageOf(value), { open: true, drawer })
   assert.equal(reads, 0)
-  assert.match(closed, /aria-expanded="false"/)
-  assert.doesNotMatch(closed, /src\/id.ts|Reenvio validado/)
-  const open = outcomesView(value, {}, new Set(['R1.1']), detail)
+  assert.equal(closed.match(/data-act="outcome"[^>]*aria-expanded="false"/g).length, 2)
+  assert.doesNotMatch(closed, /src\/id.ts|<p>Reenvio validado/)
+  const open = pactView(coverageOf(value), { open: true, expanded: new Set(['R1.1']), drawer })
   assert.equal(reads, 2)
-  assert.match(open, /Reenvio validado/)
+  assert.match(open, /data-act="outcome" data-value="R1.1" aria-expanded="true"/)
+  assert.match(open, /<p>Reenvio validado<\/p>/)
   assert.match(open, /src\/id.ts/)
-  assert.match(open, /data-key="outcome-R1.1"/)
+  assert.match(open, /data-key="proof-R1.1"/)
+  assert.match(open, /data-act="documents" data-value="R1.1"/)
 })
 
-test('resultados: etapa sem contrato mantém título funcional e escapa dados', () => {
+test('resultados: sem especificação aprovada não há critérios, e a gaveta escapa dados', () => {
   const value = job([node('dev', 'developer', 'starting', { outputs: ['Identificar <envio>'] })])
-  assert.equal(outcomeProjection(value)[0].title, 'Identificar <envio>')
-  assert.match(outcomesView(value), /Identificar &lt;envio&gt;/)
-  assert.match(outcomesView(value), /Verificando início/)
-  assert.equal(outcomesView({ ...value, request: { stage: 'consulta' } }), '')
+  assert.deepEqual(outcomeProjection(value), [])
+  assert.equal(pactView(coverageOf(value)), '')
+  assert.equal(proofDrawer(undefined, value), '')
+  const html = proofDrawer({ id: 'R1.1', evidence: '<b>x</b>', targets: [{ repo: '<api>', state: 'ok' }], history: [], commits: [], files: ['<a>.ts'], steps: [] }, value)
+  assert.doesNotMatch(html, /<b>x|<api>|<a>/)
+  assert.match(html, /&lt;api&gt; · Comprovado/)
 })

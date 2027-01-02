@@ -17,7 +17,7 @@ import { fixForm, shieldRow } from './proof-view.mjs'
 import { answered, answerText } from './answer.mjs'
 import { flowArt } from './flow-art.mjs'
 import { arrive } from './answer-view.mjs'
-import { outcomesView } from './delivery-scene.mjs'
+import { prose } from './prose.mjs'
 
 const action = (id, label, kind = '', more = '') =>
   `<button type="button" class="${kind}" data-act="${id}" ${more}>${label}</button>`
@@ -534,6 +534,19 @@ const canBegin = (job, d) => job.source === 'panel' && job.state === 'queued' &&
   !job.item && !job.start && !job.runId
 
 const menuIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg>'
+// Atalhos para ler o que foi combinado: cada botão abre direto no seu documento.
+const documentKinds = { spec: [mark('Especificação'), 'M14 2H5v20h14V7zM14 2v6h5M9 12h6m-6 4h4'],
+  plan: [mark('Plano'), 'M4 6.5 5.5 8 8 5.5M4 12.5 5.5 14 8 11.5M4 18.5 5.5 20 8 17.5M12 7h8M12 13h8M12 19h8'] }
+const hasDocument = (job, kind) => Boolean(job.documents?.revision && job.documents.documents?.some(doc => doc.kind === kind))
+function documentLinks(job) {
+  if (!job.documents?.revision) return ''
+  const kinds = Object.keys(documentKinds).filter(kind => hasDocument(job, kind))
+  return `<div class="lg-docs" role="group" aria-label="${esc(t('Documentos'))}" data-key="docs">
+      ${kinds.map(kind => `<button type="button" data-act="documents" data-value="${kind}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${documentKinds[kind][1]}"/></svg>${esc(t(documentKinds[kind][0]))}</button>`).join('') ||
+        action('documents', esc(t('Documentos')))}
+      <small>v${job.documents.revision}</small></div>`
+}
+const documentsLink = revision => action('documents', esc(t('Especificação e plano v{revision}', { revision })) + ' →', 'link lg-doc-link')
 const stageName = key => t(stageCopy.find(([stage]) => stage === key)?.[1] ?? 'Entrega')
 const publicationTab = job => job.publication.phase === 'review' ? mark('Code review') : mark('Publicação')
 function detailHeader(job, view, d) {
@@ -542,7 +555,6 @@ function detailHeader(job, view, d) {
   // Encerrada a entrega, a pergunta não espera mais resposta.
   const gaps = !active ? [] : [...(job.intake?.gaps ?? []), ...(job.clarification ? [job.clarification] : [])]
   return `<div class="lg-heading">${back(t('Entregas'))}<div class="lg-actions">
-      ${job.documents?.revision ? action('documents', esc(t('Documentos')), 'link') : ''}
       ${active || !['cancelled', 'done'].includes(job.state) ? `<details class="ds-menu" data-key="menu"><summary aria-label="${esc(t('Mais ações'))}" title="${esc(t('Mais ações'))}">${menuIcon}</summary><div>
         ${active && job.state !== 'paused' ? action('pause', icon('pause') + esc(t('Pausar'))) : ''}
         ${action('wake', icon('message') + esc(t('Avisar o Legion')))}
@@ -555,6 +567,7 @@ function detailHeader(job, view, d) {
         ${job.request.repos.length > 1 ? `<span class="tl-tag">${esc(tn(job.request.repos.length, '{n} projeto', '{n} projetos'))}</span>` : job.request.repos.map(repo => `<span class="tl-tag">${esc(repo)}</span>`).join('')}
         ${job.route && job.route.toLowerCase() !== job.request.stage ? `<span class="tl-tag">${esc(t('Rota {name}', { name: job.route.toLocaleLowerCase(localeTag()) }))}</span>` : ''}
         ${job.state === 'done' ? verdicts(job).map(text => `<span class="tl-tag ds-tag-ok">${esc(text)}</span>`).join('') : ''}</div></div>
+      ${documentLinks(job)}
       ${job.branchReady ? `<div class="lg-branches" role="group" aria-label="${esc(t('Branches da entrega'))}">${Object.entries(job.branchBindings).map(([repo, b]) =>
         `<button type="button" data-act="copy-branch" data-value="${esc(b.branch)}" title="${esc(b.branch + ' → ' + b.base)}" aria-label="${esc(t('Copiar branch {branch}', { branch: b.branch }))}">${icon('branch')}<b>${esc(repo)}</b>
           <span><code>${esc(b.branch)}</code>${icon('arrow')}<code>${esc(b.base)}</code></span><span class="lg-branch-copy">${icon('copy')}${icon('check')}</span></button>`).join('')}</div>` : ''}
@@ -590,12 +603,12 @@ function decisions(job) {
     .map(d => {
       // A dúvida vem antes da aprovação: a resposta vira parte da especificação.
       if (questions.length && d.documentRevision) return `<section class="lg-box lg-decision" data-key="ask-${esc(questions[0].id)}"><strong>${esc(questions[0].text)}</strong>
-        <small>${esc(t('Especificação e plano v{revision}', { revision: d.documentRevision }))}</small>
+        ${documentsLink(d.documentRevision)}
         <div class="lg-actions">${action('documents', esc(t('Responder')), 'lg-accent', `data-value="${esc(questions[0].id)}"`)}
         ${action('adjust', esc(t('Pedir ajustes')), 'link', `data-decision="${esc(d.id)}" data-step="${esc(d.stepId)}"`)}</div></section>`
       const at = `data-decision="${esc(d.id)}" data-step="${esc(d.stepId)}"`
       return `<section class="lg-box lg-decision" data-key="decision-${esc(d.id)}"><strong>${esc(d.question)}</strong>
-      <small>${esc(d.documentRevision ? t('Especificação e plano v{revision}', { revision: d.documentRevision }) : t('Decisão'))} · ${stamp(d.at)}</small>
+      ${d.documentRevision ? documentsLink(d.documentRevision) : ''}<small>${d.documentRevision ? '' : esc(t('Decisão')) + ' · '}${stamp(d.at)}</small>
       ${decisionDetails(d)}
       <div class="lg-actions">${action('approve', esc(t('Revisar e aprovar')), 'lg-accent', at)}
       ${action('adjust', esc(t('Pedir ajustes')), 'link', at)}</div></section>`
@@ -632,12 +645,13 @@ function stepDetail(step, job, observed, inline = false) {
     <small class="${inline ? 'lg-mode' : 'lg-access'}">${esc(step.access === 'write' ? t('Escrita autorizável') : t('Leitura'))}${step.repo ? ' · ' + esc(step.repo) : ''}</small>
     ${facts.length ? `<dl class="lg-facts">${facts.map(([label, values]) =>
       `<div><dt>${esc(label)}</dt><dd>${values.map(esc).join(' · ')}</dd></div>`).join('')}</dl>` : ''}
-    ${step.result ? `${inline ? `<b class="lg-result-title">${esc(t('Resultado da etapa'))}</b>` : ''}<p class="lg-pre">${esc(step.result.summary)}</p>${step.result.signed === false ? `<small>${esc(t('Resultado informado pelo orquestrador: o especialista não gravou o próprio parecer.'))}</small>` : ''}` : ''}
+    ${step.result ? `${inline ? `<b class="lg-result-title">${esc(t('Resultado da etapa'))}</b>` : ''}${prose(step.result.summary)}${step.result.signed === false ? `<small>${esc(t('Resultado informado pelo orquestrador: o especialista não gravou o próprio parecer.'))}</small>` : ''}` : ''}
     ${inline ? attemptSummary(step.attempts) : `
     ${attempt ? `<small>${esc([attempt.provider || 'Legion', attempt.model].filter(Boolean).join(' · '))} · ${fmt(observed ? observed.at(-1)?.duration : attempt.end ? attempt.end - attempt.start : null)}</small>` : ''}
     ${(observed || step.attempts).map((a, i) => `<p data-key="attempt-${esc(a.id || i)}"><small>${esc(t('Tentativa {n}', { n: i + 1 }))} · ${esc(stateLabel(a.status || a.state))} · ${esc(tokenDetail(a.metrics))}</small></p>`).join('')}`}
     ${attempt?.attention ? `<p class="warning">${esc(t('O Orca aguarda sua resposta na sessão.'))}</p>` : ''}
     <div class="lg-actions">
+    ${step.outputs?.includes('plano') && hasDocument(job, 'plan') ? action('documents', esc(t('Ver plano ›')), 'link', 'data-value="plan"') : ''}
     ${attempt?.dispatchId ? action('session', esc(t('Abrir sessão')), 'link', key) : ''}
     ${step.state === 'running' ? action('orient', esc(t('Orientar')), 'link', key) : ''}
     ${['unknown', 'running', 'starting', 'ready'].includes(step.state) && step.profileId ? action('stop', esc(t('Cancelar etapa')), 'link danger', key) : ''}
@@ -864,7 +878,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     const body = {
       publication: () => '<div data-publication data-owned></div>',
       monitor: () => monitor(job, selected, card, stepDetail, decisions, stepsOpen, gateView() + publicationGate(job),
-        { live, pactOpen, pullOpen }) + outcomesView(job, live, expandedOutcomes.get(job.id), stepDetail),
+        { live, pactOpen, pullOpen, expanded: expandedOutcomes.get(job.id) }),
       summary: () => summaryView(job, selected, card),
       activity: () => activityView(job),
       graph: () => `<div data-execution-graph data-owned></div><div data-inspection>${stepDetail(focus, job)}</div>`,
@@ -1386,7 +1400,7 @@ export function mountDeliveries(host, { domain: d, landing, onTeam, feedback, au
     }
     if (act === 'dismiss') return dialog.close()
     if (act === 'documents' && job) {
-      const detail = { domainId, jobId: job.id, ...(value ? { focus: value } : {}) }
+      const detail = { domainId, jobId: job.id, ...(['spec', 'plan'].includes(value) ? { kind: value } : value ? { focus: value } : {}) }
       // A especificação abre em uma aba central. Se o Orca não abrir, ela aparece aqui mesmo.
       void request('openDocuments', detail).then(opened => { if (opened !== true) throw new Error('context') })
         .catch(() => { if (!disposed) host.dispatchEvent(new CustomEvent('legion:documents', { detail })) })

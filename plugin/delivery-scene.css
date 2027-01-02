@@ -97,15 +97,19 @@
 .lg-monitor .ds-line:not(:disabled):hover { background: color-mix(in srgb, var(--sea) 9%, var(--bg)); }
 .lg-monitor .ds-line[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--sky); }
 
-/* Etapas: linhas sem caixa, com etiqueta só em quem trabalha */
-.ds-monitor .lg-stages { margin: 0; padding: 0; border: 0; background: none; }
-.ds-monitor .lg-stages-toggle { padding: 9px 11px; font-size: var(--t-md); }
-.ds-monitor .lg-task { border-radius: var(--r-lg); }
+/* Etapas: um painel com o trilho das etapas; quem trabalha aparece em destaque, com agente e modelo */
+.ds-monitor .lg-stages { margin: 0; padding: 5px; border: 0; border-radius: var(--r-lg); background: var(--ds-soft); }
+.ds-monitor .lg-stages-toggle { min-height: 42px; padding: 8px 10px 8px 12px; font-size: var(--t-md); font-weight: var(--w-semi); }
+.ds-monitor .lg-stages-toggle small {
+  padding: 2px 9px; border-radius: var(--r-pill); color: var(--sea); background: color-mix(in srgb, var(--sea) 13%, transparent);
+  font-size: var(--t-sm); font-weight: var(--w-semi); font-variant-numeric: tabular-nums;
+}
+.ds-monitor .lg-stages-toggle:not(:disabled):hover { color: inherit; background: color-mix(in srgb, var(--sea) 7%, transparent); }
+.ds-monitor .lg-task:not(:disabled, [data-state=running], [data-state=starting], [aria-pressed=true]):hover { color: inherit; background: color-mix(in srgb, var(--sea) 7%, transparent); }
 .ds-monitor .lg-task .tl-tags { justify-content: end; margin: 0; max-width: 180px; }
 .ds-monitor .lg-task:is([data-state=running], [data-state=starting]) { --phase: var(--sea); }
-.ds-monitor .lg-task:is([data-state=running], [data-state=starting]) .lg-node { outline-color: color-mix(in srgb, var(--sea) 16%, transparent); }
-.ds-monitor .lg-task:is([data-state=running], [data-state=starting]) .lg-node::after { border-top-color: var(--sea); border-right-color: var(--sea); }
-.ds-monitor .lg-task:is([data-state=running], [data-state=starting])::after { background: linear-gradient(90deg, transparent, var(--sea), transparent); }
+@container (min-width: 420px) { .ds-monitor .lg-task .tl-tags { max-width: 230px; } }
+@container (max-width: 355px) { .ds-monitor .lg-task .tl-tags { grid-column: 2; justify-content: start; max-width: none; } }
 .ds-monitor .lg-extra .lg-box { border: 0; border-radius: var(--r-lg); background: var(--ds-soft); }
 .ds-footer { display: flex; justify-content: center; margin-top: 8px; }
 .ds-footer button { min-height: 40px; }
@@ -118,7 +122,6 @@
 .ds-numbers > div { display: grid; justify-items: center; gap: 1px; padding: 11px 6px; border-radius: var(--r-lg); background: var(--ds-soft); color: var(--muted); font-size: var(--t-sm); }
 .ds-numbers b { color: var(--fg); font-size: var(--t-xl); font-weight: var(--w-bold); letter-spacing: -.02em; }
 .ds-result { display: grid; gap: 8px; margin: 8px 0 0; padding: 14px; border-radius: var(--r-lg); background: var(--ds-soft); font-size: var(--t-md); line-height: 1.55; overflow-wrap: anywhere; }
-.ds-result p { margin: 0; white-space: pre-wrap; }
 .ds-end { display: grid; gap: 8px; margin: 12px 0 14px; }
 .ds-end button { min-height: 44px; border-radius: var(--r-lg); font-size: var(--t-md); font-weight: var(--w-bold); }
 .ds-end .ds-quiet { color: var(--sea); background: color-mix(in srgb, var(--sea) 12%, var(--bg)); }
@@ -191,19 +194,3 @@
 }
 @media (prefers-reduced-motion: reduce) { .ds-stage *, .ds-meter::after { transition: none !important; } }
 @media (forced-colors: active) { .ds-line, .ds-numbers > div, .ds-result { border: 1px solid CanvasText !important; } }
-
-/* Functional outcomes keep stable keys and expand without provider reads. */
-.ds-outcomes { display: grid; gap: 8px; margin-block: 16px; min-width: 0; }
-.ds-outcomes h2 { font-size: var(--t-md); margin: 0 0 4px; }
-.ds-outcome { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
-.ds-outcome > button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px; padding: 12px; border: 0; background: var(--panel); text-align: start; }
-.ds-outcome > button > span:first-child { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.ds-outcome small { color: var(--muted); }
-.ds-outcome .tl-tag { flex-shrink: 0; max-width: 45%; white-space: normal; }
-.ds-outcome > button:focus-visible { outline: 2px solid var(--sea); outline-offset: -3px; }
-.ds-outcome > button[aria-expanded=true] { background: var(--soft); }
-.ds-outcome-detail { padding: 12px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-.ds-outcome-detail .lg-detail-step { margin-block: 8px; }
-.ds-outcome-detail code { white-space: pre-wrap; }
-@media (max-width: 360px) { .ds-outcome > button { align-items: start; flex-wrap: wrap; } .ds-outcome .tl-tag { max-width: 100%; } }
-@media (forced-colors: active) { .ds-outcome > button:focus-visible { outline-color: Highlight; } }

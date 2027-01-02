@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "Dispatch recovered. Tracking the same specialist.",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "Could not recover the start. A decision is needed in the original chat.",
   "Código pronto": "Code ready",
-  "Dispensado": "Waived",
   "Revisão anterior": "Previous revision",
   "Sem comprovação": "No proof",
   "Verificando início": "Verifying start",

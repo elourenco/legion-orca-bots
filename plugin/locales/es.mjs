@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "Envío recuperado. Seguimos al mismo especialista.",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "No se pudo recuperar el inicio. Se requiere una decisión en el chat original.",
   "Código pronto": "Código listo",
-  "Dispensado": "Dispensado",
   "Revisão anterior": "Revisión anterior",
   "Sem comprovação": "Sin evidencia",
   "Verificando início": "Verificando inicio",

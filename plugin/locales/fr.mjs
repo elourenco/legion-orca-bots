@@ -6,7 +6,6 @@ export default {
   "Despacho recuperado. Acompanhando o mesmo especialista.": "Envoi récupéré. Suivi du même spécialiste.",
   "Falha ao recuperar o início. É necessária uma decisão na conversa original.": "Échec de la reprise. Une décision est nécessaire dans la conversation initiale.",
   "Código pronto": "Code prêt",
-  "Dispensado": "Dispensé",
   "Revisão anterior": "Révision précédente",
   "Sem comprovação": "Sans preuve",
   "Verificando início": "Vérification du démarrage",

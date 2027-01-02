@@ -94,15 +94,11 @@ export function sceneView({ tone, fill, tasks, people, projects, pressed, label,
 }
 
 
-// Functional outcomes are projections of the approved specification, never new
-// scheduler nodes. No proof links are inferred from filenames or role names.
-export function outcomeProjection(job, live = {}) {
+// Each approved criterion with what proves it. These are projections of the specification, never
+// new scheduler nodes, and no proof links are inferred from filenames or role names.
+export function outcomeProjection(job, live = {}, coverage = coverageOf(job, live)) {
+  if (!coverage) return []
   const steps = (job.nodes ?? []).filter(step => !['start', 'finish'].includes(step.type))
-  const coverage = coverageOf(job, live)
-  if (!coverage) return steps.filter(step => step.type === 'task').map(step => ({
-    id: step.id, title: step.outputs?.[0] || step.label, state: step.state,
-    steps: [step], files: [], evidence: step.result?.summary || '',
-  }))
   const proofs = criterionEvidence(job), commits = commitEvidence(job)
   return coverage.items.map(item => {
     const history = proofs.filter(row => row.criterion === item.id)
@@ -117,31 +113,14 @@ export function outcomeProjection(job, live = {}) {
 const proofKinds = { case: mark('Caso de teste'), suite: mark('Suíte'), check: mark('Verificação'), opinion: mark('Parecer'), report: mark('Relato') }
 const proofStates = { passed: mark('Passou'), failed: mark('Falhou'), done: mark('Código pronto') }
 
-const outcomeStates = { ok: mark('Comprovado'), bad: mark('Falhou'), half: mark('Código pronto'), old: mark('Revisão anterior'),
-  work: mark('Em andamento'), loose: mark('Sem comprovação'), wait: mark('Na fila'), waived: mark('Dispensado'),
-  running: mark('Em andamento'), starting: mark('Verificando início'), unknown: mark('Indisponível'),
-  blocked: mark('Bloqueado'), ready: mark('Na fila'), pending: mark('Na fila'), done: mark('Concluída'), cancelled: mark('Cancelada') }
-
-export function outcomesView(job, live = {}, expanded = new Set(), detail = () => '') {
-  if (job.request?.stage === 'consulta') return ''
-  const rows = outcomeProjection(job, live)
-  if (!rows.length) return ''
-  return `<section class="ds-outcomes ds-monitor" data-key="outcomes-${esc(job.id)}" aria-label="${esc(t('Resultados esperados'))}">
-    <h2>${esc(t('Resultados esperados'))}</h2>${rows.map(row => {
-      const open = expanded.has(row.id)
-      const repos = [...new Set(row.steps.map(step => step.repo).filter(Boolean))]
-      const drawerId = 'outcome-' + job.id + '-' + row.id
-      return `<article class="ds-outcome" data-key="outcome-${esc(row.id)}" data-state="${esc(row.state)}">
-        <button type="button" data-act="outcome" data-value="${esc(row.id)}" aria-expanded="${open}" aria-controls="${esc(drawerId)}">
-          <span><b>${esc(row.title)}</b><small>${esc(row.id)}${repos.length ? ' · ' + esc(repos.join(', ')) : ''}</small></span>
-          <span class="tl-tag">${esc(t(outcomeStates[row.state] || 'Indisponível'))}</span></button>
-        <div class="ds-outcome-detail" id="${esc(drawerId)}" data-key="outcome-detail-${esc(row.id)}"${open ? '' : ' hidden'}>${open ? `
-          ${row.evidence ? `<p>${esc(row.evidence)}</p>` : ''}
-          ${row.targets?.length ? `<ul>${row.targets.map(target => `<li data-target="${esc(target.repo)}" data-state="${esc(target.state)}">${esc(target.repo)} · ${esc(target.state === 'ok' ? t('Comprovado') : target.state === 'bad' ? t('Falhou') : t('Sem comprovação'))}</li>`).join('')}</ul>` : ''}
-          ${row.history?.length ? `<details data-key="proof-history-${esc(row.id)}"><summary>${esc(t('Histórico de evidências'))} · ${row.history.length}</summary>${[...row.history].reverse().map(proof => `<p data-current="${proof.current}"><code>${esc(proof.revision || '')}</code> · ${esc(proof.attemptId)} · ${esc(proof.targets.join(', '))} · ${esc(t(proofKinds[proof.kind] || 'Relato'))} · ${esc(t(proofStates[proof.state] || 'Indisponível'))}${proof.evidence ? `<br>${esc(proof.evidence)}` : ''}</p>`).join('')}</details>` : ''}
-          ${row.commits?.length ? `<details data-key="commits-${esc(row.id)}"><summary>${esc(t('Commits'))} · ${row.commits.length}</summary>${row.commits.map(commit => `<p data-state="${esc(commit.state)}">${esc(commit.repo)} · <code>${esc(commit.sha || t('Prévia'))}</code> · ${esc(commit.message)}</p>`).join('')}</details>` : ''}
-          ${row.files.length ? `<details data-key="files-${esc(row.id)}"><summary>${esc(tn(row.files.length, '{n} arquivo', '{n} arquivos'))}</summary><ul>${row.files.map(path => `<li><code>${esc(path)}</code></li>`).join('')}</ul></details>` : ''}
-          ${row.steps.length ? row.steps.map(step => detail(step, job)).join('') : `<p class="hint">${esc(t('Sem comprovação'))}</p>`}
-        ` : ''}</div></article>`
-    }).join('')}</section>`
+// O que abre em cada critério do painel de escudos: a prova atual, os projetos, o histórico, os commits,
+// os arquivos e as etapas que tocaram nele. Só é montado para o critério aberto.
+export function proofDrawer(row, job, detail = () => '') {
+  if (!row) return ''
+  return `${row.evidence ? `<p>${esc(row.evidence)}</p>` : ''}
+    ${row.targets?.length ? `<ul class="sp-targets">${row.targets.map(target => `<li data-target="${esc(target.repo)}" data-state="${esc(target.state)}">${esc(target.repo)} · ${esc(target.state === 'ok' ? t('Comprovado') : target.state === 'bad' ? t('Falhou') : t('Sem comprovação'))}</li>`).join('')}</ul>` : ''}
+    ${row.history?.length ? `<details data-key="proof-history-${esc(row.id)}"><summary>${esc(t('Histórico de evidências'))} · ${row.history.length}</summary>${[...row.history].reverse().map(proof => `<p data-current="${proof.current}"><code>${esc(proof.revision || '')}</code> · ${esc(proof.attemptId)} · ${esc(proof.targets.join(', '))} · ${esc(t(proofKinds[proof.kind] || 'Relato'))} · ${esc(t(proofStates[proof.state] || 'Indisponível'))}${proof.evidence ? `<br>${esc(proof.evidence)}` : ''}</p>`).join('')}</details>` : ''}
+    ${row.commits?.length ? `<details data-key="commits-${esc(row.id)}"><summary>${esc(t('Commits'))} · ${row.commits.length}</summary>${row.commits.map(commit => `<p data-state="${esc(commit.state)}">${esc(commit.repo)} · <code>${esc(commit.sha || t('Prévia'))}</code> · ${esc(commit.message)}</p>`).join('')}</details>` : ''}
+    ${row.files.length ? `<details data-key="files-${esc(row.id)}"><summary>${esc(tn(row.files.length, '{n} arquivo', '{n} arquivos'))}</summary><ul>${row.files.map(path => `<li><code>${esc(path)}</code></li>`).join('')}</ul></details>` : ''}
+    ${row.steps.length ? row.steps.map(step => detail(step, job)).join('') : `<p class="hint">${esc(t('Sem comprovação'))}</p>`}`
 }

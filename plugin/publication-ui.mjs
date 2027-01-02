@@ -1,6 +1,7 @@
 import { issueTarget } from './ticket-target.mjs'
 import { updateAnswerChoice, readAnswers, answersView } from './review-actions-view.mjs'
 import { esc, patchView } from './ui.mjs'
+import { prose } from './prose.mjs'
 import { createPRCards, smoothCards } from './pr-cards.mjs'
 import { mark, t, tn } from './i18n.mjs'
 import { fileKey as key, parseDiff, publicationReady, reviewFiles as fields } from './review-model.mjs'
@@ -107,7 +108,7 @@ const desk = (files, state) => `<div class="lg-pub-desk">${fileList(files, state
 function findingsView(job) {
   const findings = (job.nodes ?? []).filter(node => ['review', 'qa'].includes(node.type) && node.result?.summary)
   return findings.length ? `<details class="lg-pub-findings" data-key="findings"><summary>${esc(t('Pareceres da revisão independente e QA'))}</summary>
-    ${findings.map(node => `<article><strong>${node.type === 'qa' ? 'QA' : esc(t('Reviewer'))}${node.repo ? ' · ' + esc(node.repo) : ''}</strong><p>${esc(node.result.summary)}</p></article>`).join('')}
+    ${findings.map(node => `<article><strong>${node.type === 'qa' ? 'QA' : esc(t('Reviewer'))}${node.repo ? ' · ' + esc(node.repo) : ''}</strong>${prose(node.result.summary)}</article>`).join('')}
     </details>` : ''
 }
 

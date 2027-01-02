@@ -100,7 +100,7 @@
 .lg-pub-findings { border: 1px solid var(--border); border-radius: calc(var(--r) + 3px); padding: 10px 12px; }
 .lg-pub-findings summary { font-weight: var(--w-semi); }
 .lg-pub-findings article { padding: 0; margin-top: 12px; }
-.lg-pub-findings p { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); line-height: 1.6; }
+.lg-pub-findings .lg-prose { margin-top: 5px; color: var(--muted); }
 
 .lg-pub-card { display: grid; gap: 16px; border: 1px solid var(--border); border-radius: calc(var(--r) + 3px); padding: 16px; background: var(--panel); }
 .lg-pub-identity { display: grid; gap: 7px; overflow-wrap: anywhere; }

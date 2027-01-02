@@ -303,6 +303,13 @@ try {
   })))
   await page.getByRole('status').getByText(/resumo original no Fluxo/).waitFor()
   await page.getByRole('button', { name: 'Fluxo' }).click()
+  // O atalho do Fluxo pede o documento pelo tipo: abre a versão vigente já no plano, não a última leitura.
+  await page.locator('#deliveries').evaluate(el => el.dispatchEvent(new CustomEvent('legion:documents', {
+    detail: { domainId: 'lab', jobId: 'demanda', kind: 'plan' },
+  })))
+  await page.locator('#documentPlan[aria-selected=true]').waitFor()
+  await section('Plano atual')
+  await page.getByRole('button', { name: 'Fluxo' }).click()
 
   badHash = true
   await nav(target(24, 'plan', 6))
