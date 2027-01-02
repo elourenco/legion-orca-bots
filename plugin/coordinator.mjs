@@ -63,15 +63,19 @@ function question(store, domainId, jobId, input) {
 
 // The delivery is registered before its scope is settled. The question stays visible in
 // the Flow and the answer joins the request, so it reaches the plan and its approval.
+// Depois da primeira etapa a pergunta continua valendo: sem o registro, a entrega aparece em execução
+// enquanto a pessoa é esperada no chat. Aí a resposta fica ao lado da demanda, que já faz parte do que
+// foi aprovado: ela orienta a condução e não muda o escopo.
 function clarify(store, domainId, jobId, input) {
   return store.once({ type: 'clarify', domainId, jobId, input, requestId: input.requestId }, () => {
     const job = store.job(domainId, jobId)
     requireState(job.version === input.version && (input.question == null) !== (input.answer == null), 'conflict')
+    const started = job.nodes.some(n => n.attempts.length)
     if (input.question != null) {
       const text = safeText(input.question, 500)
       requireState(text, 'setup')
-      requireState(job.state === 'running' && !job.gate && !job.nodes.some(n => n.attempts.length), 'conflict')
-      requireState((job.request.clarifications?.length ?? 0) < 10, 'limit')
+      requireState((job.state === 'running' || (started && job.state === 'blocked')) && !job.gate, 'conflict')
+      requireState((job.request.clarifications?.length ?? 0) + (job.clarifications?.length ?? 0) < 10, 'limit')
       job.gate = 'clarify'
       job.clarification = text
       event(job, 'decision', null, text)
@@ -79,7 +83,8 @@ function clarify(store, domainId, jobId, input) {
       const answer = safeText(input.answer, 2000)
       requireState(answer, 'setup')
       requireState(job.gate === 'clarify' && job.state === 'decision', 'conflict')
-      job.request.clarifications = [...(job.request.clarifications ?? []), { question: job.clarification, answer }]
+      if (started) job.clarifications = [...(job.clarifications ?? []), { question: job.clarification, answer, at: Date.now() }]
+      else job.request.clarifications = [...(job.request.clarifications ?? []), { question: job.clarification, answer }]
       delete job.gate
       delete job.clarification
       event(job, 'orient', null, answer)
@@ -186,6 +191,7 @@ export function summary(job) {
     managedDelivery: job.managedDelivery,
     gate: job.gate,
     ...(job.clarification ? { clarification: job.clarification } : {}),
+    ...(job.clarifications ? { clarifications: job.clarifications.map(({ question, answer }) => ({ question, answer })) } : {}),
     publicationPhase: job.publication?.phase,
     pullRequests: job.publication?.repos.filter(r=>r.receipt).map(r=>({repo:r.repo,...r.receipt})),
     skippedPullRequests: job.publication?.repos.filter(r=>r.skipped).map(r=>r.repo),

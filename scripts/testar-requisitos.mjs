@@ -264,7 +264,7 @@ try {
     assert.match(await p.locator('.ds-numbers').innerText(), /5\/5\s*critérios/)
     await fits(p, 'pronta')
     // O Resumo mostra o que o Legion sabe medir quando ninguém informa tokens.
-    await p.getByRole('button', { name: 'Ver detalhes' }).click()
+    await p.locator('.lg-detail-tabs [data-value=summary]').click()
     await p.locator('.lg-readings [data-value=sessions]').click()
     await p.locator('.lg-sessions li').first().waitFor()
     assert.match(await p.locator('.lg-extra').innerText(), /Desenvolvedor[\s\S]*24 KB[\s\S]*Os tokens aparecem quando a sessão grava o próprio registro/)

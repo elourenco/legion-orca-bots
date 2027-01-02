@@ -4,14 +4,16 @@ O cartão mostra as etapas da execução, plano, decisões, evidências, diagnó
 
 ## Ativar no bot
 
-No painel do domínio, copie o comando de integração para o Orchestrator. Confira o bot e o caminho absoluto da instalação ativa antes de executar. Esta configuração fica no bot selecionado. O usuário decide quando executá-la.
+**Ativar orquestrador** cadastra a ferramenta do Legion no bot da equipe no mesmo passo, pela aba **Equipe → Ativação** ou pelo setup inicial. A prévia da ativação avisa, em **O que será alterado?**. Vale nas conversas novas. Na mesma aba, o cartão **Cartões no chat** mostra como o cadastro ficou. Em uma equipe ativada antes desta versão, ou se o Orca recusar o cadastro, **Ligar cartões no chat** faz o mesmo sem reativar. Se o cadastro apontar para outra instalação ou outro bot, ou se o Orca não conseguir iniciar o servidor, o botão vira **Atualizar cadastro** e troca o registro antigo pelo atual. As outras ferramentas do bot não são alteradas.
+
+Para cadastrar pelo terminal, abra **Cadastrar pelo terminal** no mesmo cartão e copie o comando. Confira o bot e o caminho absoluto da instalação ativa antes de executar. Esta configuração fica no bot selecionado.
 
 ```sh
 orca bot tools add 'node "/caminho absoluto/.orca/legion/coordinator.mjs" --stdio --bot UUID_DO_BOT' --name legion --bot UUID_DO_BOT --json
 orca bot tools --bot 'Nome exato do Orchestrator' --json
 ```
 
-Conferir o cadastro confirma a configuração. Em uma conversa compatível, peça ao Orchestrator para exibir uma execução do chat e verifique se o Orca apresenta o cartão. Se o cliente oferecer apenas texto, o Orchestrator devolve o resumo e indica **Fluxo** para consultar detalhes. O worker atualiza o coordenador no caminho fixo a cada inicialização. Se o cadastro antigo aponta para uma pasta de versão, migre para o comando da aba Ativação. Para retirar a ferramenta daquele bot, use `orca bot tools rm legion --bot 'Nome exato do Orchestrator' --json`.
+Conferir o cadastro confirma a configuração. Em uma conversa compatível, peça ao Orchestrator para exibir uma execução do chat e verifique se o Orca apresenta o cartão. Se o cliente oferecer apenas texto, o Orchestrator devolve o resumo e indica **Fluxo** para consultar detalhes. O worker atualiza o coordenador no caminho fixo a cada inicialização. Se o cadastro antigo aponta para uma pasta de versão, use **Atualizar cadastro** na aba Ativação. Para retirar a ferramenta daquele bot, use `orca bot tools rm legion --bot 'Nome exato do Orchestrator' --json`.
 
 ## Documentos publicados
 
@@ -23,7 +25,7 @@ O comando de navegação é restrito à interface do cartão. O leitor não apro
 
 ## Aprovação de implementação
 
-Para uma entrega, publique especificação e plano juntos. Após o cartão, apresente a pergunta de `decision-question` sem prender o turno: uma pergunta nativa que bloqueia segura na fila os avisos do painel. A resposta do chat registra apenas intenção via `decision-intent`. A transcrição do Orca não comprova autoria humana nem vincula a resposta à geração da pergunta. **Abrir confirmação** leva à decisão da versão exibida em **Fluxo → demanda → Revisar e aprovar**. Sem painel disponível, mantenha a decisão pendente e indique a mesma versão na conversa original. Pular, fechar, expirar, adiar ou escrever uma resposta ambígua deixa a execução pendente. Planejamento de leitura termina sem autorização.
+Para uma entrega, publique especificação e plano juntos. Após o cartão dos documentos, o orquestrador faz a pergunta de `decision-question` com a ferramenta nativa de pergunta da sessão, e as três opções aparecem em um cartão no chat. Sem essa ferramenta, a pergunta e as opções vão em texto. A decisão também pode ser tomada no painel: com o cartão aberto, o aviso do painel espera na fila, e o Fluxo avisa que há uma pergunta aberta na conversa. A resposta do chat registra apenas intenção via `decision-intent`. A transcrição do Orca não comprova autoria humana nem vincula a resposta à geração da pergunta. **Abrir confirmação** leva à decisão da versão exibida em **Fluxo → demanda → Revisar e aprovar**. Sem painel disponível, mantenha a decisão pendente e indique a mesma versão na conversa original. Pular, fechar, expirar, adiar ou escrever uma resposta ambígua deixa a execução pendente. Planejamento de leitura termina sem autorização.
 
 O painel confere o Home local do responsável, o bot, o item, a Run e a revisão do domínio. Ao aprovar o plano, **Confirmar** também registra as resoluções feitas no chat. Se ainda houver comentários abertos, resolva-os ou marque explicitamente a opção de aprovar sem resolvê-los. A dispensa fica registrada separadamente. Se a lista mudar, abra a decisão novamente. Uma decisão anterior sem os vínculos necessários exige novo planejamento. Os especialistas de escrita alteram os arquivos direto na worktree; a revisão e a publicação continuam com você. A autorização não inclui commit, envio externo, merge ou deploy.
 

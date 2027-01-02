@@ -544,7 +544,7 @@ function documentLinks(job) {
   return `<div class="lg-docs" role="group" aria-label="${esc(t('Documentos'))}" data-key="docs">
       ${kinds.map(kind => `<button type="button" data-act="documents" data-value="${kind}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${documentKinds[kind][1]}"/></svg>${esc(t(documentKinds[kind][0]))}</button>`).join('') ||
         action('documents', esc(t('Documentos')))}
-      <small>v${job.documents.revision}</small></div>`
+      <span class="tl-tag" title="${esc(t('Versão {n}', { n: job.documents.revision }))}">v${job.documents.revision}</span></div>`
 }
 const documentsLink = revision => action('documents', esc(t('Especificação e plano v{revision}', { revision })) + ' →', 'link lg-doc-link')
 const stageName = key => t(stageCopy.find(([stage]) => stage === key)?.[1] ?? 'Entrega')
@@ -580,9 +580,9 @@ function detailHeader(job, view, d) {
       ${canBegin(job, d) ? action('begin', esc(t('Enviar ao chat do bot')), 'lg-accent') : ''}
       ${job.state === 'paused' ? action('resume', icon('play') + esc(t('Retomar')), 'lg-accent') : ''}
     </div>` : ''}
-    ${view === 'monitor' ? '' : `<div class="switcher lg-filters lg-detail-tabs">${Object.entries(job.publication ? {...tabs,publication:publicationTab(job)} : tabs)
+    <div class="switcher lg-filters lg-detail-tabs" data-key="tabs">${Object.entries(job.publication ? {...tabs,publication:publicationTab(job)} : tabs)
       .map(([key, text]) => action('view', esc(t(text)), '', `data-value="${key}" aria-pressed="${view === key}"`))
-      .join('')}</div>`}`
+      .join('')}</div>`
 }
 
 // Com a publicação aberta, o próximo passo é dela.
@@ -676,7 +676,7 @@ function summaryView(job, selected, card) {
     readingsView(job, card) + decisions(job) +
     `<details class="lg-info lg-scope"><summary>${esc(t('Escopo e aceite'))}</summary>${[
       [t('Objetivo'), job.request.description],
-      [t('Informações solicitadas no chat'), job.request.clarifications?.map(c => c.question + '\n' + c.answer).join('\n\n')],
+      [t('Informações solicitadas no chat'), [...(job.request.clarifications ?? []), ...(job.clarifications ?? [])].map(c => c.question + '\n' + c.answer).join('\n\n')],
       [t('Origem'), job.request.source],
       [t('Base'), job.request.base],
       [t('Aceite'), job.request.criteria],

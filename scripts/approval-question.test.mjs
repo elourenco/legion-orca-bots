@@ -65,7 +65,9 @@ test('pergunta de entrega oferece as opções com o vínculo atual sem expor os 
   const result = await f.question()
   assert.deepEqual(result.binding, { questionId: decision.id, scope: decision.scope, version: current.version, revision: 1 })
   assert.deepEqual(result.options.map(entry => entry.label), ['Abrir confirmação', 'Pedir ajustes', 'Agora não'])
-  assert.match(result.delivery, /encerre o turno\. Não use AskUserQuestion/)
+  // A escolha é feita em cartão no chat, e o orquestrador confere o registro quando o cartão volta.
+  assert.match(result.delivery, /ferramenta nativa de pergunta da sessão \(AskUserQuestion/)
+  assert.match(result.delivery, /consulte show antes de registrar/)
   assert.deepEqual(await f.question(), result)
   for (const hash of Object.values(decision.documentHashes)) assert.ok(!JSON.stringify(result).includes(hash))
   assert.deepEqual(f.fresh(), current)

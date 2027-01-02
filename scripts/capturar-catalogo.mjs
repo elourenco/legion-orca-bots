@@ -371,7 +371,6 @@ try {
   const steps = await grab(running, 'etapas')
   const captureTab = async (key, width = 420) => {
     const tab = await flow(search, { width, height: 800 })
-    if (!await tab.locator('.lg-detail-tabs').count()) await tab.locator('.ds-footer [data-act=view]').click()
     await tab.locator(`.lg-detail-tabs [data-act=view][data-value="${key}"]`).click()
     if (key === 'evidence') await tab.locator('.lg-proof').first().waitFor()
     await tab.evaluate(() => scrollTo(0,0))

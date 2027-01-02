@@ -16,6 +16,7 @@ import { counts, focusedTeam, registerStatus } from './status.mjs'
 import { botTools, mcpAccess, mcpInventory } from './bot-tools.mjs'
 import { computer, fitProfiles, modelLabel } from './environment.mjs'
 import { launcherPath } from './launcher.mjs'
+import { cardsCommand, chatCards } from './chat-cards.mjs'
 import { agentLabel, isAgentId } from './agents.mjs'
 import { setLocale, t } from './i18n.mjs'
 import { identifySelections, discovery, changedBindings, eligible, sameBinding } from './mcp-catalog.mjs'
@@ -504,7 +505,7 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     }
     const command = domain.botId && /^[a-f0-9-]{36}$/i.test(domain.botId)
       ? 'orca bot tools add ' +
-        quote('node ' + JSON.stringify(launcherPath()) + ' --stdio --bot ' + domain.botId) +
+        quote(cardsCommand(domain.botId)) +
         ' --name legion --bot ' +
         quote(domain.botId) +
         ' --json'
@@ -738,6 +739,18 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
       requireState(input.hash === hash, 'changed')
       return save(preview.domain, input.requestId)
     })
+  // Cartões do Legion no chat do orquestrador. Ler é livre; cadastrar é uma ação da pessoa na aba Ativação.
+  const cards = chatCards(read)
+  handle('chatCards', async ({ domainId }, signal) => {
+    const domain = get(domainId)
+    return { state: await cards.state((await assigned(domain, signal)).id, signal) }
+  })
+  handle('connectChatCards', async ({ domainId, revision }, signal) => {
+    const domain = owner(get(domainId), revision)
+    const state = await cards.connect((await assigned(domain, signal)).id, signal)
+    store().audit(domain.id, 'chat-cards:connect', { state })
+    return { state }
+  })
   handle('bootstrapPreview', async ({ domainId, revision }, signal) => {
     const domain = owner(get(domainId), revision)
     return previewBootstrap(domain, await assigned(domain, signal), signal)
@@ -748,7 +761,11 @@ export function platform(orca, { handle, localBot, inventory, download, base, re
     const receipt = await applyBootstrap(domain, bot, hash, join(folder ?? home, 'state.sqlite'), read, signal,
       { replacements, rebind })
     owner(get(domainId), revision)
-    return receipt
+    // Ativar o orquestrador liga também os cartões do Legion no chat dele: é a mesma decisão da pessoa.
+    // A ativação já valeu. Se o Orca recusar o cadastro, a aba Ativação mostra o estado e o botão.
+    const linked = await cards.connect(bot.id, signal).catch(() => null)
+    if (linked) store().audit(domain.id, 'chat-cards:connect', { state: linked, source: 'activation' })
+    return { ...receipt, chatCards: linked }
   })
   // Opens a conversation for a new request. A chat the person already opened from the panel comes
   // back; an untouched one is reused, so repeated clicks leave no empty tabs behind. Otherwise Orca

@@ -54,7 +54,9 @@ export async function recoverAttempt(store, job, input, call, lifecycle) {
     requireState(d?.id === dispatchId && requestHandle(terminal) &&
       dispatchMatch({ ...d, assigneeHandle: d.assigneeHandle || d.assignee_handle || shown.worker?.agentTerminalHandle }, job, { ...t, terminal }) &&
       (!shown.worker?.agentTerminalHandle || shown.worker.agentTerminalHandle === terminal) &&
-      (!t.incarnation || t.incarnation === d.processIncarnation) && !shown.handedOnTo, 'binding')
+      (!t.incarnation || t.incarnation === d.processIncarnation) &&
+      // Um despacho que já terminou guarda o próprio resultado, mesmo que a sessão tenha recebido outro pedido depois.
+      (!shown.handedOnTo || ['completed', 'failed'].includes(d.status)), 'binding')
     return record((live, step, attempt) => {
       let revoked = false
       try { checkPolicy(store, live, step) } catch { revoked = true }

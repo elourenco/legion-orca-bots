@@ -32,7 +32,7 @@ export function arrive(root, from) {
   if (!to.width) return
   const large = `translate(${from.x + from.width / 2 - to.x - to.width / 2}px, ${from.y + from.height / 2 - to.y - to.height / 2}px) scale(${from.width / to.width})`
   stage.animate([{ transform: large }, { transform: large, offset: .5, easing: 'cubic-bezier(.3, .8, .2, 1)' }, { transform: 'none' }], { duration: 1700 })
-  for (const [i, part] of [...root.querySelectorAll('.cq-title, .cq > *, .ds-footer')].entries())
+  for (const [i, part] of [...root.querySelectorAll('.cq-title, .cq > *')].entries())
     part.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }],
       { duration: 520, delay: 1200 + i * 90, fill: 'backwards', easing: 'cubic-bezier(.2, .8, .2, 1)' })
 }

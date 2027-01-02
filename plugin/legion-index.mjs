@@ -1995,8 +1995,8 @@ export default {
    "resources": []
   },
   "legion-communication": {
-   "hash": "c029e98274b01d03f9ee4a87d9eac55a8d3f26bde72e8e339ca60b42788de93f",
-   "bytes": 4139,
+   "hash": "1b04779cb1c5ff1e8fa8b178cc4e1ee69d942961c62806f770267c90d1195bcd",
+   "bytes": 4667,
    "applies": {
     "roles": [
      "researcher",
@@ -2086,8 +2086,8 @@ export default {
     },
     {
      "path": "subagentes.md",
-     "bytes": 25546,
-     "sha256": "3be4b01024093c0b26e149d143881901aa2610f993e5b20a0a1200669085a95f"
+     "bytes": 27405,
+     "sha256": "a98776bb8332314bba11cd873ba1bfe9eab929950b3f696fae92b17f24799d84"
     }
    ]
   },
@@ -2166,8 +2166,8 @@ export default {
    "resources": []
   },
   "legion-technical-writer": {
-   "hash": "6896e6259a6de65fbcc3391219552a28a6e4ad546ba482fafd7125bb695b0956",
-   "bytes": 4406,
+   "hash": "deabde5d624cd40dc7de80aaf084e989d9026a7e85e6d0c19231ebb263240af5",
+   "bytes": 4591,
    "applies": {
     "roles": [
      "technical-writer"

@@ -276,7 +276,6 @@ export function monitor(job, selected, card, stepDetail, decisions, open, gate =
     ${multiple ? projectRows(projects, pressed) : ''}
     ${extraPanel(extra, card || selected)}
     ${stageList(tasks, picked && !card ? picked.id : '', running.length, open, done || multiple || Boolean(follow))}
-    <div class="ds-footer"><button type="button" class="link" data-act="view" data-value="summary">${esc(t('Ver detalhes'))}</button></div>
   </section>`
 }
 

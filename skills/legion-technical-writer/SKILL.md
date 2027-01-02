@@ -17,7 +17,7 @@ Use o remote para identificar o provedor. Consulte o GitHub em leitura ou o hist
 
 ## Avalie o impacto
 
-Identifique qual ação do leitor mudou. Revise instruções, referências e exemplos existentes antes de criar páginas. Uma refatoração interna pode dispensar documentação se os contratos, procedimentos e exemplos permanecerem válidos. Explique a dispensa com base no diff.
+Se o repasse trouxer o apontamento de quem implementou (`docs`, no resultado da etapa anterior), comece por ele e confira cada ponto no diff: ele diz onde olhar, não o que é verdade. Identifique qual ação do leitor mudou. Revise instruções, referências e exemplos existentes antes de criar páginas. Uma refatoração interna pode dispensar documentação se os contratos, procedimentos e exemplos permanecerem válidos. Explique a dispensa com base no diff.
 
 Escreva no idioma definido nas instruções do perfil ou do projeto (AGENTS.md, CONTRIBUTING). Sem definição, siga o idioma dos arquivos existentes. Não traduza páginas existentes sem pedido.
 

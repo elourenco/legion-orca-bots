@@ -19,7 +19,10 @@ process.env.HOME = tmp
 const folder = join(tmp, 'db'),
   base = join(tmp, '.orca', 'bots'),
   output = process.env.LEGION_PREVIEWS
-const bot = { id: 'demo-legion', name: 'Legion Atlas', agent: 'claude' }
+// Identificador no formato do Orca: a aba Ativação só oferece os cartões no chat a um bot assim.
+const bot = { id: 'b07a11e0-0000-4000-8000-00000000a71a', name: 'Legion Atlas', agent: 'claude' }
+// Ferramentas próprias do bot no Orca simulado: o cadastro dos cartões entra aqui.
+const botOwnTools = []
 const chatId = randomUUID()
 // Conversas criadas pelo Abrir chat e as que o Orca trouxe de volta.
 const newChats = [], openedChats = []
@@ -81,7 +84,12 @@ const app = registerHandlers(orca, {
     if (args.join(' ') === 'agent list') return { truncated: false, agents: [
       { orcaSessionId: chatId, state: occupied ? 'working' : 'done' },
     ] }
-    if (args[0] === 'bot' && args[1] === 'tools') return { own: [], inherited: [], hostMcpServers: false, problems: {} }
+    if (args[0] === 'bot' && args[1] === 'tools') {
+      // O Orca guarda o comando sem as aspas do cadastro.
+      if (args[2] === 'add') botOwnTools.push({ name: args[args.indexOf('--name') + 1], detail: args[3].replaceAll('"', ''), remote: false })
+      if (args[2] === 'rm') { const at = botOwnTools.findIndex(row => row.name === args[3]); if (at >= 0) botOwnTools.splice(at, 1) }
+      return { own: botOwnTools, inherited: [], hostMcpServers: false, problems: {} }
+    }
     if (args[0] === 'bot' && args[1] === 'chats') {
       if (args[2] === 'open') openedChats.push(args[3])
       return { bot: bot.name, chats: [{ id: 'orca_session_id:' + chatId, home: true }, ...newChats.map(id => ({ id, home: false, closed: false, lastAsked: null, lastSaid: null }))] }
@@ -506,7 +514,14 @@ try {
       process.env.HOME = tmp
       await click('[data-de-tab=activation]')
       await loc('[data-de-action=activate]').waitFor()
+      // Antes de ativar, o cartão diz que os cartões no chat ainda não estão ligados e oferece o botão.
+      await loc('.de-cards[data-state=off]').getByText('A ativação liga os cartões sozinha.').waitFor()
       await shot('ativar', 320)
+      await click('[data-de-action=connect-cards]')
+      await loc('.de-cards[data-state=on]').waitFor()
+      assert.deepEqual(botOwnTools.map(row => row.name), ['legion'])
+      // O bot perde a ferramenta por fora: a ativação a seguir precisa ligar de novo, sozinha.
+      botOwnTools.length = 0
       assert.ok((await loc('.de-orbit > svg').boundingBox()).height > 100)
       await click('[data-de-action=activate]')
       await loc('.de-activation h2').filter({ hasText: 'Ativação pendente' }).waitFor()
@@ -515,6 +530,12 @@ try {
       await click('[data-de-action=activate]')
       await loc('.de-phase').filter({ hasText: '5 arquivos conferidos' }).waitFor({ timeout: 20000 })
       await shot('ativado', 320)
+      // Ativar o orquestrador liga os cartões no chat no mesmo passo, sem comando nem outro clique.
+      await loc('.de-cards[data-state=on]').getByText('Ligados a este bot.').waitFor()
+      assert.deepEqual(botOwnTools.map(row => row.name), ['legion'])
+      assert.match(botOwnTools[0].detail, new RegExp('^node .*/\\.orca/legion/coordinator\\.mjs --stdio --bot ' + bot.id + '$'))
+      assert.equal(await loc('[data-de-action=connect-cards]').count(), 0)
+      await shot('cartoes', 320)
       await writeFile(join(base, 'atlas', 'SOUL.md'), 'Edição manual')
       await click('.de-details:has([data-de-action=activation-preview]) > summary')
       await click('[data-de-action=activation-preview]')
@@ -723,15 +744,12 @@ try {
     await click(`[data-domain="${openTeam}"]`)
     await loc('#lg-ready-title').waitFor()
 
-    // Pausar, avisar e cancelar ficam no menu; no Painel, as outras vistas ficam atrás de Ver detalhes.
+    // Pausar, avisar e cancelar ficam no menu; as abas ficam à vista em todas as vistas, inclusive no Painel.
     const menu = async act => {
       if (!await loc('.ds-menu').evaluate(el => el.open)) await click('.ds-menu > summary')
       await click(`.ds-menu [data-act=${act}]`)
     }
-    const openView = async value => {
-      if (!await loc('.lg-detail-tabs').count()) await click('.ds-footer [data-act=view]')
-      await click(`.lg-detail-tabs [data-act=view][data-value=${value}]`)
-    }
+    const openView = value => click(`.lg-detail-tabs [data-act=view][data-value=${value}]`)
     // Model the records handed to the panel by the coordinator in the local SQLite fixture.
     const store = new Store(folder)
     const domain = store.domain(await loc('#deliveries').getAttribute('data-domain'))
@@ -926,7 +944,9 @@ try {
     await page.keyboard.press('Space')
     assert.equal(await loc('[data-key=extra] h3').count(), 0)
     assert.equal(await loc('[data-value=history]').count(), 0)
-    assert.equal(await loc('.lg-detail-tabs').count(), 0)
+    // No Painel a barra de abas continua lá, com o Painel marcado, e não há atalho extra no rodapé.
+    assert.equal(await loc('.lg-detail-tabs [data-value=monitor][aria-pressed=true]').count(), 1)
+    assert.equal(await loc('.ds-footer').count(), 0)
     await openView('activity')
     await loc('[data-act=view][data-value=activity][aria-pressed=true]').waitFor()
     await page.emulateMedia({ reducedMotion:'no-preference' })

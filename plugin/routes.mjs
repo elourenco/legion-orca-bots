@@ -310,9 +310,10 @@ function checkShape(route) {
   return { issues, order }
 }
 
-// Duas etapas originais não precisam de uma sessão própria: sem documentação a escrever, quem implementa
-// já responde sobre ela, e fixar a revisão é uma medição que o Legion faz sozinho. Uma etapa que a equipe
-// mudou no editor de rotas continua como ela definiu.
+// Duas etapas originais não precisam de uma sessão própria. Quem implementa já sabe o que a mudança pede de
+// documentação e deixa isso apontado: sem documentação a escrever, o Reviewer confere a dispensa no diff; com
+// ela, o Technical Writer parte do apontamento. Fixar a revisão é uma medição que o Legion faz sozinho.
+// Uma etapa que a equipe mudou no editor de rotas continua como ela definiu.
 const originalImpact = entry => entry.id === 'impacto-docs' && entry.type === 'task' && entry.profileId === 'developer' &&
   entry.label === 'Developer: conferir impacto documental'
 const originalFreeze = entry => entry.type === 'freeze-revision' && entry.profileId === 'developer' &&
@@ -326,7 +327,7 @@ function activeNodes(route, facts, limit, order) {
     const entry = all.get(id)
     const when = entry.when ?? {}
     const deps = [...new Set(entry.deps.flatMap(dep => bypass.get(dep) ?? [dep]))]
-    const enabled = !(facts.lean && !facts.docs && originalImpact(entry)) && (!when.stages || when.stages.includes(facts.stage)) &&
+    const enabled = !(facts.lean && originalImpact(entry)) && (!when.stages || when.stages.includes(facts.stage)) &&
       (!when.minCapacity || limit >= when.minCapacity) &&
       conditions.every(key => when[key] === undefined || when[key] === condition(facts, key))
     if (enabled) {

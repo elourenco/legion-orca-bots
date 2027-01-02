@@ -547,7 +547,11 @@ export async function startWorker(
       ...(attachments.length ? { attachments } : {}),
       ...(codeIndex ? { codeIndex: { ...codeIndex, own: target?.root ?? '', base: job.branchBindings?.[repo]?.base ?? '' } } : {}),
       ...(verifierTypes.has(step.type) ? { verdict: true } : {}),
-      ...(write && step.profileId === 'developer' && !job.request.docs && job.nodes.some(n => n.auto) ? { docsClaim: true } : {}),
+      // Sem uma etapa de impacto documental na rota, quem implementa deixa o apontamento: a dispensa que o
+      // Reviewer confere ou o ponto de partida de quem documenta.
+      ...(write && step.profileId === 'developer' && job.nodes.some(n => n.auto) &&
+        (!job.request.docs || !job.nodes.some(n => n.outputs?.includes('impacto documental')))
+        ? { docsClaim: job.request.docs ? 'writer' : true } : {}),
       ...(role ? { criteria: { role, ids: criteriaOf(job.contract).map(row => row.id) } } : {}),
       ...(specCopy ? { specCopy } : {}),
       // O painel grava o idioma do Orca. Os relatórios aparecem nele.
@@ -699,6 +703,23 @@ export function leadReport(store, domainId, id, input) {
   })
 }
 
+const ended = ['completed', 'failed']
+// Pedidos que a mesma sessão recebeu depois de concluir a etapa, na ordem em que o Orca passou o terminal.
+// Só vale o que for da mesma Run e do mesmo terminal. A cadeia é curta: mais que isso é laço ou engano.
+async function followUps(call, job, terminal, first) {
+  let count = 0
+  for (let next = first; next; count++) {
+    requireState(handle(next) && count < 8, 'binding')
+    const shown = await call(['orchestration', 'worker-show', '--dispatch', next, '--full'])
+    const row = shown.dispatch
+    requireState(row?.id === next && row.runId === job.runId &&
+      (shown.worker?.agentTerminalHandle === terminal || row.assigneeHandle === terminal), 'binding')
+    if (!ended.includes(row.status)) return { count: count + 1, working: true }
+    next = shown.handedOnTo
+  }
+  return { count, working: false }
+}
+
 export async function observeWorker(
   store,
   domainId,
@@ -716,6 +737,9 @@ export async function observeWorker(
   requireState(handle(dispatch) && (task.terminal || task.native) && task.taskId, 'unknown')
   const info = await call(['orchestration', 'worker-show', '--dispatch', dispatch, '--full'])
   const terminal = task.terminal || info.worker?.agentTerminalHandle || info.dispatch?.assigneeHandle
+  const settled = ended.includes(info.dispatch?.status)
+  // Um despacho em curso que perdeu o terminal não é mais o desta etapa. O que já terminou guarda o próprio
+  // resultado: um pedido feito depois à mesma sessão passa o terminal adiante sem mudar o que ela entregou.
   requireState(
     info.dispatch?.id === dispatch &&
       info.dispatch.runId === job.runId &&
@@ -724,7 +748,7 @@ export async function observeWorker(
       (info.worker?.agentTerminalHandle === terminal ||
         info.dispatch.assigneeHandle === terminal ||
         info.terminalResource?.terminalHandle === terminal) &&
-      !info.handedOnTo,
+      (!info.handedOnTo || settled),
     'binding'
   )
   let revoked = false
@@ -733,7 +757,10 @@ export async function observeWorker(
   } catch {
     revoked = true
   }
-  const settled = ['completed', 'failed'].includes(info.dispatch.status)
+  const later = info.handedOnTo ? await followUps(call, job, terminal, info.handedOnTo) : null
+  // A sessão ainda escreve no que foi pedido depois: colher agora fixaria a revisão no meio do trabalho.
+  // Uma parada pedida não espera por isso.
+  if (later?.working && step.state !== 'stopping' && !revoked) return job
   // O terminal e o despacho confirmados pelo Orca entram na próxima gravação da tentativa.
   const update = fn => mutateAttempt(store, domainId, id, step.id, task.id, (j, n, t) => {
     t.terminal ||= terminal
@@ -858,6 +885,8 @@ export async function observeWorker(
     requireState(live.version === input.version, 'conflict')
     latest(node).terminal ||= terminal
     latest(node).dispatchId ||= dispatch
+    // O pedido feito por fora fica na trilha: o que ele escreveu foi medido junto com a etapa.
+    if (later) event(live, 'reconciled', node, mark('A sessão recebeu outro pedido depois de concluir. Vale o resultado que a etapa registrou.'))
     if (repositoryRevisions) live.repositoryRevisions = repositoryRevisions
     if (retired) {
       for (const d of live.decisions) if (d.type === 'edits' && d.stepId === node.id && d.state === 'open') d.state = 'obsolete'
@@ -925,8 +954,10 @@ export const measureRevision = (store, job, { revisions, loadTargets } = {}) =>
 
 // O que o Reviewer confere no diff: a resposta de quem implementou sobre documentação e os testes que o Legion rodou.
 export function revisionSummary(job, checks = {}) {
+  // Com a documentação escrita nesta entrega, o apontamento de quem implementou é o pedido que ela atendeu.
+  const written = repo => job.nodes.some(n => n.outputs?.includes('documentação') && n.state === 'done' && (!repo || !n.repo || n.repo === repo))
   const claims = job.nodes.filter(n => n.result?.docs).map(({ repo, result }) => (repo ? repo + ' · ' : '') +
-    (result.docs.needed ? 'Falta documentar: ' : 'Sem impacto na documentação: ') + result.docs.reason)
+    (!result.docs.needed ? 'Sem impacto na documentação: ' : written(repo) ? 'Documentação pedida por quem implementou: ' : 'Falta documentar: ') + result.docs.reason)
   const tests = Object.entries(checks).map(([repo, row]) => `${repo} · Testes rodados pelo Legion: ${row.results.map(item => item.command).join('; ')}.` +
     (row.touched.length ? ` A entrega alterou a definição dos testes: ${row.touched.join(', ')}.` : ''))
   return ['Revisão fixada pelo Legion.', ...tests, ...claims].join('\n')
