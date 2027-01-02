@@ -101,8 +101,9 @@ try {
     assert.equal(await page.locator('.cq section').count(), 0)
     assert.match(await page.locator('.cq-lead').innerText(), /sem rota em App\.tsx/)
     await shot(page, 'antiga')
-    // Ver detalhes continua com o cabeçalho completo.
-    await page.getByRole('button', { name: 'Ver detalhes' }).click()
+    // A resposta mantém as abas à vista, e o Resumo traz o cabeçalho completo.
+    assert.equal(await page.locator('.lg-detail-tabs [data-value=monitor][aria-pressed=true]').count(), 1)
+    await page.locator('.lg-detail-tabs [data-value=summary]').click()
     await page.locator('.lg-title [data-status=done]').waitFor()
     await shot(page, 'detalhes')
   }, async () => {

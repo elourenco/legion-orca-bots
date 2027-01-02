@@ -38,8 +38,8 @@ Sem painel permitido, use as seções no chat. Não grave no projeto nem publiqu
 
 Só o interlocutor pergunta, por um canal. Nos repasses, devolva a pendência.
 
-- Decisão do item → `orca bot item set` com ID, `--expected-version`, `--status needs-you`, `--comment`, `--ask` e `--option`. Preserve perguntas abertas. `--multi` só para opções combináveis.
-- Escolha pontual → chame `AskUserQuestion`, `ask_question`, `ask`, `request_user_input_async` ou `request_user_input` conforme a sessão. Sem multisseleção, agrupe perguntas independentes. Sem ferramenta, aceite números ou texto livre.
+- **Escolha da pessoa nesta conversa** → sempre pela ferramenta nativa de pergunta da sessão (`AskUserQuestion`, `request_user_input`, `request_user_input_async`, `ask_question` ou `ask`). Ela desenha no chat o cartão com as opções. Uma decisão por pergunta, 2 a 4 opções curtas, a recomendada primeiro, cada uma com o efeito em uma linha. Dê o contexto em uma ou duas frases antes do cartão, sem repetir as opções no texto. Sem multisseleção, agrupe perguntas independentes. Sem a ferramenta, numere as opções e aceite número ou texto livre.
+- **Não pergunte só pelo item.** `orca bot item set` com `--ask` e `--option` mostra o cartão em Início e, no chat, apenas um atalho. Use-o para a decisão que continua aberta depois do turno, porque a pessoa pulou o cartão ou a resposta depende de algo fora da conversa: ID, `--expected-version`, `--status needs-you` e `--comment`. Preserve perguntas abertas. `--multi` só para opções combináveis.
 
 Exija resposta explícita da pessoa por ação, escopo e revisão. Permita recusa. Não pré-aprove. Preferência, recibo e silêncio não autorizam execução. Mudou escopo ou contrato, peça nova aprovação. Em retomada, conflito ou envio incerto, confira o estado antes de repetir.
 

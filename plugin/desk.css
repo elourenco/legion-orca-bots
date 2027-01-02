@@ -125,7 +125,8 @@ body.expanded main { max-width: none; }
 }
 .lg-docs button svg { width: 15px; height: 15px; color: var(--sea); }
 .lg-docs button:not(:disabled):hover { color: var(--fg); border-color: var(--sea); background: color-mix(in srgb, var(--sea) 15%, var(--panel)); }
-.lg-docs small { margin-inline-start: 3px; color: var(--muted); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+/* A versão dos documentos é uma etiqueta, como as do título */
+.lg-docs .tl-tag { font-variant-numeric: tabular-nums; }
 .lg-decision .lg-doc-link { justify-self: start; align-self: start; min-height: 26px; padding: 2px 0; }
 .lg-decision .lg-doc-link:not(:disabled):hover { background: none; color: var(--sea); text-decoration: underline; }
 .lg-branches { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }

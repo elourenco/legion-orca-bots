@@ -111,8 +111,6 @@
 @container (min-width: 420px) { .ds-monitor .lg-task .tl-tags { max-width: 230px; } }
 @container (max-width: 355px) { .ds-monitor .lg-task .tl-tags { grid-column: 2; justify-content: start; max-width: none; } }
 .ds-monitor .lg-extra .lg-box { border: 0; border-radius: var(--r-lg); background: var(--ds-soft); }
-.ds-footer { display: flex; justify-content: center; margin-top: 8px; }
-.ds-footer button { min-height: 40px; }
 .ds-tag-ok { color: var(--sea); background: var(--tint); }
 .ds-tag-you { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--bg)); }
 

@@ -96,7 +96,7 @@ async function fixture(t, configure) {
       case 'orchestration worker-show --dispatch': {
         const dispatch = host.dispatches.find(entry => entry.id === option(args, '--dispatch'))
         if (!dispatch) throw new Error('unknown')
-        return { dispatch, worker: { agentTerminalHandle: dispatch.terminal } }
+        return { dispatch, worker: { agentTerminalHandle: dispatch.terminal }, ...(dispatch.handedOnTo ? { handedOnTo: dispatch.handedOnTo } : {}) }
       }
       case 'orchestration worker-stop --dispatch': return { state: 'stopped' }
       case 'orchestration send --run':
@@ -878,7 +878,17 @@ test('pergunta de escopo aparece no Fluxo, segura as etapas e a resposta chega a
   assert.equal(f.fresh(id).clarification, undefined)
   await f.start(id, 'plano')
   assert.match(f.host.preparations.at(-1).task, /Só minor e patch/)
+  // Com a etapa em curso a pergunta ainda aparece no Fluxo, e a resposta não mexe na demanda já combinada.
+  const later = 'Concluo por aqui ou abro outra entrega?'
+  assert.equal((await clarify({ question: later })).state, 'decision')
+  assert.deepEqual(jobSummary(f.fresh(id)).decisions, [later])
+  assert.equal(counts(f.store, f.domain.id).decisions, 1)
   await assert.rejects(clarify({ question }), /conflict/)
+  const request = structuredClone(f.fresh(id).request)
+  assert.equal((await clarify({ answer: 'Por aqui' })).state, 'running')
+  assert.deepEqual(f.fresh(id).request, request)
+  assert.deepEqual((await f.perform(id, 'show')).clarifications, [{ question: later, answer: 'Por aqui' }])
+  assert.equal(f.fresh(id).gate, undefined)
 })
 
 test('intake aceita critérios de aceite em lista', async t => {
@@ -1581,15 +1591,49 @@ test('o Legion fixa a revisão sem sessão de agente, registra a falha e deixa r
   assert.match(task(job, 'fixar-revisao').result.summary, /Falta documentar: O README cita o limite antigo\./)
   assert.equal(task(job, 'aceite').state, 'ready')
   assert.equal(f.host.dispatches.length, 1)
-  // Com documentação na rota, a etapa do Developer continua: quem escreve parte do que ele apontou.
+  // Com documentação na rota a sessão de impacto também sai: quem documenta depende direto de quem implementou.
   const { nodes } = strategy(f.domain, demand({ local: true, docs: true }))
-  assert.ok(nodes.some(step => step.id === 'impacto-docs') && nodes.some(step => step.id === 'documentar'))
+  assert.equal(nodes.some(step => step.id === 'impacto-docs'), false)
+  assert.deepEqual(nodes.find(step => step.id === 'documentar').deps, ['implementar'])
   // Uma etapa que a equipe mudou no editor de rotas fica como ela definiu.
   const own = structuredClone(f.domain)
   for (const route of own.routes) for (const step of route.nodes) if (['impacto-docs', 'fixar-revisao'].includes(step.id)) step.label = 'Developer: rodar o build final'
   const kept = strategy(own, demand({ local: true })).nodes
   assert.ok(kept.some(step => step.id === 'impacto-docs'))
   assert.equal(kept.find(step => step.id === 'fixar-revisao').profileId, 'developer')
+})
+
+test('com documentação na rota, quem implementa deixa o apontamento e o Technical Writer parte dele', async t => {
+  const f = await fixture(t)
+  const id = await f.begin({ local: true, docs: true })
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.start(id, 'implementar')
+  assert.equal(f.host.preparations.at(-1).docsClaim, 'writer')
+  const pointed = { needed: true, reason: 'O README cita o limite antigo.' }
+  await f.observe(id, 'implementar', { report: { docs: pointed } })
+  assert.equal(task(f.fresh(id), 'documentar').state, 'ready')
+  await f.start(id, 'documentar')
+  assert.equal(f.host.preparations.at(-1).docsClaim, undefined)
+  assert.deepEqual(briefOf(f.host).dependencies.map(row => [row.id, row.result.docs]), [['implementar', pointed]])
+  await f.observe(id, 'documentar')
+  // Duas sessões até a revisão fixada: o Reviewer lê o apontamento como o pedido que a documentação atendeu.
+  assert.match(task(f.fresh(id), 'fixar-revisao').result.summary, /Documentação pedida por quem implementou: O README cita o limite antigo\./)
+  assert.equal(f.host.dispatches.length, 2)
+})
+
+test('a rota que mantém a própria etapa de impacto não pede o apontamento a quem implementa', async t => {
+  const f = await fixture(t, base => {
+    for (const route of base.routes) for (const step of route.nodes) if (step.id === 'impacto-docs') step.label = 'Developer: conferir impacto e changelog'
+  })
+  const id = await f.begin({ local: true, docs: true })
+  assert.deepEqual(task(f.fresh(id), 'documentar').deps, ['impacto-docs'])
+  await f.report(id, 'plano')
+  f.approve(id)
+  await f.prepare(id)
+  await f.start(id, 'implementar')
+  assert.equal(f.host.preparations.at(-1).docsClaim, undefined)
 })
 
 test('uma chamada por despertar colhe, fixa a revisão e inicia o que está pronto', async t => {
@@ -1629,6 +1673,46 @@ test('uma chamada por despertar colhe, fixa a revisão e inicia o que está pron
   assert.ok(JSON.stringify(result).length < 1500, 'a resposta precisa ser curta: ela entra na conversa do orquestrador')
   await f.report(id, 'verificar', { revision: f.fresh(id).revision, ci: true, documentation: true })
   assert.deepEqual((({ next, gate }) => [next, gate])(await turn()), ['person', 'publication'])
+})
+
+test('pedido direto à sessão que já concluiu não trava a etapa: ela espera o pedido e guarda o próprio resultado', async t => {
+  const f = await fixture(t)
+  const id = await f.begin()
+  const turn = () => f.perform(id, 'continue')
+  await turn()
+  const row = attempt(f.fresh(id), 'plano'), dispatch = f.host.dispatches[0]
+  // Sem ter concluído, um despacho que perdeu o terminal não é mais o desta etapa.
+  const later = { id: 'dispatch-depois', taskId: 'task-depois', runId: dispatch.runId, terminal: dispatch.terminal, status: 'working' }
+  f.host.dispatches.push(later)
+  dispatch.handedOnTo = later.id
+  assert.deepEqual((await turn()).problems, [{ stepId: 'plano', error: 'binding' }])
+  // O orquestrador pediu um ajuste à sessão depois que ela terminou: o Orca passa o terminal ao novo despacho.
+  dispatch.status = 'completed'
+  f.host.reports.set(row.contextDir, { taskId: dispatch.taskId, dispatchId: dispatch.id, outcome: 'succeeded', summary: 'Plano',
+    documents: { spec: '# Escopo', plan: '# Plano' } })
+  let result = await turn()
+  assert.deepEqual([result.next, result.running, result.problems, result.finished], ['wait', ['plano'], undefined, undefined])
+  // Um pedido de outra Run no mesmo terminal não conta como continuação desta etapa.
+  later.runId = 'run-de-fora'
+  assert.deepEqual((await turn()).problems, [{ stepId: 'plano', error: 'binding' }])
+  later.runId = dispatch.runId
+  later.status = 'completed'
+  result = await turn()
+  assert.deepEqual([result.finished, result.next], [[{ stepId: 'plano', outcome: 'passed', summary: 'Plano' }], 'person'])
+  assert.equal(f.fresh(id).events.filter(event => event.kind === 'reconciled' && event.stepId === 'plano').length, 1)
+})
+
+test('parar a etapa não espera o pedido direto que a sessão ainda atende', async t => {
+  const f = await fixture(t)
+  const id = await f.begin()
+  await f.perform(id, 'continue')
+  const dispatch = f.host.dispatches[0]
+  dispatch.status = 'completed'
+  f.host.dispatches.push({ id: 'dispatch-depois', taskId: 'task-depois', runId: dispatch.runId, terminal: dispatch.terminal, status: 'working' })
+  dispatch.handedOnTo = 'dispatch-depois'
+  f.action(id, 'stop', { stepId: 'plano' })
+  await f.perform(id, 'continue')
+  assert.equal(task(f.fresh(id), 'plano').state, 'cancelled')
 })
 
 test('o ajuste de rota gravado pelo Planner entra na aprovação do plano', async t => {

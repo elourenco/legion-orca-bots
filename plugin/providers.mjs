@@ -481,7 +481,9 @@ function nativeSpec({ profile, context, task, contextDir, planningDocument, froz
       ] : []),
       ...(criteria ? proofRules(criteria, join(contextDir, proofFile)) : []),
       ...(verdict ? verdictRules(join(contextDir, verdictFile)) : []),
-      ...(docsClaim ? [`- Ao terminar, diga em ${join(contextDir, docsFile)} se a mudança pede documentação: {"needed":false,"reason":"por que a documentação atual continua válida"} ou {"needed":true,"reason":"o que precisa mudar"}. O Reviewer confere essa afirmação no diff.`] : []),
+      ...(docsClaim === 'writer'
+        ? [`- Ao terminar, aponte em ${join(contextDir, docsFile)} o que a mudança pede de documentação: {"needed":true,"reason":"o que mudou para quem lê e onde: comandos, contratos, exemplos e páginas afetadas"} ou {"needed":false,"reason":"por que a documentação atual continua válida"}. O Technical Writer parte desse apontamento e confere no diff. Não escreva a documentação.`]
+        : docsClaim ? [`- Ao terminar, diga em ${join(contextDir, docsFile)} se a mudança pede documentação: {"needed":false,"reason":"por que a documentação atual continua válida"} ou {"needed":true,"reason":"o que precisa mudar"}. O Reviewer confere essa afirmação no diff.`] : []),
       ...(specCopy ? [`- Copie, sem editar, ${join(contextDir, approvedSpec)} para ${specCopy.path} no projeto. É a especificação aprovada desta entrega.`] : []),
     ].join('\n'),
   ]

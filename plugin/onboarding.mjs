@@ -808,7 +808,7 @@ export function mountSetup(host, {
         existing ? t('Equipe não conferida') : t('Equipe não criada'), size],
       bind: [t('Bot {name} vinculado', { name }), t('Vinculando o bot {name}…', { name }), t('Bot não vinculado'), ''],
       activate: [t('Identidade e skill instaladas'), t('Instalando identidade e skill…'), t('Identidade e skill não instaladas'),
-        t('backup salvo antes de alterar')],
+        run.cards ? t('backup salvo antes de alterar · cartões no chat ligados') : t('backup salvo antes de alterar')],
       check: [t('Projetos e provedores conferidos'), t('Conferindo projetos e provedores…'), t('Conferência incompleta'), ''],
     }
   }
@@ -1028,8 +1028,9 @@ export function mountSetup(host, {
           if (confirmed) status(t('A prévia mudou. Confira e confirme de novo.'))
           return
         }
-        await request('activateDomain', { ...snapshot, hash: preview.hash,
-          ...(inUse && { replacements: files, rebind: Boolean(preview.requiresRebind) }) }, signal)
+        // A ativação liga também os cartões do Legion no chat do bot e devolve como ficou.
+        run.cards = (await request('activateDomain', { ...snapshot, hash: preview.hash,
+          ...(inUse && { replacements: files, rebind: Boolean(preview.requiresRebind) }) }, signal))?.chatCards === 'on'
         preview = await request('bootstrapPreview', snapshot, signal)
         if (!preview.verified) throw new Error('bootstrap')
       }

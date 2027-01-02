@@ -178,12 +178,16 @@ export function chatSnapshot(job, domain) {
 }
 
 // Vai em cada resposta: uma conversa antiga ainda tem na memória a skill anterior.
-const askInText = 'Mostre a versão e uma única pergunta nesta conversa. Ofereça as três opções, explique que a primeira abre a confirmação em Fluxo e encerre o turno. ' +
-  'Não use AskUserQuestion nem outra pergunta nativa que bloqueie: ela segura na fila os avisos do painel, onde a pessoa também decide.'
+// A pessoa escolhe no chat, em cartão. A decisão também pode sair do painel: com o cartão aberto, o aviso
+// do painel espera na fila, por isso o orquestrador confere o registro assim que o cartão volta.
+const askInCard = 'Diga a versão em uma frase e faça uma única pergunta nesta conversa com a ferramenta nativa de pergunta da sessão ' +
+  '(AskUserQuestion, request_user_input, ask_question ou ask), para o cartão aparecer no chat com as três opções, na ordem dada. ' +
+  'A primeira só abre a confirmação em Fluxo. Sem essa ferramenta, escreva a pergunta e as opções na mensagem final e encerre o turno. ' +
+  'Quando o cartão voltar, com resposta ou sem, consulte show antes de registrar: se a decisão já saiu do painel, siga continue e não grave a intenção.'
 
 export function implementationQuestion(binding) {
   return {
-    delivery: askInText,
+    delivery: askInCard,
     binding,
     title: t('Implementação') + ' · v' + binding.revision,
     question: t('Como você quer seguir com esta versão?'),

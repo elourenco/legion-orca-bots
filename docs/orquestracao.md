@@ -33,6 +33,8 @@ Em **Equipe → Rotas**, edite dependências, perfis, condições, recursos e ca
   - **Corrigir** devolve o trabalho ao responsável com os achados integrais da rodada e renova os pareceres afetados, até duas vezes por origem.
   - **Contestar** reavalia o achado na mesma revisão, sem retrabalho, com o seu argumento. Vale uma vez por parecer e revisão.
   - **Dispensar achado** aceita o risco com justificativa obrigatória. A dispensa aparece em **Evidências** ao lado do parecer original e libera a verificação final.
+- Uma pergunta do orquestrador durante a entrega aparece em **Fluxo** como **Precisa de você**, com o texto abaixo do título. As etapas em curso terminam e nenhuma nova começa. Responda na conversa: a resposta fica em **Escopo e aceite** e não muda o que foi aprovado.
+- Só o coordenador fala com os especialistas. Se a mesma sessão receber um pedido direto depois de concluir a etapa, o Legion espera esse pedido terminar, mantém o resultado que a etapa registrou e anota o ocorrido na **Atividade**.
 - Pause para bloquear novos despachos. Em erro ou cancelamento, confira a etapa, os recibos e o estado da sessão antes de repetir. Preserve as evidências e os resultados em curso quando a resposta estiver incerta.
 - O Legion compara o checkout antes e depois de cada etapa e dos testes do projeto. Se não conseguir medir, por exemplo com mais de 2.000 arquivos pendentes no Git, a etapa não começa ou falha com o motivo. Versione, remova ou ignore os arquivos que não fazem parte da entrega e repita.
 - Confira critérios, documentação ou dispensa, pareceres e checks exigidos antes de aceitar a entrega. O painel mostra evidências e estados registrados. A decisão continua com o responsável.

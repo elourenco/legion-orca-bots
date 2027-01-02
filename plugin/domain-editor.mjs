@@ -225,6 +225,8 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
   let activationSequence = 0
   let activationPhase = 0
   let activationPreview
+  // Cartões do Legion no chat do bot: undefined enquanto confere, depois { state } ou { failed }.
+  let chatCards
   let archive
   let coverage
   let diagnosticId = 'orchestrator'
@@ -356,6 +358,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
     if (changed || previous?.revision !== next?.revision) {
       activationPhase = 0
       activationPreview = undefined
+      chatCards = undefined
       archive = undefined
       legacyPreview = undefined
     }
@@ -565,7 +568,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
           preview?.pending ? t('Retome com a mesma revisão. Em caso de divergência, confira o backup local.') :
           t('O Legion cria um backup e aplica a identidade e a skill. Conversas abertas mantêm o contexto atual.'))) +
         '<details class="de-details"><summary>' + esc(t('O que será alterado?')) + '</summary>' +
-        help(t('SOUL.md, legion-domain.json, a skill legion-domain (SKILL.md e subagentes.md) e a skill legion-communication. Servidores MCP e outras skills são preservados.')) +
+        help(t('SOUL.md, legion-domain.json, a skill legion-domain (SKILL.md e subagentes.md) e a skill legion-communication. A ferramenta do Legion é cadastrada no bot para os cartões no chat. Os outros servidores MCP e as outras skills são preservados.')) +
         '</details>') + '</div>' +
       (conflict ? '<label class="de-check"><input type="checkbox" name="de-takeover-confirm">' +
         esc(t('Entendi: os arquivos atuais vão para o backup e o bot passa a coordenar esta equipe.')) + '</label>' +
@@ -588,9 +591,27 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
           '<code class="de-code">python3 legion.pyz</code>' +
           (reviewed ? '<details class="de-details"><summary>' + esc(t('Comando para esta prévia')) + '</summary>' +
             '<code class="de-code">' + esc(reviewed) + '</code></details>' : '') : '') : '') + '</details>' +
-      (safeText(command) ? '<details class="de-details de-card"><summary>' + esc(t('Integração MCP opcional')) + '</summary>' +
-        help(t('Use o comando no ambiente local do orquestrador caso queira exibir o acompanhamento no chat.')) +
-        '<code class="de-code" tabindex="0">' + esc(command) + '</code></details>' : '')
+      (safeText(command) ? chatCardsView(command, Boolean(live)) : '')
+  }
+
+  // Com a ferramenta cadastrada no bot, o orquestrador mostra a execução e os documentos em cartões na conversa.
+  function chatCardsView(command, live) {
+    const state = chatCards?.failed ? 'unknown' : chatCards?.state
+    const [text, button] = {
+      on: [t('Ligados a este bot. O orquestrador mostra a execução e os documentos em cartões nas conversas novas.')],
+      off: [t('A ativação liga os cartões sozinha. Nesta equipe eles ainda não estão ligados: sem isso, o orquestrador responde só em texto.'),
+        action('connect-cards', esc(t('Ligar cartões no chat')), true, !live)],
+      stale: [t('O cadastro aponta para outra instalação do Legion ou para outro bot. Atualize para os cartões continuarem aparecendo.'),
+        action('connect-cards', esc(t('Atualizar cadastro')), true, !live)],
+      failed: [t('O Orca não conseguiu iniciar os cartões para este bot. Cadastre de novo.'),
+        action('connect-cards', esc(t('Atualizar cadastro')), true, !live)],
+      unknown: [t('Não foi possível conferir o cadastro dos cartões no Orca.'), action('check-cards', esc(t('Tentar de novo')), false, !live)],
+    }[state] ?? [t('Conferindo o cadastro dos cartões no Orca…')]
+    return '<section class="de-card de-cards" data-state="' + (state ?? 'checking') + '"><b>' + esc(t('Cartões no chat')) + '</b>' +
+      '<p class="de-hint" role="status">' + esc(text) + '</p>' + (button ?? '') +
+      '<details class="de-details"><summary>' + esc(t('Cadastrar pelo terminal')) + '</summary>' +
+      help(t('Use o comando no ambiente local do orquestrador caso queira exibir o acompanhamento no chat.')) +
+      '<code class="de-code" tabindex="0">' + esc(command) + '</code></details></section>'
   }
 
   function drawMigration() {
@@ -703,6 +724,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         }
       })
     }
+    if (pane === 'activation' && current.botId) readChatCards(signal)
     if (pane === 'migration') {
       void Promise.all([teamCatalog(), legacyDrafts ?? request('drafts', {}, signal)]).then(([, drafts]) => {
         if (signal.aborted) return
@@ -722,6 +744,33 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
       registrationHelp() + '<p data-de-form-feedback class="de-feedback" role="status"></p><div class="de-actions">' +
       action('close', esc(t('Cancelar'))) + '<button class="de-primary" type="submit">' + esc(t('Criar domínio')) + '</button></div></form>'
     dialog.showModal()
+  }
+
+  // O Orca testa os servidores do bot antes de responder: a aba aparece primeiro e o estado chega depois.
+  function readChatCards(signal) {
+    const team = current.id
+    chatCards = undefined
+    void request('chatCards', { domainId: team }, signal).then(value => ({ state: value.state }), () => ({ failed: true })).then(value => {
+      if (signal.aborted || current?.id !== team) return
+      chatCards = value
+      drawChatCards()
+    })
+  }
+
+  // A ativação liga os cartões no mesmo passo e devolve como ficou. Sem resposta, vale o que a aba já sabia.
+  function linkedCards(receipt) {
+    if (typeof receipt?.chatCards === 'string') chatCards = { state: receipt.chatCards }
+  }
+
+  // O estado chega segundos depois da aba. Só este cartão é redesenhado: o resto da aba, com o que a pessoa
+  // abriu nesse meio-tempo, fica como está.
+  function drawChatCards() {
+    const section = activePane === 'activation' && panels.get('activation').querySelector('.de-cards')
+    const command = catalog?.command?.command ?? catalog?.command
+    if (!section || !safeText(command)) return
+    const open = section.querySelector('details')?.open
+    section.outerHTML = chatCardsView(command, inventory.some(bot => bot.id === current.botId))
+    if (open) panels.get('activation').querySelector('.de-cards details').open = true
   }
 
   function scoped(operation, control, busy, success) {
@@ -998,8 +1047,8 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
           if (preview.hash !== shown.hash) return { preview, changed: true }
           activationPhase = 2
           drawActivation()
-          await request('activateDomain', { ...snapshot, hash: preview.hash,
-            replacements: preview.requiresReplacements ?? [], rebind: Boolean(preview.requiresRebind) }, signal)
+          linkedCards(await request('activateDomain', { ...snapshot, hash: preview.hash,
+            replacements: preview.requiresReplacements ?? [], rebind: Boolean(preview.requiresRebind) }, signal))
           activationPhase = 3
           drawActivation()
           const receipt = await request('bootstrapPreview', snapshot, signal)
@@ -1017,6 +1066,17 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
         return
       }
       case 'later': selectPane('profiles'); feedback(t('Você pode voltar à aba Ativação quando quiser.')); return
+      case 'check-cards': readChatCards(scope.signal); drawChatCards(); return
+      case 'connect-cards': {
+        const snapshot = envelope()
+        void scoped(signal => request('connectChatCards', snapshot, signal), control, t('Cadastrando os cartões no bot…'), value => {
+          if (snapshot.domainId !== current.id) return
+          chatCards = { state: value.state }
+          feedback(value.state === 'on' ? t('Cartões ligados. Abra uma conversa nova para vê-los.') : '', false)
+          drawChatCards()
+        })
+        return
+      }
       case 'activate':
       case 'activation-preview': {
         if (inFlight.has('activate') || inFlight.has('activation-preview')) return
@@ -1037,7 +1097,7 @@ export function mountTeam(host, { domain, bots = [], skipped: ignoredBots = [], 
             const preview = await request('bootstrapPreview', snapshot, signal)
             if (!activate || preview.verified || preview.requiresRebind || preview.requiresReplacements.length) return preview
             progress(2)
-            await request('activateDomain', { ...snapshot, hash: preview.hash }, signal)
+            linkedCards(await request('activateDomain', { ...snapshot, hash: preview.hash }, signal))
             progress(3)
             const receipt = await request('bootstrapPreview', snapshot, signal)
             if (!receipt.verified) throw new Error('bootstrap')
